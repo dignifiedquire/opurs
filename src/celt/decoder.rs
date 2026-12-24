@@ -196,13 +196,13 @@ impl Decoder {
         } else {
             (
                 CustomMode::find(48000, 960)?,
-                resampling_factor(sampling_rate),
+                resampling_factor(sampling_rate as u32) as i32,
             )
         };
         #[cfg(not(feature = "qext"))]
         let (mode, downsample) = (
             CustomMode::find(48000, 960)?,
-            resampling_factor(sampling_rate),
+            resampling_factor(sampling_rate as u32) as i32,
         );
         let mut st = Self::with_mode(mode, channels)?;
         st.downsample = downsample;
@@ -227,7 +227,7 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         #[cfg(feature = "qext")]
-        let qext_scale = mode.qext_scale();
+        let qext_scale = mode.qext_scale() as i32;
         #[cfg(not(feature = "qext"))]
         let qext_scale = 1;
 
@@ -879,8 +879,7 @@ impl Decoder {
             ..range
         });
 
-        let mut tf_res = [0i32; 21];
-        tf_decode(start, end, block_size, &mut tf_res, lm, dec);
+        let mut tf_res = tf_decode(&range, block_size, dec);
         tell = dec.tell();
         let spread = if tell + 4 <= total_bits {
             Spread::from_symbol(dec.decode_icdf(&SPREAD_ICDF, 5))
@@ -1129,14 +1128,9 @@ impl Decoder {
         );
         if anti_collapse_on {
             anti_collapse(
-                mode,
+                &range,
                 &mut self.scratch[..(channels * n_i32) as usize],
-                &mut collapse_masks,
-                lm,
-                channels,
-                n_i32,
-                start,
-                end,
+                &collapse_masks,
                 &self.old_ebands[..(2 * nb_ebands) as usize],
                 &self.old_log_e[..(2 * nb_ebands) as usize],
                 &self.old_log_e2[..(2 * nb_ebands) as usize],
@@ -1571,10 +1565,9 @@ pub(crate) fn synthesize(
                 qm,
                 freq,
                 &qext_band_log_e[c * qext_stride..(c + 1) * qext_stride],
-                0,
-                qext_end,
-                m_stride,
-                downsample,
+                0..qext_end as usize,
+                m_stride as usize,
+                downsample as usize,
             );
             // The mode's own bands end where the QEXT bands start.
             &mut freq[..(m_stride * i32::from(qm.ebands[0])) as usize]
@@ -1585,10 +1578,9 @@ pub(crate) fn synthesize(
             mode,
             freq,
             &old_band_e[c * mode.nb_ebands..(c + 1) * mode.nb_ebands],
-            start,
-            eff_end,
-            m_stride,
-            downsample,
+            start as usize..eff_end as usize,
+            m_stride as usize,
+            downsample as usize,
         );
     }
     let inverse_mdct = |freq: &[f32], out_syn: &mut [f32]| {

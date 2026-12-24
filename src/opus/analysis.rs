@@ -715,7 +715,7 @@ impl TonalityAnalysisState {
                 }) as u8;
             b += 1;
         }
-        while b < LEAK_BANDS as usize {
+        while b < LEAK_BANDS {
             self.info[info_idx].leak_boost[b] = 0;
             b += 1;
         }

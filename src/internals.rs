@@ -176,6 +176,7 @@ pub mod hot_functions {
             encoder::InputClipping,
             pulses::{decode_pulses, encode_pulses},
             range_coder::Direction,
+            tone::Tone,
             transient::{TransientAnalysis, WeakTransients, transient_analysis},
         },
         opus::filters::{dc_reject, hp_cutoff},
@@ -192,14 +193,13 @@ pub mod hot_functions {
     pub fn preemphasis(
         pcm: &[f32],
         out: &mut [f32],
-        n: i32,
-        channels: i32,
-        upsample: i32,
+        channels: usize,
+        upsample: usize,
         coef: &[f32],
         mem: &mut f32,
         clipping: InputClipping,
     ) {
-        encoder::preemphasis(pcm, out, n, channels, upsample, coef, mem, clipping);
+        encoder::preemphasis(pcm, out, channels, upsample, coef, mem, clipping);
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.
@@ -209,24 +209,25 @@ pub mod hot_functions {
     impl Prefilter {
         /// Creates the prefilter of a 48 kHz encoder, or returns `None` for a bad channel count.
         #[must_use]
-        pub fn new(channels: i32) -> Option<Self> {
+        pub fn new(channels: usize) -> Option<Self> {
             let encoder = Encoder::new(48000, channels, select_arch()).ok()?;
             Some(Self(encoder))
         }
 
         /// Filters a frame of `n` samples per channel in place, and returns its pitch and gain.
-        pub fn run(&mut self, frame: &mut [f32], n: i32) -> (i32, f32) {
+        pub fn run(&mut self, frame: &mut [f32], n: usize) -> (usize, f32) {
             let encoder = &mut self.0;
             let mut scratch = mem::take(&mut encoder.scratch);
             let prefilter = encoder.run_prefilter(
                 frame,
-                encoder.channels,
                 n,
                 PitchSearch::Run,
                 0.0,
                 160,
-                -1.0,
-                0.0,
+                Tone {
+                    freq: -1.0,
+                    toneishness: 0.0,
+                },
                 &mut scratch,
             );
             encoder.scratch = scratch;

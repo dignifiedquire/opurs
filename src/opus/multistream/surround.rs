@@ -75,8 +75,8 @@ pub(crate) fn surround_analysis(
     rate: i32,
     arch: Arch,
 ) -> Result<(), Error> {
-    let upsample = resampling_factor(rate);
-    let frame_size = len * upsample;
+    let upsample = resampling_factor(rate as u32);
+    let frame_size = len * upsample as i32;
 
     // LM = log2(frame_size / 120)
     let mut lm = 0;
@@ -103,7 +103,6 @@ pub(crate) fn surround_analysis(
         preemphasis(
             x,
             &mut input[overlap..],
-            frame_size,
             1,
             upsample,
             &mode.preemph,
@@ -130,7 +129,7 @@ pub(crate) fn surround_analysis(
                 1,
             );
             if upsample != 1 {
-                let bound = freq_size / upsample as usize;
+                let bound = freq_size / upsample;
                 for f in &mut freq[..bound] {
                     *f *= upsample as f32;
                 }

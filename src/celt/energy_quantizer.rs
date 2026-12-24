@@ -272,7 +272,7 @@ pub(crate) fn quant_coarse_energy(
     nb_available_bytes: i32,
     choice: PredictionChoice,
     delayed_intra: &mut f32,
-    loss_rate: i32,
+    loss_rate: u8,
     lfe: Lfe,
 ) {
     let &BandRange {
@@ -292,7 +292,7 @@ pub(crate) fn quant_coarse_energy(
             && *delayed_intra > (2 * coded_values) as f32
             && nb_available_bytes > coded_values;
     let intra_bias =
-        (budget as f32 * *delayed_intra * loss_rate as f32 / (channels * 512) as f32) as i32;
+        (budget as f32 * *delayed_intra * f32::from(loss_rate) / (channels * 512) as f32) as i32;
     let new_distortion = loss_distortion(ebands, old_ebands, start..eff_end, nb_ebands, channels);
     let tell = enc.tell() as u32;
     if tell.wrapping_add(3) > budget {

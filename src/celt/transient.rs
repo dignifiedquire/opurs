@@ -4,7 +4,13 @@
 
 use std::array;
 
-use crate::celt::{encoder::MAX_BANDS, math::sqrt};
+use crate::celt::{
+    encoder::MAX_BANDS,
+    math::sqrt,
+    mode::{BandRange, CustomMode},
+    pitch::max32,
+    tone::Tone,
+};
 
 /// Computes the energy that masks each pair of samples in `C` channels.
 ///
@@ -137,11 +143,10 @@ pub struct TransientAnalysis {
 #[must_use]
 pub fn transient_analysis(
     in_0: &[f32],
-    len: i32,
-    channels: i32,
+    len: usize,
+    channels: usize,
     weak_transients: WeakTransients,
-    tone_freq: f32,
-    toneishness: f32,
+    tone: Tone,
     scratch: &mut [f32],
 ) -> TransientAnalysis {
     let mut is_transient: bool;
@@ -157,10 +162,10 @@ pub fn transient_analysis(
     if weak_transients == WeakTransients::LongBlock {
         forward_decay = 0.03125f32;
     }
-    let (first, second) = in_0.split_at(len as usize);
+    let (first, second) = in_0.split_at(len);
     let first = first.as_chunks().0;
     let metrics = if channels == 2 {
-        let second = second[..len as usize].as_chunks().0;
+        let second = second[..len].as_chunks().0;
         compute_mask_metrics([first, second], forward_decay, scratch)
     } else {
         let [metric] = compute_mask_metrics([first], forward_decay, scratch);
@@ -175,7 +180,7 @@ pub fn transient_analysis(
     is_transient = mask_metric > 200;
     // Prevent the transient detector from confusing the partial cycle of a
     // very low frequency tone with a transient.
-    if toneishness > 0.98 && tone_freq < 0.026 {
+    if tone.toneishness > 0.98 && tone.freq < 0.026 {
         is_transient = false;
         mask_metric = 0;
     }
@@ -213,90 +218,48 @@ pub fn transient_analysis(
 /// Upstream C: celt/celt_encoder.c:patch_transient_decision
 #[must_use]
 pub(crate) fn patch_transient_decision(
+    range: &BandRange<'_>,
     new_e: &[f32],
     old_e: &[f32],
-    nb_ebands: i32,
-    start: i32,
-    end: i32,
-    channels: i32,
 ) -> bool {
-    let mut i: i32;
-    let mut c: i32;
-    let mut mean_diff: f32 = 0 as f32;
+    let &BandRange {
+        mode: &CustomMode { nb_ebands, .. },
+        start,
+        end,
+        channels,
+        ..
+    } = range;
     let mut spread_old = [0.0f32; MAX_BANDS];
     // Apply an aggressive (-6 dB/Bark) spreading to old-frame energies to
     // avoid false positives caused by irrelevant narrowband peaks.
-    if channels == 1 {
-        spread_old[start as usize] = old_e[start as usize];
-        i = start + 1;
-        while i < end {
-            spread_old[i as usize] = if spread_old[(i - 1) as usize] - 1.0f32 > old_e[i as usize] {
-                spread_old[(i - 1) as usize] - 1.0f32
-            } else {
-                old_e[i as usize]
-            };
-            i += 1;
-        }
-    } else {
-        spread_old[start as usize] = if old_e[start as usize] > old_e[(start + nb_ebands) as usize]
-        {
-            old_e[start as usize]
+    let old = |i: usize| {
+        if channels == 1 {
+            old_e[i]
         } else {
-            old_e[(start + nb_ebands) as usize]
-        };
-        i = start + 1;
-        while i < end {
-            spread_old[i as usize] = if spread_old[(i - 1) as usize] - 1.0f32
-                > (if old_e[i as usize] > old_e[(i + nb_ebands) as usize] {
-                    old_e[i as usize]
-                } else {
-                    old_e[(i + nb_ebands) as usize]
-                }) {
-                spread_old[(i - 1) as usize] - 1.0f32
-            } else if old_e[i as usize] > old_e[(i + nb_ebands) as usize] {
-                old_e[i as usize]
-            } else {
-                old_e[(i + nb_ebands) as usize]
-            };
-            i += 1;
+            max32(old_e[i], old_e[i + nb_ebands])
         }
+    };
+    // A load overlapping the last store waits for it, so the loops carry the value in a local.
+    let mut carried = old(start);
+    spread_old[start] = carried;
+    for i in start + 1..end {
+        carried = max32(carried - 1.0, old(i));
+        spread_old[i] = carried;
     }
-    i = end - 2;
-    while i >= start {
-        spread_old[i as usize] = if spread_old[i as usize] > spread_old[(i + 1) as usize] - 1.0f32 {
-            spread_old[i as usize]
-        } else {
-            spread_old[(i + 1) as usize] - 1.0f32
-        };
-        i -= 1;
+    for spread in spread_old[start..end - 1].iter_mut().rev() {
+        carried = max32(*spread, carried - 1.0);
+        *spread = carried;
     }
     // Compute mean increase versus spread old energies.
-    c = 0;
-    loop {
-        i = if 2 > start { 2 } else { start };
-        while i < end - 1 {
-            let x1: f32 = if 0 as f32 > new_e[(i + c * nb_ebands) as usize] {
-                0 as f32
-            } else {
-                new_e[(i + c * nb_ebands) as usize]
-            };
-            let x2: f32 = if 0 as f32 > spread_old[i as usize] {
-                0 as f32
-            } else {
-                spread_old[i as usize]
-            };
-            mean_diff += if 0 as f32 > x1 - x2 {
-                0 as f32
-            } else {
-                x1 - x2
-            };
-            i += 1;
-        }
-        c += 1;
-        if c >= channels {
-            break;
+    let first = start.max(2);
+    let mut mean_diff: f32 = 0.0;
+    for ch in 0..channels {
+        for i in first..end - 1 {
+            let x1 = max32(0.0, new_e[i + ch * nb_ebands]);
+            let x2 = max32(0.0, spread_old[i]);
+            mean_diff += max32(0.0, x1 - x2);
         }
     }
-    mean_diff /= (channels * (end - 1 - (if 2 > start { 2 } else { start }))) as f32;
-    mean_diff > 1.0f32
+    mean_diff /= (channels as i32 * (end as i32 - 1 - first as i32)) as f32;
+    mean_diff > 1.0
 }

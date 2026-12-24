@@ -49,7 +49,7 @@ pub(crate) fn encode_celt_to_silk_redundancy(
     celt_enc.bitrate = -1;
     let result = celt_enc.encode(
         pcm,
-        fs as i32 / 200,
+        fs as usize / 200,
         data,
         data.len() as i32,
         None,
@@ -78,8 +78,8 @@ pub(crate) fn encode_silk_to_celt_redundancy(
     fs: u32,
 ) -> Result<u32, Error> {
     let mut dummy_1: [u8; 2] = [0; 2];
-    let n2 = fs as i32 / 200;
-    let n4 = fs as i32 / 400;
+    let n2 = fs as usize / 200;
+    let n4 = fs as usize / 400;
     celt_enc.reset();
     celt_enc.start = 0;
     celt_enc.disable_pf = true;
@@ -97,7 +97,7 @@ pub(crate) fn encode_silk_to_celt_redundancy(
         None,
     );
     let result = celt_enc.encode(
-        &pcm[channels * n4 as usize..],
+        &pcm[channels * n4..],
         n2,
         data,
         data.len() as i32,

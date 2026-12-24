@@ -61,12 +61,10 @@ impl Signal {
         (0..self.channels)
             .map(|c| {
                 let mut out = vec![0.0; n];
-                let channels = self.channels as i32;
                 preemphasis(
                     &pcm[c..],
                     &mut out,
-                    n as i32,
-                    channels,
+                    self.channels,
                     1,
                     &PREEMPHASIS,
                     &mut 0.0,

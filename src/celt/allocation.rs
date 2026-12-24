@@ -10,6 +10,8 @@ use crate::celt::energy_quantizer::E_MEANS;
 use crate::celt::math::median_of_5;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
+#[cfg(feature = "qext")]
+use crate::celt::tone::Tone;
 use crate::celt::{
     band_quantizer::StereoCoding,
     encoder::MAX_BANDS,
@@ -539,8 +541,7 @@ const MAX_EXTRA_BANDS: usize = MAX_BANDS + NB_QEXT_BANDS;
 pub(crate) struct DepthAnalysis<'a> {
     pub band_log_e: &'a [f32],
     pub qext_band_log_e: &'a [f32],
-    pub tone_freq: f32,
-    pub toneishness: f32,
+    pub tone: Tone,
 }
 
 /// Bits of the QEXT payload for each band of the base mode, then for each QEXT band.
@@ -623,7 +624,7 @@ pub(crate) fn compute_extra_allocation(
         if let Some(r) = qext_range {
             // If we have enough bits, give at least 1 bit of depth to all higher bands.
             let has_min_depth = total >= ((3 * c * r.mode.bins(start..qext_end)) << lm) << BITRES
-                && (analysis.toneishness < 0.98 || analysis.tone_freq > 1.33);
+                && (analysis.tone.toneishness < 0.98 || analysis.tone.freq > 1.33);
             for i in 0..qext_end {
                 let eid = end + i;
                 ncoef[eid] = (r.mode.band_width(i) * c) << lm;
@@ -659,7 +660,7 @@ pub(crate) fn compute_extra_allocation(
 
         // Blend out the follower based on tone content
         for i in start..tot_bands {
-            flat_e[i] -= (1.0 - analysis.toneishness) * follower[i];
+            flat_e[i] -= (1.0 - analysis.tone.toneishness) * follower[i];
         }
         // QEXT boost
         for i in 0..qext_end {

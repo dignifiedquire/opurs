@@ -13,6 +13,7 @@ use crate::celt::{
     pitch::{inner_prod, max32, min32},
     range_coder::BITRES,
     time_frequency::BlockSize,
+    tone::Tone,
 };
 
 /// Returns the stereo coding that takes fewer bits, by the magnitudes of the low bands.
@@ -229,8 +230,7 @@ impl Encoder {
         block_size: BlockSize,
         effective_bytes: i32,
         surround_dynalloc: &[f32],
-        tone_freq: f32,
-        toneishness: f32,
+        tone: Tone,
     ) -> DynamicAllocation {
         let &BandRange {
             mode,
@@ -255,9 +255,10 @@ impl Encoder {
         let mut noise_floor = [0.0f32; MAX_BANDS];
         max_depth = -31.9f32;
         for i in 0..end {
-            noise_floor[i] = 0.0625f32 * f32::from(log_n[i]) + 0.5f32 + (9 - self.lsb_depth) as f32
-                - E_MEANS[i]
-                + 0.0062f32 * (i + 5) as f32 * (i + 5) as f32;
+            noise_floor[i] =
+                0.0625f32 * f32::from(log_n[i]) + 0.5f32 + (9 - i32::from(self.lsb_depth)) as f32
+                    - E_MEANS[i]
+                    + 0.0062f32 * (i + 5) as f32 * (i + 5) as f32;
         }
         for c in 0..channels {
             for i in 0..end {
@@ -460,10 +461,10 @@ impl Encoder {
                 }
             }
             // Compensate for Opus' under-allocation on tones.
-            if toneishness > 0.98 {
+            if tone.toneishness > 0.98 {
                 // C multiplies in float, then divides by `M_PI` in double.
                 let freq_bin =
-                    (0.5 + f64::from(qext_scale as f32 * tone_freq * 120.0) / PI).floor() as i32;
+                    (0.5 + f64::from(qext_scale as f32 * tone.freq * 120.0) / PI).floor() as i32;
                 for i in start..end {
                     if freq_bin >= i32::from(ebands[i]) && freq_bin <= i32::from(ebands[i + 1]) {
                         follower[i] += 2.0;
@@ -649,7 +650,7 @@ impl Encoder {
         } else {
             i32::from(ebands[nb_ebands - 2]) << lm
         };
-        floor_depth = (((channels * bins) << 3) as f32 * max_depth) as i32;
+        floor_depth = (((channels as i32 * bins) << 3) as f32 * max_depth) as i32;
         floor_depth = if floor_depth > target >> 2 {
             floor_depth
         } else {

@@ -89,24 +89,32 @@ fn tone_lpc(x: &[f32], delay: usize, correlations: [f32; 3], lpc: &mut [f32; 2])
     false // success
 }
 
+/// Result of [`tone_detect`].
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Tone {
+    /// Frequency in radians per sample, or -1 without a tone.
+    pub freq: f32,
+    /// How close the frame is to a pure tone, from 0 to 1.
+    pub toneishness: f32,
+}
+
 /// Detects pure or nearly pure tones to prevent them from causing
-/// problems with the encoder. `scratch` holds at least `n_i32 + TONE_PADDING` values.
+/// problems with the encoder. `scratch` holds at least `n + TONE_PADDING` values.
 ///
 /// Upstream C: celt/celt_encoder.c:tone_detect
+#[must_use]
 pub(crate) fn tone_detect(
     input: &[f32],
-    coded_channels: i32,
-    n_i32: i32,
-    toneishness: &mut f32,
+    channels: usize,
+    n: usize,
     fs: i32,
     scratch: &mut [f32],
-) -> f32 {
-    let n = n_i32 as usize;
+) -> Tone {
     let mut delay: usize = 1;
     let mut lpc = [0.0f32; 2];
     let padded = &mut scratch[..n + TONE_PADDING];
     // C's shifts are no-ops in the float build, so stereo sums the channels.
-    if coded_channels == 2 {
+    if channels == 2 {
         let (left, right) = input[..2 * n].split_at(n);
         let sum = &mut padded[..n];
         for i in 0..n {
@@ -126,11 +134,15 @@ pub(crate) fn tone_detect(
     // Check that our filter has complex roots.
     // C's 3.999999 constant and acos are double precision.
     if !fail && f64::from(lpc[0] * lpc[0]) + 3.999999 * f64::from(lpc[1]) < 0.0 {
-        // Squared radius of the poles.
-        *toneishness = -lpc[1];
-        (f64::from(0.5 * lpc[0]).acos() / delay as f64) as f32
+        Tone {
+            freq: (f64::from(0.5 * lpc[0]).acos() / delay as f64) as f32,
+            // Squared radius of the poles.
+            toneishness: -lpc[1],
+        }
     } else {
-        *toneishness = 0.0;
-        -1.0
+        Tone {
+            freq: -1.0,
+            toneishness: 0.0,
+        }
     }
 }

@@ -11,7 +11,7 @@ use opurs::{
         float2int16_slice,
         hot_functions::{
             BAND_ENCODE_SCRATCH_LEN, Complex32, Direction, InputClipping, OutputMode, Prefilter,
-            PvqSearch, StereoCoding, WeakTransients, bits2pulses, dc_reject, decode_pulses,
+            PvqSearch, StereoCoding, Tone, WeakTransients, bits2pulses, dc_reject, decode_pulses,
             deemphasis, encode_pulses, hp_cutoff, preemphasis, pulses2bits, quant_all_bands,
             transient_analysis,
         },
@@ -273,8 +273,8 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
         let inputs: Vec<&[f32]> = signal.frames(&pcm);
-        let [n, channels, upsample, c_clip] =
-            black_box([FRAME_SIZE as i32, signal.channels as i32, 1, 0]);
+        let [n, channels, upsample] = black_box([FRAME_SIZE, signal.channels, 1]);
+        let c_clip = black_box(0);
         let clipping = black_box(InputClipping::Pass);
         let (mut rust_mem, mut c_mem) = (0.0, 0.0);
         compare(
@@ -288,7 +288,6 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
                 preemphasis(
                     input,
                     out,
-                    n,
                     channels,
                     upsample,
                     coef,
@@ -302,9 +301,9 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
                 c::celt_preemphasis(
                     input.as_ptr(),
                     out.as_mut_ptr(),
-                    n,
-                    channels,
-                    upsample,
+                    n as i32,
+                    channels as i32,
+                    upsample as i32,
                     PREEMPHASIS.as_ptr(),
                     &raw mut c_mem,
                     c_clip,
@@ -317,7 +316,7 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
 pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs = interleave_windows(&signal.preemphasize());
-        let [n, channels] = black_box([(FRAME_SIZE + OVERLAP) as i32, signal.channels as i32]);
+        let [n, channels] = black_box([FRAME_SIZE + OVERLAP, signal.channels]);
         let mut scratch = [0.0; FRAME_SIZE + OVERLAP];
         compare(
             c,
@@ -331,8 +330,10 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
                     n,
                     channels,
                     WeakTransients::ShortBlocks,
-                    -1.0,
-                    0.0,
+                    Tone {
+                        freq: -1.0,
+                        toneishness: 0.0,
+                    },
                     &mut scratch,
                 );
                 *is_transient = i32::from(analysis.is_transient);
@@ -344,8 +345,8 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
             |input, (is_transient, tf_estimate, tf_chan)| unsafe {
                 *is_transient = c::opurs_hot_transient_analysis(
                     input.as_ptr(),
-                    n,
-                    channels,
+                    n as i32,
+                    channels as i32,
                     tf_estimate,
                     tf_chan,
                 );
@@ -413,9 +414,9 @@ pub(crate) fn bench_pitch_downsample(c: &mut Criterion) {
 pub(crate) fn bench_run_prefilter(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs = interleave_windows(&signal.preemphasize());
-        let n = black_box(FRAME_SIZE as i32);
+        let n = black_box(FRAME_SIZE);
+        let mut prefilter = Prefilter::new(signal.channels).unwrap();
         let channels = signal.channels as i32;
-        let mut prefilter = Prefilter::new(channels).unwrap();
         // SAFETY: the function only computes a size from the channel count.
         let size = unsafe { c::celt_encoder_get_size(channels) } as usize;
         let mut state = vec![0u64; size.div_ceil(8)];
@@ -432,13 +433,17 @@ pub(crate) fn bench_run_prefilter(c: &mut Criterion) {
             (inputs[0].clone(), 0, 0.0),
             |input, (frame, pitch, gain)| {
                 frame.copy_from_slice(input);
-                (*pitch, *gain) = prefilter.run(frame, n);
+                let filtered = prefilter.run(frame, n);
+                (*pitch, *gain) = (filtered.0 as i32, filtered.1);
             },
             |input, (frame, pitch, gain)| {
                 frame.copy_from_slice(input);
                 // SAFETY: `encoder` is a live encoder of `channels` channels, and `frame` holds
                 // the overlap and `n` samples of each of them.
-                unsafe { c::opurs_hot_run_prefilter(encoder, frame.as_mut_ptr(), n, pitch, gain) }
+                unsafe {
+                    let n = n as i32;
+                    c::opurs_hot_run_prefilter(encoder, frame.as_mut_ptr(), n, pitch, gain);
+                }
             },
         );
     }
