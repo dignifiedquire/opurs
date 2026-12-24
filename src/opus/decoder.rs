@@ -50,6 +50,9 @@ pub enum Input<'a> {
     /// A lost packet, concealed for the duration of the output.
     Lost,
     /// A lost packet, recovered from the in-band FEC data of the packet after it.
+    ///
+    /// Without FEC data, the decoder conceals the loss. The packet holding the data still needs its
+    /// own call, as [`Input::Packet`].
     Fec(&'a [u8]),
 }
 
@@ -208,9 +211,19 @@ impl Decoder {
 
     /// Decodes `input` into interleaved `i16` samples, and returns the samples per channel written.
     ///
-    /// The frame size is `pcm.len()` divided by the channel count. It caps the samples decoded
-    /// from a packet, and is the duration produced for [`Input::Lost`] and [`Input::Fec`], where
-    /// it must be a multiple of 2.5 ms.
+    /// The frame size is `pcm.len()` divided by the channel count. It caps the samples decoded from
+    /// a packet, and is the duration produced for [`Input::Lost`] and [`Input::Fec`], where it must
+    /// be a multiple of 2.5 ms.
+    ///
+    /// Output for 120 ms has room for any packet. For a lost packet, the output has to last as long
+    /// as the missing audio, or the next packet joins it less smoothly.
+    /// [`Decoder::last_packet_duration`] is a good estimate. Loud audio is clipped as by
+    /// [`SoftClip`](crate::packet::SoftClip).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPacket`] if the packet is malformed, [`Error::BufferTooSmall`] if it
+    /// does not fit in `pcm`, and [`Error::BadArg`] if `pcm` has no valid frame size.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
@@ -246,7 +259,8 @@ impl Decoder {
 
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
     ///
-    /// The frame size is as for [`decode`](Self::decode).
+    /// The frame size and the errors are as for [`decode`](Self::decode). Loud samples can exceed
+    /// `[-1.0, 1.0]`, and [`SoftClip`](crate::packet::SoftClip) limits them.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
@@ -270,7 +284,8 @@ impl Decoder {
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
     /// channel written.
     ///
-    /// The frame size is as for [`decode`](Self::decode).
+    /// The frame size and the errors are as for [`decode`](Self::decode). Loud samples can exceed
+    /// 24 bits, because this output is not clipped.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
@@ -308,12 +323,15 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved `i16` samples, and returns the samples
-    /// per channel written.
+    /// Conceals lost audio from `dred` into interleaved `i16` samples, and returns the samples per
+    /// channel written.
     ///
-    /// `offset` counts the samples from the start of the concealed audio to the start of the
-    /// packet `dred` was parsed from. An `offset` above `i32::MAX` returns [`Error::BadArg`]. The
-    /// frame size is as for [`Input::Lost`] in [`decode`](Self::decode).
+    /// `offset` counts the samples from the start of the concealed audio to the start of the packet
+    /// `dred` was parsed from. An `offset` above `i32::MAX` returns [`Error::BadArg`]. The frame
+    /// size is as for [`Input::Lost`] in [`decode`](Self::decode).
+    ///
+    /// Several lost packets take a call each, from the oldest to the newest. DRED works at every
+    /// complexity. Audio outside its span is concealed as for [`Input::Lost`].
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
     #[cfg(feature = "dred")]
@@ -444,7 +462,9 @@ impl Decoder {
 
     // -- Type-safe CTL getters and setters --
 
-    /// Sets the output gain in Q8 dB, so 256 raises the output by 1 dB.
+    /// Sets the output gain in Q8 dB, so 256 raises the output by 1 dB (default 0).
+    ///
+    /// The gain comes before the clipping of [`decode`](Self::decode).
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_gain(&mut self, gain: i16) {
@@ -478,13 +498,18 @@ impl Decoder {
 
     /// Returns the range coder state after the last packet.
     ///
+    /// [`Encoder::final_range`](crate::Encoder::final_range) returns the same value after it codes
+    /// the packet, so a test can compare the two.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
     }
 
-    /// Returns the pitch period of the last frame, in samples.
+    /// Returns the pitch period of the last frame in samples at 48 kHz, or 0 without a pitch.
+    ///
+    /// It serves programs stretching or shortening the audio in time.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
@@ -525,7 +550,9 @@ impl Decoder {
 
     /// Sets the complexity.
     ///
-    /// With the DNN features, it enables deep PLC from 5, LACE at 6 and NoLACE from 7.
+    /// With the DNN features, 5 enables deep PLC for better concealment, 6 adds the speech
+    /// enhancement LACE, and 7 replaces LACE with the stronger NoLACE. Each step costs more CPU
+    /// time. Without these features, the setting has no effect.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
@@ -632,6 +659,8 @@ impl Decoder {
     }
 
     /// Clears the state carried between packets, keeping the settings.
+    ///
+    /// The next packet can then start a new stream.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn reset(&mut self) {
