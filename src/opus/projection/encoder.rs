@@ -13,6 +13,7 @@ use crate::{
     opus,
     opus::{
         downmix::DownmixInput,
+        encoder::LoudInput,
         multistream,
         multistream::{
             encoder::ChannelSource,
@@ -153,7 +154,7 @@ impl Encoder {
             analysis_frame_size,
             data,
             DownmixInput::Int(pcm),
-            0,
+            LoudInput::Keep,
         )?;
         Ok(len as usize)
     }
@@ -171,7 +172,7 @@ impl Encoder {
             analysis_frame_size,
             data,
             DownmixInput::Float(pcm),
-            1,
+            LoudInput::Silence,
         )?;
         Ok(len as usize)
     }
@@ -193,7 +194,7 @@ impl Encoder {
             analysis_frame_size,
             data,
             analysis_input,
-            0,
+            LoudInput::Keep,
         )?;
         Ok(len as usize)
     }
