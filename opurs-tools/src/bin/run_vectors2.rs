@@ -1736,11 +1736,11 @@ fn pcm_i16_diff_stats(lhs: &[u8], rhs: &[u8]) -> Option<(i32, f64)> {
     let mut count = 0usize;
 
     for (l, r) in lhs.chunks_exact(2).zip(rhs.chunks_exact(2)) {
-        let l = i16::from_le_bytes([l[0], l[1]]) as i32;
-        let r = i16::from_le_bytes([r[0], r[1]]) as i32;
+        let l = i32::from(i16::from_le_bytes([l[0], l[1]]));
+        let r = i32::from(i16::from_le_bytes([r[0], r[1]]));
         let diff = (l - r).abs();
         max_abs_diff = max_abs_diff.max(diff);
-        sum_abs_diff += diff as f64;
+        sum_abs_diff += f64::from(diff);
         count += 1;
     }
 
@@ -1758,9 +1758,9 @@ fn pcm_i16_slice_diff_stats(lhs: &[i16], rhs: &[i16]) -> Option<(i32, f64)> {
     let mut max_abs_diff = 0i32;
     let mut sum_abs_diff = 0f64;
     for (&l, &r) in lhs.iter().zip(rhs.iter()) {
-        let diff = (l as i32 - r as i32).abs();
+        let diff = (i32::from(l) - i32::from(r)).abs();
         max_abs_diff = max_abs_diff.max(diff);
-        sum_abs_diff += diff as f64;
+        sum_abs_diff += f64::from(diff);
     }
     if lhs.is_empty() {
         Some((0, 0.0))

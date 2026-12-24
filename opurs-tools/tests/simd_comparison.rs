@@ -14,9 +14,11 @@ use libopus_sys::{
     celt_inner_prod_sse, celt_pitch_xcorr_avx2, comb_filter_const_sse, dual_inner_prod_sse,
     op_pvq_search_sse2, opus_select_arch, xcorr_kernel_sse,
 };
-use opurs::internals::{
-    self, Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod,
-    op_pvq_search, xcorr_kernel,
+use opurs::{
+    internals,
+    internals::{
+        Arch, comb_filter_const, dual_inner_prod, inner_prod, pitch_xcorr, pvq_search, xcorr_kernel,
+    },
 };
 use test_common::TestRng;
 
@@ -59,7 +61,7 @@ fn compare_celt_inner_prod_sse() {
             let x: Vec<f32> = (0..n).map(|_| rng.next_f32()).collect();
             let y: Vec<f32> = (0..n).map(|_| rng.next_f32()).collect();
 
-            let rust_result = celt_inner_prod(&x, &y, n, tier(1));
+            let rust_result = inner_prod(&x, &y, n, tier(1));
             // SAFETY: the test returned early unless the CPU has SSE. `x` and `y` each hold the `n`
             // samples C reads.
             let c_result = unsafe { celt_inner_prod_sse(x.as_ptr(), y.as_ptr(), n as i32) };
@@ -264,7 +266,7 @@ fn compare_op_pvq_search_sse2() {
                 let mut rust_iy = vec![0i32; N];
                 let mut c_iy = vec![0i32; N];
 
-                let rust_yy = op_pvq_search(&mut rust_X, &mut rust_iy, K, N as i32, tier(2));
+                let rust_yy = pvq_search(&mut rust_X, &mut rust_iy, K, N as i32, tier(2));
                 // SAFETY: the test returned early unless the CPU has SSE2. C reads the `N` values
                 // of `c_X` and writes the `N` entries of `c_iy`, and `N` is a multiple of 4, its
                 // block size.
@@ -305,7 +307,7 @@ fn compare_celt_pitch_xcorr_avx2() {
             let y: Vec<f32> = (0..len + max_pitch).map(|_| rng.next_f32()).collect();
 
             let mut rust_xcorr = vec![0.0f32; max_pitch];
-            celt_pitch_xcorr(&x, &y, &mut rust_xcorr, len, tier(4));
+            pitch_xcorr(&x, &y, &mut rust_xcorr, len, tier(4));
 
             let mut c_xcorr = vec![0.0f32; max_pitch];
             // SAFETY: the test returned early unless the CPU has AVX2 and FMA. `x` holds the `len`

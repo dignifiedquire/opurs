@@ -16,6 +16,7 @@
 #include "vec.h"
 #include "pitch.h"
 #include "cpu_support.h"
+#include "float_cast.h"
 #include "os_support.h"
 #include "lace_data.h"
 #include "nolace_data.h"
@@ -186,7 +187,8 @@ void osce_test_adaconv_kernel(
     const float *kernel,
     int kernel_size,
     const float *x_in,
-    int frame_size
+    int frame_size,
+    int arch
 )
 {
     AdaConvState hAdaConv;
@@ -209,7 +211,7 @@ void osce_test_adaconv_kernel(
         frame_size, 40, 1, 1,
         kernel_size, kernel_size - 1,
         1.f, 0.f, 1.f,
-        window, opus_select_arch());
+        window, arch);
 }
 
 /* Run adacomb for num_frames with deterministic inputs. */
@@ -401,6 +403,18 @@ int osce_test_tanh_approx(
     out[0] = tanh_approx(value);
     out[1] = value;
     return 0;
+}
+
+/* Converts n samples to 16 bits as osce_enhance_frame and osce_bwe do. */
+void osce_test_float2int16(opus_int16 *out, const float *in, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        float tmp = 32768.f * in[i];
+        if (tmp > 32767.f) tmp = 32767.f;
+        if (tmp < -32767.f) tmp = -32767.f;
+        out[i] = float2int(tmp);
+    }
 }
 
 /* Run 1 frame of adashape and return out_buffer (before exp) for debugging.

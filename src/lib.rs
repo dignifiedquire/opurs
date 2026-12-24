@@ -44,17 +44,6 @@
         reason = "`internals` and its `hot_functions` module export these items"
     )
 )]
-#![cfg_attr(
-    not(feature = "internals"),
-    warn(
-        clippy::must_use_candidate,
-        clippy::return_self_not_must_use,
-        missing_copy_implementations,
-        missing_debug_implementations,
-        unnameable_types,
-        reason = "`internals` exports items that no user of the crate sees"
-    )
-)]
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
@@ -78,19 +67,11 @@ mod silk;
 #[cfg(test)]
 #[path = "../tests/test_common/rng.rs"]
 mod test_rng;
+mod version;
 
 #[cfg(feature = "deep-plc")]
-#[allow(
-    dead_code,
-    clippy::upper_case_acronyms,
-    reason = "each DNN feature uses a part of these modules, and the types mirror C's"
-)]
 mod dnn;
 
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
 mod arch;
 
 #[cfg(feature = "dred")]
@@ -107,9 +88,9 @@ pub use enums::{
 pub use error::{Error, Result};
 
 pub use crate::{
-    celt::common::opus_get_version_string as version,
     opus::{
         opus_decoder::{Decoder, Input},
         opus_encoder::Encoder,
     },
+    version::opus_get_version_string as version,
 };

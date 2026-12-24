@@ -7,10 +7,9 @@ use std::array;
 use crate::{
     arch::Arch,
     celt::{
-        celt_lpc::{_celt_autocorr, _celt_lpc},
-        common::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
-        entcode::celt_udiv,
-        mathops::celt_sqrt,
+        comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
+        lpc::{autocorrelation, compute_lpc},
+        math::{cold_path, sqrt, udiv},
     },
 };
 
@@ -33,11 +32,8 @@ pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
 /// Scratch values [`remove_doubling`] needs for the longest period.
 pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
 
-#[cold]
-fn cold_path() {}
-
 #[inline]
-fn celt_max32(a: f32, b: f32) -> f32 {
+fn max32(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
@@ -48,6 +44,7 @@ fn celt_max32(a: f32, b: f32) -> f32 {
 /// Dispatch wrapper for `inner_prods`.
 #[cfg(feature = "simd")]
 #[inline]
+#[must_use]
 pub(crate) fn inner_prods<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
@@ -59,6 +56,7 @@ pub(crate) fn inner_prods<const N: usize>(
 /// Dispatch wrapper for `inner_prods` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
+#[must_use]
 pub(crate) fn inner_prods<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
@@ -71,11 +69,14 @@ pub(crate) fn inner_prods<const N: usize>(
 ///
 /// Upstream C: celt/pitch.h:dual_inner_prod
 #[inline]
+#[must_use]
 pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch) -> (f32, f32) {
     inner_prods([(x, y01), (x, y02)], n, arch).into()
 }
 
 /// Dispatch wrapper for `xcorr_kernel`.
+///
+/// Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(feature = "simd")]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
@@ -83,6 +84,8 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: 
 }
 
 /// Dispatch wrapper for `xcorr_kernel` (scalar-only build).
+///
+/// Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch: Arch) {
@@ -93,23 +96,28 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch:
 ///
 /// Upstream C: celt/pitch.h:celt_inner_prod
 #[inline]
-pub fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
+#[must_use]
+pub fn inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
     let [xy] = inner_prods([(x, y)], n, arch);
     xy
 }
 
-/// Dispatch wrapper for `celt_pitch_xcorr`.
+/// Dispatch wrapper for `pitch_xcorr`.
+///
+/// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(feature = "simd")]
 #[inline]
-pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
-    super::simd::celt_pitch_xcorr(x, y, xcorr, len, arch);
+pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
+    super::simd::pitch_xcorr(x, y, xcorr, len, arch);
 }
 
-/// Dispatch wrapper for `celt_pitch_xcorr` (scalar-only build).
+/// Dispatch wrapper for `pitch_xcorr` (scalar-only build).
+///
+/// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _arch: Arch) {
-    celt_pitch_xcorr_scalar(x, y, xcorr, len);
+pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _arch: Arch) {
+    pitch_xcorr_scalar(x, y, xcorr, len);
 }
 
 /// Returns the inner products of the first `n` values of each pair of slices.
@@ -117,11 +125,13 @@ pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _ar
 /// Every sum adds its products in order, whatever the number of pairs.
 // Each sum waits for its own previous value, so a few of them take as long as one.
 #[inline]
+#[must_use]
 pub(crate) fn inner_prods_scalar<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
 ) -> [f32; N] {
-    let pairs = pairs.map(|(x, y)| (&x[..n], &y[..n]));
+    // `map` is not inlined in every build, and the loop then checks every index.
+    let pairs: [(&[f32], &[f32]); N] = array::from_fn(|k| (&pairs[k].0[..n], &pairs[k].1[..n]));
     let mut sums = [0.0f32; N];
     for i in 0..n {
         for k in 0..N {
@@ -130,16 +140,6 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
         }
     }
     sums
-}
-
-/// Upstream C: celt/pitch.h:dual_inner_prod_c
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
-#[inline]
-pub fn dual_inner_prod_scalar(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    inner_prods_scalar([(x, y01), (x, y02)], n).into()
 }
 
 ///
@@ -243,7 +243,8 @@ pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize)
 
 /// Upstream C: celt/pitch.h:celt_inner_prod_c
 #[inline]
-pub fn celt_inner_prod_scalar(x: &[f32], y: &[f32], n: usize) -> f32 {
+#[must_use]
+pub fn inner_prod_scalar(x: &[f32], y: &[f32], n: usize) -> f32 {
     let [xy] = inner_prods_scalar([(x, y)], n);
     xy
 }
@@ -295,7 +296,7 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [i32; 2] {
 ///
 /// 5-tap FIR filter applied in-place.
 /// Upstream C: celt/pitch.c:celt_fir5
-fn celt_fir5(x: &mut [f32], num: &[f32; 5]) {
+fn fir5(x: &mut [f32], num: &[f32; 5]) {
     let num0 = num[0];
     let num1 = num[1];
     let num2 = num[2];
@@ -380,7 +381,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
         mix_and_decimate::<4>(x, &mut x_lp[..len]);
     }
 
-    _celt_autocorr(&x_lp[..len], &mut ac, None, 0, 4, &mut [], arch);
+    autocorrelation(&x_lp[..len], &mut ac, None, 0, 4, &mut [], arch);
 
     // Noise floor -40 dB.
     ac[0] *= 1.0001f32;
@@ -388,7 +389,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
     for (i, ac_i) in ac.iter_mut().enumerate().take(5).skip(1) {
         *ac_i -= *ac_i * (0.008f32 * i as f32) * (0.008f32 * i as f32);
     }
-    _celt_lpc(&mut lpc, &ac);
+    compute_lpc(&mut lpc, &ac);
     for lpc_val in lpc.iter_mut() {
         tmp *= 0.9f32;
         *lpc_val *= tmp;
@@ -399,7 +400,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
     lpc2[2] = lpc[2] + c1 * lpc[1];
     lpc2[3] = lpc[3] + c1 * lpc[2];
     lpc2[4] = c1 * lpc[3];
-    celt_fir5(&mut x_lp[..len], &lpc2);
+    fir5(&mut x_lp[..len], &lpc2);
 }
 
 ///
@@ -409,9 +410,9 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
 /// Results are written to `xcorr[0..max_pitch]`.
 ///
 /// When the `simd` feature is enabled, callers should use the dispatch layer
-/// in `celt::simd::celt_pitch_xcorr` instead of calling this directly.
+/// in `celt::simd::pitch_xcorr` instead of calling this directly.
 /// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
-pub fn celt_pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub fn pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     // Unrolled version of pitch correlation (faster on x86/ARM in upstream).
@@ -427,7 +428,7 @@ pub fn celt_pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
     }
     // In case max_pitch isn't a multiple of 4, do the non-unrolled tail.
     while (i as usize) < max_pitch {
-        xcorr[i as usize] = celt_inner_prod_scalar(x, &y[i as usize..], len);
+        xcorr[i as usize] = inner_prod_scalar(x, &y[i as usize..], len);
         i += 1;
     }
 }
@@ -463,7 +464,7 @@ pub fn pitch_search(
     }
 
     // Coarse search with 4x decimation.
-    celt_pitch_xcorr(
+    pitch_xcorr(
         x_lp4,
         y_lp4,
         &mut xcorr[..(max_pitch >> 2) as usize],
@@ -485,7 +486,7 @@ pub fn pitch_search(
             array::from_fn(|k| (2 * coarse - 2 + k as i32).clamp(0, (max_pitch >> 1) - 1) as usize);
         let sums = inner_prods(lags.map(|lag| (x_lp, &y[lag..])), (len >> 1) as usize, arch);
         for (lag, sum) in lags.into_iter().zip(sums) {
-            xcorr[lag] = celt_max32(-1.0f32, sum);
+            xcorr[lag] = max32(-1.0f32, sum);
         }
     }
 
@@ -514,9 +515,10 @@ pub fn pitch_search(
 
 /// Upstream C: celt/pitch.c:compute_pitch_gain
 fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
-    xy / celt_sqrt(1.0f32 + xx * yy)
+    xy / sqrt(1.0f32 + xx * yy)
 }
 
+/// Upstream C: celt/pitch.c:second_check
 const SECOND_CHECK: [i32; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
 ///
@@ -567,7 +569,7 @@ pub fn remove_doubling(
     let mut candidates = [(0i32, 0i32); 14];
     let mut count = 0;
     for k in 2..=15 {
-        let t1 = celt_udiv((2 * t0_val + k) as u32, (2 * k) as u32) as i32;
+        let t1 = udiv((2 * t0_val + k) as u32, (2 * k) as u32) as i32;
         if t1 < minperiod {
             break;
         }
@@ -579,7 +581,7 @@ pub fn remove_doubling(
                 t1b = t0_val + t1;
             }
         } else {
-            t1b = celt_udiv(
+            t1b = udiv(
                 (2 * SECOND_CHECK[k as usize] * t0_val + k) as u32,
                 (2 * k) as u32,
             ) as i32;
@@ -613,7 +615,7 @@ pub fn remove_doubling(
         // Match C left-associative evaluation: (yy + add) - sub.
         yy += entering * entering;
         yy -= leaving * leaving;
-        *energy = celt_max32(0.0f32, yy);
+        *energy = max32(0.0f32, yy);
     }
     yy = yy_lookup[t0_val as usize];
     best_xy = xy;
@@ -630,11 +632,11 @@ pub fn remove_doubling(
         } else if (t1 - prev_period).abs() <= 2 && 5 * k * k < t0_val {
             cont = 0.5f32 * prev_gain;
         }
-        let mut thresh = celt_max32(0.3f32, 0.7f32 * g0 - cont);
+        let mut thresh = max32(0.3f32, 0.7f32 * g0 - cont);
         if t1 < 3 * minperiod {
-            thresh = celt_max32(0.4f32, 0.85f32 * g0 - cont);
+            thresh = max32(0.4f32, 0.85f32 * g0 - cont);
         } else if t1 < 2 * minperiod {
-            thresh = celt_max32(0.5f32, 0.9f32 * g0 - cont);
+            thresh = max32(0.5f32, 0.9f32 * g0 - cont);
         }
         if g1 > thresh {
             best_xy = xy;
@@ -643,7 +645,7 @@ pub fn remove_doubling(
             g = g1;
         }
     }
-    best_xy = celt_max32(0.0f32, best_xy);
+    best_xy = max32(0.0f32, best_xy);
     if best_yy <= best_xy {
         pg = 1.0;
     } else {
@@ -706,8 +708,8 @@ mod tests {
         for &n in &[0, 1, 3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y = gen_f32(n, 123);
-            let scalar = celt_inner_prod_scalar(&x, &y, n);
-            let dispatch = celt_inner_prod(&x, &y, n, arch);
+            let scalar = inner_prod_scalar(&x, &y, n);
+            let dispatch = inner_prod(&x, &y, n, arch);
             approx_eq(scalar, dispatch, &format!("inner_prod n={n}"));
         }
     }
@@ -719,7 +721,7 @@ mod tests {
             let x = gen_f32(n, 42);
             let y01 = gen_f32(n, 123);
             let y02 = gen_f32(n, 456);
-            let (s1, s2) = dual_inner_prod_scalar(&x, &y01, &y02, n);
+            let (s1, s2) = dual_inner_prod(&x, &y01, &y02, n, Arch::Scalar);
             let (d1, d2) = dual_inner_prod(&x, &y01, &y02, n, arch);
             approx_eq(s1, d1, &format!("dual_inner_prod xy01 n={n}"));
             approx_eq(s2, d2, &format!("dual_inner_prod xy02 n={n}"));
@@ -733,7 +735,7 @@ mod tests {
                 let x = gen_f32(n, 42);
                 let y = gen_f32(n + 4, 123);
                 let grouped: [f32; 5] = inner_prods(array::from_fn(|k| (&x[..], &y[k..])), n, arch);
-                let single: [f32; 5] = array::from_fn(|k| celt_inner_prod(&x, &y[k..], n, arch));
+                let single: [f32; 5] = array::from_fn(|k| inner_prod(&x, &y[k..], n, arch));
                 assert_eq!(grouped, single, "n={n}");
             }
         }
@@ -772,8 +774,8 @@ mod tests {
             let mut xcorr_s = vec![0.0f32; max_pitch];
             let mut xcorr_d = vec![0.0f32; max_pitch];
 
-            celt_pitch_xcorr_scalar(&x, &y, &mut xcorr_s, len);
-            celt_pitch_xcorr(&x, &y, &mut xcorr_d, len, arch);
+            pitch_xcorr_scalar(&x, &y, &mut xcorr_s, len);
+            pitch_xcorr(&x, &y, &mut xcorr_d, len, arch);
 
             for i in 0..max_pitch {
                 approx_eq(

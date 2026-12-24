@@ -33,14 +33,11 @@ use libopus_sys::{
 #[cfg(all(feature = "osce", feature = "dnn"))]
 use opurs::OsceBwe;
 #[cfg(feature = "qext")]
+use opurs::internals::RangeCoder;
+#[cfg(feature = "qext")]
 use opurs::internals::{
     OpusExtensionData, opus_packet_extensions_generate, opus_packet_extensions_parse,
     opus_packet_parse_impl,
-};
-#[cfg(feature = "qext")]
-use opurs::internals::{
-    ec_dec_bit_logp as r_ec_dec_bit_logp, ec_dec_init as r_ec_dec_init,
-    ec_dec_uint as r_ec_dec_uint, ec_tell_frac as r_ec_tell_frac,
 };
 #[cfg(feature = "qext")]
 use opurs::packet::{pad, unpad, unpad_multistream};
@@ -266,21 +263,17 @@ fn ilog_u32(v: u32) -> i32 {
 #[cfg(feature = "qext")]
 fn decode_qext_header_rust(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
     let mut buf = payload.to_vec();
-    let mut dec = r_ec_dec_init(&mut buf);
-    let qext_end = if r_ec_dec_bit_logp(&mut dec, 1) != 0 {
-        14
-    } else {
-        2
-    };
-    let qext_intensity = r_ec_dec_uint(&mut dec, (qext_end + 1) as u32) as i32;
+    let mut dec = RangeCoder::new_decoder(&mut buf);
+    let qext_end = if dec.decode_bit_logp(1) != 0 { 14 } else { 2 };
+    let qext_intensity = dec.decode_uint((qext_end + 1) as u32) as i32;
     let qext_dual = if qext_intensity != 0 {
-        r_ec_dec_bit_logp(&mut dec, 1)
+        dec.decode_bit_logp(1)
     } else {
         0
     };
     let tell = dec.nbits_total - ilog_u32(dec.rng);
     let qext_intra = if tell + 3 <= payload.len() as i32 * 8 {
-        r_ec_dec_bit_logp(&mut dec, 3)
+        dec.decode_bit_logp(3)
     } else {
         0
     };
@@ -289,7 +282,7 @@ fn decode_qext_header_rust(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
         qext_intensity,
         qext_dual,
         qext_intra,
-        r_ec_tell_frac(&dec) as i32,
+        dec.tell_frac() as i32,
         dec.rng,
     )
 }
@@ -891,7 +884,7 @@ fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
                 let mut diff_count = 0usize;
                 let mut max_abs_diff = 0i32;
                 for (a, b) in pcm_with_ext.iter().zip(c_pcm_with_ext.iter()) {
-                    let d = (*a as i32 - *b as i32).abs();
+                    let d = (i32::from(*a) - i32::from(*b)).abs();
                     if d != 0 {
                         diff_count += 1;
                         max_abs_diff = max_abs_diff.max(d);
@@ -1205,7 +1198,7 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
                     let mut diff_count = 0usize;
                     let mut max_abs_diff = 0i32;
                     for (a, b) in pcm_with_ext_a.iter().zip(c_pcm_with_ext.iter()) {
-                        let d = (*a as i32 - *b as i32).abs();
+                        let d = (i32::from(*a) - i32::from(*b)).abs();
                         if d != 0 {
                             diff_count += 1;
                             max_abs_diff = max_abs_diff.max(d);

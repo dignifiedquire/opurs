@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/opus_projection_decoder.c`
 
-use std::fmt;
-
 use crate::{
     enums::{Bandwidth, Complexity, PhaseInversion, SampleRate},
     error::Error,
@@ -18,20 +16,11 @@ use crate::{
 /// A codec state decoding multistream Opus packets and demixing them into Ambisonics channels.
 ///
 /// Upstream C: include/opus_projection.h:OpusProjectionDecoder
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Decoder {
     channels: i32,
     demixing_matrix: MappingMatrix,
     decoder: opus_multistream_decoder::Decoder,
-}
-
-impl fmt::Debug for Decoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("layout", &self.decoder.layout())
-            .finish_non_exhaustive()
-    }
 }
 
 impl Decoder {
@@ -86,9 +75,6 @@ impl Decoder {
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let output_channels = self.channels as usize;
         let frame_size = frame_size(pcm.len(), output_channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
@@ -129,9 +115,6 @@ impl Decoder {
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let output_channels = self.channels as usize;
         let frame_size = frame_size(pcm.len(), output_channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
@@ -172,9 +155,6 @@ impl Decoder {
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let output_channels = self.channels as usize;
         let frame_size = frame_size(pcm.len(), output_channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];

@@ -8,7 +8,8 @@ on:
     - cron: "0 4 * * *"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Without the event, a push to main cancels the nightly run.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -112,10 +113,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: aarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The test targets enable `internals` through a dev-dependency, so the library is also linted on its own.
       - run: cargo clippy -p opurs --lib -- -D warnings
+      - name: Lint the crate-private items as exported ones
+        run: |
+          ./scripts/check_internal_lints.sh
+          ./scripts/check_internal_lints.sh --target aarch64-unknown-linux-gnu
 
   clippy-dnn:
     name: Clippy DNN (${{ matrix.features }})
@@ -260,23 +266,23 @@ jobs:
       - name: Build DNN codec end-to-end bench
         run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec --no-run
       - name: Run short multistream encode bench slices
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_encode_cmp/rust/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_encode_cmp/rust/1ch/10ms/32000
       - name: Run short multistream encode C slice
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_encode_cmp/c/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_encode_cmp/c/1ch/10ms/32000
       - name: Run short multistream decode bench slice
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_decode_cmp/rust/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_decode_cmp/rust/1ch/10ms/32000
       - name: Run short multistream decode C slice
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_decode_cmp/c/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_decode_cmp/c/1ch/10ms/32000
       - name: Run short projection encode bench slices
-        run: cargo bench -p opurs-tools --bench projection -- projection_encode_cmp/rust/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_encode_cmp/rust/4ch_10ms_96000
       - name: Run short projection encode C slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_encode_cmp/c/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_encode_cmp/c/4ch_10ms_96000
       - name: Run short projection decode bench slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_decode_cmp/rust/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_decode_cmp/rust/4ch_10ms_96000
       - name: Run short projection decode C slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_decode_cmp/c/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_decode_cmp/c/4ch_10ms_96000
       - name: Run short projection matrix-apply bench slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_matrix_apply/4ch_10ms
+        run: ./scripts/bench_smoke.sh projection projection_matrix_apply/4ch_10ms
       - name: Generate benchmark summary
         run: |
           ./scripts/criterion_multistream_summary.sh target/criterion target/criterion/multistream-smoke-summary.md
@@ -579,7 +585,7 @@ jobs:
             packages: gcc-multilib
             cc: gcc
       fail-fast: false
-    steps:
+    steps: &parity-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -603,7 +609,25 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+      # Neither side has a model here before a weights file is loaded.
+      - name: Run the C parity harnesses and the demo without built-in weights
+        if: matrix.name == 'linux-x86_64'
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
+
+  parity-harness-macos-intel:
+    # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+    if: github.event_name != 'pull_request'
+    name: Parity harness (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - name: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+      fail-fast: false
+    steps: *parity-steps
 
   test-vectors:
     name: Vectors (${{ matrix.name }})

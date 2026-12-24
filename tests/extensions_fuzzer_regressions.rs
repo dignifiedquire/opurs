@@ -22,7 +22,7 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
     let data = [137u8, 146, 2, 180, 64];
 
     let run = panic::catch_unwind(|| {
-        let nb_frames = (data[0] % MAX_FRAMES as u8 + 1) as i32;
+        let nb_frames = i32::from(data[0] % MAX_FRAMES as u8 + 1);
         let payload = &data[1..];
 
         let _ = opus_packet_extensions_count(payload, nb_frames);

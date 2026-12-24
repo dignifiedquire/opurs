@@ -10,12 +10,12 @@ use libopus_sys::{
     OPUS_FRAMESIZE_40_MS, OPUS_FRAMESIZE_60_MS, OPUS_FRAMESIZE_80_MS, OPUS_FRAMESIZE_100_MS,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED,
 };
-use opurs::{Application, internals::opus_strerror};
+use opurs::Application;
 
 use super::{
     Bandwidth, Channels, Complexity, FrameSize, SampleRate,
     backend::{OpusBackend, OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend},
-    error::Error,
+    error::{Error, opus_strerror},
     random::{RAND_MAX, Random},
 };
 
@@ -209,7 +209,7 @@ impl ModeTest {
 }
 
 /// Encoder settings of a run.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct EncoderSettings {
     pub application: Application,
     pub bitrate: i32,
@@ -246,7 +246,7 @@ pub struct DecoderSettings {
 }
 
 /// The coding a run does, with its settings.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Operation {
     /// Encodes PCM and decodes the packets again, upstream's default.
     EncodeDecode(EncoderSettings, DecoderSettings),
@@ -520,10 +520,6 @@ fn run<B: OpusBackendTrait>(
             i32::from(settings.application),
         )
         .map_err(Error::EncoderCreate)?;
-        // C builds its encoder with the built-in weights.
-        if program.weights.is_none() {
-            check_weights(B::enc_load_dnn_weights(&mut enc))?;
-        }
         B::enc_set_bitrate(&mut enc, bitrate_bps);
         B::enc_set_bandwidth(
             &mut enc,
@@ -554,10 +550,6 @@ fn run<B: OpusBackendTrait>(
     if let Some(settings) = decoder {
         let mut dec =
             B::opus_decoder_create(sampling_rate, channels as i32).map_err(Error::DecoderCreate)?;
-        // C builds its decoder with the built-in weights.
-        if program.weights.is_none() {
-            check_weights(B::dec_load_dnn_weights(&mut dec))?;
-        }
         let mut dec_complexity = i32::from(settings.complexity);
         if settings.osce_bwe {
             B::dec_set_osce_bwe(&mut dec, 1);

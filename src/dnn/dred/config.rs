@@ -14,8 +14,6 @@ pub(crate) const DRED_SILK_ENCODER_DELAY: i32 = 79 + 12 - 80;
 pub(crate) const DRED_FRAME_SIZE: usize = 160;
 pub(crate) const DRED_DFRAME_SIZE: usize = 2 * DRED_FRAME_SIZE;
 pub(crate) const DRED_MAX_DATA_SIZE: usize = 1000;
-pub(crate) const DRED_ENC_Q0: i32 = 6;
-pub(crate) const DRED_ENC_Q1: i32 = 15;
 
 /// Covers 1.04 second so we can cover one second, after the lookahead.
 pub(crate) const DRED_MAX_LATENTS: usize = 26;
@@ -28,5 +26,3 @@ pub(crate) const DRED_NUM_FEATURES: usize = 20;
 pub(crate) const DRED_LATENT_DIM: usize = 25;
 pub(crate) const DRED_STATE_DIM: usize = 50;
 pub(crate) const DRED_PADDED_LATENT_DIM: usize = 32;
-pub(crate) const DRED_PADDED_STATE_DIM: usize = 56;
-pub(crate) const DRED_NUM_QUANTIZATION_LEVELS: usize = 16;

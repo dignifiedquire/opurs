@@ -6,7 +6,7 @@
 #![cfg(feature = "dnn")]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
-use opurs::internals::{compiled_weights, parse_weights, write_weights};
+use opurs::internals::{builtin_weights, parse_weights, write_weights};
 
 /// Helper: get the reference weight blob from the C library.
 fn c_reference_blob() -> Vec<u8> {
@@ -25,7 +25,7 @@ fn c_reference_blob() -> Vec<u8> {
 #[test]
 fn compiled_weights_match_c_reference_blob() {
     let c_blob = c_reference_blob();
-    let rust_arrays = compiled_weights();
+    let rust_arrays = builtin_weights();
 
     // Serialize the Rust compiled-in weights to a blob.
     let rust_blob = write_weights(&rust_arrays);
@@ -46,7 +46,7 @@ fn compiled_weights_match_c_reference_blob() {
 
 #[test]
 fn compiled_weights_roundtrip_through_blob() {
-    let rust_arrays = compiled_weights();
+    let rust_arrays = builtin_weights();
     let blob = write_weights(&rust_arrays);
     let parsed = parse_weights(&blob).expect("Failed to parse roundtripped blob");
 
@@ -78,7 +78,7 @@ fn compiled_weights_roundtrip_through_blob() {
 
 #[test]
 fn compiled_weights_array_count() {
-    let arrays = compiled_weights();
+    let arrays = builtin_weights();
     // With all DNN features enabled we expect:
     // pitchdnn(28) + fargan(66) + plcmodel(20) + rdovaeenc(79) + rdovaedec(97)
     // + lace(42..49) + nolace(104..122)
@@ -152,7 +152,7 @@ mod per_model {
             plcmodel_arrays,
             libopus_sys::opus_dnn_plcmodel_blob_size,
             libopus_sys::opus_dnn_plcmodel_write,
-            "PLCModel",
+            "PlcModel",
         );
     }
 
@@ -162,7 +162,7 @@ mod per_model {
             rdovaeenc_arrays,
             libopus_sys::opus_dnn_rdovaeenc_blob_size,
             libopus_sys::opus_dnn_rdovaeenc_write,
-            "RDOVAEEnc",
+            "RdovaeEnc",
         );
     }
 
@@ -172,7 +172,7 @@ mod per_model {
             rdovaedec_arrays,
             libopus_sys::opus_dnn_rdovaedec_blob_size,
             libopus_sys::opus_dnn_rdovaedec_write,
-            "RDOVAEDec",
+            "RdovaeDec",
         );
     }
 

@@ -5,11 +5,12 @@ use std::{array, f32::consts::PI, hint::black_box};
 use criterion::Criterion;
 use libopus_sys as c;
 use opurs::internals::{
+    burg_modified,
     hot_functions::{
-        NsqConfig, ResamplerState, SideInfoIndices, silk_lpc_analysis_filter, silk_nsq_del_dec,
-        silk_nsq_state, silk_resampler, silk_resampler_init, silk_warped_autocorrelation_flp,
+        NsqConfig, NsqState, ResamplerState, SideInfoIndices, lpc_analysis_filter,
+        warped_autocorrelation,
     },
-    opus_select_arch, silk_burg_modified_flp,
+    opus_select_arch,
 };
 
 use crate::{
@@ -83,7 +84,7 @@ pub(crate) fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
         "2x240",
         &inputs,
         [[0.0; ORDER + 1]; 2],
-        |input, corr| silk_warped_autocorrelation_flp(corr, input, warping, length, order),
+        |input, corr| warped_autocorrelation(corr, input, warping, length, order),
         |input, corr| {
             for (input, corr) in input.iter().zip(corr) {
                 // SAFETY: `input` holds `length` samples, and `corr` has room for `order + 1`
@@ -132,7 +133,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
             &inputs,
             ([0.0; LPC_ORDER], 0.0),
             |x, (a, energy)| {
-                *energy = silk_burg_modified_flp(a, x, MIN_INV_GAIN, size, subframes, order, arch);
+                *energy = burg_modified(a, x, MIN_INV_GAIN, size, subframes, order, arch);
             },
             // SAFETY: `x` holds `subframes` runs of `size` samples, and `a` holds `order` values.
             |x, (a, energy)| unsafe {
@@ -157,51 +158,48 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         frame_length: FRAME_SIZE,
         subfr_length: SUBFRAME_SIZE,
         ltp_mem_length: FRAME_SIZE,
-        predict_lpcorder: LPC_ORDER as i32,
-        shaping_lpcorder: 24,
+        predict_lpc_order: LPC_ORDER as i32,
+        shaping_lpc_order: 24,
         n_states_delayed_decision: 4,
         warping_q16: 15728,
         arch: opus_select_arch(),
     };
     let start_indices = SideInfoIndices {
         signal_type: voiced_frame::SIGNAL_TYPE,
-        nlsfinterp_coef_q2: voiced_frame::NLSF_INTERP_COEF_Q2,
+        nlsf_interp_coef_q2: voiced_frame::NLSF_INTERP_COEF_Q2,
         seed: voiced_frame::SEED,
         ..SideInfoIndices::default()
     };
-    let quantize = |state: &mut silk_nsq_state,
-                    indices: &mut SideInfoIndices,
-                    x16: &[i16],
-                    pulses: &mut [i8]| {
-        silk_nsq_del_dec(
-            black_box(&config),
-            state,
-            indices,
-            x16,
-            pulses,
-            &voiced_frame::PRED_COEF_Q12,
-            &voiced_frame::LTP_COEF_Q14,
-            &voiced_frame::AR_Q13,
-            &voiced_frame::HARM_SHAPE_GAIN_Q14,
-            &voiced_frame::TILT_Q14,
-            &voiced_frame::LF_SHP_Q14,
-            &voiced_frame::GAINS_Q16,
-            &voiced_frame::PITCH_LAGS,
-            voiced_frame::LAMBDA_Q10,
-            voiced_frame::LTP_SCALE_Q14,
-        );
-    };
+    let quantize =
+        |state: &mut NsqState, indices: &mut SideInfoIndices, x16: &[i16], pulses: &mut [i8]| {
+            state.quantize_del_dec(
+                black_box(&config),
+                indices,
+                x16,
+                pulses,
+                &voiced_frame::PRED_COEF_Q12,
+                &voiced_frame::LTP_COEF_Q14,
+                &voiced_frame::AR_Q13,
+                &voiced_frame::HARM_SHAPE_GAIN_Q14,
+                &voiced_frame::TILT_Q14,
+                &voiced_frame::LF_SHP_Q14,
+                &voiced_frame::GAINS_Q16,
+                &voiced_frame::PITCH_LAGS,
+                voiced_frame::LAMBDA_Q10,
+                voiced_frame::LTP_SCALE_Q14,
+            );
+        };
 
     let signal = Signal::read_speech().resample_to_wideband();
     // The parameters fit one frame, so the inputs are that frame at small offsets. Each has the
     // state the frames before it leave.
-    let inputs: Vec<(silk_nsq_state, &[i16])> = (0..8)
+    let inputs: Vec<(NsqState, &[i16])> = (0..8)
         .map(|i| {
             let start = voiced_frame::START + 10 * i;
-            let mut state = silk_nsq_state {
+            let mut state = NsqState {
                 lag_prev: 100,
                 prev_gain_q16: 1 << 16,
-                ..silk_nsq_state::default()
+                ..NsqState::default()
             };
             for frame in signal[start - 3 * FRAME_SIZE..start].chunks_exact(FRAME_SIZE) {
                 quantize(
@@ -228,7 +226,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         },
         |(state, x16), (pulses, seed, xq)| {
             let (mut state, mut indices) = (*state, start_indices);
-            // SAFETY: `silk_nsq_state` and `SideInfoIndices` are `repr(C)` with the fields of the C
+            // SAFETY: `NsqState` and `SideInfoIndices` are `repr(C)` with the fields of the C
             // structs. The arrays hold what the function reads: 4 subframes of 80 samples, 2 sets
             // of 16 prediction coefficients, and for each subframe 5 LTP coefficients, 24 shaping
             // coefficients and one value of everything else. `pulses` holds its 320 pulses.
@@ -274,7 +272,7 @@ pub(crate) fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
             label,
             &inputs,
             vec![0; len],
-            |input, out| silk_lpc_analysis_filter(out, input, coefs),
+            |input, out| lpc_analysis_filter(out, input, coefs),
             // SAFETY: `input` and `out` hold the samples counted, more than the filter order, and
             // `coefs` holds a coefficient for each step of that order.
             |input, out| unsafe {
@@ -296,7 +294,7 @@ pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
     let signal = Signal::read_speech().resample_to_wideband();
     let inputs: Vec<&[i16]> = signal.chunks_exact(FRAME_SIZE).take(FRAMES).collect();
     let mut resampler = ResamplerState::default();
-    assert_eq!(silk_resampler_init(&mut resampler, 16000, 48000, 0), 0);
+    assert_eq!(resampler.init(16000, 48000, 0), 0);
     // SAFETY: the function takes no arguments, and returns a new state that is never freed.
     let c_resampler = unsafe { c::opurs_hot_resampler_create() };
     compare(
@@ -306,7 +304,7 @@ pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
         &inputs,
         vec![0; 3 * FRAME_SIZE],
         |input, out| {
-            silk_resampler(&mut resampler, out, input);
+            resampler.resample(out, input);
         },
         // SAFETY: `c_resampler` is a live state that triples the rate, `input` holds the samples
         // counted, and `out` has room for 3 times as many.

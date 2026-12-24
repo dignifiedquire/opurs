@@ -340,6 +340,7 @@ pub enum Divergence {
 }
 
 /// An opurs decoder and a C decoder fed the same operations.
+#[derive(Debug)]
 pub struct DecoderPair {
     rust: Box<Decoder>,
     c: CDecoder,
@@ -444,6 +445,7 @@ impl DecoderPair {
     /// Returns the duration of the last packet in samples per channel.
     ///
     /// [`apply`](Self::apply) compares this value on both sides, so it is read from opurs.
+    #[must_use]
     pub fn last_packet_duration(&self) -> i32 {
         saturate(self.rust.last_packet_duration())
     }
@@ -624,6 +626,7 @@ impl DecoderPair {
 
 /// An opurs DRED decoder and state, and their C counterparts.
 #[cfg(feature = "dred")]
+#[derive(Debug)]
 struct DredPair {
     rust_decoder: DredDecoder,
     rust: Dred,
@@ -706,6 +709,7 @@ impl DredPair {
 
 /// A C DRED decoder with its DRED state, freed on drop.
 #[cfg(feature = "dred")]
+#[derive(Debug)]
 struct CDredDecoder {
     decoder: NonNull<c::OpusDREDDecoder>,
     dred: NonNull<c::OpusDRED>,
@@ -748,6 +752,7 @@ impl Drop for CDredDecoder {
 }
 
 /// A C decoder, destroyed on drop.
+#[derive(Debug)]
 struct CDecoder(NonNull<c::OpusDecoder>);
 
 impl CDecoder {
@@ -891,6 +896,7 @@ pub enum Pcm {
 
 impl Pcm {
     /// Returns the number of interleaved samples.
+    #[must_use]
     pub fn len(&self) -> usize {
         match self {
             Self::I16(samples) => samples.len(),
@@ -900,6 +906,7 @@ impl Pcm {
     }
 
     /// Returns whether there are no samples.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -1032,6 +1039,7 @@ impl EncoderState {
 }
 
 /// An opurs encoder and a C encoder fed the same operations.
+#[derive(Debug)]
 pub struct EncoderPair {
     rust: Box<Encoder>,
     c: CEncoder,
@@ -1200,6 +1208,7 @@ impl EncoderPair {
 }
 
 /// A C encoder producing reference packets.
+#[derive(Debug)]
 pub struct CEncoder {
     encoder: NonNull<c::OpusEncoder>,
     channels: usize,
@@ -1423,6 +1432,7 @@ pub enum RepacketizerOp {
 }
 
 /// An opurs repacketizer and a C repacketizer fed the same operations.
+#[derive(Debug)]
 pub struct RepacketizerPair {
     rust: Repacketizer,
     c: CRepacketizer,
@@ -1486,6 +1496,7 @@ impl RepacketizerPair {
 }
 
 /// A C repacketizer, with the packets its queued frames point into.
+#[derive(Debug)]
 struct CRepacketizer {
     repacketizer: NonNull<c::OpusRepacketizer>,
     // C keeps pointers into each packet given to `cat` and reads them when writing output, so
@@ -1562,7 +1573,7 @@ impl Drop for CRepacketizer {
 
 /// A single extension as C's `opus_extension_data` lays it out.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct CExtension {
     id: i32,
     frame: i32,
@@ -1663,6 +1674,7 @@ pub fn set_arch_cap(level: i32) {
 }
 
 /// Returns the C arch levels opurs and C select for encoders and decoders created now.
+#[must_use]
 pub fn selected_arch_levels() -> (i32, i32) {
     // SAFETY: the call takes no arguments and only reads CPU features and the cap.
     #[cfg(feature = "simd")]
@@ -1674,6 +1686,7 @@ pub fn selected_arch_levels() -> (i32, i32) {
 }
 
 /// Returns the C arch levels both sides can run on this machine, lowest first.
+#[must_use]
 pub fn arch_levels() -> Vec<i32> {
     let detected = internals::detect_arch().level();
     // The C build presumes NEON on aarch64, so C runs NEON kernels at every level below 3.

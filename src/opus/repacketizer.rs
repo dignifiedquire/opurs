@@ -10,7 +10,7 @@ use crate::{
         extensions::OpusExtensionData,
         opus_defines::OPUS_OK,
         packet::{
-            encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
+            MAX_FRAMES, encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
             opus_packet_parse_impl,
         },
     },
@@ -35,19 +35,20 @@ pub(crate) enum Fill {
 /// supported, so a multistream packet is handled only when it holds a single stream.
 ///
 /// Upstream C: include/opus.h:@ref opus_repacketizer
-#[derive(Debug, Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Repacketizer {
     toc: u8,
     nb_frames: i32,
     // Each frame is an offset into `data`. `data` holds a copy of every packet queued since the
     // last `clear`, so output never reads the caller's buffers.
-    frames: [usize; 48],
+    frames: [usize; MAX_FRAMES],
+    #[debug(skip)]
     data: Vec<u8>,
-    len: [i16; 48],
+    len: [i16; MAX_FRAMES],
     framesize: i32,
     // Each padding is a range of `data`.
-    paddings: [Option<Range<usize>>; 48],
-    padding_nb_frames: [u8; 48],
+    paddings: [Option<Range<usize>>; MAX_FRAMES],
+    padding_nb_frames: [u8; MAX_FRAMES],
 }
 
 impl Default for Repacketizer {
@@ -58,12 +59,12 @@ impl Default for Repacketizer {
         Self {
             toc: 0,
             nb_frames: 0,
-            frames: [0; 48],
+            frames: [0; MAX_FRAMES],
             data: Vec::new(),
-            len: [0; 48],
+            len: [0; MAX_FRAMES],
             framesize: 0,
             paddings: array::from_fn(|_| None),
-            padding_nb_frames: [0; 48],
+            padding_nb_frames: [0; MAX_FRAMES],
         }
     }
 }
@@ -78,6 +79,7 @@ impl Repacketizer {
     }
 
     /// Creates an empty repacketizer with room for `bytes` of queued packets.
+    #[must_use]
     pub(crate) fn with_capacity(bytes: usize) -> Self {
         Self {
             data: Vec::with_capacity(bytes),
@@ -98,7 +100,7 @@ impl Repacketizer {
         self.nb_frames = 0;
         self.data.clear();
         self.paddings = array::from_fn(|_| None);
-        self.padding_nb_frames = [0; 48];
+        self.padding_nb_frames = [0; MAX_FRAMES];
     }
 
     /// Queues every frame of `packet`, or none of them.
@@ -172,13 +174,12 @@ impl Repacketizer {
             return Error::InvalidPacket as i32;
         }
 
-        let mut tmp_toc: u8 = 0;
         let mut packet_offset = 0i32;
         let mut padding_len = 0i32;
         let num_frames = opus_packet_parse_impl(
             data,
             self_delimited,
-            Some(&mut tmp_toc),
+            None,
             Some(&mut self.frames[self.nb_frames as usize..]),
             &mut self.len[self.nb_frames as usize..],
             None,
@@ -299,7 +300,7 @@ impl Repacketizer {
                 }
                 let padding = &self.data[padding];
                 let mut iter =
-                    OpusExtensionIterator::new(padding, self.padding_nb_frames[slot] as i32);
+                    OpusExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
                 loop {
                     match iter.next() {
                         Ok(Some(ext)) => push(OpusExtensionData {
@@ -321,13 +322,13 @@ impl Repacketizer {
 
         let mut tot_size = 0;
         if self_delimited {
-            tot_size = 1 + (len[(count - 1) as usize] >= 252) as i32;
+            tot_size = 1 + i32::from(len[(count - 1) as usize] >= 252);
         }
 
         let mut ptr = 0;
         if count == 1 {
             // Code 0
-            tot_size += len[0] as i32 + 1;
+            tot_size += i32::from(len[0]) + 1;
             if tot_size > maxlen {
                 return Error::BufferTooSmall as i32;
             }
@@ -336,7 +337,7 @@ impl Repacketizer {
         } else if count == 2 {
             if len[1] == len[0] {
                 // Code 1
-                tot_size += 2 * len[0] as i32 + 1;
+                tot_size += 2 * i32::from(len[0]) + 1;
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
@@ -344,13 +345,13 @@ impl Repacketizer {
                 ptr += 1;
             } else {
                 // Code 2
-                tot_size += len[0] as i32 + len[1] as i32 + 2 + (len[0] >= 252) as i32;
+                tot_size += i32::from(len[0]) + i32::from(len[1]) + 2 + i32::from(len[0] >= 252);
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
                 data[ptr] = self.toc & 0xfc | 0x2;
                 ptr += 1;
-                ptr += encode_size(len[0] as i32, &mut data[ptr..]);
+                ptr += encode_size(i32::from(len[0]), &mut data[ptr..]);
             }
         }
         if count > 2 || (pad && tot_size < maxlen) || ext_count > 0 {
@@ -365,7 +366,7 @@ impl Repacketizer {
             // Restart the header sizing process for the Code 3 / padding path.
             ptr = 0;
             if self_delimited {
-                tot_size = 1 + (len[(count - 1) as usize] >= 252) as i32;
+                tot_size = 1 + i32::from(len[(count - 1) as usize] >= 252);
             } else {
                 tot_size = 0;
             }
@@ -378,9 +379,9 @@ impl Repacketizer {
             if vbr != 0 {
                 tot_size += 2;
                 for i in 0..count - 1 {
-                    tot_size += 1 + (len[i as usize] >= 252) as i32 + len[i as usize] as i32;
+                    tot_size += 1 + i32::from(len[i as usize] >= 252) + i32::from(len[i as usize]);
                 }
-                tot_size += len[(count - 1) as usize] as i32;
+                tot_size += i32::from(len[(count - 1) as usize]);
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
@@ -389,11 +390,11 @@ impl Repacketizer {
                 data[ptr] = (count | 0x80) as u8;
                 ptr += 1;
             } else {
-                tot_size += count * len[0] as i32 + 2;
+                tot_size += count * i32::from(len[0]) + 2;
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
-                data[ptr] = (self.toc as i32 & 0xfc | 0x3) as u8;
+                data[ptr] = (i32::from(self.toc) & 0xfc | 0x3) as u8;
                 ptr += 1;
                 data[ptr] = count as u8;
                 ptr += 1;
@@ -435,13 +436,13 @@ impl Repacketizer {
             }
             if vbr != 0 {
                 for i in 0..count - 1 {
-                    ptr += encode_size(len[i as usize] as i32, &mut data[ptr..]);
+                    ptr += encode_size(i32::from(len[i as usize]), &mut data[ptr..]);
                 }
             }
 
             // Copy payload frames.
             if self_delimited {
-                let sdlen = encode_size(len[(count - 1) as usize] as i32, &mut data[ptr..]);
+                let sdlen = encode_size(i32::from(len[(count - 1) as usize]), &mut data[ptr..]);
                 ptr += sdlen;
             }
             for (&len, &frame) in len.iter().zip(frames).take(count as _) {
@@ -473,7 +474,7 @@ impl Repacketizer {
             return tot_size;
         }
         if self_delimited {
-            let sdlen = encode_size(len[(count - 1) as usize] as i32, &mut data[ptr..]);
+            let sdlen = encode_size(i32::from(len[(count - 1) as usize]), &mut data[ptr..]);
             ptr += sdlen;
         }
 
@@ -632,13 +633,12 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
         if remaining <= 0 {
             return Err(Error::InvalidPacket);
         }
-        let mut toc = 0u8;
-        let mut size = [0i16; 48];
+        let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let count = opus_packet_parse_impl(
             &buf[offset..offset + remaining as usize],
             true,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             None,
@@ -684,13 +684,12 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
             return Err(Error::InvalidPacket);
         }
 
-        let mut toc = 0u8;
-        let mut size = [0i16; 48];
+        let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let ret = opus_packet_parse_impl(
             &buf[src_offset..src_offset + remaining as usize],
             self_delimited,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             None,

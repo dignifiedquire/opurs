@@ -5,15 +5,16 @@
 use crate::arch::Arch;
 
 /// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
-pub(crate) const CELT_SIG_SCALE: f32 = 32768.0f32;
+pub(crate) const SIG_SCALE: f32 = 32768.0f32;
 
 ///
 /// Per-sample scalar conversion. On all platforms, C uses `float2int` which is
 /// ties-to-even (aarch64: `vcvtns_s32_f32`, x86: `cvtss2si`, or `lrintf`).
 /// Upstream C: celt/float_cast.h:FLOAT2INT16
 #[inline]
+#[must_use]
 pub fn float2int16(x: f32) -> i16 {
-    let x = x * CELT_SIG_SCALE;
+    let x = x * SIG_SCALE;
     let x = x.max(-32768.0);
     let x = x.min(32767.0);
     float2int(x) as i16
@@ -26,14 +27,14 @@ pub fn float2int16(x: f32) -> i16 {
 ///
 /// Upstream C: celt/mathops.h:celt_float2int16
 #[inline]
-pub fn celt_float2int16(input: &[f32], output: &mut [i16], cnt: usize, arch: Arch) {
+pub fn float2int16_slice(input: &[f32], output: &mut [i16], cnt: usize, arch: Arch) {
     let (input, output) = (&input[..cnt], &mut output[..cnt]);
     #[cfg(feature = "simd")]
-    super::simd::celt_float2int16(input, output, arch);
+    super::simd::float2int16_slice(input, output, arch);
     #[cfg(not(feature = "simd"))]
     {
         let _ = arch;
-        celt_float2int16_scalar(input, output);
+        float2int16_slice_scalar(input, output);
     }
 }
 
@@ -41,7 +42,7 @@ pub fn celt_float2int16(input: &[f32], output: &mut [i16], cnt: usize, arch: Arc
 ///
 /// Upstream C: celt/mathops.c:celt_float2int16_c
 #[inline]
-pub(crate) fn celt_float2int16_scalar(input: &[f32], output: &mut [i16]) {
+pub(crate) fn float2int16_slice_scalar(input: &[f32], output: &mut [i16]) {
     for (y, &x) in output.iter_mut().zip(input) {
         *y = float2int16(x);
     }
@@ -51,6 +52,7 @@ pub(crate) fn celt_float2int16_scalar(input: &[f32], output: &mut [i16]) {
 /// of range, and other targets saturate, with NaN as 0.
 #[cfg(feature = "deep-plc")]
 #[inline]
+#[must_use]
 pub(crate) fn double_to_int(x: f64) -> i32 {
     if cfg!(any(target_arch = "x86", target_arch = "x86_64"))
         && (x.is_nan() || x >= 2_147_483_648.0 || x <= -2_147_483_649.0)
@@ -68,6 +70,7 @@ pub(crate) fn double_to_int(x: f64) -> i32 {
 ///
 /// Upstream C: celt/float_cast.h:float2int
 #[inline]
+#[must_use]
 pub(crate) fn float2int(x: f32) -> i32 {
     float2int_impl(x)
 }

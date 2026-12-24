@@ -1,6 +1,5 @@
 //! The Opus Custom codec: CELT frames without the Opus layer.
 
-use std::fmt;
 #[cfg(feature = "internals")]
 use std::mem;
 
@@ -8,11 +7,10 @@ use std::mem;
 use crate::enums::Qext;
 use crate::{
     arch::opus_select_arch,
+    celt,
     celt::{
-        celt_decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        celt_encoder::{OpusCustomEncoder, celt_encode_with_ec},
         float_cast::{float2int, float2int16},
-        modes::STATIC_MODE_LIST,
+        mode::STATIC_MODE_LIST,
     },
     enums::{Bitrate, Channels, Complexity, LsbDepth, PacketLoss, RateControl, SampleRate},
     error::{Error, Result},
@@ -36,20 +34,13 @@ pub enum Header {
 /// A CELT-only coder turning PCM into Opus Custom packets.
 ///
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
-    celt: OpusCustomEncoder,
+    #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
+    celt: celt::Encoder,
     /// Scratch for samples converted to float.
+    #[debug(skip)]
     buf: Vec<f32>,
-}
-
-impl fmt::Debug for Encoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Encoder")
-            .field("sample_rate", &self.celt.mode.fs)
-            .field("channels", &self.celt.channels)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Encoder {
@@ -61,9 +52,8 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt =
-            OpusCustomEncoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
-                .map_err(Error::from_code)?;
+        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
+            .map_err(Error::from_code)?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -111,11 +101,10 @@ impl Encoder {
         Self::encode_native(&mut self.celt, buf, out)
     }
 
-    fn encode_native(celt: &mut OpusCustomEncoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+    fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), celt.channels as usize)?;
         let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
-        let ret = celt_encode_with_ec(
-            celt,
+        let ret = celt.encode(
             pcm,
             frame_size,
             out,
@@ -198,6 +187,7 @@ impl Encoder {
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn disable_inv(&self) -> i32 {
         self.celt.disable_inv
     }
@@ -206,20 +196,13 @@ impl Encoder {
 /// A CELT-only coder turning Opus Custom packets into PCM.
 ///
 /// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
-    celt: OpusCustomDecoder,
+    #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
+    celt: celt::Decoder,
     /// Scratch for decoded float samples.
+    #[debug(skip)]
     buf: Vec<f32>,
-}
-
-impl fmt::Debug for Decoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decoder")
-            .field("sample_rate", &self.celt.mode.fs)
-            .field("channels", &self.celt.channels)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Decoder {
@@ -232,7 +215,7 @@ impl Decoder {
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt =
-            celt_decoder_init(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
+            celt::Decoder::new(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -287,7 +270,7 @@ impl Decoder {
     }
 
     fn decode_native(
-        celt: &mut OpusCustomDecoder,
+        celt: &mut celt::Decoder,
         packet: &[u8],
         frame_size: i32,
         pcm: &mut [f32],
@@ -297,8 +280,7 @@ impl Decoder {
         } else {
             Some(packet)
         };
-        let ret = celt_decode_with_ec(
-            celt,
+        let ret = celt.decode(
             packet,
             pcm,
             frame_size,
@@ -332,30 +314,35 @@ impl Decoder {
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn complexity(&self) -> i32 {
         self.celt.complexity
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn overlap(&self) -> usize {
         self.celt.overlap
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn downsample(&self) -> i32 {
         self.celt.downsample
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn postfilter_period(&self) -> i32 {
         self.celt.postfilter_period
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn disable_inv(&self) -> i32 {
         self.celt.disable_inv
     }

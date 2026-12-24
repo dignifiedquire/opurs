@@ -1,0 +1,699 @@
+//! Range coder, the entropy coder of all Opus layers.
+//!
+//! Upstream C: `celt/entcode.c`
+//! Upstream C: `celt/entcode.h`
+//! Upstream C: `celt/entdec.c`
+//! Upstream C: `celt/entenc.c`
+
+#![forbid(unsafe_code)]
+
+use crate::celt::math::{ilog, udiv};
+
+/// Upstream C: celt/entcode.h
+const SYM_BITS: i32 = 8;
+
+/// Upstream C: celt/entcode.h
+const CODE_BITS: i32 = 32;
+
+/// Upstream C: celt/entcode.h
+const SYM_MAX: u32 = (1_u32 << SYM_BITS).wrapping_sub(1);
+
+/// Upstream C: celt/entcode.h
+const CODE_SHIFT: i32 = CODE_BITS - SYM_BITS - 1;
+
+/// Upstream C: celt/entcode.h
+const CODE_TOP: u32 = 1_u32 << (CODE_BITS - 1);
+
+/// Upstream C: celt/entcode.h
+const CODE_BOT: u32 = CODE_TOP >> SYM_BITS;
+
+/// Upstream C: celt/entcode.h
+const CODE_EXTRA: i32 = (CODE_BITS - 2) % SYM_BITS + 1;
+
+/// Upstream C: celt/entcode.h:EC_UINT_BITS
+const UINT_BITS: i32 = 8;
+
+/// Upstream C: celt/entcode.h:EC_WINDOW_SIZE
+const WINDOW_SIZE: i32 = size_of::<Window>() as i32 * 8;
+
+/// Upstream C: celt/entcode.h:BITRES
+pub(crate) const BITRES: i32 = 3;
+
+/// Upstream C: celt/entcode.h:ec_window
+type Window = u32;
+
+/// Upstream C: celt/entcode.h:ec_ctx
+#[derive(derive_more::Debug)]
+pub struct RangeCoder<'a> {
+    #[debug(skip)]
+    pub buf: &'a mut [u8],
+    pub storage: u32,
+    pub end_offs: u32,
+    pub end_window: Window,
+    pub nend_bits: i32,
+    pub nbits_total: i32,
+    pub offs: u32,
+    pub rng: u32,
+    pub val: u32,
+    pub ext: u32,
+    pub rem: i32,
+    pub error: i32,
+}
+
+impl<'a> RangeCoder<'a> {
+    /// Upstream C: celt/entenc.c:ec_enc_init
+    pub fn new_encoder(buf: &'a mut [u8]) -> Self {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_init()");
+        RangeCoder {
+            storage: buf.len() as u32,
+            buf,
+            end_offs: 0,
+            end_window: 0,
+            nend_bits: 0,
+            nbits_total: CODE_BITS + 1,
+            offs: 0,
+            rng: CODE_TOP,
+            val: 0,
+            ext: 0,
+            rem: -1,
+            error: 0,
+        }
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_init
+    #[inline]
+    pub fn new_decoder(buf: &'a mut [u8]) -> Self {
+        let mut this = Self {
+            storage: buf.len() as u32,
+            buf,
+            end_offs: 0,
+            end_window: 0,
+            nend_bits: 0,
+            nbits_total: CODE_BITS + 1 - (CODE_BITS - CODE_EXTRA) / SYM_BITS * SYM_BITS,
+            offs: 0,
+            rng: 1 << CODE_EXTRA,
+            val: 0,
+            ext: 0,
+            rem: 0,
+            error: 0,
+        };
+
+        let rem = this.read_byte();
+        this.rem = rem;
+        this.val = (this.rng)
+            .wrapping_sub(1)
+            .wrapping_sub((this.rem >> (SYM_BITS - CODE_EXTRA)) as u32);
+
+        this.normalize_decoder();
+
+        this
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> RangeCoderSnapshot {
+        RangeCoderSnapshot {
+            storage: self.storage,
+            end_offs: self.end_offs,
+            end_window: self.end_window,
+            nend_bits: self.nend_bits,
+            nbits_total: self.nbits_total,
+            offs: self.offs,
+            rng: self.rng,
+            val: self.val,
+            ext: self.ext,
+            rem: self.rem,
+            error: self.error,
+        }
+    }
+
+    /// Restores a state that [`snapshot`](Self::snapshot) of the same coder returned.
+    ///
+    /// A snapshot of another coder or a default snapshot leaves the coder in an invalid state.
+    pub fn restore(&mut self, saved: RangeCoderSnapshot) {
+        self.storage = saved.storage;
+        self.end_offs = saved.end_offs;
+        self.end_window = saved.end_window;
+        self.nend_bits = saved.nend_bits;
+        self.nbits_total = saved.nbits_total;
+        self.offs = saved.offs;
+        self.rng = saved.rng;
+        self.val = saved.val;
+        self.ext = saved.ext;
+        self.rem = saved.rem;
+        self.error = saved.error;
+    }
+
+    /// Upstream C: celt/entcode.h:ec_get_error (macro in C)
+    #[inline]
+    #[must_use]
+    pub(crate) fn error(&self) -> i32 {
+        self.error
+    }
+
+    /// Upstream C: celt/entcode.h:ec_tell (macro in C)
+    #[inline]
+    #[must_use]
+    pub fn tell(&self) -> i32 {
+        self.nbits_total - ilog(self.rng)
+    }
+
+    /// Upstream C: celt/entcode.c:ec_tell_frac
+    #[must_use]
+    pub fn tell_frac(&self) -> u32 {
+        const CORRECTION: [u32; 8] = [35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535];
+
+        let mut l: i32;
+        let mut b: u32;
+        let nbits: u32 = (self.nbits_total << BITRES) as u32;
+        l = ilog(self.rng);
+        let r: u32 = self.rng >> (l - 16);
+        b = (r >> 12).wrapping_sub(8);
+        b = b.wrapping_add(i32::from(r > CORRECTION[b as usize]) as u32);
+        l = ((l << 3) as u32).wrapping_add(b) as i32;
+        nbits.wrapping_sub(l as u32)
+    }
+
+    /// Upstream C: celt/entdec.c:ec_read_byte
+    #[inline]
+    fn read_byte(&mut self) -> i32 {
+        if self.offs < self.storage {
+            let res = i32::from(self.buf[self.offs as usize]);
+
+            self.offs += 1;
+
+            res
+        } else {
+            0
+        }
+    }
+
+    /// Upstream C: celt/entdec.c:ec_read_byte_from_end
+    #[inline]
+    fn read_byte_from_end(&mut self) -> i32 {
+        if self.end_offs < self.storage {
+            self.end_offs += 1;
+
+            i32::from(self.buf[(self.storage - self.end_offs) as usize])
+        } else {
+            0
+        }
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_normalize
+    #[inline]
+    fn normalize_decoder(&mut self) {
+        while self.rng <= CODE_BOT {
+            let mut sym: i32;
+            self.nbits_total += SYM_BITS;
+            self.rng <<= SYM_BITS;
+            sym = self.rem;
+            self.rem = self.read_byte();
+            sym = (sym << SYM_BITS | self.rem) >> (SYM_BITS - CODE_EXTRA);
+            self.val = (self.val << SYM_BITS).wrapping_add(SYM_MAX & !sym as u32)
+                & CODE_TOP.wrapping_sub(1);
+        }
+    }
+
+    /// Upstream C: celt/entdec.c:ec_decode
+    #[inline]
+    pub fn decode(&mut self, ft: u32) -> u32 {
+        self.ext = udiv(self.rng, ft);
+        let s: u32 = (self.val).wrapping_div(self.ext);
+
+        ft.wrapping_sub(s.wrapping_add(1).wrapping_add(
+            ft.wrapping_sub(s.wrapping_add(1)) & -i32::from(ft < s.wrapping_add(1)) as u32,
+        ))
+    }
+
+    /// Upstream C: celt/entdec.c:ec_decode_bin
+    #[inline]
+    pub fn decode_bin(&mut self, bits: u32) -> u32 {
+        self.ext = self.rng >> bits;
+        let s: u32 = (self.val).wrapping_div(self.ext);
+
+        (1_u32 << bits).wrapping_sub(s.wrapping_add(1).wrapping_add(
+            (1_u32 << bits).wrapping_sub(s.wrapping_add(1))
+                & -i32::from(1_u32 << bits < s.wrapping_add(1)) as u32,
+        ))
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_update
+    #[inline]
+    pub fn update_decoder(&mut self, fl: u32, fh: u32, ft: u32) {
+        let s: u32 = (self.ext).wrapping_mul(ft.wrapping_sub(fh));
+        self.val = self.val.wrapping_sub(s);
+        self.rng = if fl > 0 {
+            (self.ext).wrapping_mul(fh.wrapping_sub(fl))
+        } else {
+            (self.rng).wrapping_sub(s)
+        };
+        self.normalize_decoder();
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_bit_logp
+    #[inline]
+    pub fn decode_bit_logp(&mut self, logp: u32) -> i32 {
+        let r: u32 = self.rng;
+        let d: u32 = self.val;
+        let s: u32 = r >> logp;
+        let ret: i32 = i32::from(d < s);
+        if ret == 0 {
+            self.val = d.wrapping_sub(s);
+        }
+        self.rng = if ret != 0 { s } else { r.wrapping_sub(s) };
+        self.normalize_decoder();
+
+        ret
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_icdf
+    #[inline]
+    pub fn decode_icdf(&mut self, icdf: &[u8], ftb: u32) -> i32 {
+        let mut s: u32;
+        let mut t: u32;
+        let mut ret: i32;
+        s = self.rng;
+        let d: u32 = self.val;
+        let r: u32 = s >> ftb;
+        ret = -1;
+        loop {
+            t = s;
+            ret += 1;
+            s = r.wrapping_mul(u32::from(icdf[ret as usize]));
+            if d >= s {
+                break;
+            }
+        }
+        self.val = d.wrapping_sub(s);
+        self.rng = t.wrapping_sub(s);
+        self.normalize_decoder();
+
+        ret
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_icdf16
+    #[inline]
+    #[cfg(feature = "dred")]
+    pub(crate) fn decode_icdf16(&mut self, icdf: &[u16], ftb: u32) -> i32 {
+        let s_init = self.rng;
+        let d = self.val;
+        let r = s_init >> ftb;
+        let mut ret: i32 = -1;
+        let mut t;
+        let mut s = s_init;
+        loop {
+            t = s;
+            ret += 1;
+            s = r.wrapping_mul(u32::from(icdf[ret as usize]));
+            if d >= s {
+                break;
+            }
+        }
+        self.val = d.wrapping_sub(s);
+        self.rng = t.wrapping_sub(s);
+        self.normalize_decoder();
+
+        ret
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_uint
+    #[inline]
+    pub fn decode_uint(&mut self, ft: u32) -> u32 {
+        debug_assert!(ft > 1);
+        let last = ft.wrapping_sub(1);
+        let mut ftb = ilog(last);
+        if ftb > UINT_BITS {
+            ftb -= UINT_BITS;
+            let ft = (last >> ftb).wrapping_add(1);
+            let s = self.decode(ft);
+            self.update_decoder(s, s.wrapping_add(1), ft);
+            let t = s << ftb | self.decode_bits(ftb as u32);
+            if t <= last {
+                return t;
+            }
+            self.error = 1;
+            last
+        } else {
+            let s = self.decode(ft);
+            self.update_decoder(s, s.wrapping_add(1), ft);
+            s
+        }
+    }
+
+    /// Upstream C: celt/entdec.c:ec_dec_bits
+    #[inline]
+    pub fn decode_bits(&mut self, bits: u32) -> u32 {
+        let mut window: Window;
+        let mut available: i32;
+
+        window = self.end_window;
+        available = self.nend_bits;
+        if (available as u32) < bits {
+            loop {
+                window |= (self.read_byte_from_end() as Window) << available;
+                available += SYM_BITS;
+                if available > WINDOW_SIZE - SYM_BITS {
+                    break;
+                }
+            }
+        }
+        let ret: u32 = window & (1_u32 << bits).wrapping_sub(1);
+        window >>= bits;
+        available = (available as u32).wrapping_sub(bits) as i32;
+        self.end_window = window;
+        self.nend_bits = available;
+        self.nbits_total = (self.nbits_total as u32).wrapping_add(bits) as i32;
+
+        ret
+    }
+
+    /// Upstream C: celt/entenc.c:ec_write_byte
+    #[inline]
+    fn write_byte(&mut self, value: u32) -> i32 {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_write_byte(0x{:x} @ 0x{:x})", value, self.offs);
+        if self.offs + self.end_offs >= self.storage {
+            return -1;
+        }
+
+        self.buf[self.offs as usize] = value as u8;
+        self.offs += 1;
+
+        0
+    }
+
+    /// Upstream C: celt/entenc.c:ec_write_byte_at_end
+    #[inline]
+    fn write_byte_at_end(&mut self, value: u32) -> i32 {
+        #[cfg(feature = "ent-dump")]
+        eprintln!(
+            "ec_write_byte_at_end(0x{:x} @ 0x{:x})",
+            value, self.end_offs
+        );
+        if self.offs + self.end_offs >= self.storage {
+            return -1;
+        }
+
+        self.end_offs += 1;
+        self.buf[(self.storage - self.end_offs) as usize] = value as u8;
+
+        0
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_carry_out
+    #[inline]
+    fn carry_out(&mut self, c: i32) {
+        if c as u32 != SYM_MAX {
+            let carry: i32 = c >> SYM_BITS;
+            if self.rem >= 0 {
+                self.error |= self.write_byte((self.rem + carry) as u32);
+            }
+            if self.ext > 0 {
+                let sym: u32 = SYM_MAX.wrapping_add(carry as u32) & SYM_MAX;
+                loop {
+                    self.error |= self.write_byte(sym);
+                    self.ext -= 1;
+                    if self.ext == 0 {
+                        break;
+                    }
+                }
+            }
+            self.rem = (c as u32 & SYM_MAX) as i32;
+        } else {
+            self.ext += 1;
+        };
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_normalize
+    #[inline]
+    fn normalize_encoder(&mut self) {
+        while self.rng <= CODE_BOT {
+            self.carry_out((self.val >> CODE_SHIFT) as i32);
+            self.val = self.val << SYM_BITS & CODE_TOP.wrapping_sub(1);
+            self.rng <<= SYM_BITS;
+            self.nbits_total += SYM_BITS;
+        }
+    }
+
+    /// Upstream C: celt/entenc.c:ec_encode
+    #[inline]
+    pub fn encode(&mut self, fl: u32, fh: u32, ft: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_encode({}, {}, {})", fl, fh, ft);
+
+        let r: u32 = udiv(self.rng, ft);
+        if fl > 0 {
+            self.val = self
+                .val
+                .wrapping_add((self.rng).wrapping_sub(r.wrapping_mul(ft.wrapping_sub(fl))));
+            self.rng = r.wrapping_mul(fh.wrapping_sub(fl));
+        } else {
+            self.rng = self.rng.wrapping_sub(r.wrapping_mul(ft.wrapping_sub(fh)));
+        }
+        self.normalize_encoder();
+    }
+
+    /// Upstream C: celt/entenc.c:ec_encode_bin
+    #[inline]
+    pub fn encode_bin(&mut self, fl: u32, fh: u32, bits: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_encode_bin({}, {}, {})", fl, fh, bits);
+
+        let r: u32 = self.rng >> bits;
+        if fl > 0 {
+            self.val = self.val.wrapping_add(
+                self.rng
+                    .wrapping_sub(r.wrapping_mul((1_u32 << bits).wrapping_sub(fl))),
+            );
+            self.rng = r.wrapping_mul(fh.wrapping_sub(fl));
+        } else {
+            self.rng = self
+                .rng
+                .wrapping_sub(r.wrapping_mul((1_u32 << bits).wrapping_sub(fh)));
+        }
+        self.normalize_encoder();
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_bit_logp
+    #[inline]
+    pub fn encode_bit_logp(&mut self, val: i32, logp: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_bit_logp({}, {})", val, logp);
+        let mut r: u32;
+
+        r = self.rng;
+        let l: u32 = self.val;
+        let s: u32 = r >> logp;
+        r = r.wrapping_sub(s);
+        if val != 0 {
+            self.val = l.wrapping_add(r);
+        }
+        self.rng = if val != 0 { s } else { r };
+        self.normalize_encoder();
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_icdf
+    #[inline]
+    pub fn encode_icdf(&mut self, s: i32, icdf: &[u8], ftb: u32) {
+        // we do a sub-slice here because the C code doesn't have an idea about the icdf length (it doesn't need to)
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_icdf({}, {:?}, {})", s, &icdf[..=(s as usize)], ftb);
+
+        let r: u32 = self.rng >> ftb;
+        if s > 0 {
+            self.val = self.val.wrapping_add(
+                self.rng
+                    .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize - 1]))),
+            );
+            self.rng = r.wrapping_mul(
+                (i32::from(icdf[s as usize - 1]) - i32::from(icdf[s as usize])) as u32,
+            );
+        } else {
+            self.rng = self
+                .rng
+                .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize])));
+        }
+        self.normalize_encoder();
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_icdf16
+    #[inline]
+    #[cfg(feature = "dred")]
+    pub(crate) fn encode_icdf16(&mut self, s: i32, icdf: &[u16], ftb: u32) {
+        let r: u32 = self.rng >> ftb;
+        if s > 0 {
+            self.val = self.val.wrapping_add(
+                self.rng
+                    .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize - 1]))),
+            );
+            self.rng = r.wrapping_mul(
+                (i32::from(icdf[s as usize - 1]) - i32::from(icdf[s as usize])) as u32,
+            );
+        } else {
+            self.rng = self
+                .rng
+                .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize])));
+        }
+        self.normalize_encoder();
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_uint
+    #[inline]
+    pub fn encode_uint(&mut self, fl: u32, ft: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_uint({}, {})", fl, ft);
+        debug_assert!(ft > 1);
+        let last = ft.wrapping_sub(1);
+        let mut ftb = ilog(last);
+        if ftb > UINT_BITS {
+            ftb -= UINT_BITS;
+            let ft = (last >> ftb).wrapping_add(1);
+            let high = fl >> ftb;
+            self.encode(high, high.wrapping_add(1), ft);
+            self.encode_bits(fl & (1_u32 << ftb).wrapping_sub(1), ftb as u32);
+        } else {
+            self.encode(fl, fl.wrapping_add(1), ft);
+        }
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_bits
+    #[inline]
+    pub fn encode_bits(&mut self, fl: u32, bits: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_bits({}, {})", fl, bits);
+        let mut window: Window;
+        let mut used: i32;
+        window = self.end_window;
+        used = self.nend_bits;
+        debug_assert!(bits > 0);
+        if (used as u32).wrapping_add(bits) > WINDOW_SIZE as u32 {
+            loop {
+                self.error |= self.write_byte_at_end(window & SYM_MAX);
+                window >>= SYM_BITS;
+                used -= SYM_BITS;
+                if used < SYM_BITS {
+                    break;
+                }
+            }
+        }
+        window |= fl << used;
+        used = (used as u32).wrapping_add(bits) as i32;
+        self.end_window = window;
+        self.nend_bits = used;
+        self.nbits_total = (self.nbits_total as u32).wrapping_add(bits) as i32;
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_patch_initial_bits
+    pub fn patch_initial_bits(&mut self, val: u32, nbits: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_patch_initial_bits({}, {})", val, nbits);
+
+        debug_assert!(nbits <= 8);
+        let shift: i32 = (SYM_BITS as u32).wrapping_sub(nbits) as i32;
+        let mask: u32 = ((((1) << nbits) - 1) << shift) as u32;
+        if self.offs > 0 {
+            self.buf[0] = (u32::from(self.buf[0]) & !mask | val << shift) as u8;
+        } else if self.rem >= 0 {
+            self.rem = (self.rem as u32 & !mask | val << shift) as i32;
+        } else if self.rng <= CODE_TOP >> nbits {
+            self.val = self.val & !(mask << CODE_SHIFT) | val << (CODE_SHIFT + shift);
+        } else {
+            self.error = -1;
+        };
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_shrink
+    pub(crate) fn shrink(&mut self, new_size: u32) {
+        #[cfg(feature = "ent-dump")]
+        eprintln!("ec_enc_shrink({})", new_size);
+        debug_assert!((self.offs).wrapping_add(self.end_offs) <= new_size);
+
+        self.buf.copy_within(
+            (self.storage - self.end_offs) as usize..self.storage as usize,
+            (new_size - self.end_offs) as usize,
+        );
+        self.storage = new_size;
+    }
+
+    /// Upstream C: celt/entenc.c:ec_enc_done
+    pub fn finish(&mut self) {
+        let mut window: Window;
+        let mut used: i32;
+        let mut msk: u32;
+        let mut end: u32;
+        let mut l: i32;
+        /*We output the minimum number of bits that ensures that the symbols encoded
+        thus far will be decoded correctly regardless of the bits that follow.*/
+        l = CODE_BITS - ilog(self.rng);
+        msk = CODE_TOP.wrapping_sub(1) >> l;
+        end = (self.val).wrapping_add(msk) & !msk;
+        if end | msk >= (self.val).wrapping_add(self.rng) {
+            l += 1;
+            msk >>= 1;
+            end = (self.val).wrapping_add(msk) & !msk;
+        }
+        while l > 0 {
+            self.carry_out((end >> CODE_SHIFT) as i32);
+            end = end << SYM_BITS & CODE_TOP.wrapping_sub(1);
+            l -= SYM_BITS;
+        }
+        /*If we have a buffered byte flush it into the output buffer.*/
+        if self.rem >= 0 || self.ext > 0 {
+            self.carry_out(0);
+        }
+        /*If we have buffered extra bits, flush them as well.*/
+        window = self.end_window;
+        used = self.nend_bits;
+        while used >= SYM_BITS {
+            self.error |= self.write_byte_at_end(window & SYM_MAX);
+            window >>= SYM_BITS;
+            used -= SYM_BITS;
+        }
+        /*Clear any excess space and add any remaining extra bits to the last byte.*/
+        if self.error == 0 {
+            self.buf[self.offs as usize..(self.storage - self.end_offs) as usize].fill(0);
+            if used > 0 {
+                /*If there's no range coder data at all, give up.*/
+                if self.end_offs >= self.storage {
+                    self.error = -1;
+                } else {
+                    /*If we've busted, don't add too many extra bits to the last byte; it
+                    would corrupt the range coder data, and that's more important.*/
+                    l = -l;
+                    if (self.offs).wrapping_add(self.end_offs) >= self.storage && l < used {
+                        window &= (((1) << l) - 1) as u32;
+                        self.error = -1;
+                    }
+                    let fresh1 = &mut self.buf[(self.storage - self.end_offs - 1) as usize];
+                    *fresh1 = (i32::from(*fresh1) | i32::from(window as u8)) as u8;
+                }
+            }
+        }
+
+        #[cfg(feature = "ent-dump")]
+        eprintln!(
+            "ec_enc_done(): {}",
+            self.buf[..self.storage as usize]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        );
+    }
+}
+
+/// Upstream C: (no direct C equivalent — Rust-only save/restore helper)
+#[derive(Default, Copy, Clone, Debug)]
+pub struct RangeCoderSnapshot {
+    pub storage: u32,
+    pub end_offs: u32,
+    pub end_window: Window,
+    pub nend_bits: i32,
+    pub nbits_total: i32,
+    pub offs: u32,
+    pub rng: u32,
+    pub val: u32,
+    pub ext: u32,
+    pub rem: i32,
+    pub error: i32,
+}

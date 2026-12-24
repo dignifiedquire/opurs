@@ -26,6 +26,13 @@ is_generated_dnn_artifact() {
 rg -n "Upstream C:" src tests opurs-tools > "$tmp_refs"
 
 fail=0
+
+# The checks below only see `Upstream C:`, so no reference may spell it differently.
+while IFS=: read -r file line text; do
+  echo "WRONG_PREFIX $file:$line -> $text"
+  fail=1
+done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' src tests opurs-tools | rg -v 'Upstream C:')
+
 while IFS=: read -r file line text; do
   ref="$(printf "%s" "$text" | sed -E 's/^.*Upstream C:[[:space:]]*//; s/[`“”"]//g; s/[[:space:]]+$//; s/[.]$//')"
   IFS=',' read -r -a parts <<< "$ref"

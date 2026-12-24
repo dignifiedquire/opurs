@@ -8,11 +8,7 @@ mod test_common;
 
 use std::f64::consts::LOG2_E;
 
-use opurs::internals::{
-    ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode,
-    ec_decode_bin, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
-    ec_enc_patch_initial_bits, ec_enc_uint, ec_encode, ec_encode_bin, ec_tell, ec_tell_frac,
-};
+use opurs::internals::RangeCoder;
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -31,7 +27,7 @@ fn crand(rng: &mut TestRng) -> u32 {
 
 /// Phase 1: Raw bit encoding/decoding.
 ///
-/// Encodes all values for frequency tables 2..1023 via ec_enc_uint, then
+/// Encodes all values for frequency tables 2..1023 via `encode_uint`, then
 /// raw bits for 1..15 bit widths. Decodes and verifies roundtrip.
 #[test]
 fn test_entropy_raw_encoding_decoding() {
@@ -39,21 +35,21 @@ fn test_entropy_raw_encoding_decoding() {
     let mut _entropy: f64 = 0.0;
 
     // Encode: frequency tables
-    let mut enc = ec_enc_init(&mut buf);
+    let mut enc = RangeCoder::new_encoder(&mut buf);
     for ft in 2..1024 {
         for i in 0..ft {
-            _entropy += (ft as f64).ln() * M_LOG2E;
-            ec_enc_uint(&mut enc, i, ft);
+            _entropy += f64::from(ft).ln() * M_LOG2E;
+            enc.encode_uint(i, ft);
         }
     }
 
     // Encode: raw bits
     for ftb in 1u32..16 {
         for i in 0..(1u32 << ftb) {
-            _entropy += ftb as f64;
-            let nbits = ec_tell(&enc);
-            ec_enc_bits(&mut enc, i, ftb);
-            let nbits2 = ec_tell(&enc);
+            _entropy += f64::from(ftb);
+            let nbits = enc.tell();
+            enc.encode_bits(i, ftb);
+            let nbits2 = enc.tell();
             assert_eq!(
                 nbits2 - nbits,
                 ftb as i32,
@@ -64,14 +60,14 @@ fn test_entropy_raw_encoding_decoding() {
         }
     }
 
-    let nbits_enc = ec_tell_frac(&enc);
-    ec_enc_done(&mut enc);
+    let nbits_enc = enc.tell_frac();
+    enc.finish();
 
     // Decode: frequency tables
-    let mut dec = ec_dec_init(&mut buf);
+    let mut dec = RangeCoder::new_decoder(&mut buf);
     for ft in 2u32..1024 {
         for i in 0..ft {
-            let sym = ec_dec_uint(&mut dec, ft);
+            let sym = dec.decode_uint(ft);
             assert_eq!(sym, i, "Decoded {sym} instead of {i} with ft of {ft}");
         }
     }
@@ -79,18 +75,18 @@ fn test_entropy_raw_encoding_decoding() {
     // Decode: raw bits
     for ftb in 1u32..16 {
         for i in 0..(1u32 << ftb) {
-            let sym = ec_dec_bits(&mut dec, ftb);
+            let sym = dec.decode_bits(ftb);
             assert_eq!(sym, i, "Decoded {sym} instead of {i} with ftb of {ftb}");
         }
     }
 
-    let nbits_dec = ec_tell_frac(&dec);
+    let nbits_dec = dec.tell_frac();
     assert_eq!(
         nbits_enc,
         nbits_dec,
         "Reported bits used: enc={:.2}, dec={:.2}",
-        nbits_enc as f64 / 8.0,
-        nbits_dec as f64 / 8.0
+        f64::from(nbits_enc) / 8.0,
+        f64::from(nbits_dec) / 8.0
     );
 }
 
@@ -103,41 +99,41 @@ fn test_entropy_encoder_overflow() {
     let mut buf = vec![0u8; 2];
 
     // Start with a 16-bit (2-byte) buffer
-    let mut enc = ec_enc_init(&mut buf);
+    let mut enc = RangeCoder::new_encoder(&mut buf);
     // Write 7 raw bits
-    ec_enc_bits(&mut enc, 0x55, 7);
+    enc.encode_bits(0x55, 7);
     // Write ~12.3 bits of range coder data
-    ec_enc_uint(&mut enc, 1, 2);
-    ec_enc_uint(&mut enc, 1, 3);
-    ec_enc_uint(&mut enc, 1, 4);
-    ec_enc_uint(&mut enc, 1, 5);
-    ec_enc_uint(&mut enc, 2, 6);
-    ec_enc_uint(&mut enc, 6, 7);
-    ec_enc_done(&mut enc);
+    enc.encode_uint(1, 2);
+    enc.encode_uint(1, 3);
+    enc.encode_uint(1, 4);
+    enc.encode_uint(1, 5);
+    enc.encode_uint(2, 6);
+    enc.encode_uint(6, 7);
+    enc.finish();
 
     // The encoder should have errored (buffer overflow)
     assert!(enc.error != 0, "Encoder should have set error on overflow");
 
-    let mut dec = ec_dec_init(&mut buf);
+    let mut dec = RangeCoder::new_decoder(&mut buf);
     // The raw bits should have been overwritten by range coder data
     assert_eq!(
-        ec_dec_bits(&mut dec, 7),
+        dec.decode_bits(7),
         0x05,
         "Raw bits were not correctly overwritten"
     );
     // All range coder data should have been encoded correctly
-    assert_eq!(ec_dec_uint(&mut dec, 2), 1);
-    assert_eq!(ec_dec_uint(&mut dec, 3), 1);
-    assert_eq!(ec_dec_uint(&mut dec, 4), 1);
-    assert_eq!(ec_dec_uint(&mut dec, 5), 1);
-    assert_eq!(ec_dec_uint(&mut dec, 6), 2);
-    assert_eq!(ec_dec_uint(&mut dec, 7), 6);
+    assert_eq!(dec.decode_uint(2), 1);
+    assert_eq!(dec.decode_uint(3), 1);
+    assert_eq!(dec.decode_uint(4), 1);
+    assert_eq!(dec.decode_uint(5), 1);
+    assert_eq!(dec.decode_uint(6), 2);
+    assert_eq!(dec.decode_uint(7), 6);
 }
 
 /// Phase 3: Random stream encoding/decoding (409,600 iterations).
 ///
 /// Uses a seeded RNG to generate random frequency tables and data,
-/// encodes then decodes, verifying roundtrip and ec_tell_frac consistency.
+/// encodes then decodes, verifying roundtrip and `tell_frac` consistency.
 #[test]
 fn test_entropy_random_streams() {
     let seed = test_common::get_test_seed();
@@ -152,9 +148,9 @@ fn test_entropy_random_streams() {
         let mut data = vec![0u32; sz];
         let mut tell = vec![0u32; sz + 1];
 
-        let mut enc = ec_enc_init(&mut buf);
+        let mut enc = RangeCoder::new_encoder(&mut buf);
         let zeros = crand(&mut rng).is_multiple_of(13);
-        tell[0] = ec_tell_frac(&enc);
+        tell[0] = enc.tell_frac();
 
         for j in 0..sz {
             if zeros {
@@ -162,56 +158,56 @@ fn test_entropy_random_streams() {
             } else {
                 data[j] = crand(&mut rng) % ft;
             }
-            ec_enc_uint(&mut enc, data[j], ft);
-            tell[j + 1] = ec_tell_frac(&enc);
+            enc.encode_uint(data[j], ft);
+            tell[j + 1] = enc.tell_frac();
         }
 
         if crand(&mut rng).is_multiple_of(2) {
-            while ec_tell(&enc) % 8 != 0 {
-                ec_enc_uint(&mut enc, crand(&mut rng) % 2, 2);
+            while enc.tell() % 8 != 0 {
+                enc.encode_uint(crand(&mut rng) % 2, 2);
             }
         }
 
-        let tell_bits = ec_tell(&enc) as u32;
-        ec_enc_done(&mut enc);
+        let tell_bits = enc.tell() as u32;
+        enc.finish();
 
         assert_eq!(
-            ec_tell(&enc) as u32,
+            enc.tell() as u32,
             tell_bits,
-            "ec_tell() changed after ec_enc_done(): {} instead of {} (seed: {seed}, iter: {i})",
-            ec_tell(&enc),
+            "tell() changed after finish(): {} instead of {} (seed: {seed}, iter: {i})",
+            enc.tell(),
             tell_bits,
         );
 
         let range_bytes = enc.offs;
         assert!(
             tell_bits.div_ceil(8) >= range_bytes,
-            "ec_tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
+            "tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
             tell_bits.div_ceil(8),
         );
 
-        let mut dec = ec_dec_init(&mut buf);
+        let mut dec = RangeCoder::new_decoder(&mut buf);
         assert_eq!(
-            ec_tell_frac(&dec),
+            dec.tell_frac(),
             tell[0],
             "Tell mismatch at symbol 0: {} instead of {} (seed: {seed}, iter: {i})",
-            ec_tell_frac(&dec),
+            dec.tell_frac(),
             tell[0],
         );
 
         for j in 0..sz {
-            let sym = ec_dec_uint(&mut dec, ft);
+            let sym = dec.decode_uint(ft);
             assert_eq!(
                 sym, data[j],
                 "Decoded {sym} instead of {} with ft={ft} at pos {j}/{sz} (seed: {seed}, iter: {i})",
                 data[j],
             );
             assert_eq!(
-                ec_tell_frac(&dec),
+                dec.tell_frac(),
                 tell[j + 1],
                 "Tell mismatch at symbol {}: {} instead of {} (seed: {seed}, iter: {i})",
                 j + 1,
-                ec_tell_frac(&dec),
+                dec.tell_frac(),
                 tell[j + 1],
             );
         }
@@ -220,8 +216,8 @@ fn test_entropy_random_streams() {
 
 /// Phase 4: Cross-method compatibility (409,600 iterations).
 ///
-/// Tests that encoding with one method (ec_encode, ec_encode_bin,
-/// ec_enc_bit_logp, ec_enc_icdf) can be decoded by a different method.
+/// Tests that encoding with one method (`encode`, `encode_bin`,
+/// `encode_bit_logp`, `encode_icdf`) can be decoded by a different method.
 #[test]
 fn test_entropy_cross_method_compatibility() {
     let seed = test_common::get_test_seed();
@@ -237,8 +233,8 @@ fn test_entropy_cross_method_compatibility() {
         let mut tell = vec![0u32; sz + 1];
         let mut enc_method = vec![0u32; sz];
 
-        let mut enc = ec_enc_init(&mut buf);
-        tell[0] = ec_tell_frac(&enc);
+        let mut enc = RangeCoder::new_encoder(&mut buf);
+        tell[0] = enc.tell_frac();
 
         for j in 0..sz {
             data[j] = crand(&mut rng) / ((RAND_MAX >> 1) + 1);
@@ -250,31 +246,31 @@ fn test_entropy_cross_method_compatibility() {
             let fh = p - if data[j] != 0 { 0 } else { 1 };
 
             match enc_method[j] {
-                0 => ec_encode(&mut enc, fl, fh, p),
-                1 => ec_encode_bin(&mut enc, fl, fh, logp1[j]),
-                2 => ec_enc_bit_logp(&mut enc, data[j] as i32, logp1[j]),
+                0 => enc.encode(fl, fh, p),
+                1 => enc.encode_bin(fl, fh, logp1[j]),
+                2 => enc.encode_bit_logp(data[j] as i32, logp1[j]),
                 3 => {
                     let icdf: [u8; 2] = [1, 0];
-                    ec_enc_icdf(&mut enc, data[j] as i32, &icdf, logp1[j]);
+                    enc.encode_icdf(data[j] as i32, &icdf, logp1[j]);
                 }
                 _ => unreachable!(),
             }
-            tell[j + 1] = ec_tell_frac(&enc);
+            tell[j + 1] = enc.tell_frac();
         }
 
-        ec_enc_done(&mut enc);
+        enc.finish();
 
         let range_bytes = enc.offs;
-        let tell_bits = ec_tell(&enc) as u32;
+        let tell_bits = enc.tell() as u32;
         assert!(
             tell_bits.div_ceil(8) >= range_bytes,
             "tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
             tell_bits.div_ceil(8),
         );
 
-        let mut dec = ec_dec_init(&mut buf);
+        let mut dec = RangeCoder::new_decoder(&mut buf);
         assert_eq!(
-            ec_tell_frac(&dec),
+            dec.tell_frac(),
             tell[0],
             "Tell mismatch at symbol 0 (seed: {seed}, iter: {i})"
         );
@@ -285,10 +281,9 @@ fn test_entropy_cross_method_compatibility() {
 
             let sym = match dec_method {
                 0 => {
-                    let fs = ec_decode(&mut dec, p);
-                    let s = (fs >= p - 1) as u32;
-                    ec_dec_update(
-                        &mut dec,
+                    let fs = dec.decode(p);
+                    let s = u32::from(fs >= p - 1);
+                    dec.update_decoder(
                         if s != 0 { p - 1 } else { 0 },
                         p - if s != 0 { 0 } else { 1 },
                         p,
@@ -296,20 +291,19 @@ fn test_entropy_cross_method_compatibility() {
                     s
                 }
                 1 => {
-                    let fs = ec_decode_bin(&mut dec, logp1[j]);
-                    let s = (fs >= p - 1) as u32;
-                    ec_dec_update(
-                        &mut dec,
+                    let fs = dec.decode_bin(logp1[j]);
+                    let s = u32::from(fs >= p - 1);
+                    dec.update_decoder(
                         if s != 0 { p - 1 } else { 0 },
                         p - if s != 0 { 0 } else { 1 },
                         p,
                     );
                     s
                 }
-                2 => ec_dec_bit_logp(&mut dec, logp1[j]) as u32,
+                2 => dec.decode_bit_logp(logp1[j]) as u32,
                 3 => {
                     let icdf: [u8; 2] = [1, 0];
-                    ec_dec_icdf(&mut dec, &icdf, logp1[j]) as u32
+                    dec.decode_icdf(&icdf, logp1[j]) as u32
                 }
                 _ => unreachable!(),
             };
@@ -320,7 +314,7 @@ fn test_entropy_cross_method_compatibility() {
                 data[j], logp1[j], enc_method[j],
             );
             assert_eq!(
-                ec_tell_frac(&dec),
+                dec.tell_frac(),
                 tell[j + 1],
                 "Tell mismatch at symbol {} (seed: {seed}, iter: {i})",
                 j + 1,
@@ -329,7 +323,7 @@ fn test_entropy_cross_method_compatibility() {
     }
 }
 
-/// Phase 5: ec_enc_patch_initial_bits tests.
+/// Phase 5: `patch_initial_bits` tests.
 ///
 /// Tests patching the initial bits of an encoded stream.
 #[test]
@@ -338,38 +332,38 @@ fn test_entropy_patch_initial_bits() {
 
     // Test 1: patch 2 bits to value 3
     {
-        let mut enc = ec_enc_init(&mut buf);
-        ec_enc_bit_logp(&mut enc, 0, 1);
-        ec_enc_bit_logp(&mut enc, 0, 1);
-        ec_enc_bit_logp(&mut enc, 0, 1);
-        ec_enc_bit_logp(&mut enc, 0, 1);
-        ec_enc_bit_logp(&mut enc, 0, 2);
-        ec_enc_patch_initial_bits(&mut enc, 3, 2);
+        let mut enc = RangeCoder::new_encoder(&mut buf);
+        enc.encode_bit_logp(0, 1);
+        enc.encode_bit_logp(0, 1);
+        enc.encode_bit_logp(0, 1);
+        enc.encode_bit_logp(0, 1);
+        enc.encode_bit_logp(0, 2);
+        enc.patch_initial_bits(3, 2);
         assert_eq!(enc.error, 0, "patch_initial_bits failed");
 
         // Patching 5 bits should fail (not enough data)
-        ec_enc_patch_initial_bits(&mut enc, 0, 5);
+        enc.patch_initial_bits(0, 5);
         assert_ne!(
             enc.error, 0,
             "patch_initial_bits didn't fail when it should have"
         );
 
-        ec_enc_done(&mut enc);
+        enc.finish();
         assert_eq!(enc.offs, 1, "Expected 1 byte after patch_initial_bits");
         assert_eq!(buf[0], 192, "Got {} when expecting 192", buf[0]);
     }
 
     // Test 2: another patch scenario
     {
-        let mut enc = ec_enc_init(&mut buf);
-        ec_enc_bit_logp(&mut enc, 0, 1);
-        ec_enc_bit_logp(&mut enc, 0, 1);
-        ec_enc_bit_logp(&mut enc, 1, 6);
-        ec_enc_bit_logp(&mut enc, 0, 2);
-        ec_enc_patch_initial_bits(&mut enc, 0, 2);
+        let mut enc = RangeCoder::new_encoder(&mut buf);
+        enc.encode_bit_logp(0, 1);
+        enc.encode_bit_logp(0, 1);
+        enc.encode_bit_logp(1, 6);
+        enc.encode_bit_logp(0, 2);
+        enc.patch_initial_bits(0, 2);
         assert_eq!(enc.error, 0, "patch_initial_bits failed (test 2)");
 
-        ec_enc_done(&mut enc);
+        enc.finish();
         assert_eq!(enc.offs, 2, "Expected 2 bytes after patch_initial_bits");
         assert_eq!(buf[0], 63, "Got {} when expecting 63", buf[0]);
     }
@@ -384,12 +378,12 @@ fn test_entropy_raw_bits_overflow() {
 
     // Test 1: 48 raw bits + 1 range bit should overflow 2 bytes
     {
-        let mut enc = ec_enc_init(&mut buf);
-        ec_enc_bit_logp(&mut enc, 0, 2);
+        let mut enc = RangeCoder::new_encoder(&mut buf);
+        enc.encode_bit_logp(0, 2);
         for _ in 0..48 {
-            ec_enc_bits(&mut enc, 0, 1);
+            enc.encode_bits(0, 1);
         }
-        ec_enc_done(&mut enc);
+        enc.finish();
         assert_ne!(
             enc.error, 0,
             "Raw bits overfill didn't fail when it should have"
@@ -398,11 +392,11 @@ fn test_entropy_raw_bits_overflow() {
 
     // Test 2: 17 raw bits should overflow 2 bytes
     {
-        let mut enc = ec_enc_init(&mut buf);
+        let mut enc = RangeCoder::new_encoder(&mut buf);
         for _ in 0..17 {
-            ec_enc_bits(&mut enc, 0, 1);
+            enc.encode_bits(0, 1);
         }
-        ec_enc_done(&mut enc);
+        enc.finish();
         assert_ne!(
             enc.error, 0,
             "17 raw bits encoded in two bytes without error"

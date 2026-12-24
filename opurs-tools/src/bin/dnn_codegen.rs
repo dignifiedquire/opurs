@@ -12,6 +12,7 @@
 //!   - dred/rdovae_dec_data.rs (dred)
 //!   - osce_lace_data.rs   (osce)
 //!   - osce_nolace_data.rs (osce)
+//!   - bbwenet_data.rs     (osce)
 
 #![deny(
     clippy::expect_used,
@@ -131,7 +132,7 @@ fn emit_rust_file(
         .collect::<Result<_, _>>()?;
     writeln!(
         src,
-        "use crate::dnn::nnet::{{{types}, WeightArray}};",
+        "use crate::dnn::weights::{{{types}, WeightArray}};",
         types = types.into_iter().collect::<Vec<_>>().join(", ")
     )?;
     writeln!(src)?;
@@ -151,6 +152,7 @@ fn emit_rust_file(
     writeln!(
         src,
         "/// Return all weight arrays for this model.\n\
+         #[must_use]\n\
          {visibility} fn {fn_name}() -> Vec<WeightArray> {{\n    vec![",
         visibility = desc.visibility,
         fn_name = desc.fn_name,

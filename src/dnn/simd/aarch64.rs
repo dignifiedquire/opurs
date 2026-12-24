@@ -143,30 +143,13 @@ fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
 // 4-wide approximation (with FMA + vrecpe), and extract lane 0. This gives
 // different results than the scalar code due to FMA and approximate reciprocal.
 
-/// Scalar lpcnet_exp via NEON exp4_approx.
+/// Scalar exp via NEON `exp4_approx`.
 /// Port of `vec_neon.h:lpcnet_exp` (NEON override).
 #[target_feature(enable = "neon")]
-pub(super) fn lpcnet_exp_neon(x: f32) -> f32 {
+#[must_use]
+pub(super) fn exp_approx_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = exp4_approx(xv);
-    vgetq_lane_f32(yv, 0)
-}
-
-/// Scalar tanh_approx via NEON tanh4_approx.
-/// Port of `vec_neon.h:tanh_approx` (NEON override).
-#[target_feature(enable = "neon")]
-pub(super) fn tanh_approx_neon(x: f32) -> f32 {
-    let xv = vdupq_n_f32(x);
-    let yv = tanh4_approx(xv);
-    vgetq_lane_f32(yv, 0)
-}
-
-/// Scalar sigmoid_approx via NEON sigmoid4_approx.
-/// Port of `vec_neon.h:sigmoid_approx` (NEON override).
-#[target_feature(enable = "neon")]
-pub(super) fn sigmoid_approx_neon(x: f32) -> f32 {
-    let xv = vdupq_n_f32(x);
-    let yv = sigmoid4_approx(xv);
     vgetq_lane_f32(yv, 0)
 }
 
@@ -177,50 +160,44 @@ pub(super) fn sigmoid_approx_neon(x: f32) -> f32 {
 /// NEON batch tanh approximation.
 /// Port of `vec_neon.h:vec_tanh`.
 #[target_feature(enable = "neon")]
-pub(super) fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
-        st1q_f32(y4, 0, tanh4_approx(ld1q_f32(x4, 0)));
+pub(super) fn vec_tanh_neon(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        st1q_f32(chunk, 0, tanh4_approx(ld1q_f32(chunk, 0)));
     }
     // Scalar tail: C uses lpcnet_exp (NEON version) based formula
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        let ex2 = lpcnet_exp_neon(2.0 * xi);
-        *yi = (ex2 - 1.0) / (ex2 + 1.0);
+    for v in chunks.into_remainder() {
+        let ex2 = exp_approx_neon(2.0 * *v);
+        *v = (ex2 - 1.0) / (ex2 + 1.0);
     }
 }
 
 /// NEON batch sigmoid approximation.
 /// Port of `vec_neon.h:vec_sigmoid`.
 #[target_feature(enable = "neon")]
-pub(super) fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
-        st1q_f32(y4, 0, sigmoid4_approx(ld1q_f32(x4, 0)));
+pub(super) fn vec_sigmoid_neon(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        st1q_f32(chunk, 0, sigmoid4_approx(ld1q_f32(chunk, 0)));
     }
     // Scalar tail: C uses lpcnet_exp (NEON version) based formula
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        let ex = lpcnet_exp_neon(xi);
-        *yi = ex / (ex + 1.0);
+    for v in chunks.into_remainder() {
+        let ex = exp_approx_neon(*v);
+        *v = ex / (ex + 1.0);
     }
 }
 
 /// NEON batch softmax (unnormalized exp).
 /// Port of `vec_neon.h:softmax`.
 #[target_feature(enable = "neon")]
-pub(super) fn softmax_neon(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
-        st1q_f32(y4, 0, exp4_approx(ld1q_f32(x4, 0)));
+pub(super) fn softmax_neon(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        st1q_f32(chunk, 0, exp4_approx(ld1q_f32(chunk, 0)));
     }
-    // Scalar tail: use NEON lpcnet_exp for consistency
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = lpcnet_exp_neon(xi);
+    // Scalar tail: use `exp_approx_neon` for consistency
+    for v in chunks.into_remainder() {
+        *v = exp_approx_neon(*v);
     }
 }
 
@@ -636,7 +613,7 @@ mod tests {
     use rand_core::Rng;
 
     use super::*;
-    use crate::{dnn::vec, test_rng::TestRng};
+    use crate::{dnn::kernels, test_rng::TestRng};
 
     fn gen_f32(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
@@ -672,7 +649,7 @@ mod tests {
         let mut out_scalar = vec![0.0f32; rows];
         let mut out_dotprod = vec![0.0f32; rows];
 
-        vec::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
+        kernels::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
         // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
             cgemv8x4_dotprod(&mut out_dotprod, &w, &scale, rows, cols, &x);
@@ -705,7 +682,7 @@ mod tests {
         let mut out_scalar = vec![0.0f32; rows];
         let mut out_dotprod = vec![0.0f32; rows];
 
-        vec::sparse_cgemv8x4_scalar(&mut out_scalar, &w, &idx, &scale, rows, cols, &x);
+        kernels::sparse_cgemv8x4_scalar(&mut out_scalar, &w, &idx, &scale, rows, cols, &x);
         // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
             sparse_cgemv8x4_dotprod(&mut out_dotprod, &w, &idx, &scale, rows, cols, &x);

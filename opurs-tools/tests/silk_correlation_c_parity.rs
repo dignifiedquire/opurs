@@ -6,8 +6,7 @@ mod test_common;
 use libopus_sys::SILK_INNER_PRODUCT_FLP_IMPL;
 use libopus_sys::silk_inner_product_FLP_c;
 use opurs::internals::{
-    Arch, opus_select_arch, silk_burg_modified_flp, silk_corr_matrix_flp, silk_corr_vector_flp,
-    silk_energy_flp, silk_inner_product_flp,
+    Arch, burg_modified, corr_matrix, corr_vector, inner_product, opus_select_arch, vector_energy,
 };
 use test_common::TestRng;
 
@@ -82,13 +81,13 @@ fn sums_match_c_at_every_tier() {
         // SAFETY: `x` holds the length passed.
         let c_energy = unsafe { silk_energy_FLP(x.as_ptr(), len as i32) };
         assert_eq!(
-            silk_energy_flp(&x).to_bits(),
+            vector_energy(&x).to_bits(),
             c_energy.to_bits(),
             "energy, {len}"
         );
         for arch in detect_tiers() {
             assert_eq!(
-                silk_inner_product_flp(&x, &y, arch).to_bits(),
+                inner_product(&x, &y, arch).to_bits(),
                 c_inner_product(&x, &y, arch).to_bits(),
                 "{arch:?} inner product, {len}"
             );
@@ -104,7 +103,7 @@ fn burg_modified_matches_c_at_every_tier() {
             for _ in 0..500 {
                 let x = generate_speech(&mut rng, subfr_length * nb_subfr);
                 let (mut rust, mut c) = ([0.0f32; 24], [0.0f32; 24]);
-                let rust_nrg = silk_burg_modified_flp(
+                let rust_nrg = burg_modified(
                     &mut rust,
                     &x,
                     1e-4,
@@ -145,8 +144,8 @@ fn correlations_match_c_at_every_tier() {
                 let (mut rust_xt, mut c_xt) = ([0.0f32; ORDER], [0.0f32; ORDER]);
                 let mut rust_xx = [0.0f32; ORDER * ORDER];
                 let mut c_xx = [0.0f32; ORDER * ORDER];
-                silk_corr_vector_flp(&x, &t, &mut rust_xt, arch);
-                silk_corr_matrix_flp(&x, len, &mut rust_xx, ORDER, arch);
+                corr_vector(&x, &t, &mut rust_xt, arch);
+                corr_matrix(&x, len, &mut rust_xx, ORDER, arch);
                 // SAFETY: `x` holds `len + ORDER - 1` samples and `t` holds `len`, the outputs hold
                 // `ORDER` and `ORDER * ORDER` values, and `arch` is a level this CPU supports.
                 unsafe {

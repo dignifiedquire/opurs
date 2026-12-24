@@ -12,7 +12,7 @@ mod test_common;
 use std::f64::consts::PI;
 
 use num_complex::Complex32;
-use opurs::internals::{KissFftState, opus_custom_mode_create, opus_fft_c, opus_fft_impl};
+use opurs::internals::{CustomMode, FftState};
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -38,12 +38,12 @@ fn check_fft(input: &[Complex32], output: &[Complex32], nfft: usize, isinverse: 
                 im /= nfft as f64;
             }
 
-            ansr += input[k].re as f64 * re - input[k].im as f64 * im;
-            ansi += input[k].re as f64 * im + input[k].im as f64 * re;
+            ansr += f64::from(input[k].re) * re - f64::from(input[k].im) * im;
+            ansi += f64::from(input[k].re) * im + f64::from(input[k].im) * re;
         }
 
-        let difr = ansr - output[bin].re as f64;
-        let difi = ansi - output[bin].im as f64;
+        let difr = ansr - f64::from(output[bin].re);
+        let difi = ansi - f64::from(output[bin].im);
         errpow += difr * difr + difi * difi;
         sigpow += ansr * ansr + ansi * ansi;
     }
@@ -52,7 +52,7 @@ fn check_fft(input: &[Complex32], output: &[Complex32], nfft: usize, isinverse: 
 }
 
 /// Inline implementation of opus_ifft_c (conjugate → FFT → conjugate).
-fn opus_ifft_c(st: &KissFftState<'_>, fin: &[Complex32], fout: &mut [Complex32]) {
+fn opus_ifft_c(st: &FftState<'_>, fin: &[Complex32], fout: &mut [Complex32]) {
     // Bit-reverse copy from input
     for (&x, &br) in fin.iter().zip(st.bitrev.iter()) {
         fout[br as usize] = x;
@@ -61,7 +61,7 @@ fn opus_ifft_c(st: &KissFftState<'_>, fin: &[Complex32], fout: &mut [Complex32])
     for x in fout.iter_mut().take(st.nfft) {
         x.im = -x.im;
     }
-    opus_fft_impl(st, fout);
+    st.transform_in_place(fout);
     // Negate imaginary again
     for x in fout.iter_mut().take(st.nfft) {
         x.im = -x.im;
@@ -70,7 +70,7 @@ fn opus_ifft_c(st: &KissFftState<'_>, fin: &[Complex32], fout: &mut [Complex32])
 
 fn test_fft(nfft: usize, isinverse: bool) {
     // Get FFT state from mode
-    let mode = opus_custom_mode_create(48000, 960).expect("Failed to create mode");
+    let mode = CustomMode::find(48000, 960).expect("Failed to create mode");
 
     let shift = match nfft {
         480 => 0,
@@ -108,7 +108,7 @@ fn test_fft(nfft: usize, isinverse: bool) {
     if isinverse {
         opus_ifft_c(cfg, &input, &mut output);
     } else {
-        opus_fft_c(cfg, &input, &mut output);
+        cfg.transform(&input, &mut output);
     }
 
     let snr = check_fft(&input, &output, nfft, isinverse);

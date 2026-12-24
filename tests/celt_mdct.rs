@@ -11,7 +11,7 @@ mod test_common;
 
 use std::f64::consts::PI;
 
-use opurs::internals::{mdct_backward, mdct_forward, opus_custom_mode_create};
+use opurs::internals::CustomMode;
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -26,9 +26,9 @@ fn check_forward(input: &[f32], output: &[f32], nfft: usize) -> f64 {
             let phase =
                 2.0 * PI * (k as f64 + 0.5 + 0.25 * nfft as f64) * (bin as f64 + 0.5) / nfft as f64;
             let re = phase.cos() / (nfft as f64 / 4.0);
-            ansr += input[k] as f64 * re;
+            ansr += f64::from(input[k]) * re;
         }
-        let difr = ansr - output[bin] as f64;
+        let difr = ansr - f64::from(output[bin]);
         errpow += difr * difr;
         sigpow += ansr * ansr;
     }
@@ -47,9 +47,9 @@ fn check_inverse(input: &[f32], output: &[f32], nfft: usize) -> f64 {
             let phase =
                 2.0 * PI * (bin as f64 + 0.5 + 0.25 * nfft as f64) * (k as f64 + 0.5) / nfft as f64;
             let re = phase.cos();
-            ansr += input[k] as f64 * re;
+            ansr += f64::from(input[k]) * re;
         }
-        let difr = ansr - output[bin] as f64;
+        let difr = ansr - f64::from(output[bin]);
         errpow += difr * difr;
         sigpow += ansr * ansr;
     }
@@ -58,7 +58,7 @@ fn check_inverse(input: &[f32], output: &[f32], nfft: usize) -> f64 {
 }
 
 fn test_mdct_forward(nfft: usize) {
-    let mode = opus_custom_mode_create(48000, 960).expect("Failed to create mode");
+    let mode = CustomMode::find(48000, 960).expect("Failed to create mode");
 
     let shift = match nfft {
         1920 => 0,
@@ -72,7 +72,7 @@ fn test_mdct_forward(nfft: usize) {
     let n2 = nfft / 2;
     let mut rng = TestRng::new(42);
 
-    // mdct_forward expects input.len() >= n2 + overlap = nfft
+    // `Mdct::forward` expects input.len() >= n2 + overlap = nfft
     let mut input = vec![0.0f32; nfft];
     // output needs n2 elements
     let mut output = vec![0.0f32; n2];
@@ -83,7 +83,8 @@ fn test_mdct_forward(nfft: usize) {
     }
 
     let input_copy = input.clone();
-    mdct_forward(&mode.mdct, &input, &mut output, &window, overlap, shift, 1);
+    mode.mdct
+        .forward(&input, &mut output, &window, overlap, shift, 1);
     let snr = check_forward(&input_copy, &output, nfft);
     assert!(
         snr >= 60.0,
@@ -92,7 +93,7 @@ fn test_mdct_forward(nfft: usize) {
 }
 
 fn test_mdct_inverse(nfft: usize) {
-    let mode = opus_custom_mode_create(48000, 960).expect("Failed to create mode");
+    let mode = CustomMode::find(48000, 960).expect("Failed to create mode");
 
     let shift = match nfft {
         1920 => 0,
@@ -112,19 +113,12 @@ fn test_mdct_inverse(nfft: usize) {
         *elem = ((rng.next_u32() % 32768) as f32 - 16384.0) * 32768.0 / nfft as f32;
     }
 
-    // mdct_backward: input.len() == n2, out.len() == n2 + overlap = nfft
+    // `Mdct::backward`: input.len() == n2, out.len() == n2 + overlap = nfft
     let mut output = vec![0.0f32; nfft];
     let window = vec![1.0f32; overlap];
 
-    mdct_backward(
-        &mode.mdct,
-        &input[..n2],
-        &mut output,
-        &window,
-        overlap,
-        shift,
-        1,
-    );
+    mode.mdct
+        .backward(&input[..n2], &mut output, &window, overlap, shift, 1);
     // Apply TDAC (time-domain aliasing cancellation)
     for k in 0..nfft / 4 {
         output[nfft - k - 1] = output[nfft / 2 + k];

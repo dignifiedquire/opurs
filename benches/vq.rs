@@ -2,9 +2,7 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-#[cfg(feature = "simd")]
-use opurs::internals::op_pvq_search;
-use opurs::internals::{celt_inner_prod, op_pvq_search_c, opus_select_arch};
+use opurs::internals::{Arch, inner_prod, opus_select_arch, pvq_search};
 use test_rng::TestRng;
 
 fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
@@ -17,14 +15,14 @@ fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
 }
 
 fn bench_celt_inner_prod_vq(c: &mut Criterion) {
-    // VQ uses celt_inner_prod extensively — benchmark at VQ-typical sizes
+    // VQ uses inner_prod extensively — benchmark at VQ-typical sizes
     let mut group = c.benchmark_group("vq_inner_prod");
     for &n in &[8, 16, 32, 64, 128] {
         let x = generate_f32_signal(n, 42);
         let y = generate_f32_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             let arch = opus_select_arch();
-            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)));
+            b.iter(|| black_box(inner_prod(&x, &y, n, arch)));
         });
     }
     group.finish();
@@ -39,10 +37,9 @@ fn bench_op_pvq_search(c: &mut Criterion) {
             b.iter(|| {
                 let mut x = generate_f32_signal(n, 42);
                 let mut iy = vec![0i32; n];
-                black_box(op_pvq_search_c(&mut x, &mut iy, k, n as i32, arch))
+                black_box(pvq_search(&mut x, &mut iy, k, n as i32, Arch::Scalar))
             });
         });
-        #[cfg(feature = "simd")]
         group.bench_with_input(
             BenchmarkId::new("dispatch", &label),
             &(n, k),
@@ -50,7 +47,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
                 b.iter(|| {
                     let mut x = generate_f32_signal(n, 42);
                     let mut iy = vec![0i32; n];
-                    black_box(op_pvq_search(&mut x, &mut iy, k, n as i32, arch))
+                    black_box(pvq_search(&mut x, &mut iy, k, n as i32, arch))
                 });
             },
         );

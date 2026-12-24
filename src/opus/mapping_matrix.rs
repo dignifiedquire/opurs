@@ -5,8 +5,10 @@
 use crate::{
     celt::float_cast::{float2int, float2int16},
     error::Error,
-    opus::opus_private::align,
 };
+
+/// The most rows or columns of a matrix.
+const MAX_CHANNELS: usize = 255;
 
 #[inline]
 fn matrix_index(rows: usize, row: usize, col: usize) -> usize {
@@ -48,33 +50,28 @@ impl DemixingMatrix {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct MappingMatrix {
     rows: usize,
     cols: usize,
     gain: i16,
     // Col-wise ordering: rows*col + row.
+    #[debug(skip)]
     data: Vec<i16>,
 }
 
 impl MappingMatrix {
+    /// Returns whether a matrix of these dimensions is supported.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_get_size
-    pub fn size(rows: i32, cols: i32) -> i32 {
-        if rows < 0 || cols < 0 || rows > 255 || cols > 255 {
-            return 0;
-        }
-        let cell_size = rows.saturating_mul(cols).saturating_mul(2);
-        if cell_size > 65004 {
-            return 0;
-        }
-        // C uses align(sizeof(MappingMatrix)) + align(rows*cols*sizeof(opus_int16)).
-        // MappingMatrix stores 3 ints in the header.
-        align((size_of::<i32>() * 3) as i32) + align(cell_size)
+    fn is_supported_size(rows: i32, cols: i32) -> bool {
+        let channels = 0..=MAX_CHANNELS as i32;
+        channels.contains(&rows) && channels.contains(&cols) && 2 * rows * cols <= 65004
     }
 
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init
     pub fn new(rows: i32, cols: i32, gain: i16, data: &[i16]) -> Result<Self, Error> {
-        if Self::size(rows, cols) == 0 {
+        if !Self::is_supported_size(rows, cols) {
             return Err(Error::BadArg);
         }
         let rows = rows as usize;
@@ -101,32 +98,24 @@ impl MappingMatrix {
         Self::new(rows, cols, gain, &values)
     }
 
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
 
+    #[must_use]
     pub fn cols(&self) -> usize {
         self.cols
     }
 
+    #[must_use]
     pub fn gain(&self) -> i16 {
         self.gain
     }
 
+    #[must_use]
     pub fn data(&self) -> &[i16] {
         &self.data
-    }
-
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn data_as_bytes_le(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(self.data.len() * 2);
-        for value in &self.data {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        bytes
     }
 
     fn validate_multiply_dims(
@@ -162,13 +151,21 @@ impl MappingMatrix {
             return Err(Error::BadArg);
         }
 
-        for i in 0..frame_size {
+        let mut coeffs = [0f32; MAX_CHANNELS];
+        for (coeff, &x) in coeffs
+            .iter_mut()
+            .zip(self.data[output_row..].iter().step_by(self.rows))
+        {
+            *coeff = f32::from(x);
+        }
+        let coeffs = &coeffs[..input_rows];
+        let output = output.iter_mut().step_by(output_rows).take(frame_size);
+        for (out, input) in output.zip(input.chunks_exact(input_rows)) {
             let mut tmp = 0f32;
-            for col in 0..input_rows {
-                let coeff = self.data[matrix_index(self.rows, output_row, col)] as f32;
-                tmp += coeff * input[matrix_index(input_rows, col, i)];
+            for (&coeff, &x) in coeffs.iter().zip(input) {
+                tmp += coeff * x;
             }
-            output[output_rows * i] = (1.0 / 32768.0) * tmp;
+            *out = (1.0 / 32768.0) * tmp;
         }
         Ok(())
     }
@@ -193,11 +190,18 @@ impl MappingMatrix {
             return Err(Error::BadArg);
         }
 
-        for i in 0..frame_size {
-            let input_sample = input[input_rows * i];
-            for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as f32;
-                output[matrix_index(output_rows, row, i)] += (1.0 / 32768.0) * coeff * input_sample;
+        let mut coeffs = [0f32; MAX_CHANNELS];
+        for (coeff, &x) in coeffs
+            .iter_mut()
+            .zip(&self.data[matrix_index(self.rows, 0, input_row)..])
+        {
+            *coeff = (1.0 / 32768.0) * f32::from(x);
+        }
+        let coeffs = &coeffs[..output_rows];
+        let input = input.iter().step_by(input_rows).take(frame_size);
+        for (output, &x) in output.chunks_exact_mut(output_rows).zip(input) {
+            for (out, &coeff) in output.iter_mut().zip(coeffs) {
+                *out += coeff * x;
             }
         }
         Ok(())
@@ -220,14 +224,21 @@ impl MappingMatrix {
             return Err(Error::BadArg);
         }
 
-        for i in 0..frame_size {
+        let mut coeffs = [0f32; MAX_CHANNELS];
+        for (coeff, &x) in coeffs
+            .iter_mut()
+            .zip(self.data[output_row..].iter().step_by(self.rows))
+        {
+            *coeff = f32::from(x);
+        }
+        let coeffs = &coeffs[..input_rows];
+        let output = output.iter_mut().step_by(output_rows).take(frame_size);
+        for (out, input) in output.zip(input.chunks_exact(input_rows)) {
             let mut tmp = 0f32;
-            for col in 0..input_rows {
-                let coeff = self.data[matrix_index(self.rows, output_row, col)] as f32;
-                let sample = input[matrix_index(input_rows, col, i)] as f32;
-                tmp += coeff * sample;
+            for (&coeff, &x) in coeffs.iter().zip(input) {
+                tmp += coeff * f32::from(x);
             }
-            output[output_rows * i] = (1.0 / (32768.0 * 32768.0)) * tmp;
+            *out = (1.0 / (32768.0 * 32768.0)) * tmp;
         }
         Ok(())
     }
@@ -252,52 +263,13 @@ impl MappingMatrix {
             return Err(Error::BadArg);
         }
 
-        for i in 0..frame_size {
-            let input_sample = float2int16(input[input_rows * i]) as i32;
-            for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as i32;
-                let tmp = coeff * input_sample;
-                let add = (tmp + 16384) >> 15;
-                let idx = matrix_index(output_rows, row, i);
-                output[idx] = output[idx].wrapping_add(add as i16);
-            }
-        }
-        Ok(())
-    }
-
-    /// Same math as `multiply_channel_out_short`, but with pre-quantized
-    /// `opus_int16`-equivalent input samples.
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn multiply_channel_out_short_i16(
-        &self,
-        input: &[i16],
-        input_row: usize,
-        input_rows: usize,
-        output: &mut [i16],
-        output_rows: usize,
-        frame_size: usize,
-    ) -> Result<(), Error> {
-        if input_row >= self.cols {
-            return Err(Error::BadArg);
-        }
-        self.validate_multiply_dims(input_rows, output_rows, frame_size, 0)?;
-        if input.len() <= input_rows.saturating_mul(frame_size.saturating_sub(1))
-            || output.len() < output_rows * frame_size
-        {
-            return Err(Error::BadArg);
-        }
-
-        for i in 0..frame_size {
-            let input_sample = input[input_rows * i] as i32;
-            for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as i32;
-                let tmp = coeff * input_sample;
-                let add = (tmp + 16384) >> 15;
-                let idx = matrix_index(output_rows, row, i);
-                output[idx] = output[idx].wrapping_add(add as i16);
+        let coeffs = &self.data[matrix_index(self.rows, 0, input_row)..][..output_rows];
+        let input = input.iter().step_by(input_rows).take(frame_size);
+        for (output, &x) in output.chunks_exact_mut(output_rows).zip(input) {
+            let x = i32::from(float2int16(x));
+            for (out, &coeff) in output.iter_mut().zip(coeffs) {
+                let tmp = i32::from(coeff) * x;
+                *out = out.wrapping_add(((tmp + 16384) >> 15) as i16);
             }
         }
         Ok(())
@@ -320,14 +292,21 @@ impl MappingMatrix {
             return Err(Error::BadArg);
         }
 
-        for i in 0..frame_size {
+        let mut coeffs = [0f32; MAX_CHANNELS];
+        for (coeff, &x) in coeffs
+            .iter_mut()
+            .zip(self.data[output_row..].iter().step_by(self.rows))
+        {
+            *coeff = f32::from(x);
+        }
+        let coeffs = &coeffs[..input_rows];
+        let output = output.iter_mut().step_by(output_rows).take(frame_size);
+        for (out, input) in output.zip(input.chunks_exact(input_rows)) {
             let mut tmp = 0f32;
-            for col in 0..input_rows {
-                let coeff = self.data[matrix_index(self.rows, output_row, col)] as f32;
-                let sample = input[matrix_index(input_rows, col, i)] as f32;
-                tmp += coeff * sample;
+            for (&coeff, &x) in coeffs.iter().zip(input) {
+                tmp += coeff * x as f32;
             }
-            output[output_rows * i] = (1.0 / (32768.0 * 32768.0 * 256.0)) * tmp;
+            *out = (1.0 / (32768.0 * 32768.0 * 256.0)) * tmp;
         }
         Ok(())
     }
@@ -352,14 +331,20 @@ impl MappingMatrix {
             return Err(Error::BadArg);
         }
 
-        for i in 0..frame_size {
-            let input_sample = float2int(32768.0 * 256.0 * input[input_rows * i]) as i64;
-            for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as i64;
-                let tmp = coeff * input_sample;
-                let add = ((tmp + 16384) >> 15) as i32;
-                let idx = matrix_index(output_rows, row, i);
-                output[idx] = output[idx].wrapping_add(add);
+        let mut coeffs = [0i64; MAX_CHANNELS];
+        for (coeff, &x) in coeffs
+            .iter_mut()
+            .zip(&self.data[matrix_index(self.rows, 0, input_row)..])
+        {
+            *coeff = i64::from(x);
+        }
+        let coeffs = &coeffs[..output_rows];
+        let input = input.iter().step_by(input_rows).take(frame_size);
+        for (output, &x) in output.chunks_exact_mut(output_rows).zip(input) {
+            let x = i64::from(float2int(32768.0 * 256.0 * x));
+            for (out, &coeff) in output.iter_mut().zip(coeffs) {
+                let tmp = coeff * x;
+                *out = out.wrapping_add(((tmp + 16384) >> 15) as i32);
             }
         }
         Ok(())
@@ -387,15 +372,15 @@ mod tests {
 
     #[test]
     fn mapping_matrix_get_size_limits() {
-        assert!(MappingMatrix::size(4, 3) > 0);
-        assert!(MappingMatrix::size(0, 3) > 0);
-        assert!(MappingMatrix::size(3, 0) > 0);
-        assert_eq!(MappingMatrix::size(-1, 3), 0);
-        assert_eq!(MappingMatrix::size(3, -1), 0);
-        assert_eq!(MappingMatrix::size(256, 3), 0);
-        assert_eq!(MappingMatrix::size(3, 256), 0);
+        assert!(MappingMatrix::is_supported_size(4, 3));
+        assert!(MappingMatrix::is_supported_size(0, 3));
+        assert!(MappingMatrix::is_supported_size(3, 0));
+        assert!(!MappingMatrix::is_supported_size(-1, 3));
+        assert!(!MappingMatrix::is_supported_size(3, -1));
+        assert!(!MappingMatrix::is_supported_size(256, 3));
+        assert!(!MappingMatrix::is_supported_size(3, 256));
         // 181*181*2 > 65004
-        assert_eq!(MappingMatrix::size(181, 181), 0);
+        assert!(!MappingMatrix::is_supported_size(181, 181));
     }
 
     #[test]
@@ -424,7 +409,7 @@ mod tests {
         let got = out.iter().map(|x| float2int16(*x)).collect::<Vec<_>>();
         for (index, (&g, &e)) in got.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "in_short mismatch at index {index}: got {g}, expected {e}"
             );
         }
@@ -441,7 +426,7 @@ mod tests {
         .expect("matrix create");
         let input_res = SIMPLE_INPUT
             .iter()
-            .map(|&x| x as f32 / 32768.0)
+            .map(|&x| f32::from(x) / 32768.0)
             .collect::<Vec<_>>();
         let mut out = vec![0i16; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
         for col in 0..SIMPLE_MATRIX_COLS as usize {
@@ -459,7 +444,7 @@ mod tests {
 
         for (index, (&g, &e)) in out.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "out_short mismatch at index {index}: got {g}, expected {e}"
             );
         }
@@ -476,7 +461,7 @@ mod tests {
         .expect("matrix create");
         let input_res = SIMPLE_INPUT
             .iter()
-            .map(|&x| x as f32 / 32768.0)
+            .map(|&x| f32::from(x) / 32768.0)
             .collect::<Vec<_>>();
 
         let mut out_in = vec![0f32; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
@@ -495,7 +480,7 @@ mod tests {
         let got_in = out_in.iter().map(|x| float2int16(*x)).collect::<Vec<_>>();
         for (index, (&g, &e)) in got_in.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "in_float mismatch at index {index}: got {g}, expected {e}"
             );
         }
@@ -516,7 +501,7 @@ mod tests {
         let got_out = out_out.iter().map(|x| float2int16(*x)).collect::<Vec<_>>();
         for (index, (&g, &e)) in got_out.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "out_float mismatch at index {index}: got {g}, expected {e}"
             );
         }

@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
+use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static BBWENET_FNET_CONV1_WEIGHTS_FLOAT: &[u8] = &[
     0x85, 0xf1, 0xc2, 0xbc, 0x9b, 0x9b, 0x96, 0xbb, 0x45, 0x11, 0x1f, 0xbe, 0xea, 0x01, 0x60, 0xbd,
@@ -42801,6 +42801,7 @@ static BBWENET_AF3_GAIN_WEIGHTS_FLOAT: &[u8] = &[
 static BBWENET_AF3_GAIN_BIAS: &[u8] = &[0xb7, 0xe8, 0xc0, 0x3c];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub(crate) fn bbwenetlayers_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

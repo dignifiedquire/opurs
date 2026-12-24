@@ -1,7 +1,7 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 use libopus_sys as _;
-use opurs::internals::{Arch, celt_float2int16, opus_select_arch};
+use opurs::internals::{Arch, float2int16_slice, opus_select_arch};
 
 type Float2Int16Fn = unsafe extern "C" fn(input: *const f32, output: *mut i16, cnt: i32);
 
@@ -34,7 +34,7 @@ fn assert_matches_c(input: &[f32]) {
     for (arch, convert) in setup_tiers() {
         // SAFETY: both buffers hold `input.len()` samples, and the CPU has the features of `arch`.
         unsafe { convert(input.as_ptr(), expected.as_mut_ptr(), input.len() as i32) };
-        celt_float2int16(input, &mut actual, input.len(), arch);
+        float2int16_slice(input, &mut actual, input.len(), arch);
         for ((x, expected), actual) in input.iter().zip(&expected).zip(&actual) {
             assert_eq!(actual, expected, "{arch:?} converts {x:?}");
         }

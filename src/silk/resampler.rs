@@ -1,38 +1,35 @@
 //! Audio resampler.
 //!
-//! Upstream c: `silk/resampler.c`
+//! Upstream C: `silk/resampler.c`
 
 #![forbid(unsafe_code)]
 
-mod ar2;
+mod decimate;
 mod down_fir;
 mod iir_fir;
-mod rom;
-mod up2_hq;
-
-mod down2;
-mod down2_3;
+mod tables;
 
 use std::cmp::Ordering;
 
-use down_fir::{
-    DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState, silk_resampler_private_down_fir,
+pub(crate) use crate::silk::resampler::decimate::{resampler_down2, resampler_down2_3};
+use crate::silk::resampler::{
+    down_fir::{DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState},
+    iir_fir::{IirFirBuffer, ResamplerIirFirState, ResamplerUp2HqState},
+    tables::{
+        RESAMPLER_1_2_COEFS, RESAMPLER_1_3_COEFS, RESAMPLER_1_4_COEFS, RESAMPLER_1_6_COEFS,
+        RESAMPLER_2_3_COEFS, RESAMPLER_3_4_COEFS, RESAMPLER_DOWN_ORDER_FIR0,
+        RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
+    },
 };
-pub(crate) use down2::silk_resampler_down2;
-pub(crate) use down2_3::silk_resampler_down2_3;
-use iir_fir::{IirFirBuffer, ResamplerIirFirState, silk_resampler_private_iir_fir};
-use rom::{
-    RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
-    SILK_RESAMPLER_1_2_COEFS, SILK_RESAMPLER_1_3_COEFS, SILK_RESAMPLER_1_4_COEFS,
-    SILK_RESAMPLER_1_6_COEFS, SILK_RESAMPLER_2_3_COEFS, SILK_RESAMPLER_3_4_COEFS,
-};
-use up2_hq::{ResamplerUp2HqState, silk_resampler_private_up2_hq};
 
 const RESAMPLER_MAX_BATCH_SIZE_MS: i32 = 10;
+
 #[cfg(feature = "qext")]
 const RESAMPLER_MAX_FS_KHZ: usize = 96;
+
 #[cfg(not(feature = "qext"))]
 const RESAMPLER_MAX_FS_KHZ: usize = 48;
+
 pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
     RESAMPLER_MAX_BATCH_SIZE_MS as usize * RESAMPLER_MAX_FS_KHZ;
 
@@ -65,6 +62,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 6] = [
     /* 48 */   [ 18, 10, 12 ],
     /* 96 */   [  0,  0, 44 ],
 ];
+
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
@@ -75,6 +73,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
     /* 24 */   [  0,  2,  6 ],
     /* 48 */   [ 18, 10, 12 ],
 ];
+
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
 const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
@@ -83,6 +82,7 @@ const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
     /* 12 */   [  0,  9,  4,  7,  4,  4 ],
     /* 16 */   [  0,  3, 12,  7,  7,  7 ],
 ];
+
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
@@ -91,6 +91,9 @@ const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
     /* 12 */   [  0,  9,  4,  7,  4 ],
     /* 16 */   [  0,  3, 12,  7,  7 ],
 ];
+
+pub(crate) const RESAMPLER_MAX_FIR_ORDER: usize = 36;
+const RESAMPLER_INVALID: i32 = -1;
 
 /* Simple way to make [8000, 12000, 16000, 24000, 48000, (96000)] into table IDs. */
 fn rate_id(r: i32) -> Option<usize> {
@@ -106,14 +109,204 @@ fn rate_id(r: i32) -> Option<usize> {
     })
 }
 
-pub(crate) const SILK_RESAMPLER_MAX_FIR_ORDER: usize = 36;
-const SILK_RESAMPLER_INVALID: i32 = -1;
-
-#[derive(Copy, Clone)]
+/// Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
+#[derive(Copy, Clone, derive_more::Debug)]
 pub struct ResamplerState {
     params: ResamplerParams,
     mode: ResamplerMode,
+    #[debug(skip)]
     delay_buf: [i16; RESAMPLER_MAX_FS_KHZ],
+}
+
+impl ResamplerState {
+    /// Upstream C: silk/resampler.c:silk_resampler_init
+    pub fn init(&mut self, fs_hz_in: i32, fs_hz_out: i32, for_enc: i32) -> i32 {
+        *self = Self::default();
+
+        let input_delay = if for_enc != 0 {
+            #[cfg(feature = "qext")]
+            let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
+            #[cfg(not(feature = "qext"))]
+            let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000);
+            if !input_valid || !matches!(fs_hz_out, 8000 | 12000 | 16000) {
+                debug_assert!(false, "libopus: assert(0) called");
+                return RESAMPLER_INVALID;
+            }
+            let Some(in_id) = rate_id(fs_hz_in) else {
+                debug_assert!(false, "libopus: assert(0) called");
+                return RESAMPLER_INVALID;
+            };
+            let Some(out_id) = rate_id(fs_hz_out) else {
+                debug_assert!(false, "libopus: assert(0) called");
+                return RESAMPLER_INVALID;
+            };
+            i32::from(DELAY_MATRIX_ENC[in_id][out_id])
+        } else {
+            #[cfg(feature = "qext")]
+            let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
+            #[cfg(not(feature = "qext"))]
+            let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000);
+            if !matches!(fs_hz_in, 8000 | 12000 | 16000) || !output_valid {
+                debug_assert!(false, "libopus: assert(0) called");
+                return RESAMPLER_INVALID;
+            }
+            let Some(in_id) = rate_id(fs_hz_in) else {
+                debug_assert!(false, "libopus: assert(0) called");
+                return RESAMPLER_INVALID;
+            };
+            let Some(out_id) = rate_id(fs_hz_out) else {
+                debug_assert!(false, "libopus: assert(0) called");
+                return RESAMPLER_INVALID;
+            };
+            i32::from(DELAY_MATRIX_DEC[in_id][out_id])
+        };
+
+        let fs_in_khz = fs_hz_in / 1000;
+        let fs_out_khz = fs_hz_out / 1000;
+        let batch_size = fs_in_khz * RESAMPLER_MAX_BATCH_SIZE_MS;
+
+        let mut up2x = 0;
+        let mode = match fs_hz_out.cmp(&fs_hz_in) {
+            Ordering::Greater => {
+                // Upsample
+                // Fs_out : Fs_in = 2 : 1
+                if fs_hz_out == fs_hz_in * 2 {
+                    // Special case: directly use 2x upsampler
+                    ResamplerMode::Up2Hq(ResamplerUp2HqState::default())
+                } else {
+                    // Default resampler
+                    up2x = 1;
+                    ResamplerMode::IirFir(ResamplerIirFirState::default())
+                }
+            }
+            Ordering::Less => {
+                // downsample
+                let params = if fs_hz_out * 4 == fs_hz_in * 3 {
+                    // Fs_out : Fs_in = 3 : 4
+                    ResamplerDownFirParams {
+                        fir_order: RESAMPLER_DOWN_ORDER_FIR0,
+                        fir_fracs: 3,
+                        coefs: &RESAMPLER_3_4_COEFS,
+                    }
+                } else if fs_hz_out * 3 == fs_hz_in * 2 {
+                    // Fs_out : Fs_in = 2 : 3
+                    ResamplerDownFirParams {
+                        fir_order: RESAMPLER_DOWN_ORDER_FIR0,
+                        fir_fracs: 2,
+                        coefs: &RESAMPLER_2_3_COEFS,
+                    }
+                } else if fs_hz_out * 2 == fs_hz_in {
+                    // Fs_out : Fs_in = 1 : 2
+                    ResamplerDownFirParams {
+                        fir_order: RESAMPLER_DOWN_ORDER_FIR1,
+                        fir_fracs: 1,
+                        coefs: &RESAMPLER_1_2_COEFS,
+                    }
+                } else if fs_hz_out * 3 == fs_hz_in {
+                    // Fs_out : Fs_in = 1 : 3
+                    ResamplerDownFirParams {
+                        fir_order: RESAMPLER_DOWN_ORDER_FIR2,
+                        fir_fracs: 1,
+                        coefs: &RESAMPLER_1_3_COEFS,
+                    }
+                } else if fs_hz_out * 4 == fs_hz_in {
+                    // Fs_out : Fs_in = 1 : 4
+                    ResamplerDownFirParams {
+                        fir_order: RESAMPLER_DOWN_ORDER_FIR2,
+                        fir_fracs: 1,
+                        coefs: &RESAMPLER_1_4_COEFS,
+                    }
+                } else if fs_hz_out * 6 == fs_hz_in {
+                    // Fs_out : Fs_in = 1 : 6
+                    ResamplerDownFirParams {
+                        fir_order: RESAMPLER_DOWN_ORDER_FIR2,
+                        fir_fracs: 1,
+                        coefs: &RESAMPLER_1_6_COEFS,
+                    }
+                } else {
+                    debug_assert!(false, "libopus: assert(0) called");
+                    return RESAMPLER_INVALID;
+                };
+
+                ResamplerMode::DownFir(params, ResamplerDownFirState::default())
+            }
+            Ordering::Equal => ResamplerMode::Copy,
+        };
+
+        /* Ratio of input/output samples */
+        let mut inv_ratio_q16 =
+            (((((fs_hz_in as u32) << (14 + up2x)) as i32 / fs_hz_out) as u32) << 2) as i32;
+        /* Make sure the ratio is rounded up */
+        while (((i64::from(inv_ratio_q16) * i64::from(fs_hz_out)) >> 16) as i32)
+            < ((fs_hz_in as u32) << up2x) as i32
+        {
+            inv_ratio_q16 += 1;
+        }
+
+        let params = ResamplerParams {
+            batch_size: batch_size as usize,
+            inv_ratio_q16,
+            fs_in_khz: fs_in_khz as usize,
+            fs_out_khz: fs_out_khz as usize,
+            input_delay: input_delay as usize,
+        };
+
+        *self = Self {
+            params,
+            mode,
+            delay_buf: [0; RESAMPLER_MAX_FS_KHZ],
+        };
+        0
+    }
+
+    /* Resampler: convert from one sampling rate to another */
+    /* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
+    /// Upstream C: silk/resampler.c:silk_resampler
+    #[inline]
+    pub fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
+        /* Need at least 1 ms of input data */
+        debug_assert!(in_0.len() >= self.params.fs_in_khz);
+        /* Delay can't exceed the 1 ms of buffering */
+        debug_assert!(self.params.input_delay <= self.params.fs_in_khz);
+
+        let n_samples = self.params.fs_in_khz - self.params.input_delay;
+
+        /* Copy to delay buffer */
+        self.delay_buf[self.params.input_delay..][..n_samples].copy_from_slice(&in_0[..n_samples]);
+
+        let delay_in = &self.delay_buf[..self.params.fs_in_khz];
+        let rest_in = &in_0[n_samples..][..in_0.len() - self.params.fs_in_khz];
+        let (delay_out, rest_out) = out.split_at_mut(self.params.fs_out_khz);
+
+        // ensure we have exactly the right amount of space in the out buffer
+        let rest_out =
+            &mut rest_out[..rest_in.len() * self.params.fs_out_khz / self.params.fs_in_khz];
+
+        match &mut self.mode {
+            ResamplerMode::Up2Hq(state) => {
+                state.resample(delay_out, delay_in);
+                state.resample(rest_out, rest_in);
+            }
+            ResamplerMode::IirFir(state) => {
+                let mut buf: IirFirBuffer = [0; _];
+                state.resample(&self.params, &mut buf, delay_out, delay_in);
+                state.resample(&self.params, &mut buf, rest_out, rest_in);
+            }
+            ResamplerMode::DownFir(params, state) => {
+                let mut buf: DownFirBuffer = [0; _];
+                state.resample(&self.params, params, &mut buf, delay_out, delay_in);
+                state.resample(&self.params, params, &mut buf, rest_out, rest_in);
+            }
+            ResamplerMode::Copy => {
+                delay_out.copy_from_slice(delay_in);
+                rest_out.copy_from_slice(rest_in);
+            }
+        }
+
+        /* Copy to delay buffer */
+        self.delay_buf[..self.params.input_delay]
+            .copy_from_slice(&in_0[in_0.len() - self.params.input_delay..]);
+    }
 }
 
 impl Default for ResamplerState {
@@ -126,7 +319,7 @@ impl Default for ResamplerState {
     }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 struct ResamplerParams {
     pub batch_size: usize,
     pub inv_ratio_q16: i32,
@@ -136,209 +329,13 @@ struct ResamplerParams {
 }
 
 /// Includes the resampler mode, as well as the necessary params and state
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 enum ResamplerMode {
     #[default]
     Copy,
     Up2Hq(ResamplerUp2HqState),
     IirFir(ResamplerIirFirState),
     DownFir(ResamplerDownFirParams, ResamplerDownFirState),
-}
-
-/// Upstream c: silk/resampler.c:silk_resampler_init
-pub fn silk_resampler_init(
-    s: &mut ResamplerState,
-    fs_hz_in: i32,
-    fs_hz_out: i32,
-    for_enc: i32,
-) -> i32 {
-    *s = ResamplerState::default();
-
-    let input_delay = if for_enc != 0 {
-        #[cfg(feature = "qext")]
-        let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
-        #[cfg(not(feature = "qext"))]
-        let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000);
-        if !input_valid || !matches!(fs_hz_out, 8000 | 12000 | 16000) {
-            debug_assert!(false, "libopus: assert(0) called");
-            return SILK_RESAMPLER_INVALID;
-        }
-        let Some(in_id) = rate_id(fs_hz_in) else {
-            debug_assert!(false, "libopus: assert(0) called");
-            return SILK_RESAMPLER_INVALID;
-        };
-        let Some(out_id) = rate_id(fs_hz_out) else {
-            debug_assert!(false, "libopus: assert(0) called");
-            return SILK_RESAMPLER_INVALID;
-        };
-        DELAY_MATRIX_ENC[in_id][out_id] as i32
-    } else {
-        #[cfg(feature = "qext")]
-        let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
-        #[cfg(not(feature = "qext"))]
-        let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000);
-        if !matches!(fs_hz_in, 8000 | 12000 | 16000) || !output_valid {
-            debug_assert!(false, "libopus: assert(0) called");
-            return SILK_RESAMPLER_INVALID;
-        }
-        let Some(in_id) = rate_id(fs_hz_in) else {
-            debug_assert!(false, "libopus: assert(0) called");
-            return SILK_RESAMPLER_INVALID;
-        };
-        let Some(out_id) = rate_id(fs_hz_out) else {
-            debug_assert!(false, "libopus: assert(0) called");
-            return SILK_RESAMPLER_INVALID;
-        };
-        DELAY_MATRIX_DEC[in_id][out_id] as i32
-    };
-
-    let fs_in_k_hz = fs_hz_in / 1000;
-    let fs_out_k_hz = fs_hz_out / 1000;
-    let batch_size = fs_in_k_hz * RESAMPLER_MAX_BATCH_SIZE_MS;
-
-    let mut up2x = 0;
-    let mode = match fs_hz_out.cmp(&fs_hz_in) {
-        Ordering::Greater => {
-            // Upsample
-            // Fs_out : Fs_in = 2 : 1
-            if fs_hz_out == fs_hz_in * 2 {
-                // Special case: directly use 2x upsampler
-                ResamplerMode::Up2Hq(ResamplerUp2HqState::default())
-            } else {
-                // Default resampler
-                up2x = 1;
-                ResamplerMode::IirFir(ResamplerIirFirState::default())
-            }
-        }
-        Ordering::Less => {
-            // downsample
-            let params = if fs_hz_out * 4 == fs_hz_in * 3 {
-                // Fs_out : Fs_in = 3 : 4
-                ResamplerDownFirParams {
-                    fir_order: RESAMPLER_DOWN_ORDER_FIR0,
-                    fir_fracs: 3,
-                    coefs: &SILK_RESAMPLER_3_4_COEFS,
-                }
-            } else if fs_hz_out * 3 == fs_hz_in * 2 {
-                // Fs_out : Fs_in = 2 : 3
-                ResamplerDownFirParams {
-                    fir_order: RESAMPLER_DOWN_ORDER_FIR0,
-                    fir_fracs: 2,
-                    coefs: &SILK_RESAMPLER_2_3_COEFS,
-                }
-            } else if fs_hz_out * 2 == fs_hz_in {
-                // Fs_out : Fs_in = 1 : 2
-                ResamplerDownFirParams {
-                    fir_order: RESAMPLER_DOWN_ORDER_FIR1,
-                    fir_fracs: 1,
-                    coefs: &SILK_RESAMPLER_1_2_COEFS,
-                }
-            } else if fs_hz_out * 3 == fs_hz_in {
-                // Fs_out : Fs_in = 1 : 3
-                ResamplerDownFirParams {
-                    fir_order: RESAMPLER_DOWN_ORDER_FIR2,
-                    fir_fracs: 1,
-                    coefs: &SILK_RESAMPLER_1_3_COEFS,
-                }
-            } else if fs_hz_out * 4 == fs_hz_in {
-                // Fs_out : Fs_in = 1 : 4
-                ResamplerDownFirParams {
-                    fir_order: RESAMPLER_DOWN_ORDER_FIR2,
-                    fir_fracs: 1,
-                    coefs: &SILK_RESAMPLER_1_4_COEFS,
-                }
-            } else if fs_hz_out * 6 == fs_hz_in {
-                // Fs_out : Fs_in = 1 : 6
-                ResamplerDownFirParams {
-                    fir_order: RESAMPLER_DOWN_ORDER_FIR2,
-                    fir_fracs: 1,
-                    coefs: &SILK_RESAMPLER_1_6_COEFS,
-                }
-            } else {
-                debug_assert!(false, "libopus: assert(0) called");
-                return SILK_RESAMPLER_INVALID;
-            };
-
-            ResamplerMode::DownFir(params, ResamplerDownFirState::default())
-        }
-        Ordering::Equal => ResamplerMode::Copy,
-    };
-
-    /* Ratio of input/output samples */
-    let mut inv_ratio_q16 =
-        (((((fs_hz_in as u32) << (14 + up2x)) as i32 / fs_hz_out) as u32) << 2) as i32;
-    /* Make sure the ratio is rounded up */
-    while (((inv_ratio_q16 as i64 * fs_hz_out as i64) >> 16) as i32)
-        < ((fs_hz_in as u32) << up2x) as i32
-    {
-        inv_ratio_q16 += 1;
-    }
-
-    let params = ResamplerParams {
-        batch_size: batch_size as usize,
-        inv_ratio_q16,
-        fs_in_khz: fs_in_k_hz as usize,
-        fs_out_khz: fs_out_k_hz as usize,
-        input_delay: input_delay as usize,
-    };
-
-    *s = ResamplerState {
-        params,
-        mode,
-        delay_buf: [0; RESAMPLER_MAX_FS_KHZ],
-    };
-    0
-}
-
-/* Resampler: convert from one sampling rate to another */
-/* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
-/// Upstream c: silk/resampler.c:silk_resampler
-#[inline]
-pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> i32 {
-    /* Need at least 1 ms of input data */
-    debug_assert!(in_0.len() >= s.params.fs_in_khz);
-    /* Delay can't exceed the 1 ms of buffering */
-    debug_assert!(s.params.input_delay <= s.params.fs_in_khz);
-
-    let n_samples = s.params.fs_in_khz - s.params.input_delay;
-
-    /* Copy to delay buffer */
-    s.delay_buf[s.params.input_delay..][..n_samples].copy_from_slice(&in_0[..n_samples]);
-
-    let delay_in = &s.delay_buf[..s.params.fs_in_khz];
-    let rest_in = &in_0[n_samples..][..in_0.len() - s.params.fs_in_khz];
-    let (delay_out, rest_out) = out.split_at_mut(s.params.fs_out_khz);
-
-    // ensure we have exactly the right amount of space in the out buffer
-    let rest_out = &mut rest_out[..rest_in.len() * s.params.fs_out_khz / s.params.fs_in_khz];
-
-    match &mut s.mode {
-        ResamplerMode::Up2Hq(state) => {
-            silk_resampler_private_up2_hq(state, delay_out, delay_in);
-            silk_resampler_private_up2_hq(state, rest_out, rest_in);
-        }
-        ResamplerMode::IirFir(state) => {
-            let mut buf: IirFirBuffer = [0; _];
-            silk_resampler_private_iir_fir(&s.params, state, &mut buf, delay_out, delay_in);
-            silk_resampler_private_iir_fir(&s.params, state, &mut buf, rest_out, rest_in);
-        }
-        ResamplerMode::DownFir(params, state) => {
-            let mut buf: DownFirBuffer = [0; _];
-            silk_resampler_private_down_fir(
-                &s.params, params, state, &mut buf, delay_out, delay_in,
-            );
-            silk_resampler_private_down_fir(&s.params, params, state, &mut buf, rest_out, rest_in);
-        }
-        ResamplerMode::Copy => {
-            delay_out.copy_from_slice(delay_in);
-            rest_out.copy_from_slice(rest_in);
-        }
-    }
-
-    /* Copy to delay buffer */
-    s.delay_buf[..s.params.input_delay].copy_from_slice(&in_0[in_0.len() - s.params.input_delay..]);
-
-    0
 }
 
 #[cfg(test)]
@@ -348,7 +345,7 @@ mod tests {
     #[test]
     fn encoder_delay_table_matches_upstream_for_48k_to_16k() {
         let mut state = ResamplerState::default();
-        assert_eq!(silk_resampler_init(&mut state, 48000, 16000, 1), 0);
+        assert_eq!(state.init(48000, 16000, 1), 0);
         assert_eq!(state.params.input_delay, 12);
     }
 
@@ -356,7 +353,7 @@ mod tests {
     #[test]
     fn qext_encoder_supports_96k_input() {
         let mut state = ResamplerState::default();
-        assert_eq!(silk_resampler_init(&mut state, 96000, 16000, 1), 0);
+        assert_eq!(state.init(96000, 16000, 1), 0);
         assert_eq!(state.params.fs_in_khz, 96);
         assert_eq!(state.params.input_delay, 44);
         assert_eq!(state.delay_buf.len(), RESAMPLER_MAX_FS_KHZ);
@@ -366,7 +363,7 @@ mod tests {
     #[test]
     fn qext_decoder_supports_96k_output() {
         let mut state = ResamplerState::default();
-        assert_eq!(silk_resampler_init(&mut state, 16000, 96000, 0), 0);
+        assert_eq!(state.init(16000, 96000, 0), 0);
         assert_eq!(state.params.fs_out_khz, 96);
         assert_eq!(state.params.input_delay, 7);
     }
@@ -376,7 +373,7 @@ mod tests {
     #[should_panic(expected = "libopus: assert(0) called")]
     fn invalid_encoder_rates_debug_assert() {
         let mut state = ResamplerState::default();
-        let _ = silk_resampler_init(&mut state, 11025, 16000, 1);
+        let _ = state.init(11025, 16000, 1);
     }
 
     #[cfg(debug_assertions)]
@@ -384,22 +381,22 @@ mod tests {
     #[should_panic(expected = "libopus: assert(0) called")]
     fn invalid_decoder_rates_debug_assert() {
         let mut state = ResamplerState::default();
-        let _ = silk_resampler_init(&mut state, 48000, 16000, 0);
+        let _ = state.init(48000, 16000, 0);
     }
 
     #[cfg(not(debug_assertions))]
     #[test]
     fn invalid_encoder_rates_return_error() {
         let mut state = ResamplerState::default();
-        assert_eq!(silk_resampler_init(&mut state, 11025, 16000, 1), -1);
-        assert_eq!(silk_resampler_init(&mut state, 48000, 24000, 1), -1);
+        assert_eq!(state.init(11025, 16000, 1), -1);
+        assert_eq!(state.init(48000, 24000, 1), -1);
     }
 
     #[cfg(not(debug_assertions))]
     #[test]
     fn invalid_decoder_rates_return_error() {
         let mut state = ResamplerState::default();
-        assert_eq!(silk_resampler_init(&mut state, 48000, 16000, 0), -1);
-        assert_eq!(silk_resampler_init(&mut state, 16000, 44100, 0), -1);
+        assert_eq!(state.init(48000, 16000, 0), -1);
+        assert_eq!(state.init(16000, 44100, 0), -1);
     }
 }

@@ -2,18 +2,19 @@
 //!
 //! Upstream C: `src/opus_multistream_encoder.c`
 
-use std::fmt;
-
 #[cfg(feature = "qext")]
-use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
+use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        bands::compute_band_energies, celt_encoder::celt_preemphasis, common::resampling_factor,
-        mathops::celt_log2, mdct::mdct_forward, modes::OpusCustomMode, pitch::celt_inner_prod,
-        quant_bands::amp2_log2,
+        bands::compute_band_energies,
+        encoder::preemphasis,
+        energy_quantizer::amp2_log2,
+        math::log2,
+        mode::{CustomMode, resampling_factor},
+        pitch::inner_prod,
     },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
@@ -24,8 +25,9 @@ use crate::{
         analysis::DownmixInput,
         mapping_matrix::MappingMatrix,
         opus_defines::OPUS_OK,
-        opus_encoder::{self, bitrate_to_bits, bits_to_bitrate, frame_size_select},
-        opus_multistream::{Layout, MappingFamily, frame_size},
+        opus_encoder,
+        opus_encoder::{bitrate_to_bits, bits_to_bitrate, frame_size_select},
+        opus_multistream::{Layout, MappingFamily, ambisonics_order, frame_size},
         repacketizer::Repacketizer,
     },
 };
@@ -55,10 +57,11 @@ enum MappingType {
 }
 
 /// The interleaved samples a multistream encode reads its channels from.
+#[derive(derive_more::Debug)]
 pub(crate) enum ChannelSource<'a> {
-    Int(&'a [i16]),
-    Int24(&'a [i32]),
-    Float(&'a [f32]),
+    Int(#[debug(skip)] &'a [i16]),
+    Int24(#[debug(skip)] &'a [i32]),
+    Float(#[debug(skip)] &'a [f32]),
     /// Channels mixed from the samples of another source by a matrix's rows.
     Mixed(&'a Self, &'a MappingMatrix),
 }
@@ -158,12 +161,13 @@ impl ChannelSource<'_> {
 /// ```
 ///
 /// Upstream C: include/opus_multistream.h:OpusMSEncoder
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     layout: Layout,
     sample_rate: SampleRate,
     /// Frame sizes and surround masking follow the application given at creation.
     application: Application,
+    #[debug(skip)]
     encoders: Vec<opus_encoder::Encoder>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,
@@ -172,30 +176,26 @@ pub struct Encoder {
     variable_duration: Option<FrameDuration>,
     arch: Arch,
     /// The MDCT overlap of each channel's surround analysis.
+    #[debug(skip)]
     window_mem: Vec<f32>,
     /// The pre-emphasis filter state of each channel's surround analysis.
+    #[debug(skip)]
     preemph_mem: Vec<f32>,
     /// Two channels of the longest frame, the input of a single stream.
+    #[debug(skip)]
     buf: Vec<f32>,
     /// The scratch of the surround analysis.
+    #[debug(skip)]
     surround_buf: Vec<f32>,
     /// The packet of a single stream.
+    #[debug(skip)]
     tmp_data: Vec<u8>,
     /// The repacketizer self-delimiting each stream's packet.
+    #[debug(skip)]
     rp: Repacketizer,
 }
 
-impl fmt::Debug for Encoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Encoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("layout", &self.layout)
-            .field("application", &self.application())
-            .finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct VorbisLayout {
     streams: u8,
     coupled_streams: u8,
@@ -767,9 +767,6 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis = DownmixInput::Int(pcm);
         let ret = self.encode_native(
             &ChannelSource::Int(pcm),
@@ -789,9 +786,6 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis = DownmixInput::Float(pcm);
         let ret = self.encode_native(
             &ChannelSource::Float(pcm),
@@ -812,9 +806,6 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis = DownmixInput::Int24(pcm);
         let ret = self.encode_native(
             &ChannelSource::Int24(pcm),
@@ -1180,7 +1171,7 @@ fn max32(a: f32, b: f32) -> f32 {
 /// Upstream C: src/opus_multistream_encoder.c:surround_analysis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn surround_analysis(
-    mode: &OpusCustomMode,
+    mode: &CustomMode,
     pcm: &ChannelSource<'_>,
     band_log_e: &mut [f32],
     mem: &mut [f32],
@@ -1217,7 +1208,7 @@ fn surround_analysis(
         let nb_frames = frame_len / freq_size;
         input[..overlap].copy_from_slice(&mem[c * overlap..c * overlap + overlap]);
         pcm.copy_channel_in(x, 1, channels as usize, c, len as usize)?;
-        celt_preemphasis(
+        preemphasis(
             x,
             &mut input[overlap..],
             frame_size,
@@ -1228,7 +1219,7 @@ fn surround_analysis(
             0,
         );
         // Upstream passes arch 0 here, selecting the C kernel on every target.
-        let sum = celt_inner_prod(input, input, frame_len + overlap, Arch::Scalar);
+        let sum = inner_prod(input, input, frame_len + overlap, Arch::Scalar);
         // NaNs and signals large enough to cause them further down are dropped.
         if sum.is_nan() || sum >= 1e18 {
             input.fill(0.0);
@@ -1238,8 +1229,7 @@ fn surround_analysis(
         for frame in 0..nb_frames {
             let mut tmp_e = [0f32; 21];
             let start = freq_size * frame;
-            mdct_forward(
-                &mode.mdct,
+            mode.mdct.forward(
                 &input[start..start + freq_size + overlap],
                 freq,
                 mode.window,
@@ -1295,7 +1285,7 @@ fn surround_analysis(
         let (left, right) = (mask_log_e[0][i], mask_log_e[2][i]);
         mask_log_e[1][i] = if left < right { left } else { right };
     }
-    let channel_offset = 0.5f32 * celt_log2(2.0f32 / (channels - 1) as f32);
+    let channel_offset = 0.5f32 * log2(2.0f32 / (channels - 1) as f32);
     for mask in &mut mask_log_e {
         for m in mask.iter_mut() {
             *m += channel_offset;
@@ -1338,7 +1328,10 @@ fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error>
             )
         }
         MappingFamily::Ambisonics => {
-            let (streams, coupled_streams) = validate_ambisonics(channels).ok_or(Error::BadArg)?;
+            let (order_plus_one, has_nondiegetic) =
+                ambisonics_order(channels).ok_or(Error::BadArg)?;
+            let coupled_streams = u8::from(has_nondiegetic);
+            let streams = order_plus_one * order_plus_one + coupled_streams;
             let coupled_channels = 2 * coupled_streams;
             let mapping: Vec<u8> = (0..streams - coupled_streams)
                 .map(|stream| coupled_channels + stream)
@@ -1352,28 +1345,4 @@ fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error>
         }
         MappingFamily::AmbisonicsProjection => Err(Error::Unimplemented),
     }
-}
-
-/// Returns the streams and coupled streams of an Ambisonics layout of `channels` channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
-fn validate_ambisonics(channels: u8) -> Option<(u8, u8)> {
-    if !(1..=227).contains(&channels) {
-        return None;
-    }
-    let channels = i32::from(channels);
-
-    let mut order_plus_one = 0i32;
-    while (order_plus_one + 1) * (order_plus_one + 1) <= channels {
-        order_plus_one += 1;
-    }
-    let acn_channels = order_plus_one * order_plus_one;
-    let nondiegetic_channels = channels - acn_channels;
-    if nondiegetic_channels != 0 && nondiegetic_channels != 2 {
-        return None;
-    }
-
-    let coupled_streams = u8::from(nondiegetic_channels != 0);
-    let streams = u8::try_from(acn_channels).ok()? + coupled_streams;
-    Some((streams, coupled_streams))
 }

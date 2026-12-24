@@ -17,7 +17,7 @@ fn encode_size(size: i32, out: &mut [u8]) -> usize {
         1
     } else {
         out[0] = (252 + (size & 0x3)) as u8;
-        out[1] = ((size - out[0] as i32) >> 2) as u8;
+        out[1] = ((size - i32::from(out[0])) >> 2) as u8;
         2
     }
 }

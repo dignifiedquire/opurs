@@ -18,39 +18,48 @@ implementation in `dnn/`. Provides three codec enhancements:
 
 ```
 dnn/
-├── nnet.rs              # Core: WeightArray, parse_weights, write_weights, linear_init, conv2d_init
-├── weights.rs           # Weight loading API: compiled_weights(), load_weights()
-├── vec.rs               # SIMD-free vector math (dot products, activations)
-├── freq.rs              # Frequency-domain utilities (bark scale, DCT)
+├── layers.rs            # Layer types and their inference (dense, GRU, Conv1D, Conv2D, GLU)
+├── weights.rs           # Weight arrays, the blob format and the built-in models
+├── kernels.rs           # Matrix and activation kernels without SIMD
+├── simd.rs              # Kernels that choose the instruction set at runtime (feature: simd)
+├── simd/                # x86 and aarch64 kernels
+├── spectrum.rs          # FFT, band energies, DCT and LPC analysis
 ├── burg.rs              # Burg's method for LPC estimation
-├── lpcnet.rs            # LPCNet encoder + PLC state (orchestrates PitchDNN + FARGAN)
-├── lpcnet_tables.rs     # LPC codec tables
+├── features.rs          # Features for deep PLC and DRED (uses PitchDNN)
+├── plc.rs               # Deep PLC model, state and concealment (uses FARGAN)
+├── spectrum_tables.rs   # FFT, window and DCT tables
 ├── pitchdnn.rs          # PitchDNN: neural pitch estimator
 ├── fargan.rs            # FARGAN: neural vocoder for speech synthesis
 ├── pitchdnn_data.rs     # [generated] PitchDNN weights (28 arrays)
 ├── fargan_data.rs       # [generated] FARGAN weights (66 arrays)
 ├── plc_data.rs          # [generated] PLC model weights (20 arrays)
 ├── dred/                # DRED subsystem (feature: dred)
-│   ├── encoder.rs       # DRED encoder (DREDEnc)
+│   ├── encoder.rs       # DRED encoder (DredEncoder)
 │   ├── decoder.rs       # DRED decoder (DredDecoder, Dred)
 │   ├── rdovae_enc.rs    # RDOVAE encoder network
 │   ├── rdovae_dec.rs    # RDOVAE decoder network
-│   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (79 arrays)
-│   ├── rdovae_dec_data.rs  # [generated] RDOVAE decoder weights (97 arrays)
+│   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (105 arrays)
+│   ├── rdovae_dec_data.rs  # [generated] RDOVAE decoder weights (124 arrays)
 │   ├── stats.rs         # Quantization statistics
-│   ├── coding.rs        # Entropy coding for DRED latents
+│   ├── quantizer.rs     # Quantizer level of a DRED frame
 │   └── config.rs        # DRED constants
-├── osce.rs              # OSCE: LACE + NoLACE models and inference (feature: osce)
+├── osce.rs              # OSCE model loading, state and frame processing (feature: osce)
+├── osce/
+│   ├── features.rs      # Features for the OSCE models
+│   ├── lace.rs          # LACE model
+│   ├── nolace.rs        # NoLACE model
+│   └── bbwenet.rs       # BBWENet model for bandwidth extension
 ├── osce_lace_data.rs    # [generated] LACE weights (42 arrays)
 ├── osce_nolace_data.rs  # [generated] NoLACE weights (104 arrays)
-└── nndsp.rs             # Neural DSP primitives for OSCE (feature: osce)
+├── bbwenet_data.rs      # [generated] BBWENet weights (52 arrays)
+└── adaptive_filter.rs   # Adaptive convolution, comb filter and shaping for OSCE (feature: osce)
 ```
 
 ## Feature Flags
 
 | Feature    | What it enables                             | Depends on |
 |------------|---------------------------------------------|------------|
-| `deep-plc` | Deep PLC (nnet, pitchdnn, fargan, lpcnet)  | —          |
+| `deep-plc` | Deep PLC (plc, features, pitchdnn, fargan) | —          |
 | `dred`     | DRED encoder/decoder + RDOVAE              | `deep-plc` |
 | `osce`     | LACE/NoLACE speech enhancement             | `deep-plc` |
 | `dnn`      | All of the above                            | `deep-plc`, `dred`, `osce` |
@@ -94,9 +103,10 @@ DNN features activate based on decoder complexity:
 
 | Complexity | Feature activated |
 |------------|-------------------|
+| >= 4       | OSCE bandwidth extension, if enabled with `set_osce_bwe` |
 | >= 5       | Deep PLC          |
-| >= 8       | OSCE (LACE)       |
-| >= 9       | OSCE (NoLACE)     |
+| >= 6       | OSCE (LACE)       |
+| >= 7       | OSCE (NoLACE)     |
 
 DRED encoding is controlled separately via `encoder.set_dred_duration()`.
 

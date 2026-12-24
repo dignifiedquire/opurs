@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prints the Rust and C assembly of a function together, from the hot_functions benchmark built
-# with Chromium's flags for libopus.
+# Prints the Rust and C assembly of a function together, from the hot_functions benchmark. libopus
+# has Chromium's flags, unless scripts/shipped_flags.sh runs this script for another build.
 #
 # Usage: ./scripts/compare_asm.sh FUNCTION
 #
 # FUNCTION is a part of the name, in any case: mdct_forward finds clt_mdct_forward_c as well. A
 # function inlined everywhere has no assembly of its own, so its callers are listed instead.
-# CC, CFLAGS and CARGO_TARGET_DIR override the defaults. It needs objdump, from binutils or Xcode.
+# It needs objdump, from binutils or Xcode.
 
 if [ $# -ne 1 ]; then
     echo "usage: $0 FUNCTION" >&2
     exit 2
 fi
+if [ -z "${OPUS_SYS_STOCK_FLAGS:-}" ]; then
+    exec "$(dirname "$0")/shipped_flags.sh" chromium "$0" "$1"
+fi
 name=$1
 cd "$(dirname "$0")/.."
 
-export CC="${CC:-clang}" CFLAGS="${CFLAGS:--O3 -ffp-contract=off}" OPUS_SYS_STOCK_FLAGS=1
-export OPUS_SYS_NO_CUSTOM_MODES=1
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target/bench-chromium}"
 objdump=(objdump -d -l -C --no-show-raw-insn)
 if [ "$(uname -s)" = Darwin ]; then
     # The line numbers of C are in archives that only the link step sees.

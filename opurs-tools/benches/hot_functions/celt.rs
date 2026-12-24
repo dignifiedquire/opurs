@@ -6,14 +6,13 @@ use criterion::Criterion;
 use libopus_sys as c;
 use opurs::{
     internals::{
-        DownmixInput, SPREAD_NORMAL, celt_float2int16, ec_dec_init, ec_enc_done, ec_enc_init,
+        CustomMode, DownmixInput, RangeCoder, SPREAD_NORMAL, float2int16_slice,
         hot_functions::{
-            BAND_ENCODE_SCRATCH_LEN, KissFftCpx, Prefilter, PvqSearch, bits2pulses,
-            celt_preemphasis, dc_reject, decode_pulses, deemphasis, downmix_and_resample,
-            encode_pulses, hp_cutoff, pulses2bits, quant_all_bands, transient_analysis,
+            BAND_ENCODE_SCRATCH_LEN, Complex32, Prefilter, PvqSearch, bits2pulses, dc_reject,
+            decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, preemphasis,
+            pulses2bits, quant_all_bands, transient_analysis,
         },
-        mdct_backward, mdct_forward, opus_custom_mode_create, opus_fft_c, opus_select_arch,
-        pitch_downsample,
+        opus_select_arch, pitch_downsample,
     },
     packet::SoftClip,
 };
@@ -133,11 +132,12 @@ fn normalize(x: &mut [f32]) -> f32 {
 
 /// Returns the MDCT of each 20 ms frame of a channel.
 fn transform_frames(signal: &[f32]) -> Vec<Vec<f32>> {
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     windows(signal, FRAME_SIZE + OVERLAP)
         .map(|input| {
             let mut out = vec![0.0; FRAME_SIZE];
-            mdct_forward(&mode.mdct, input, &mut out, mode.window, OVERLAP, 0, 1);
+            mode.mdct
+                .forward(input, &mut out, mode.window, OVERLAP, 0, 1);
             out
         })
         .collect()
@@ -191,7 +191,7 @@ pub(crate) fn bench_dc_reject(c: &mut Criterion) {
 }
 
 pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
-    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
+    let c_arch = select_c_arch();
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
         let inputs: Vec<&[f32]> = signal.frames(&pcm);
@@ -204,16 +204,7 @@ pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
             &inputs,
             vec![0.0; FRAME_SIZE * signal.channels],
             |input, out| {
-                hp_cutoff(
-                    input,
-                    cutoff_hz,
-                    out,
-                    &mut rust_mem,
-                    n,
-                    channels,
-                    48000,
-                    arch,
-                );
+                hp_cutoff(input, cutoff_hz, out, &mut rust_mem, n, channels, 48000);
             },
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.
@@ -289,7 +280,7 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
             vec![0.0; FRAME_SIZE],
             |input, out| {
                 let coef = black_box(&PREEMPHASIS);
-                celt_preemphasis(input, out, n, channels, upsample, coef, &mut rust_mem, clip);
+                preemphasis(input, out, n, channels, upsample, coef, &mut rust_mem, clip);
             },
             // SAFETY: `input` holds `n` samples of each of `channels` channels and the function
             // reads the first channel, `out` holds `n` samples, and the filter has 4 coefficients.
@@ -441,14 +432,14 @@ pub(crate) fn bench_run_prefilter(c: &mut Criterion) {
 
 pub(crate) fn bench_opus_fft(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (shift, state) in mode.mdct.kfft.iter().enumerate().rev() {
         let points = state.nfft;
-        let inputs: Vec<Vec<KissFftCpx>> = windows(signal, 2 * points)
+        let inputs: Vec<Vec<Complex32>> = windows(signal, 2 * points)
             .map(|x| {
                 x.chunks_exact(2)
-                    .map(|x| KissFftCpx::new(x[0], x[1]))
+                    .map(|x| Complex32::new(x[0], x[1]))
                     .collect()
             })
             .collect();
@@ -457,8 +448,8 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
             "opus_fft",
             &points.to_string(),
             &inputs,
-            vec![KissFftCpx::new(0.0, 0.0); points],
-            |input, out| opus_fft_c(black_box(state), input, out),
+            vec![Complex32::new(0.0, 0.0); points],
+            |input, out| black_box(state).transform(input, out),
             // SAFETY: the mode is live, and its FFT for `shift` has `points` points. `input` and
             // `out` hold as many `repr(C)` pairs of a real and an imaginary `f32`.
             |input, out| unsafe {
@@ -476,7 +467,7 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
 
 pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (label, n, blocks) in MDCT_SIZES {
         let inputs: Vec<&[f32]> = windows(signal, blocks * n + OVERLAP).collect();
@@ -491,7 +482,8 @@ pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
             |input, out| {
                 for b in 0..blocks {
                     let (input, out) = (&input[b * n..], &mut out[b..]);
-                    mdct_forward(&mode.mdct, input, out, mode.window, OVERLAP, shift, stride);
+                    mode.mdct
+                        .forward(input, out, mode.window, OVERLAP, shift, stride);
                 }
             },
             |input, out| {
@@ -516,7 +508,7 @@ pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
 
 pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (label, n, blocks) in MDCT_SIZES {
         let shift = black_box((FRAME_SIZE / n).ilog2() as usize);
@@ -526,7 +518,8 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
                 let mut bins = vec![0.0; blocks * n + blocks - 1];
                 for b in 0..blocks {
                     let (input, bins) = (&input[b * n..], &mut bins[b..]);
-                    mdct_forward(&mode.mdct, input, bins, mode.window, OVERLAP, shift, stride);
+                    mode.mdct
+                        .forward(input, bins, mode.window, OVERLAP, shift, stride);
                 }
                 bins
             })
@@ -543,7 +536,8 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
                 for b in 0..blocks {
                     let input = &input[b..][..blocks * n];
                     let out = &mut out[b * n..][..n + OVERLAP];
-                    mdct_backward(&mode.mdct, input, out, mode.window, OVERLAP, shift, stride);
+                    mode.mdct
+                        .backward(input, out, mode.window, OVERLAP, shift, stride);
                 }
             },
             |input, out| {
@@ -625,13 +619,13 @@ pub(crate) fn bench_encode_pulses(c: &mut Criterion) {
             &case.pulse_vectors(),
             ([0; PULSES_CAPACITY], 0),
             |pulses, (packet, range)| {
-                let mut enc = ec_enc_init(packet);
+                let mut enc = RangeCoder::new_encoder(packet);
                 let mut start = 0;
                 for (&n, &k) in case.sizes.iter().zip(case.pulses) {
                     encode_pulses(&pulses[start..][..n as usize], k, &mut enc);
                     start += n as usize;
                 }
-                ec_enc_done(&mut enc);
+                enc.finish();
                 *range = enc.rng;
             },
             // SAFETY: `pulses` holds a vector of each size in `case.sizes`, `case.pulses` holds
@@ -657,13 +651,13 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
             .iter()
             .map(|pulses| {
                 let mut packet = [0; PULSES_CAPACITY];
-                let mut enc = ec_enc_init(&mut packet);
+                let mut enc = RangeCoder::new_encoder(&mut packet);
                 let mut start = 0;
                 for (&n, &k) in case.sizes.iter().zip(case.pulses) {
                     encode_pulses(&pulses[start..][..n as usize], k, &mut enc);
                     start += n as usize;
                 }
-                ec_enc_done(&mut enc);
+                enc.finish();
                 assert_eq!(enc.error, 0);
                 packet
             })
@@ -676,7 +670,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
             (vectors[0].clone(), 0.0),
             |packet, (pulses, energy)| {
                 let mut packet = *packet;
-                let mut dec = ec_dec_init(&mut packet);
+                let mut dec = RangeCoder::new_decoder(&mut packet);
                 *energy = 0.0;
                 for (pulses, &k) in split(pulses, case.sizes).zip(case.pulses) {
                     *energy += decode_pulses(pulses, k, &mut dec);
@@ -704,7 +698,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
 pub(crate) fn bench_bits2pulses(c: &mut Criterion) {
     const BUDGETS: usize = 8;
 
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let c_mode = create_c_mode();
     // Budgets are in eighths of a bit, and a band with more than about 32 bits is split.
     let mut rng = TestRng::from_iseed(42);
@@ -749,7 +743,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
     const INTENSITY: i32 = 14;
     const CODED_BANDS: i32 = 20;
 
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, arch, c_arch) = (create_c_mode(), opus_select_arch(), select_c_arch());
 
     let mut scratch = vec![0.0; BAND_ENCODE_SCRATCH_LEN];
@@ -760,9 +754,9 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
                    packet: &mut [u8; PACKET_LEN]| {
         let complexity = if encode == 1 { 10 } else { 0 };
         let mut ec = if encode == 1 {
-            ec_enc_init(packet)
+            RangeCoder::new_encoder(packet)
         } else {
-            ec_dec_init(packet)
+            RangeCoder::new_decoder(packet)
         };
         let mut seed = 0;
         #[cfg(feature = "qext")]
@@ -793,7 +787,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             0,
             &mut scratch,
             #[cfg(feature = "qext")]
-            &mut ec_dec_init(&mut []),
+            &mut RangeCoder::new_decoder(&mut []),
             #[cfg(feature = "qext")]
             &zeros,
             #[cfg(feature = "qext")]
@@ -802,7 +796,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             &zeros,
         );
         if encode == 1 {
-            ec_enc_done(&mut ec);
+            ec.finish();
             assert_eq!(ec.error, 0);
         }
         seed ^ ec.rng
@@ -957,7 +951,7 @@ pub(crate) fn bench_float2int16(c: &mut Criterion) {
             signal.label,
             &inputs,
             vec![0; inputs[0].len()],
-            |input, out| celt_float2int16(input, out, input.len(), arch),
+            |input, out| float2int16_slice(input, out, input.len(), arch),
             // SAFETY: `input` holds the samples counted, and `out` has room for as many.
             |input, out| unsafe {
                 c::opurs_hot_float2int16(

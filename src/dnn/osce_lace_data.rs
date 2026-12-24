@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
+use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static LACE_PITCH_EMBEDDING_WEIGHTS_FLOAT: &[u8] = &[
     0x7a, 0xc2, 0xdc, 0xbf, 0x01, 0x86, 0x27, 0xbf, 0xfa, 0x2b, 0x21, 0xc0, 0xca, 0x16, 0xcd, 0x3f,
@@ -27155,6 +27155,7 @@ static LACE_AF1_GAIN_WEIGHTS_FLOAT: &[u8] = &[
 static LACE_AF1_GAIN_BIAS: &[u8] = &[0xe6, 0x54, 0x1c, 0xbd];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn lacelayers_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

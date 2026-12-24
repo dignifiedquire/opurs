@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/opus.c`
 
-use std::fmt;
-
 use crate::{
     arch::Arch,
     enums::{Bandwidth, Channels, Mode, SampleRate},
@@ -11,7 +9,7 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
-const MAX_FRAMES: usize = 48;
+pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Applies soft-clipping to bring a float signal within `[-1, 1]`.
 ///
@@ -112,7 +110,7 @@ pub(crate) fn opus_pcm_soft_clip_impl(
                 end += 1;
             }
             // Detect the special case where we clip before the first zero crossing
-            let special = (start == 0 && x[i * channels] * x[0] >= 0.) as i32;
+            let special = i32::from(start == 0 && x[i * channels] * x[0] >= 0.);
             // Compute a such that maxval + a*maxval^2 = 1
             a = (maxval - 1.) / (maxval * maxval);
             // Slightly boost "a" by 2^-22. This is just enough to ensure -ffast-math
@@ -188,7 +186,7 @@ pub(crate) fn encode_size(size: i32, data: &mut [u8]) -> usize {
         1
     } else {
         data[0] = (252 + (size & 0x3)) as u8;
-        data[1] = ((size - data[0] as i32) >> 2) as u8;
+        data[1] = ((size - i32::from(data[0])) >> 2) as u8;
         2
     }
 }
@@ -203,13 +201,13 @@ fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
         *size = -1;
         -1
     } else if data[0] < 252 {
-        *size = data[0] as _;
+        *size = data[0].into();
         1
     } else if len < 2 {
         *size = -1;
         -1
     } else {
-        *size = 4 * (data[1] as i16) + (data[0] as i16);
+        *size = 4 * i16::from(data[1]) + i16::from(data[0]);
         2
     }
 }
@@ -223,18 +221,19 @@ fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
 /// Returns the number of samples per frame.
 ///
 /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+#[must_use]
 pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
     if data & 0x80 != 0 {
-        let audiosize = data as i32 >> 3 & 0x3;
+        let audiosize = i32::from(data) >> 3 & 0x3;
         (fs << audiosize) / 400
-    } else if data as i32 & 0x60 == 0x60 {
-        if data as i32 & 0x8 != 0 {
+    } else if i32::from(data) & 0x60 == 0x60 {
+        if i32::from(data) & 0x8 != 0 {
             fs / 50
         } else {
             fs / 100
         }
     } else {
-        let audiosize = data as i32 >> 3 & 0x3;
+        let audiosize = i32::from(data) >> 3 & 0x3;
         if audiosize == 3 {
             fs * 60 / 1000
         } else {
@@ -272,12 +271,6 @@ pub fn opus_packet_parse_impl(
     if len < 0 {
         return Error::BadArg as i32;
     }
-    assert!(
-        len as usize <= data.len(),
-        "len too large {} > {}",
-        len,
-        data.len()
-    );
     if let Some(padding_out) = padding_out.as_mut() {
         **padding_out = 0;
     }
@@ -302,7 +295,7 @@ pub fn opus_packet_parse_impl(
     let mut offset = 1;
     let mut last_size = len;
 
-    match toc as i32 & 0x3 {
+    match i32::from(toc) & 0x3 {
         0 => {
             // One frame
             count = 1;
@@ -325,12 +318,12 @@ pub fn opus_packet_parse_impl(
             count = 2;
             let bytes = parse_size(data, len, &mut size[0]);
             len -= bytes;
-            if size[0] < 0 || size[0] as i32 > len {
+            if size[0] < 0 || i32::from(size[0]) > len {
                 return Error::InvalidPacket as i32;
             }
             data = &data[bytes as usize..];
             offset += bytes as usize;
-            last_size = len - size[0] as i32;
+            last_size = len - i32::from(size[0]);
         }
         _ => {
             // Multiple CBR/VBR frames (from 0 to 120 ms)
@@ -341,7 +334,7 @@ pub fn opus_packet_parse_impl(
             let ch = data[0];
             data = &data[1..];
             offset += 1;
-            count = ch as i32 & 0x3f;
+            count = i32::from(ch) & 0x3f;
             if count <= 0 || framesize * count > 5760 {
                 return Error::InvalidPacket as i32;
             }
@@ -354,7 +347,7 @@ pub fn opus_packet_parse_impl(
                     if len <= 0 {
                         return Error::InvalidPacket as i32;
                     }
-                    let p = data[0] as _;
+                    let p = data[0].into();
                     data = &data[1..];
                     offset += 1;
                     len -= 1;
@@ -374,19 +367,19 @@ pub fn opus_packet_parse_impl(
             }
 
             // VBR flag is bit 7
-            is_cbr = ch as i32 & 0x80 == 0;
+            is_cbr = i32::from(ch) & 0x80 == 0;
             if !is_cbr {
                 // VBR case
                 last_size = len;
                 for i in 0..count - 1 {
                     let bytes = parse_size(data, len, &mut size[i as usize]);
                     len -= bytes;
-                    if (size[i as usize] as i32) < 0 || size[i as usize] as i32 > len {
+                    if i32::from(size[i as usize]) < 0 || i32::from(size[i as usize]) > len {
                         return Error::InvalidPacket as i32;
                     }
                     data = &data[bytes as usize..];
                     offset += bytes as usize;
-                    last_size -= bytes + size[i as usize] as i32;
+                    last_size -= bytes + i32::from(size[i as usize]);
                 }
                 if last_size < 0 {
                     return Error::InvalidPacket as i32;
@@ -408,7 +401,7 @@ pub fn opus_packet_parse_impl(
     if self_delimited {
         let bytes = parse_size(data, len, &mut size[count as usize - 1]);
         len -= bytes;
-        if size[count as usize - 1] < 0 || size[(count - 1) as usize] as i32 > len {
+        if size[count as usize - 1] < 0 || i32::from(size[(count - 1) as usize]) > len {
             return Error::InvalidPacket as i32;
         }
         data = &data[bytes as usize..];
@@ -416,13 +409,13 @@ pub fn opus_packet_parse_impl(
 
         // For CBR packets, apply the size to all the frames.
         if is_cbr {
-            if size[(count - 1) as usize] as i32 * count > len {
+            if i32::from(size[(count - 1) as usize]) * count > len {
                 return Error::InvalidPacket as i32;
             }
             for i in 0..count - 1 {
                 size[i as usize] = size[(count - 1) as usize];
             }
-        } else if bytes + size[(count - 1) as usize] as i32 > last_size {
+        } else if bytes + i32::from(size[(count - 1) as usize]) > last_size {
             return Error::InvalidPacket as i32;
         }
     } else {
@@ -483,10 +476,12 @@ pub fn opus_packet_parse_impl(
 /// assert_eq!(packet.samples(rate), 960);
 /// # Ok::<(), opurs::Error>(())
 /// ```
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Packet<'a> {
     toc: u8,
+    #[debug("{:?}", frames.get(..*count).unwrap_or_default())]
     frames: [&'a [u8]; MAX_FRAMES],
+    #[debug(skip)]
     count: usize,
     padding: &'a [u8],
 }
@@ -610,19 +605,10 @@ impl<'a> Packet<'a> {
     }
 }
 
-impl fmt::Debug for Packet<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Packet")
-            .field("toc", &self.toc)
-            .field("frames", &self.frames.get(..self.count).unwrap_or_default())
-            .field("padding", &self.padding)
-            .finish()
-    }
-}
-
 /// Returns the audio bandwidth the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+#[must_use]
 pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
     if toc & 0x80 != 0 {
         match toc >> 5 & 0x3 {
@@ -649,6 +635,7 @@ pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
 /// Returns the channel count the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+#[must_use]
 pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
     if toc & 0x4 != 0 {
         Channels::Stereo
@@ -660,6 +647,7 @@ pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
 /// Returns the codec mode the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+#[must_use]
 pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
     if toc & 0x80 != 0 {
         Mode::CeltOnly
@@ -673,6 +661,7 @@ pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
 /// Returns the frame count the first two bytes of `packet` signal, or a negative `OPUS_*` code.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
+#[must_use]
 pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
     if packet.is_empty() {
         return Error::BadArg as i32;
@@ -685,7 +674,7 @@ pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
     } else if packet.len() < 2 {
         Error::InvalidPacket as i32
     } else {
-        (packet[1] & 0x3f) as i32
+        i32::from(packet[1] & 0x3f)
     }
 }
 
@@ -694,6 +683,7 @@ pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
 /// Reads only the first two bytes, and rejects packets longer than 120 ms.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+#[must_use]
 pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
     let count: i32 = opus_packet_get_nb_frames(packet);
     if count < 0 {
@@ -704,17 +694,5 @@ pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
         Error::InvalidPacket as i32
     } else {
         samples
-    }
-}
-
-/// Returns the samples per channel `packet` decodes to at `fs` Hz.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn opus_packet_get_nb_samples(packet: &[u8], fs: i32) -> Result<usize> {
-    let ret = opus_packet_get_nb_samples_raw(packet, fs);
-    if ret < 0 {
-        Err(Error::from_code(ret))
-    } else {
-        Ok(ret as usize)
     }
 }

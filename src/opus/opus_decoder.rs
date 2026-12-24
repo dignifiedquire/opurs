@@ -2,61 +2,50 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use std::{fmt, mem};
+use std::mem;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
-#[cfg(all(feature = "builtin-weights", feature = "osce"))]
-use crate::dnn::osce::osce_load_builtin_models;
-#[cfg(all(feature = "deep-plc", feature = "osce"))]
-use crate::dnn::osce::osce_load_models_from_arrays;
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_EXTENSION_ID;
+#[cfg(feature = "dred")]
+use crate::dnn::dred::{
+    config::{
+        DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, DRED_NUM_FEATURES,
+        DRED_NUM_REDUNDANCY_FRAMES,
+    },
+    decoder::{Dred, DredDecoder, DredSpan, Processing},
+};
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{
     OSCE_MODE_CELT_ONLY, OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
 };
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    lpcnet::{LPCNetPLCState, lpcnet_plc_reset},
-    nnet::WeightArray,
-    weights::load_weights,
+    plc::PlcState,
+    weights::{WeightArray, parse_weights},
 };
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
+#[cfg(feature = "qext")]
+use crate::opus::extensions::ExtensionRef;
 use crate::{
     arch::opus_select_arch,
+    celt,
     celt::{
-        celt_decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        entcode::ec_tell,
-        entdec::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint},
-        float_cast::{celt_float2int16, float2int},
-        mathops::celt_exp2,
+        float_cast::{float2int, float2int16_slice},
+        math::exp2,
+        range_coder::RangeCoder,
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,
     opus::packet::{
-        opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
-        opus_packet_get_nb_samples, opus_packet_get_nb_samples_raw,
-        opus_packet_get_samples_per_frame, opus_packet_parse_impl, opus_pcm_soft_clip_impl,
+        MAX_FRAMES, opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
+        opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
+        opus_pcm_soft_clip_impl,
     },
-    silk::dec_api::{
-        silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
-    },
-};
-#[cfg(feature = "qext")]
-use crate::{celt::modes::data_96000::QEXT_EXTENSION_ID, opus::extensions::ExtensionRef};
-#[cfg(feature = "dred")]
-use crate::{
-    dnn::dred::{
-        config::{
-            DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-            DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
-        },
-        decoder::{
-            Dred, DredDecoder, DredSpan, Processing, dred_ec_decode,
-            opus_dred_process as dred_process_impl,
-        },
-    },
-    dnn::lpcnet::{lpcnet_plc_fec_add, lpcnet_plc_fec_clear},
+    silk,
+    silk::decoder::DecoderControl,
 };
 
 /// The input of a decode call.
@@ -72,6 +61,7 @@ pub enum Input<'a> {
 
 impl<'a> Input<'a> {
     /// Returns the packet bytes, and the part of the packet to decode.
+    #[must_use]
     pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
         match self {
             Input::Packet(data) => (data, PacketPart::Audio),
@@ -99,7 +89,7 @@ pub(crate) enum Clip {
     Soft,
 }
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 /// A codec state decoding Opus packets into mono or stereo audio.
 ///
@@ -129,15 +119,19 @@ pub(crate) enum Clip {
 ///
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
-    pub(crate) celt_dec: OpusCustomDecoder,
-    pub(crate) silk_dec: silk_decoder,
+    #[debug(skip)]
+    pub(crate) celt_dec: celt::Decoder,
+    #[debug(skip)]
+    pub(crate) silk_dec: silk::Decoder,
     pub(crate) channels: Channels,
     pub(crate) fs: SampleRate,
-    pub(crate) dec_control: silk_DecControlStruct,
+    #[debug(skip)]
+    pub(crate) dec_control: DecoderControl,
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
-    pub(crate) lpcnet: LPCNetPLCState,
+    #[debug(skip)]
+    pub(crate) lpcnet: PlcState,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
     pub(crate) mode: Option<Mode>,
@@ -145,20 +139,13 @@ pub struct Decoder {
     pub(crate) frame_size: i32,
     pub(crate) prev_redundancy: bool,
     pub(crate) last_packet_duration: i32,
+    #[debug(skip)]
     pub(crate) softclip_mem: [f32; 2],
     pub(crate) range_final: u32,
     pub(crate) ignore_extensions: bool,
     /// The float output of the integer decode calls.
+    #[debug(skip)]
     pcm_out: Vec<f32>,
-}
-
-impl fmt::Debug for Decoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("channels", &self.channels)
-            .finish_non_exhaustive()
-    }
 }
 impl Decoder {
     /// Returns the channel count of the output.
@@ -175,11 +162,11 @@ impl Decoder {
         let fs = i32::from(sample_rate);
 
         let mut st = Self {
-            celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
-            silk_dec: silk_init_decoder(),
+            celt_dec: celt::Decoder::new(fs, channels as usize).map_err(Error::from_code)?,
+            silk_dec: silk::Decoder::new(),
             channels,
             fs: sample_rate,
-            dec_control: silk_DecControlStruct {
+            dec_control: DecoderControl {
                 n_channels_api: channels as usize,
                 n_channels_internal: 0,
                 api_sample_rate: fs,
@@ -199,7 +186,7 @@ impl Decoder {
             decode_gain: 0,
             complexity: Complexity::saturating_from(0),
             #[cfg(feature = "deep-plc")]
-            lpcnet: LPCNetPLCState::new(),
+            lpcnet: PlcState::new(),
             stream_channels: channels,
             bandwidth: None,
             mode: None,
@@ -262,7 +249,7 @@ impl Decoder {
                     0,
                 )
             },
-            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize, arch),
+            |out, ret| float2int16_slice(out, pcm, (ret * channels) as usize, arch),
         )
     }
 
@@ -328,8 +315,9 @@ impl Decoder {
                 )
             },
             |out, ret| {
-                for i in 0..(ret * channels) as usize {
-                    pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
+                let n = (ret * channels) as usize;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int(32768.0f32 * 256.0f32 * x);
                 }
             },
         )
@@ -414,8 +402,9 @@ impl Decoder {
                 )
             },
             |out, ret| {
-                for i in 0..(ret * channels) as usize {
-                    pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
+                let n = (ret * channels) as usize;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int(32768.0f32 * 256.0f32 * x);
                 }
             },
         )
@@ -472,17 +461,6 @@ impl Decoder {
         }
         self.pcm_out = out;
         result.map(|ret| ret as usize)
-    }
-
-    /// Returns the samples per channel in `packet` at the decoder's sample rate.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidPacket`] if `packet` is malformed.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_get_nb_samples
-    pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, Error> {
-        opus_packet_get_nb_samples(packet, i32::from(self.fs))
     }
 
     // -- Type-safe CTL getters and setters --
@@ -640,7 +618,7 @@ impl Decoder {
             return Err(Error::InternalError);
         }
         #[cfg(feature = "osce")]
-        if !osce_load_builtin_models(&mut self.silk_dec.osce_model) {
+        if !self.silk_dec.osce_model.load_builtin() {
             return Err(Error::InternalError);
         }
         Ok(())
@@ -655,7 +633,7 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
-        let arrays = load_weights(data).ok_or(Error::BadArg)?;
+        let arrays = parse_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 
@@ -665,7 +643,7 @@ impl Decoder {
         // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
         // disables OSCE.
         #[cfg(feature = "osce")]
-        let osce_loaded = osce_load_models_from_arrays(&mut self.silk_dec.osce_model, arrays);
+        let osce_loaded = self.silk_dec.osce_model.load_model(arrays);
         #[cfg(not(feature = "osce"))]
         let osce_loaded = true;
         // Upstream signals this failure with 1, a value outside the Opus error codes.
@@ -681,9 +659,9 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn reset(&mut self) {
         self.celt_dec.reset();
-        silk_reset_decoder(&mut self.silk_dec);
+        self.silk_dec.reset();
         #[cfg(feature = "deep-plc")]
-        lpcnet_plc_reset(&mut self.lpcnet);
+        self.lpcnet.reset();
         self.stream_channels = self.channels;
         self.bandwidth = None;
         self.mode = None;
@@ -768,7 +746,7 @@ fn opus_decode_frame(
     const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
     const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
     // data_copy must be declared before dec so it outlives the borrow.
-    // ec_dec_init requires &mut [u8]; decoder only reads from it.
+    // `RangeCoder::new_decoder` takes a `&mut [u8]` and only reads from it.
     // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
     // up to QEXT_PACKET_SIZE_CAP (3825) with QEXT.
     #[cfg(feature = "qext")]
@@ -784,7 +762,7 @@ fn opus_decode_frame(
         }
         None => 0,
     };
-    let mut dec: EcDec<'_> = EcDec {
+    let mut dec: RangeCoder<'_> = RangeCoder {
         buf: &mut [],
         storage: 0,
         end_offs: 0,
@@ -839,7 +817,7 @@ fn opus_decode_frame(
         audiosize = st.frame_size;
         mode = st.mode;
         bandwidth = st.bandwidth;
-        dec = ec_dec_init(&mut data_copy[..data_copy_len]);
+        dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
     } else {
         audiosize = frame_size;
         mode = if st.prev_redundancy {
@@ -881,7 +859,7 @@ fn opus_decode_frame(
             }
         }
     }
-    let celt_accum: i32 = (mode != Some(Mode::CeltOnly)) as i32;
+    let celt_accum: i32 = i32::from(mode != Some(Mode::CeltOnly));
     if data.is_some()
         && st.prev_mode.is_some()
         && (mode == Some(Mode::CeltOnly)
@@ -921,7 +899,7 @@ fn opus_decode_frame(
         let mut decoded_samples: i32;
         let mut pcm_ptr_off: usize = 0;
         if st.prev_mode == Some(Mode::CeltOnly) {
-            silk_reset_decoder(&mut st.silk_dec);
+            st.silk_dec.reset();
         }
         st.dec_control.payload_size_ms = if 10 > 1000 * audiosize / fs {
             10
@@ -982,18 +960,17 @@ fn opus_decode_frame(
         let lost_flag: i32 = if data.is_none() {
             1
         } else {
-            2 * (part == PacketPart::Fec) as i32
+            2 * i32::from(part == PacketPart::Fec)
         };
         decoded_samples = 0;
         loop {
-            let first_frame: i32 = (decoded_samples == 0) as i32;
+            let first_frame: i32 = i32::from(decoded_samples == 0);
             // SILK decodes into pcm directly, or pcm_silk if frame is too small
             let silk_out: &mut [f32] = match &mut pcm_silk {
                 Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                 None => &mut pcm[pcm_ptr_off..],
             };
-            silk_ret = silk_decode(
-                &mut st.silk_dec,
+            silk_ret = st.silk_dec.decode(
                 &mut st.dec_control,
                 lost_flag,
                 first_frame,
@@ -1034,22 +1011,22 @@ fn opus_decode_frame(
     if part == PacketPart::Audio
         && mode != Some(Mode::CeltOnly)
         && data.is_some()
-        && ec_tell(&dec) + 17 + 20 * (mode == Some(Mode::Hybrid)) as i32 <= 8 * len
+        && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
     {
         if mode == Some(Mode::Hybrid) {
-            redundancy = ec_dec_bit_logp(&mut dec, 12);
+            redundancy = dec.decode_bit_logp(12);
         } else {
             redundancy = 1;
         }
         if redundancy != 0 {
-            celt_to_silk = ec_dec_bit_logp(&mut dec, 1);
+            celt_to_silk = dec.decode_bit_logp(1);
             redundancy_bytes = if mode == Some(Mode::Hybrid) {
-                ec_dec_uint(&mut dec, 256) as i32 + 2
+                dec.decode_uint(256) as i32 + 2
             } else {
-                len - ((ec_tell(&dec) + 7) >> 3)
+                len - ((dec.tell() + 7) >> 3)
             };
             len -= redundancy_bytes;
-            if (len * 8) < ec_tell(&dec) {
+            if (len * 8) < dec.tell() {
                 len = 0;
                 redundancy_bytes = 0;
                 redundancy = 0;
@@ -1096,8 +1073,7 @@ fn opus_decode_frame(
         && celt_to_silk != 0
     {
         celt_dec.start = 0;
-        celt_decode_with_ec(
-            celt_dec,
+        celt_dec.decode(
             data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
             redundant_audio,
             f5,
@@ -1121,8 +1097,7 @@ fn opus_decode_frame(
         if mode != st.prev_mode && st.prev_mode.is_some() && !st.prev_redundancy {
             celt_dec.reset();
         }
-        celt_ret = celt_decode_with_ec(
-            celt_dec,
+        celt_ret = celt_dec.decode(
             if part == PacketPart::Fec {
                 None
             } else {
@@ -1149,8 +1124,7 @@ fn opus_decode_frame(
             && !(redundancy != 0 && celt_to_silk != 0 && st.prev_redundancy)
         {
             celt_dec.start = 0;
-            celt_decode_with_ec(
-                celt_dec,
+            celt_dec.decode(
                 Some(&silence[..2]),
                 &mut pcm[..(f2_5 * channels) as usize],
                 f2_5,
@@ -1172,8 +1146,7 @@ fn opus_decode_frame(
     {
         celt_dec.reset();
         celt_dec.start = 0;
-        celt_decode_with_ec(
-            celt_dec,
+        celt_dec.decode(
             data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
             redundant_audio,
             f5,
@@ -1266,7 +1239,7 @@ fn opus_decode_frame(
         }
     }
     if st.decode_gain != 0 {
-        let gain: f32 = celt_exp2(6.488_141e-4_f32 * st.decode_gain as f32);
+        let gain: f32 = exp2(6.488_141e-4_f32 * st.decode_gain as f32);
         i = 0;
         while i < frame_size * channels {
             pcm[i as usize] *= gain;
@@ -1302,7 +1275,7 @@ fn stage_dred_features_for_decode(
         return;
     }
 
-    lpcnet_plc_fec_clear(&mut st.lpcnet);
+    st.lpcnet.clear_fec();
     let f10 = i32::from(st.fs) / 100;
     let init_frames = if st.lpcnet.blend == 0 { 2 } else { 0 };
     let features_per_frame = 1.max(frame_size / f10);
@@ -1318,17 +1291,17 @@ fn stage_dred_features_for_decode(
             let start = feature_offset as usize * DRED_NUM_FEATURES;
             let end = start + DRED_NUM_FEATURES;
             if end <= dred.fec_features.len() {
-                lpcnet_plc_fec_add(&mut st.lpcnet, Some(&dred.fec_features[start..end]));
+                st.lpcnet.add_fec(Some(&dred.fec_features[start..end]));
             } else {
                 debug_assert!(
                     false,
                     "libopus: DRED feature buffer bounds mismatch (start={start}, end={end}, len={})",
                     dred.fec_features.len()
                 );
-                lpcnet_plc_fec_add(&mut st.lpcnet, None);
+                st.lpcnet.add_fec(None);
             }
         } else if feature_offset >= 0 {
-            lpcnet_plc_fec_add(&mut st.lpcnet, None);
+            st.lpcnet.add_fec(None);
         }
     }
 }
@@ -1353,8 +1326,7 @@ impl Decoder {
         let mut i: i32;
         let mut nb_samples: usize = 0;
         let mut offset: i32 = 0;
-        let mut toc: u8 = 0;
-        let mut size: [i16; 48] = [0; 48];
+        let mut size: [i16; MAX_FRAMES] = [0; MAX_FRAMES];
         validate_opus_decoder(&*self);
         let channels = i32::from(self.channels);
         let fs = i32::from(self.fs);
@@ -1399,7 +1371,7 @@ impl Decoder {
         let count = opus_packet_parse_impl(
             data,
             self_delimited,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             Some(&mut offset),
@@ -1572,7 +1544,7 @@ impl Decoder {
 
 #[cfg(feature = "dred")]
 fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> {
-    let mut sizes = [0i16; 48];
+    let mut sizes = [0i16; MAX_FRAMES];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
     let nb_frames = opus_packet_parse_impl(
@@ -1667,8 +1639,7 @@ impl DredDecoder {
             .wrapping_add(offset)
             .min((2 * DRED_NUM_REDUNDANCY_FRAMES) as i32)
             .max(0) as usize;
-        dred_ec_decode(
-            dred,
+        dred.decode_payload(
             &packet[start..start + payload_len],
             payload_len,
             min_feature_frames,
@@ -1676,7 +1647,7 @@ impl DredDecoder {
         );
         if processing == Processing::Now {
             if dred.process_stage == 1 {
-                dred_process_impl(self, dred);
+                self.decode_features(dred);
             } else if dred.process_stage != 2 {
                 return Err(Error::BadArg);
             }
@@ -1708,7 +1679,7 @@ impl DredDecoder {
         if !self.loaded {
             return Err(Error::Unimplemented);
         }
-        dred_process_impl(self, dred);
+        self.decode_features(dred);
         Ok(())
     }
 }
@@ -1722,8 +1693,8 @@ mod tests {
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-    use crate::dnn::{nnet::write_weights, pitchdnn_data::pitchdnn_arrays};
-    use crate::{Application, Bitrate, Encoder, celt::bands::celt_lcg_rand};
+    use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::write_weights};
+    use crate::{Application, Bitrate, Encoder, celt::math::lcg_rand};
 
     #[test]
     fn decoder_is_send_and_sync() {
@@ -1773,7 +1744,7 @@ mod tests {
                 enc.set_bitrate(Bitrate::try_from(bitrate).expect("bitrate"));
                 let input: Vec<f32> = (0..frame_size * coded as usize)
                     .map(|_| {
-                        seed = celt_lcg_rand(seed);
+                        seed = lcg_rand(seed);
                         seed as i32 as f32 / 2.0f32.powi(33)
                     })
                     .collect();

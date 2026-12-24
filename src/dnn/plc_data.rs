@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
+use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static PLC_DENSE_IN_WEIGHTS_FLOAT: &[u8] = &[
     0x17, 0xb7, 0x9d, 0xbc, 0x2b, 0x0d, 0x15, 0x3d, 0xdf, 0x64, 0x59, 0x3d, 0x22, 0xce, 0x72, 0x3c,
@@ -29959,6 +29959,7 @@ static PLC_GRU2_RECURRENT_BIAS: &[u8] = &[
 ];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn plcmodel_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

@@ -6,9 +6,13 @@
 //! Upstream C: `dnn/pitchdnn.c`, `dnn/pitchdnn.h`, `dnn/pitchdnn_data.h`
 
 use std::sync::Arc;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
-use super::nnet::*;
+use super::{layers::*, weights::WeightArray};
 use crate::arch::Arch;
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::shared_builtin};
 
 // --- Constants from pitchdnn_data.h ---
 
@@ -30,7 +34,7 @@ pub const NB_XCORR_FEATURES: usize = PITCH_MAX_PERIOD - PITCH_MIN_PERIOD;
 ///
 /// Upstream C: dnn/pitchdnn_data.h:PitchDNN
 #[derive(Clone, Debug, Default)]
-pub struct PitchDNN {
+pub struct PitchDnn {
     pub dense_if_upsampler_1: LinearLayer,
     pub dense_if_upsampler_2: LinearLayer,
     pub dense_downsampler: LinearLayer,
@@ -41,86 +45,114 @@ pub struct PitchDNN {
     pub gru_1_recurrent: LinearLayer,
 }
 
-/// Initialize PitchDNN model from weight arrays.
-///
-/// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
-pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDNN> {
-    Some(PitchDNN {
-        dense_if_upsampler_1: linear_init(
-            arrays,
-            "dense_if_upsampler_1_bias",
-            "dense_if_upsampler_1_subias",
-            "dense_if_upsampler_1_weights_int8",
-            "dense_if_upsampler_1_weights_float",
-            "",
-            "",
-            "dense_if_upsampler_1_scale",
-            88,
-            64,
-        )?,
-        dense_if_upsampler_2: linear_init(
-            arrays,
-            "dense_if_upsampler_2_bias",
-            "dense_if_upsampler_2_subias",
-            "dense_if_upsampler_2_weights_int8",
-            "dense_if_upsampler_2_weights_float",
-            "",
-            "",
-            "dense_if_upsampler_2_scale",
-            64,
-            64,
-        )?,
-        dense_downsampler: linear_init(
-            arrays,
-            "dense_downsampler_bias",
-            "dense_downsampler_subias",
-            "dense_downsampler_weights_int8",
-            "dense_downsampler_weights_float",
-            "",
-            "",
-            "dense_downsampler_scale",
-            288,
-            64,
-        )?,
-        dense_final_upsampler: linear_init(
-            arrays,
-            "dense_final_upsampler_bias",
-            "dense_final_upsampler_subias",
-            "dense_final_upsampler_weights_int8",
-            "dense_final_upsampler_weights_float",
-            "",
-            "",
-            "dense_final_upsampler_scale",
-            64,
-            192,
-        )?,
-        conv2d_1: conv2d_init(arrays, "conv2d_1_bias", "conv2d_1_weight_float", 1, 4, 3, 3)?,
-        conv2d_2: conv2d_init(arrays, "conv2d_2_bias", "conv2d_2_weight_float", 4, 1, 3, 3)?,
-        gru_1_input: linear_init(
-            arrays,
-            "gru_1_input_bias",
-            "gru_1_input_subias",
-            "gru_1_input_weights_int8",
-            "gru_1_input_weights_float",
-            "",
-            "",
-            "gru_1_input_scale",
-            64,
-            192,
-        )?,
-        gru_1_recurrent: linear_init(
-            arrays,
-            "gru_1_recurrent_bias",
-            "gru_1_recurrent_subias",
-            "gru_1_recurrent_weights_int8",
-            "gru_1_recurrent_weights_float",
-            "",
-            "",
-            "gru_1_recurrent_scale",
-            64,
-            192,
-        )?,
-    })
+impl PitchDnn {
+    /// Initialize PitchDNN model from weight arrays.
+    ///
+    /// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
+    #[must_use]
+    pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
+        Some(Self {
+            dense_if_upsampler_1: LinearLayer::from_weights(
+                arrays,
+                "dense_if_upsampler_1_bias",
+                "dense_if_upsampler_1_subias",
+                "dense_if_upsampler_1_weights_int8",
+                "dense_if_upsampler_1_weights_float",
+                "",
+                "",
+                "dense_if_upsampler_1_scale",
+                88,
+                64,
+            )?,
+            dense_if_upsampler_2: LinearLayer::from_weights(
+                arrays,
+                "dense_if_upsampler_2_bias",
+                "dense_if_upsampler_2_subias",
+                "dense_if_upsampler_2_weights_int8",
+                "dense_if_upsampler_2_weights_float",
+                "",
+                "",
+                "dense_if_upsampler_2_scale",
+                64,
+                64,
+            )?,
+            dense_downsampler: LinearLayer::from_weights(
+                arrays,
+                "dense_downsampler_bias",
+                "dense_downsampler_subias",
+                "dense_downsampler_weights_int8",
+                "dense_downsampler_weights_float",
+                "",
+                "",
+                "dense_downsampler_scale",
+                288,
+                64,
+            )?,
+            dense_final_upsampler: LinearLayer::from_weights(
+                arrays,
+                "dense_final_upsampler_bias",
+                "dense_final_upsampler_subias",
+                "dense_final_upsampler_weights_int8",
+                "dense_final_upsampler_weights_float",
+                "",
+                "",
+                "dense_final_upsampler_scale",
+                64,
+                192,
+            )?,
+            conv2d_1: Conv2dLayer::from_weights(
+                arrays,
+                "conv2d_1_bias",
+                "conv2d_1_weight_float",
+                1,
+                4,
+                3,
+                3,
+            )?,
+            conv2d_2: Conv2dLayer::from_weights(
+                arrays,
+                "conv2d_2_bias",
+                "conv2d_2_weight_float",
+                4,
+                1,
+                3,
+                3,
+            )?,
+            gru_1_input: LinearLayer::from_weights(
+                arrays,
+                "gru_1_input_bias",
+                "gru_1_input_subias",
+                "gru_1_input_weights_int8",
+                "gru_1_input_weights_float",
+                "",
+                "",
+                "gru_1_input_scale",
+                64,
+                192,
+            )?,
+            gru_1_recurrent: LinearLayer::from_weights(
+                arrays,
+                "gru_1_recurrent_bias",
+                "gru_1_recurrent_subias",
+                "gru_1_recurrent_weights_int8",
+                "gru_1_recurrent_weights_float",
+                "",
+                "",
+                "gru_1_recurrent_scale",
+                64,
+                192,
+            )?,
+        })
+    }
+
+    /// Returns the shared built-in PitchDNN model.
+    ///
+    /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
+    #[cfg(feature = "builtin-weights")]
+    pub(crate) fn builtin() -> Option<Arc<Self>> {
+        static MODEL: OnceLock<Option<Arc<PitchDnn>>> = OnceLock::new();
+        shared_builtin(&MODEL, pitchdnn_arrays, Self::from_weights)
+    }
 }
 
 // --- State ---
@@ -128,26 +160,29 @@ pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDNN> {
 /// PitchDNN state: model + per-frame state.
 ///
 /// Upstream C: dnn/pitchdnn.h:PitchDNNState
-#[derive(Clone)]
-pub struct PitchDNNState {
-    pub model: Arc<PitchDNN>,
+#[derive(Clone, derive_more::Debug)]
+pub struct PitchDnnState {
+    #[debug(skip)]
+    pub model: Arc<PitchDnn>,
+    #[debug(skip)]
     pub gru_state: Vec<f32>,
+    #[debug(skip)]
     pub xcorr_mem1: Vec<f32>,
+    #[debug(skip)]
     pub xcorr_mem2: Vec<f32>,
+    #[debug(skip)]
     pub xcorr_mem3: Vec<f32>,
-    /// Scratch of [`compute_pitchdnn`].
+    /// Scratch of [`PitchDnnState::estimate_pitch`].
+    #[debug(skip)]
     conv1_tmp1: Vec<f32>,
+    #[debug(skip)]
     conv1_tmp2: Vec<f32>,
+    #[debug(skip)]
     conv2d_in: Vec<f32>,
 }
 
-impl Default for PitchDNNState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl PitchDNNState {
+impl PitchDnnState {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
@@ -165,8 +200,8 @@ impl PitchDNNState {
     /// Initialize with pre-compiled weights (non-USE_WEIGHTS_FILE path).
     ///
     /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
-    pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
-        match init_pitchdnn(arrays) {
+    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
+        match PitchDnn::from_weights(arrays) {
             Some(model) => {
                 self.set_model(Arc::new(model));
                 true
@@ -176,7 +211,7 @@ impl PitchDNNState {
     }
 
     /// Installs `model` and clears the per-frame state.
-    pub(crate) fn set_model(&mut self, model: Arc<PitchDNN>) {
+    pub(crate) fn set_model(&mut self, model: Arc<PitchDnn>) {
         self.model = model;
         self.gru_state.fill(0.0);
         self.xcorr_mem1.fill(0.0);
@@ -184,133 +219,113 @@ impl PitchDNNState {
         self.xcorr_mem3.fill(0.0);
     }
 
-    /// Initialize from a serialized DNN weight blob in one call.
+    /// Compute neural pitch estimate from IF and cross-correlation features.
     ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
-    pub fn load_model(&mut self, data: &[u8]) -> bool {
-        pitchdnn_load_model(self, data)
-    }
-}
+    /// Returns a continuous pitch value in the range used by LPCNet features.
+    ///
+    /// Upstream C: dnn/pitchdnn.c:compute_pitchdnn
+    pub fn estimate_pitch(
+        &mut self,
+        if_features: &[f32],
+        xcorr_features: &[f32],
+        arch: Arch,
+    ) -> f32 {
+        let model = &self.model;
 
-/// One-shot PitchDNN model loading from a serialized weight blob.
-///
-/// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
-pub(crate) fn pitchdnn_load_model(st: &mut PitchDNNState, data: &[u8]) -> bool {
-    let Some(arrays) = parse_weights(data) else {
-        return false;
-    };
-    st.init(&arrays)
-}
+        // IF path: two dense upsamplers
+        let mut if1_out = [0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
+        model
+            .dense_if_upsampler_1
+            .compute_dense(&mut if1_out, if_features, ACTIVATION_TANH, arch);
 
-/// Compute neural pitch estimate from IF and cross-correlation features.
-///
-/// Returns a continuous pitch value in the range used by LPCNet features.
-///
-/// Upstream C: dnn/pitchdnn.c:compute_pitchdnn
-pub fn compute_pitchdnn(
-    st: &mut PitchDNNState,
-    if_features: &[f32],
-    xcorr_features: &[f32],
-    arch: Arch,
-) -> f32 {
-    let model = &st.model;
+        let mut downsampler_in = [0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
+        model.dense_if_upsampler_2.compute_dense(
+            &mut downsampler_in[NB_XCORR_FEATURES..],
+            &if1_out,
+            ACTIVATION_TANH,
+            arch,
+        );
 
-    // IF path: two dense upsamplers
-    let mut if1_out = [0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_if_upsampler_1,
-        &mut if1_out,
-        if_features,
-        ACTIVATION_TANH,
-        arch,
-    );
+        // Xcorr path: two conv2d layers. C zeroes both buffers on every call.
+        let conv1_tmp1 = &mut self.conv1_tmp1;
+        let conv1_tmp2 = &mut self.conv1_tmp2;
+        conv1_tmp1.fill(0.0);
+        conv1_tmp2.fill(0.0);
+        conv1_tmp1[1..1 + NB_XCORR_FEATURES].copy_from_slice(&xcorr_features[..NB_XCORR_FEATURES]);
 
-    let mut downsampler_in = [0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_if_upsampler_2,
-        &mut downsampler_in[NB_XCORR_FEATURES..],
-        &if1_out,
-        ACTIVATION_TANH,
-        arch,
-    );
+        model.conv2d_1.compute(
+            &mut conv1_tmp2[1..],
+            &mut self.xcorr_mem1,
+            conv1_tmp1,
+            NB_XCORR_FEATURES,
+            NB_XCORR_FEATURES + 2,
+            ACTIVATION_TANH,
+            &mut self.conv2d_in,
+            arch,
+        );
+        model.conv2d_2.compute(
+            &mut downsampler_in[..NB_XCORR_FEATURES],
+            &mut self.xcorr_mem2,
+            conv1_tmp2,
+            NB_XCORR_FEATURES,
+            NB_XCORR_FEATURES,
+            ACTIVATION_TANH,
+            &mut self.conv2d_in,
+            arch,
+        );
 
-    // Xcorr path: two conv2d layers. C zeroes both buffers on every call.
-    let conv1_tmp1 = &mut st.conv1_tmp1;
-    let conv1_tmp2 = &mut st.conv1_tmp2;
-    conv1_tmp1.fill(0.0);
-    conv1_tmp2.fill(0.0);
-    conv1_tmp1[1..1 + NB_XCORR_FEATURES].copy_from_slice(&xcorr_features[..NB_XCORR_FEATURES]);
+        // Merge -> downsampler -> GRU -> upsampler
+        let mut downsampler_out = [0.0f32; DENSE_DOWNSAMPLER_OUT_SIZE];
+        model.dense_downsampler.compute_dense(
+            &mut downsampler_out,
+            &downsampler_in,
+            ACTIVATION_TANH,
+            arch,
+        );
 
-    compute_conv2d(
-        &model.conv2d_1,
-        &mut conv1_tmp2[1..],
-        &mut st.xcorr_mem1,
-        conv1_tmp1,
-        NB_XCORR_FEATURES,
-        NB_XCORR_FEATURES + 2,
-        ACTIVATION_TANH,
-        &mut st.conv2d_in,
-        arch,
-    );
-    compute_conv2d(
-        &model.conv2d_2,
-        &mut downsampler_in[..NB_XCORR_FEATURES],
-        &mut st.xcorr_mem2,
-        conv1_tmp2,
-        NB_XCORR_FEATURES,
-        NB_XCORR_FEATURES,
-        ACTIVATION_TANH,
-        &mut st.conv2d_in,
-        arch,
-    );
+        compute_gru(
+            &model.gru_1_input,
+            &model.gru_1_recurrent,
+            &mut self.gru_state,
+            &downsampler_out,
+            arch,
+        );
 
-    // Merge -> downsampler -> GRU -> upsampler
-    let mut downsampler_out = [0.0f32; DENSE_DOWNSAMPLER_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_downsampler,
-        &mut downsampler_out,
-        &downsampler_in,
-        ACTIVATION_TANH,
-        arch,
-    );
+        let mut output = [0.0f32; DENSE_FINAL_UPSAMPLER_OUT_SIZE];
+        model.dense_final_upsampler.compute_dense(
+            &mut output,
+            &self.gru_state,
+            ACTIVATION_LINEAR,
+            arch,
+        );
 
-    compute_generic_gru(
-        &model.gru_1_input,
-        &model.gru_1_recurrent,
-        &mut st.gru_state,
-        &downsampler_out,
-        arch,
-    );
-
-    let mut output = [0.0f32; DENSE_FINAL_UPSAMPLER_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_final_upsampler,
-        &mut output,
-        &st.gru_state,
-        ACTIVATION_LINEAR,
-        arch,
-    );
-
-    // Soft argmax: find peak in output, then weighted average around it
-    let mut pos = 0;
-    let mut maxval: f32 = -1.0;
-    for (i, &output_i) in output.iter().enumerate().take(180) {
-        if output_i > maxval {
-            pos = i;
-            maxval = output_i;
+        // Soft argmax: find peak in output, then weighted average around it
+        let mut pos = 0;
+        let mut maxval: f32 = -1.0;
+        for (i, &output_i) in output.iter().enumerate().take(180) {
+            if output_i > maxval {
+                pos = i;
+                maxval = output_i;
+            }
         }
-    }
 
-    let mut sum: f32 = 0.0;
-    let mut count: f32 = 0.0;
-    let start = pos.saturating_sub(2);
-    let end = 179.min(pos + 2);
-    for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
-        // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
-        let p = (output_i as f64).exp() as f32;
-        sum += p * i as f32;
-        count += p;
-    }
+        let mut sum: f32 = 0.0;
+        let mut count: f32 = 0.0;
+        let start = pos.saturating_sub(2);
+        let end = 179.min(pos + 2);
+        for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
+            // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
+            let p = f64::from(output_i).exp() as f32;
+            sum += p * i as f32;
+            count += p;
+        }
 
-    (1.0 / 60.0) * (sum / count) - 1.5
+        (1.0 / 60.0) * (sum / count) - 1.5
+    }
+}
+
+impl Default for PitchDnnState {
+    fn default() -> Self {
+        Self::new()
+    }
 }

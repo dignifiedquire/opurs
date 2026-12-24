@@ -52,10 +52,10 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
             num_decodes += 1;
             num_decodes <= MAX_DECODES
         } {
-            let len = (data[i] as u32) << 24
-                | (data[i + 1] as u32) << 16
-                | (data[i + 2] as u32) << 8
-                | (data[i + 3] as u32);
+            let len = u32::from(data[i]) << 24
+                | u32::from(data[i + 1]) << 16
+                | u32::from(data[i + 2]) << 8
+                | u32::from(data[i + 3]);
             let len = len as i32;
             if len > MAX_PACKET as i32
                 || len < 0

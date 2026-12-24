@@ -39,11 +39,16 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
       and offsets. C takes them, and the typed API cannot express them.
   - [x] OSCE LACE and NoLACE. **lockstep** (`dnn`)
   - [x] OSCE bandwidth extension. **lockstep**, **unit** (`opurs-tools/tests/osce_bwe_features.rs`)
+  - Deviation in LACE, NoLACE and the bandwidth extension: an infinite or NaN
+    sample inside the adaptive convolution makes up to 16 more samples before it
+    NaN in C, which pads its kernels of 16 values with zeros to 32. Only weights
+    that overflow can produce such a sample. **none**
   - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
     payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does
-    (`builtin-weights`), and weight blobs (`set_dnn_blob`). **unit**
-    (`opurs-tools/tests/dnn_weights.rs`, `opurs-tools/tests/dnn_blob_c_parity.rs`)
+    (`builtin-weights`), weight blobs (`set_dnn_blob`), and a decoder without
+    weights. **lockstep**, **unit** (`opurs-tools/tests/dnn_weights.rs`,
+    `opurs-tools/tests/dnn_blob_c_parity.rs`, `opurs-tools/tests/opus_demo_backends.rs`)
 - [x] Encoder (`opurs::Encoder`): all five applications, every control, 8 to
   48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
@@ -86,7 +91,7 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 | Where | What |
 |---|---|
 | CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
-| CI, main and nightly | the above, plus Intel macOS and the macOS DNN jobs; nightly, the fuzzers run 10 min each |
+| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors) and the macOS DNN jobs; nightly, the fuzzers run 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
@@ -116,6 +121,9 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   `__SSSE3__` and uses the exact SSE2 sums there, so its DNN output at that tier
   can differ from gcc, clang and opurs. CI builds the C reference with clang on
   every platform.
+  On x86_64 Macs the compilers enable SSE4.1 for the whole build, so upstream and
+  opurs saturate at the lower tiers too. A `-Ctarget-cpu` with SSE4.1 does the same
+  to opurs on other systems, but `libopus-sys` builds C without that option.
 
 ## Upstream fixes beyond 1.6.1
 

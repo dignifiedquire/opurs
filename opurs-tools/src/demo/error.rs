@@ -2,8 +2,6 @@
 
 use std::{io, path::PathBuf};
 
-use opurs::internals::opus_strerror;
-
 /// A failure that ends a demo run.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -36,4 +34,25 @@ pub enum Error {
         encoder: u32,
         decoder: u32,
     },
+}
+
+/// Returns C's message for an error code.
+///
+/// Upstream C: celt/celt.c:opus_strerror
+pub(super) fn opus_strerror(error: i32) -> &'static str {
+    const ERROR_STRINGS: [&str; 8] = [
+        "success",
+        "invalid argument",
+        "buffer too small",
+        "internal error",
+        "corrupted stream",
+        "request not implemented",
+        "invalid state",
+        "memory allocation failed",
+    ];
+    if !(-7..=0).contains(&error) {
+        "unknown error"
+    } else {
+        ERROR_STRINGS[-error as usize]
+    }
 }
