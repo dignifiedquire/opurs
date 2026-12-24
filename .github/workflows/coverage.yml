@@ -11,6 +11,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CC: clang
 
 jobs:
   coverage:
@@ -39,9 +40,10 @@ jobs:
         run: ./scripts/fetch_test_files.sh vectors
       - name: Fetch DNN weight data
         run: ./scripts/fetch_test_files.sh dnn
+      # An optimized build loses the counts of small functions that only the tests call.
       - name: Run the tests
         run: >-
-          cargo llvm-cov nextest --workspace --release
+          cargo llvm-cov nextest --workspace
           --features opurs-tools/dnn,opurs-tools/qext
           --codecov --output-path coverage.json
       - name: Upload to Codecov
