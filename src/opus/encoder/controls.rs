@@ -68,7 +68,8 @@ impl Encoder {
 
     /// Sets the target bitrate.
     ///
-    /// Explicit rates are clamped to at least 500 b/s and at most 750 kb/s per channel.
+    /// Explicit rates are clamped to at least 500 b/s and at most 750 kb/s per channel. Single
+    /// packets take more or fewer bits, unless [`RateControl::Cbr`] fixes their length.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
@@ -76,6 +77,8 @@ impl Encoder {
     }
 
     /// Returns the bitrate the encoder targets, in bits per second.
+    ///
+    /// For [`Bitrate::Auto`] and [`Bitrate::Max`], it depends on the duration of the last frame.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
@@ -100,7 +103,7 @@ impl Encoder {
         Complexity::saturating_from(i32::from(self.silk_mode.complexity))
     }
 
-    /// Sets the signal type hint, or lets the encoder detect it with `None`.
+    /// Sets the signal type hint, or lets the encoder detect it with `None` (default).
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_signal(&mut self, signal: Option<Signal>) {
@@ -115,7 +118,12 @@ impl Encoder {
         self.signal_type
     }
 
-    /// Sets the coded bandwidth, or lets the encoder choose with `None`.
+    /// Sets the coded bandwidth, or lets the encoder choose with `None` (default).
+    ///
+    /// The encoder does not adapt a fixed bandwidth to the bitrate, although a narrower one sounds
+    /// better at low bitrates. The sample rate, very small packets and in-band FEC can still narrow
+    /// it. If the bandwidth of the input is known, [`Encoder::set_max_bandwidth`] is the better
+    /// choice.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bandwidth(&mut self, bw: Option<Bandwidth>) {
@@ -159,7 +167,12 @@ impl Encoder {
         self.bandwidth
     }
 
-    /// Sets the widest bandwidth the encoder may choose.
+    /// Sets the widest bandwidth the encoder may choose, [`Bandwidth::Fullband`] by default.
+    ///
+    /// A limit helps if the input has a narrower bandwidth than its sample rate allows, such as
+    /// telephone audio at 48 kHz. The encoder still narrows the bandwidth further at low bitrates.
+    /// [`Encoder::set_bandwidth`] overrides the limit. CELT frames have no mediumband, and use
+    /// wideband for that limit.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_max_bandwidth(&mut self, bw: Bandwidth) {
@@ -207,7 +220,10 @@ impl Encoder {
         }
     }
 
-    /// Forces mono or stereo coding, or lets the encoder choose with `None`.
+    /// Forces mono or stereo coding, or lets the encoder choose with `None` (default).
+    ///
+    /// Mono helps if both input channels carry the same audio. At low bitrates, the encoder codes
+    /// stereo input in mono by itself.
     ///
     /// # Errors
     ///
@@ -232,7 +248,7 @@ impl Encoder {
 
     /// Sets in-band forward error correction.
     ///
-    /// SILK frames carry FEC data only while the expected packet loss is above zero.
+    /// Packets carry FEC data only while [`Encoder::set_packet_loss`] sets a loss above zero.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_inband_fec(&mut self, fec: InbandFec) {
@@ -249,6 +265,8 @@ impl Encoder {
     }
 
     /// Sets the expected packet loss percentage.
+    ///
+    /// The encoder cannot measure the loss, so the value has to come from the receiver's reports.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
@@ -299,10 +317,10 @@ impl Encoder {
         LsbDepth::saturating_from(i32::from(self.lsb_depth))
     }
 
-    /// Sets the duration of each coded frame, or follows the input with `None`.
+    /// Sets the duration of each coded frame, or follows the input with `None` (default).
     ///
-    /// The default `None` suits most callers. With a duration set, [`encode`](Self::encode) codes
-    /// that much from the start of its input, and the input must be at least as long.
+    /// `None` suits most callers. With a duration set, [`encode`](Self::encode) codes that much
+    /// from the start of its input, and the input must be at least as long.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
@@ -404,7 +422,10 @@ impl Encoder {
         SampleRate::try_from(self.fs as i32).unwrap_or(SampleRate::Hz48000)
     }
 
-    /// Returns the samples per channel the encoder delays its input by.
+    /// Returns the samples per channel the codec delays its input by, at the encoder's sample rate.
+    ///
+    /// Decoded audio starts with as many extra samples. A player skips them to align the audio with
+    /// the input, and a recording needs as many extra input samples at its end.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
@@ -419,6 +440,9 @@ impl Encoder {
     }
 
     /// Returns the range coder state after the last packet.
+    ///
+    /// [`Decoder::final_range`](crate::Decoder::final_range) returns the same value after it
+    /// decodes the packet, so a test can compare the two.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
@@ -452,9 +476,11 @@ impl Encoder {
         }
     }
 
-    /// Sets how many 10 ms frames of DRED redundancy each packet carries, or none with 0.
+    /// Sets how many 10 ms frames of DRED redundancy each packet carries, or none with 0 (default).
     ///
-    /// Packets carry it only while a model is loaded and the expected packet loss is above zero.
+    /// Packets carry it only while a model is loaded. The encoder reserves bitrate for it while the
+    /// expected packet loss is above zero. At zero, only the unused bytes of [`RateControl::Cbr`]
+    /// packets carry it.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
