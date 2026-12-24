@@ -82,20 +82,30 @@ fn exp_rotation1(x: &mut [f32], stride: usize, c: f32, s: f32) {
         exp_rotation1_stride1(x, c, s, ms);
         return;
     }
-    // Forward pass
-    let len = x.len();
-    for i in 0..len.saturating_sub(stride) {
-        let x1 = x[i];
-        let x2 = x[i + stride];
-        x[i + stride] = c * x2 + s * x1;
-        x[i] = c * x1 + ms * x2;
-    }
-    // Backward pass
-    for i in (0..len.saturating_sub(2 * stride)).rev() {
-        let x1 = x[i];
-        let x2 = x[i + stride];
-        x[i + stride] = c * x2 + s * x1;
-        x[i] = c * x1 + ms * x2;
+    debug_assert!(2 * stride <= x.len());
+    // Values `stride` apart form chains that do not affect each other. The loops follow one chain
+    // at a time, so the value a step passes on stays in a register.
+    for start in 0..stride {
+        // Forward pass
+        let mut i = start;
+        let mut x1 = x[i];
+        while i + stride < x.len() {
+            let x2 = x[i + stride];
+            x[i] = c * x1 + ms * x2;
+            x1 = c * x2 + s * x1;
+            i += stride;
+        }
+        x[i] = x1;
+        // Backward pass, without the last value of the chain
+        i -= stride;
+        let mut x2 = x[i];
+        while i >= stride {
+            let x1 = x[i - stride];
+            x[i] = c * x2 + s * x1;
+            x2 = c * x1 + ms * x2;
+            i -= stride;
+        }
+        x[i] = x2;
     }
 }
 
@@ -793,6 +803,24 @@ pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], split: Split, _arch: Arch) -> 
 #[cfg(all(test, feature = "qext"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_by_chains_equals_rotation_by_pairs() {
+        let (c, s) = (0.8, 0.6);
+        for len in 8..=64 {
+            for stride in 1..=len / 2 {
+                let mut chains: Vec<f32> = (0..len).map(|i| (1.7 * i as f32).sin()).collect();
+                let mut pairs = chains.clone();
+                for i in (0..len - stride).chain((0..len - 2 * stride).rev()) {
+                    let (x1, x2) = (pairs[i], pairs[i + stride]);
+                    pairs[i + stride] = c * x2 + s * x1;
+                    pairs[i] = c * x1 - s * x2;
+                }
+                exp_rotation1(&mut chains, stride, c, s);
+                assert_eq!(chains, pairs, "length {len}, stride {stride}");
+            }
+        }
+    }
 
     #[test]
     fn refine_rounds_halves_in_double_as_upstream_does() {
