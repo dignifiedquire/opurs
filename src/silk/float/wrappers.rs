@@ -170,8 +170,8 @@ pub(crate) fn quant_ltp_gains_f32(
         sum_log_gain_q7,
         &xx_q17,
         &x_x_q17,
-        subfr_len as i32,
-        nb_subfr as i32,
+        subfr_len,
+        nb_subfr,
         arch,
     );
     for _i in 0..nb_subfr * LTP_ORDER {

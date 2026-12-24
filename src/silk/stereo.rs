@@ -464,7 +464,7 @@ fn find_predictor(
     nrgy >>= scale - scale2;
     nrgx >>= scale - scale1;
     nrgx = nrgx.max(1);
-    let corr: i32 = inner_prod_aligned_scale(&x[..length], &y[..length], scale, length as i32);
+    let corr: i32 = inner_prod_aligned_scale(&x[..length], &y[..length], scale, length);
     pred_q13 = div32_varq(corr, nrgx, 13);
     pred_q13 = pred_q13.clamp(-((1) << 14), (1) << 14);
     let pred2_q10: i32 = smulwb(pred_q13, pred_q13);

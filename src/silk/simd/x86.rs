@@ -783,8 +783,8 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         cl_q5,
         subfr_len,
         max_gain_q7,
-        l,
     } = params;
+    let l = cl_q5.len();
     let mut neg_x_x_q24: [i32; 5] = [0; 5];
     neg_x_x_q24[0] = -(x_x_q17[0] << 7);
     neg_x_x_q24[1] = -(x_x_q17[1] << 7);
@@ -793,8 +793,8 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     neg_x_x_q24[4] = -(x_x_q17[4] << 7);
 
     // The raw loads below read xx_q17[1..5] and cb_q7 up to row l - 1.
-    assert!(l >= 0 && xx_q17.len() >= LTP_ORDER * LTP_ORDER);
-    assert!(cb_q7.len() >= LTP_ORDER * l as usize);
+    assert!(xx_q17.len() >= LTP_ORDER * LTP_ORDER);
+    assert!(cb_q7.len() >= LTP_ORDER * l);
     // Load XX_Q17[1..5] and create two shuffled views for the first row SIMD computation
     // v_XX_31_Q17 = [XX_Q17[1], XX_Q17[2], XX_Q17[3], XX_Q17[4]]
     let v_xx_31_q17 = loadu_i32x4(xx_q17, 1);
@@ -809,7 +809,7 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     };
     let mut cb_row_off: usize = 0;
 
-    for k in 0..l as usize {
+    for k in 0..l {
         let gain_tmp_q7 = i32::from(cb_gain_q7[k]);
         let mut sum1_q15: i32 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
 
@@ -862,7 +862,7 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 4]));
 
         if sum1_q15 >= 0 {
-            let bits_res_q8 = smulbb(subfr_len, lin2log(sum1_q15 + penalty) - (15 << 7));
+            let bits_res_q8 = smulbb(subfr_len as i32, lin2log(sum1_q15 + penalty) - (15 << 7));
             let bits_tot_q8 = bits_res_q8 + (u32::from(cl_q5[k]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;
