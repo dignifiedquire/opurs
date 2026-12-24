@@ -483,7 +483,8 @@ pub fn pitch_search(
         // Lags outside the search repeat the first or last one and its value.
         let lags: [usize; 5] =
             array::from_fn(|k| (2 * coarse + k).saturating_sub(2).min((max_pitch >> 1) - 1));
-        let sums = inner_prods(lags.map(|lag| (x_lp, &y[lag..])), len >> 1, arch);
+        // `map` is not inlined in every build, and the call then costs cycles.
+        let sums: [f32; 5] = inner_prods(array::from_fn(|k| (x_lp, &y[lags[k]..])), len >> 1, arch);
         for (lag, sum) in lags.into_iter().zip(sums) {
             xcorr[lag] = max32(-1.0f32, sum);
         }
@@ -594,8 +595,9 @@ pub fn remove_doubling(
     let mut products = [[0.0f32; 2]; 14];
     for (products, pair) in products.chunks_mut(2).zip(candidates.chunks(2)) {
         let [(t1, t1b), (t2, t2b)] = [pair[0], pair[pair.len() - 1]];
-        let lags = [t1, t1b, t2, t2b].map(at_lag);
-        let [xy1, xy1b, xy2, xy2b] = inner_prods(lags, n, arch);
+        // `map` is not inlined in every build, and the call then costs cycles.
+        let lags = [t1, t1b, t2, t2b];
+        let [xy1, xy1b, xy2, xy2b] = inner_prods(array::from_fn(|k| at_lag(lags[k])), n, arch);
         products.copy_from_slice(&[[xy1, xy1b], [xy2, xy2b]]);
     }
 
@@ -649,7 +651,7 @@ pub fn remove_doubling(
     } else {
         pg = best_xy / (best_yy + 1.0);
     }
-    let xcorr = inner_prods([t - 1, t, t + 1].map(at_lag), n, arch);
+    let xcorr: [f32; 3] = inner_prods(array::from_fn(|k| at_lag(t + k - 1)), n, arch);
     let period = if xcorr[2] - xcorr[0] > 0.7f32 * (xcorr[1] - xcorr[0]) {
         2 * t + 1
     } else if xcorr[0] - xcorr[2] > 0.7f32 * (xcorr[1] - xcorr[2]) {
