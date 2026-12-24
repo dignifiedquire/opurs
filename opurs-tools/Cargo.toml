@@ -12,6 +12,7 @@ clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
 indicatif = { version = "0.17", features = ["rayon"] }
 itertools = "0.13.0"
+libloading = "0.9"
 psm = "0.1.32"
 rand_core = "0.10.1"
 thiserror = "2"
