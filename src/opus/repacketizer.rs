@@ -217,20 +217,17 @@ impl Repacketizer {
         let frames = &self.frames[range.clone()];
 
         // C borrows every payload in a stack array. The first extensions stay on the stack here,
-        // and a packet with more moves them all to the heap.
-        let mut stack = [ExtensionData {
-            id: 0,
-            frame: 0,
-            data: &[][..],
-        }; STACK_EXTENSIONS];
+        // and a packet with more moves them all to the heap. Most packets have no extension, so
+        // only the first one fills the array.
+        let mut stack = None;
         let mut heap = Vec::new();
         let mut ext_count = 0;
         let mut push = |ext| {
             if ext_count < STACK_EXTENSIONS {
-                stack[ext_count] = ext;
+                stack.get_or_insert_with(|| [ext; STACK_EXTENSIONS])[ext_count] = ext;
             } else {
                 if ext_count == STACK_EXTENSIONS {
-                    heap.extend_from_slice(&stack);
+                    heap.extend(stack.iter().flatten().copied());
                 }
                 heap.push(ext);
             }
@@ -263,10 +260,9 @@ impl Repacketizer {
                 }
             }
         }
-        let all_extensions = if ext_count <= STACK_EXTENSIONS {
-            &stack[..ext_count]
-        } else {
-            &heap[..]
+        let all_extensions = match &stack {
+            Some(stack) if ext_count <= STACK_EXTENSIONS => &stack[..ext_count],
+            _ => &heap[..],
         };
 
         let mut tot_size = 0;
