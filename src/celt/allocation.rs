@@ -712,6 +712,7 @@ pub(crate) fn compute_extra_allocation(
 /// Returns the most bits each band can use, in eighths.
 ///
 /// Upstream C: celt/celt.c:init_caps
+#[must_use]
 pub(crate) fn init_caps(range: &BandRange<'_>) -> [i32; MAX_BANDS] {
     let &BandRange {
         mode: m,

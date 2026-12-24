@@ -220,6 +220,7 @@ impl Encoder {
     /// Finds the bands that need more bits than the allocation gives them.
     ///
     /// Upstream C: celt/celt_encoder.c:dynalloc_analysis
+    #[must_use]
     pub(crate) fn dynalloc_analysis(
         &self,
         range: &BandRange<'_>,
