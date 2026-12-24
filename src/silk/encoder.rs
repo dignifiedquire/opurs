@@ -275,8 +275,11 @@ impl Encoder {
                         &buf[..n_samples_from_input],
                     );
                 }
+                // On the first mono frame, average the results for the two resampler states, unless
+                // the internal rate just changed and the second one still runs at the old rate.
                 if self.n_prev_channels_internal == 2
                     && self.channel_state[0].common.n_frames_encoded == 0
+                    && self.channel_state[1].common.fs_khz == self.channel_state[0].common.fs_khz
                 {
                     {
                         let ix1 = self.channel_state[1].common.input_buf_ix;

@@ -3,8 +3,9 @@ mod test_common;
 use libopus_sys::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_APPLICATION_AUDIO,
     OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
-    OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BANDWIDTH_WIDEBAND,
+    OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC,
+    OPUS_SIGNAL_VOICE,
 };
 use opurs::{
     Application, Bandwidth, Channels, Complexity, Dtx, Encoder, SampleRate, packet::Packet,
@@ -652,6 +653,46 @@ fn stereo_that_widens_within_a_packet_matches_c() {
                 })
                 .expect("matches C");
             }
+        }
+    }
+}
+
+/// The first mono frame also drops to 8 kHz, while the resampler of the right channel stays at 16.
+#[test]
+fn stereo_that_turns_mono_at_a_lower_rate_matches_c() {
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
+            .expect("valid encoder");
+        for control in [
+            EncoderControl::ForceMode(MODE_SILK_ONLY),
+            EncoderControl::Bandwidth(OPUS_BANDWIDTH_WIDEBAND),
+            EncoderControl::ForceChannels(2),
+        ] {
+            pair.apply(&EncoderOp::Set(control)).expect("matches C");
+        }
+        let mut t = 0;
+        let mut encode = |pair: &mut EncoderPair, max_bytes| {
+            let pcm = render(&Signal::Noise { amplitude: 6000 }, 960, 2, 48000, &mut t);
+            pair.apply(&EncoderOp::Encode {
+                pcm: Pcm::I16(pcm),
+                max_bytes,
+            })
+            .expect("matches C");
+            let packet = Packet::parse(pair.last_packet()).expect("valid packet");
+            (packet.channels(), packet.bandwidth())
+        };
+        for _ in 0..5 {
+            encode(&mut pair, MAX_PACKET);
+        }
+        pair.apply(&EncoderOp::Set(EncoderControl::ForceChannels(1)))
+            .expect("matches C");
+        let fade = encode(&mut pair, MAX_PACKET);
+        assert_eq!(fade, (Channels::Stereo, Bandwidth::Wideband));
+        let first_mono = encode(&mut pair, 17);
+        assert_eq!(first_mono, (Channels::Mono, Bandwidth::Narrowband));
+        for _ in 0..5 {
+            encode(&mut pair, MAX_PACKET);
         }
     }
 }
