@@ -323,7 +323,7 @@ impl DredEncoder {
         let mut prev_active = false;
         let mut dred_encoded = 0;
         let limit =
-            (2 * max_chunks as i32).min(self.latents_buffer_fill as i32 - latent_offset as i32 - 1);
+            (2 * max_chunks as i32).min(self.latents_buffer_fill as i32 - latent_offset as i32);
         let mut i = 0usize;
         while (i as i32) < limit {
             let q_level = compute_quantizer(q0, dq, qmax, i / 2);

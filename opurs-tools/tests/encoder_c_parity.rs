@@ -28,6 +28,11 @@ const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
 const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 /// Bytes of the largest output buffer.
 const MAX_PACKET: u16 = 4000;
+#[cfg(feature = "dnn")]
+const TONE: Signal = Signal::Sine {
+    hz: 440,
+    amplitude: 8000,
+};
 
 /// The sample format of an encode call.
 #[derive(Clone, Copy, Debug)]
@@ -567,6 +572,35 @@ fn dred_of_loud_input_matches_c() {
                 repeat_frame(&loud, 8, 6),
             );
         }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_with_few_latents_matches_c() {
+    assert_dred_matches_c(
+        48000,
+        1,
+        OPUS_APPLICATION_VOIP,
+        OPUS_AUTO,
+        repeat_frame(&TONE, 8, 6),
+    );
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_restarted_after_silence_matches_c() {
+    for units in [1, 4, 8] {
+        let mut steps = repeat_frame(&TONE, 8, 10);
+        steps.extend(repeat_frame(&Signal::Silence, 8, 10));
+        let duration = |value| vec![EncoderOp::Set(EncoderControl::DredDuration(value))];
+        let mut off = repeat_frame(&Signal::Silence, 8, 1);
+        off[0].before = duration(0);
+        let mut on = repeat_frame(&TONE, units, 10);
+        on[0].before = duration(104);
+        steps.extend(off);
+        steps.extend(on);
+        assert_dred_matches_c(48000, 1, OPUS_APPLICATION_VOIP, OPUS_AUTO, steps);
     }
 }
 
