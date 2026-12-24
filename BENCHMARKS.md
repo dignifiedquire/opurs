@@ -88,10 +88,11 @@ The EPYC runs the same programs as the Xeon.
 | Encode projection, 192 kbps | 10 | @@ | no API | @@ | @@ | @@ | @@ |
 | Decode projection, 192 kbps | - | @@ | no API | @@ | @@ | @@ | @@ |
 
-### aarch64: Apple M4 Max, @@compilers@@
+### aarch64: Apple M4 Max, rustc 1.100.0, clang 23.1.7, Apple clang 21
 
 The libraries of Debian and Arch do not run on macOS. Android ships libopus with
-fixed-point arithmetic, so that column has the fixed-point build of libopus.
+fixed-point arithmetic, so that column has the fixed-point build of libopus. clang 23.1.7
+builds the Chromium column, and Apple clang the CMake and Android columns.
 
 | Case | Complexity | Chromium | Firefox | Homebrew | CMake | Android |
 |---|---|---|---|---|---|---|
@@ -141,7 +142,7 @@ the same features on. All cases use voice at 12 kbps, except DRED. DRED encodes 
 | Build | Arithmetic | Compiler and flags | `FLOAT_APPROX` | DNN features | C in the tables |
 |---|---|---|---|---|---|
 | Chromium (also WebRTC and Electron) | float | clang `-O3`, `-ffp-contract=off` | no | none | built with these flags |
-| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, default contraction | no | none | the library of Firefox 150 on Linux and 145 on macOS |
+| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, default contraction | no | none | the libraries of Firefox 150 for Linux and 145.0.2 for macOS |
 | Debian, Ubuntu | float, fixed-point on arm, armel, mips and mipsel | autotools, gcc `-O2` | yes (the autotools default on x86, ARM, aarch64, POWER and ia64) | deep PLC, speech enhancement, bandwidth extension | Debian's library |
 | Fedora | float, fixed-point on arm, aarch64 and ppc64 | autotools, gcc `-O2` | yes | none | not measured |
 | Arch | float | Meson, gcc `-O2`, assembly disabled | no (the Meson default) | deep PLC, speech enhancement, DRED | Arch's library |
@@ -150,7 +151,8 @@ the same features on. All cases use voice at 12 kbps, except DRED. DRED encodes 
 | CMake `Release` builds | float | `-O3` | no (the CMake default) | off by default | built with these flags |
 
 `scripts/shipped_flags.sh` holds the complete flags of each build and links to the build
-files they come from.
+files they come from. The libraries of Debian, Arch and Homebrew are libopus 1.6.1, and
+Firefox's does not report its version.
 
 - **Output:** opurs reproduces float libopus without `FLOAT_APPROX` and without fused
   multiply-adds. On the Xeon, the builds of Chromium, Firefox, Arch and CMake give the
@@ -158,7 +160,8 @@ files they come from.
   and `celt_exp2` with polynomial approximations. With it, Debian and Homebrew differ
   when they decode music, 5.1 and projection, and when they encode projection at
   complexity 10. On aarch64, clang fuses multiply-adds unless `-ffp-contract=off` is
-  given. @@M4 output@@
+  given. On the M4, only the build with Chromium's flags gives the output of opurs in
+  every case.
 - **Output of the DNN features:** with deep PLC, both Debian and Arch differ from opurs.
   Arch also differs with DRED, and Debian with NoLACE. opurs matches libopus built with
   strict floating-point flags. See [PARITY.md](PARITY.md).
@@ -177,23 +180,24 @@ files they come from.
   test vector 6, and music is stereo from vector 1. The 5.1 and projection audio is mixed
   from the same music. Projection is first-order ambisonics with four channels.
 - Both sides decode the same packets. opurs encoded them at complexity 10.
-- `perf stat` counts the user cycles of a program that codes the audio several times. For
-  decoding, the cycles of a run that only prepares the packets are subtracted.
-  @@M4 method@@
-- Every build runs four times per case, on one pinned core, and the builds take turns.
-  Music at 64 kbps and complexity 10 has eight runs. A ratio divides the median of opurs
-  by the median of C.
-- The runs take four positions of the codec state on the heap in turn, 16 bytes apart,
-  for opurs and C alike, and the tables report the median.
+- On x86_64, `perf stat` counts the user cycles of a program that codes the audio several
+  times. For decoding, the cycles of a run that only prepares the packets are subtracted.
+- On the M4, the cycles come from `proc_pid_rusage` and include the kernel. The cycles of
+  the preparation are subtracted in every case. macOS cannot pin a program to a core. The
+  tables therefore use the cycles per instruction on the performance cores, times all
+  instructions.
+- On x86_64, every build runs four times per case, on one pinned core. Music at 64 kbps
+  and complexity 10 has eight runs. On the M4, every case has eight runs. The builds take
+  turns, and a ratio divides the median of opurs by the median of C.
+- On x86_64, the runs take four positions of the codec state on the heap in turn, 16
+  bytes apart, for opurs and C alike, and the tables report the median.
 - A program can run slower for as long as its file stays in memory, depending on the
   memory pages it lands in. Each round of runs therefore uses fresh copies of the
   programs.
 - Both sides use their default runtime SIMD dispatch, and neither is built with
-  `target-cpu`. Except for Firefox, C selects its highest level, which is AVX2 on both
-  x86 hosts.
-- The measuring program is not part of this repository. `codec_comparison` times the same
-  voice and music cases with Criterion, and `multistream` 2 seconds of the same 5.1 mix.
-  Their C library is always built from source, with the flags of the shipped build.
+  `target-cpu`. On both x86 hosts opurs uses AVX2, and so does C, except for Firefox.
+- `codec_cycles` repeats a single measurement. `codec_comparison` times the same voice and
+  music cases with Criterion, and `multistream` 2 seconds of the same 5.1 mix.
 
 ## Memory
 
@@ -305,7 +309,16 @@ leave out. `cargo make download-vectors` downloads the test vectors.
 export CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 
-# Voice and music against each shipped build
+# The cycles of opurs, of libopus with Chromium's flags and of a shared library.
+# With `--passes 0` the program only prepares, which gives the cycles to subtract.
+./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_cycles
+cycles=target/bench-chromium/release/codec_cycles
+perf stat -e cycles:u $cycles opurs encode music64k 10
+perf stat -e cycles:u $cycles opurs encode music64k 10 --passes 0
+perf stat -e cycles:u $cycles libopus encode music64k 10
+perf stat -e cycles:u $cycles libopus --library /usr/lib/libopus.so.0 encode music64k 10
+
+# Voice and music against each shipped build, timed with Criterion
 for build in chromium firefox debian fedora arch homebrew cmake fixed; do
   ./scripts/shipped_flags.sh "$build" cargo bench -p opurs-tools --bench codec_comparison
 done
@@ -339,7 +352,8 @@ cargo bench --features "dnn,builtin-weights" --bench dnn_codec
 ```
 
 On Linux the default `cc` is gcc. On macOS it is Apple clang. The script sets
-`CC=clang` for Chromium and Firefox.
+`CC=clang` for Chromium and Firefox. On macOS, `/usr/bin/time -l` takes the place of
+`perf stat`. Firefox's library there needs its directory in `DYLD_LIBRARY_PATH`.
 
 ## Notes
 
