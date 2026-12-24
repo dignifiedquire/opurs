@@ -7,6 +7,7 @@
 //! Upstream C: `celt/entcode.h`
 //! Upstream C: `celt/entdec.c`
 //! Upstream C: `celt/entenc.c`
+//! Upstream C: `celt/mfrngcod.h`
 
 #![forbid(unsafe_code)]
 
@@ -16,37 +17,37 @@ use crate::celt::math::{ilog, udiv};
 
 /// The number of bits in a byte, the unit of output of the range coder.
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_SYM_BITS
 const SYM_BITS: i32 = 8;
 
 /// The number of bits of `val` and `rng` in [`RangeCoder`].
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_CODE_BITS
 const CODE_BITS: i32 = 32;
 
 /// The largest byte.
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_SYM_MAX
 const SYM_MAX: u32 = (1_u32 << SYM_BITS).wrapping_sub(1);
 
 /// The position in `val` of the next byte to write.
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_CODE_SHIFT
 const CODE_SHIFT: i32 = CODE_BITS - SYM_BITS - 1;
 
 /// The largest size of the range, and the carry bit in the `val` of an encoder.
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_CODE_TOP
 const CODE_TOP: u32 = 1_u32 << (CODE_BITS - 1);
 
 /// The size up to which the range is too small for the next symbol.
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_CODE_BOT
 const CODE_BOT: u32 = CODE_TOP >> SYM_BITS;
 
 /// The number of high bits of the last byte read that a decoder has already used.
 ///
-/// Upstream C: celt/entcode.h
+/// Upstream C: celt/mfrngcod.h:EC_CODE_EXTRA
 const CODE_EXTRA: i32 = (CODE_BITS - 2) % SYM_BITS + 1;
 
 /// The number of high bits of an integer that [`RangeCoder::encode_uint`] codes as a symbol.

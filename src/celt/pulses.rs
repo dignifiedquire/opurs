@@ -14,9 +14,7 @@
 //! `U(n, k) = U(n - 1, k) + U(n, k - 1) + U(n - 1, k - 1)`.
 //!
 //! The coding is equivalent to the one in Thomas R. Fischer, "A Pyramid Vector Quantizer", IEEE
-//! Transactions on Information Theory, volume IT-32, number 4, pages 568 to 583, July 1986. An
-//! early version with another order of the vectors is described at
-//! <https://people.xiph.org/~tterribe/notes/cwrs.html>.
+//! Transactions on Information Theory, volume IT-32, number 4, pages 568 to 583, July 1986.
 //!
 //! Upstream C: `celt/cwrs.c`
 

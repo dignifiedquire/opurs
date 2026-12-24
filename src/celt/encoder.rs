@@ -678,6 +678,8 @@ impl Encoder {
             enc.skip_to(tell);
         }
         for (ch, input) in in_0.chunks_exact_mut(n + overlap).enumerate() {
+            // `pcm` has a full scale of 1.0 here, so only input above 65536 times full scale is
+            // clipped.
             let clipping = if self.clip && sample_max > 65536.0f32 {
                 InputClipping::Clip
             } else {
