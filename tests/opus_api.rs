@@ -1613,4 +1613,11 @@ fn test_repacketizer_api_1() {
         pad(&mut po[..4], 5) == Err(Error::BadArg),
         "assertion failed at upstream test_opus_api.c:1728"
     );
+
+    rp.clear();
+    rp.push(&[0xE3, 0x41, 0x01, 0x00]).expect("valid packet");
+    assert!(
+        rp.emit(0..1, &mut po[..1]) == Ok(1),
+        "assertion failed at upstream test_opus_api.c:1756"
+    );
 }

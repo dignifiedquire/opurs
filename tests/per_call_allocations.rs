@@ -15,6 +15,7 @@ use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
     PacketLoss, RateControl, SampleRate, custom,
     multistream::{self, MappingFamily},
+    packet::Repacketizer,
     projection,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
@@ -253,6 +254,28 @@ fn opus_encoding_allocates_nothing() {
                 stream.rate, stream.channels, stream.ms
             );
         }
+    }
+}
+
+#[test]
+fn repacketizing_allocates_nothing_for_any_number_of_extensions() {
+    for count in [10, 10_000] {
+        let extensions = [0x07, b'x'].repeat(count);
+        let mut packet = vec![0xE3, 0x41];
+        packet.resize(2 + extensions.len() / 254, 255);
+        packet.push((extensions.len() % 254) as u8);
+        packet.extend(extensions);
+        let mut repacketizer = Repacketizer::new();
+        for _ in 0..3 {
+            repacketizer.push(&packet).expect("push");
+        }
+        let mut out = vec![0; 4 * packet.len()];
+        let mut len = 0;
+        let allocations = count_allocations(|| {
+            len = repacketizer.emit(0..3, &mut out).expect("emit");
+        });
+        assert!(len > 3 * count, "{count} extensions");
+        assert_eq!(allocations, 0, "{count} extensions");
     }
 }
 
