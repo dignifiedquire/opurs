@@ -1,5 +1,8 @@
 //! A Rust port of libopus 1.6.1, bit-exact with the C reference's float build.
 //!
+//! Opus is a lossy codec for speech and music. It codes audio at 6 to 510 kb/s with a bandwidth
+//! of 4 to 20 kHz, in packets of 2.5 to 120 ms.
+//!
 //! [`Encoder`] compresses interleaved PCM into Opus packets, and [`Decoder`] turns packets back
 //! into PCM. The frame size of each call is the length of its PCM slice divided by the channel
 //! count. Settings take typed values such as [`Bitrate`] and [`Complexity`].
@@ -20,6 +23,40 @@
 //! assert_eq!(samples, 960);
 //! # Ok::<(), opurs::Error>(())
 //! ```
+//!
+//! # Streams
+//!
+//! Packets depend on the packets before them. Each stream therefore needs an encoder and a
+//! decoder of its own, and keeps them from its first packet to its last one. Different streams
+//! can run on different threads.
+//!
+//! A packet contains neither its length nor its position in the stream. The transport has to
+//! deliver both.
+//!
+//! # Encoding
+//!
+//! 48 kHz and frames of 20 ms suit most uses. Stereo input is safe at any bitrate, because the
+//! encoder lowers the bandwidth and the channel count itself when bits are scarce.
+//! [`Application`] selects what the encoder favors, and [`FrameDuration`] lists the frame sizes.
+//!
+//! Every setting starts at a recommended value. Most programs set only the [`Bitrate`], and some
+//! also the [`Complexity`] and the [`Signal`]. A setting can change between any two packets,
+//! except the application.
+//!
+//! A packet buffer of 4000 bytes has room for 60 ms at any bitrate. A shorter buffer caps the
+//! bitrate, but [`Encoder::set_bitrate`] controls the bitrate better.
+//!
+//! # Decoding
+//!
+//! A decoder converts any packet to its own sample rate and channel count, whatever the encoder
+//! used. Packets go in one by one and in order. Their duration can change at any time, and PCM
+//! for 120 ms has room for all of them. That is 5760 samples per channel at 48 kHz.
+//!
+//! [`Input::Lost`] conceals a lost packet, and [`Input::Fec`] recovers it from the packet after
+//! it. Recovery needs [`InbandFec`] in the encoder, and a receiver holding back its output by at
+//! least one packet.
+//!
+//! # Modules
 //!
 //! The modules hold the other codecs and the packet tools:
 //!
