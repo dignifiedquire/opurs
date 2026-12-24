@@ -62,12 +62,10 @@ dependencies = ["format-check"]
 script_runner = "@duckscript"
 script = '''
 echo "==> cargo clippy"
-code = exec cargo clippy --workspace --all-targets -- -D warnings
-assert_eq ${code} 0 "cargo clippy failed"
+exec --fail-on-error cargo clippy --workspace --all-targets -- -D warnings
 
 echo "==> cargo nextest run"
-code = exec cargo nextest run --all --cargo-profile=release
-assert_eq ${code} 0 "tests failed"
+exec --fail-on-error cargo nextest run --all --cargo-profile=release
 
 echo "All checks passed."
 '''

@@ -6,7 +6,7 @@ use libopus_sys::{
     OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-use opurs::{Application, Channels, Encoder, SampleRate};
+use opurs::{Application, Channels, Complexity, Dtx, Encoder, SampleRate};
 use opurs_tools::parity::{
     self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, Pcm,
     SampleFormat,
@@ -486,6 +486,77 @@ fn dred_after_long_silence_matches_c() {
         })
         .expect("matches C");
     }
+}
+
+#[test]
+fn dtx_packets_match_c() {
+    let quiet_noise = Signal::Noise { amplitude: 2 };
+    let cases = [
+        // SILK's voice detector skips the frames.
+        (16000, 1, OPUS_APPLICATION_VOIP, 5, quiet_noise.clone()),
+        // The Opus layer skips them, first for SILK and then for CELT frames.
+        (16000, 1, OPUS_APPLICATION_VOIP, 5, Signal::Silence),
+        (48000, 2, OPUS_APPLICATION_AUDIO, 10, Signal::Silence),
+        // The tonality analysis finds no activity.
+        (48000, 2, OPUS_APPLICATION_AUDIO, 10, quiet_noise),
+    ];
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (sample_rate, channels, application, complexity, quiet) in &cases {
+            let tone = Signal::Sine {
+                hz: 440,
+                amplitude: 8000,
+            };
+            let step = |signal: &Signal| Step {
+                before: Vec::new(),
+                signal: signal.clone(),
+                duration: Duration::Units(8),
+                format: Format::I16,
+                max_bytes: MAX_PACKET,
+            };
+            let mut steps = vec![step(&tone); 10];
+            steps.extend(vec![step(quiet); 45]);
+            steps.extend(vec![step(&tone); 5]);
+            steps[0].before = vec![
+                EncoderOp::Set(EncoderControl::Dtx(1)),
+                EncoderOp::Set(EncoderControl::Complexity(i32::from(*complexity))),
+            ];
+            let scenario = Scenario {
+                sample_rate: *sample_rate,
+                channels: *channels,
+                application: *application,
+                steps,
+            };
+            run(&scenario).expect("matches C");
+            assert!(
+                skipped_frames(&scenario, *complexity) > 10,
+                "no DTX in {scenario:?}"
+            );
+        }
+    }
+}
+
+/// Counts the packets without audio that an encoder with DTX returns for `scenario`.
+fn skipped_frames(scenario: &Scenario, complexity: u8) -> usize {
+    let mut encoder = Encoder::new(
+        SampleRate::try_from(scenario.sample_rate).expect("valid rate"),
+        Channels::try_from(scenario.channels).expect("valid channels"),
+        Application::try_from(scenario.application).expect("valid application"),
+    )
+    .expect("valid encoder");
+    encoder.set_dtx(Dtx::Enabled);
+    encoder.set_complexity(Complexity::try_from(complexity).expect("valid complexity"));
+    let mut packet = [0; MAX_PACKET as usize];
+    let encoded = build_encoder_ops(scenario);
+    encoded
+        .iter()
+        .filter(|op| match op {
+            EncoderOp::Encode {
+                pcm: Pcm::I16(pcm), ..
+            } => encoder.encode(pcm.as_slice(), &mut packet) == Ok(1),
+            _ => false,
+        })
+        .count()
 }
 
 #[test]

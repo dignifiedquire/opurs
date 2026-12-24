@@ -56,9 +56,8 @@ const TO_OPUS_TABLE: [u8; 20] = [
 pub(crate) const LEAK_BANDS: i32 = 19;
 
 #[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
 pub(crate) struct AnalysisInfo {
-    pub valid: i32,
+    pub valid: bool,
     pub tonality: f32,
     pub tonality_slope: f32,
     pub noisiness: f32,
@@ -66,7 +65,7 @@ pub(crate) struct AnalysisInfo {
     pub music_prob: f32,
     pub music_prob_min: f32,
     pub music_prob_max: f32,
-    pub bandwidth: i32,
+    pub bandwidth: usize,
     pub activity_probability: f32,
     pub max_pitch_ratio: f32,
     pub leak_boost: [u8; 19],
@@ -237,7 +236,7 @@ impl Encoder {
             prefilter_tapset: 0,
             consec_transient: 0,
             analysis: AnalysisInfo {
-                valid: 0,
+                valid: false,
                 tonality: 0.0,
                 tonality_slope: 0.0,
                 noisiness: 0.0,
@@ -307,7 +306,7 @@ impl Encoder {
         self.prefilter_tapset = 0;
         self.consec_transient = 0;
         self.analysis = AnalysisInfo {
-            valid: 0,
+            valid: false,
             tonality: 0.0,
             tonality_slope: 0.0,
             noisiness: 0.0,
@@ -744,7 +743,7 @@ impl Encoder {
             );
         }
         if (gain1 > 0.4f32 || self.prefilter_gain > 0.4f32)
-            && (self.analysis.valid == 0 || f64::from(self.analysis.tonality) > 0.3f64)
+            && (!self.analysis.valid || f64::from(self.analysis.tonality) > 0.3f64)
             && (f64::from(pitch_index) > 1.26f64 * f64::from(self.prefilter_period)
                 || f64::from(pitch_index) < 0.79f64 * f64::from(self.prefilter_period))
         {
@@ -1529,7 +1528,7 @@ impl Encoder {
         };
         bits -= anti_collapse_rsv;
         signal_bandwidth = end - 1;
-        if self.analysis.valid != 0 {
+        if self.analysis.valid {
             let min_bandwidth: i32 = if equiv_rate < 32000 * channels {
                 13
             } else if equiv_rate < 48000 * channels {
@@ -1541,11 +1540,7 @@ impl Encoder {
             } else {
                 20
             };
-            signal_bandwidth = if self.analysis.bandwidth > min_bandwidth {
-                self.analysis.bandwidth
-            } else {
-                min_bandwidth
-            };
+            signal_bandwidth = min_bandwidth.max(self.analysis.bandwidth as i32);
         }
         if self.lfe != 0 {
             signal_bandwidth = 1;

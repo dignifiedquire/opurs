@@ -141,7 +141,7 @@ impl Encoder {
             gain1 = 0 as f32;
             pitch_index = COMBFILTER_MINPERIOD as i32;
         }
-        if analysis.valid != 0 {
+        if analysis.valid {
             gain1 *= analysis.max_pitch_ratio;
         }
         pf_threshold = 0.2f32;

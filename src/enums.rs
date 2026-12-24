@@ -126,7 +126,9 @@ impl Channels {
 
 c_enum! {
     /// An audio bandwidth, the frequency range a frame codes.
-    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    ///
+    /// A wider bandwidth is greater than a narrower one.
+    #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     pub enum Bandwidth {
         /// 4 kHz passband.
         Narrowband = 1101,
@@ -508,6 +510,23 @@ mod tests {
         assert_eq!(Channels::Stereo.frame_size(4), Ok(2));
         assert_eq!(Channels::Stereo.frame_size(3), Err(Error::BadArg));
         assert_eq!(Channels::Mono.frame_size(1 << 31), Err(Error::BadArg));
+    }
+
+    // The encoder caps a bandwidth with `min` and `max`, so the order must follow the passbands.
+    #[test]
+    fn bandwidths_order_from_narrow_to_wide() {
+        let bandwidths = [
+            Bandwidth::Narrowband,
+            Bandwidth::Mediumband,
+            Bandwidth::Wideband,
+            Bandwidth::Superwideband,
+            Bandwidth::Fullband,
+        ];
+        assert!(bandwidths.is_sorted_by(|narrow, wide| narrow < wide));
+        assert_eq!(
+            Bandwidth::Fullband.min(Bandwidth::Wideband),
+            Bandwidth::Wideband
+        );
     }
 
     #[test]

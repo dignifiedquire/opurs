@@ -7,7 +7,8 @@ use libopus_sys as c;
 use opurs::{
     PhaseInversion,
     internals::{
-        CustomMode, DownmixInput, RangeCoder, SPREAD_NORMAL, float2int16_slice,
+        AnalysisInput, CustomMode, DownmixInput, MixedChannels, RangeCoder, SPREAD_NORMAL,
+        float2int16_slice,
         hot_functions::{
             BAND_ENCODE_SCRATCH_LEN, Complex32, Direction, Prefilter, PvqSearch, StereoCoding,
             bits2pulses, dc_reject, decode_pulses, deemphasis, encode_pulses, hp_cutoff,
@@ -175,7 +176,7 @@ pub(crate) fn bench_dc_reject(c: &mut Criterion) {
             signal.label,
             &inputs,
             vec![0.0; FRAME_SIZE * signal.channels],
-            |input, out| dc_reject(input, 3, out, &mut rust_mem, n, channels, 48000),
+            |input, out| dc_reject(input, 3, out, &mut rust_mem, channels as usize, 48000),
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.
             |input, out| unsafe {
@@ -205,7 +206,14 @@ pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
             &inputs,
             vec![0.0; FRAME_SIZE * signal.channels],
             |input, out| {
-                hp_cutoff(input, cutoff_hz, out, &mut rust_mem, n, channels, 48000);
+                hp_cutoff(
+                    input,
+                    cutoff_hz,
+                    out,
+                    &mut rust_mem,
+                    channels as usize,
+                    48000,
+                );
             },
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.
@@ -238,17 +246,12 @@ pub(crate) fn bench_downmix_and_resample(c: &mut Criterion) {
             &inputs,
             (vec![0.0; FRAME_SIZE / 2], 0.0),
             |input, (out, energy)| {
-                *energy = DownmixInput::Int(input).downmix_and_resample(
-                    out,
-                    &mut rust_state,
-                    &mut scratch,
-                    n,
-                    0,
-                    0,
-                    -2,
-                    channels,
-                    48000,
-                );
+                let input = AnalysisInput {
+                    samples: DownmixInput::Int(input),
+                    channels: channels as usize,
+                    mixed: MixedChannels::All,
+                };
+                *energy = input.downmix_and_resample(out, &mut rust_state, &mut scratch, 0, 48000);
             },
             // SAFETY: `input` holds `2 * n` samples of each channel, `out` holds `n` samples, and
             // `c_state` holds the 3 values of the resampler state.
