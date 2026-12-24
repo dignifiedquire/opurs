@@ -86,7 +86,7 @@ pub use crate::{
         allocation::get_pulses,
         band_quantizer::{bitexact_cos, bitexact_log2tan},
         bands::SPREAD_NORMAL,
-        comb_filter::{comb_filter, comb_filter_const_scalar},
+        comb_filter::{CombTaps, comb_filter, comb_filter_const_scalar},
         energy_quantizer::E_PROB_MODEL,
         fft::FftState,
         float_cast::{float2int16, float2int16_slice},
@@ -100,7 +100,7 @@ pub use crate::{
         },
         pulses::{cwrsi, icwrs, pvq_v},
         range_coder::{RangeCoder, RangeCoderSnapshot},
-        vq::exp_rotation,
+        vq::{Rotation, exp_rotation},
     },
     enums::Lfe,
     opus::{
@@ -124,6 +124,7 @@ pub use crate::{
         },
         lpc::lpc_inverse_pred_gain_scalar,
         ltp::{VqWmatEcParams, VqWmatEcResult, vq_wmat_ec_scalar},
+        nlsf::a2nlsf,
         nsq::{
             noise_shape_quantizer_short_prediction, noise_shape_quantizer_short_prediction_scalar,
             nsq_noise_shape_feedback_loop, nsq_noise_shape_feedback_loop_scalar,
@@ -150,8 +151,8 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
 /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_c
-pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-    vq::pvq_search(x, iy, k, n, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
+pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch) -> f32 {
+    vq::pvq_search(x, iy, k, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
 }
 
 /// Functions the `hot_functions` benchmark times.
@@ -170,9 +171,10 @@ pub mod hot_functions {
     pub use crate::{
         celt::{
             allocation::{bits2pulses, pulses2bits},
-            band_quantizer::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
+            band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
             decoder::deemphasis,
             pulses::{decode_pulses, encode_pulses},
+            range_coder::Direction,
             transient::transient_analysis,
         },
         opus::filters::{dc_reject, hp_cutoff},
@@ -252,8 +254,8 @@ pub mod hot_functions {
 
     impl PvqSearch {
         /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
-        pub fn search(&mut self, x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-            vq::pvq_search(x, iy, k, n, arch, &mut self.0)
+        pub fn search(&mut self, x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch) -> f32 {
+            vq::pvq_search(x, iy, k, arch, &mut self.0)
         }
     }
 }

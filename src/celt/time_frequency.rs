@@ -15,7 +15,7 @@ use crate::celt::{
 const TF_LEVELS: usize = 5;
 
 /// Upstream C: celt/bands.c:ordery_table
-const ORDERY_TABLE: [i32; 30] = [
+const ORDERY_TABLE: [usize; 30] = [
     1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5,
 ];
 
@@ -92,14 +92,14 @@ pub(crate) fn tf_analysis(
         for k in 0..halvings {
             let (done, next) = levels.split_at_mut(k + 1);
             next[0][..n].copy_from_slice(&done[k][..n]);
-            haar1(&mut next[0], n_i32 >> k, 1 << k);
+            haar1(&mut next[0][..n], 1 << k);
         }
         // Transients have no fourth halving, so its place holds the level below the first.
         let has_level_below = is_transient != 0 && narrow == 0;
         if has_level_below {
             let (first, rest) = levels.split_at_mut(1);
             rest[TF_LEVELS - 2][..n].copy_from_slice(&first[0][..n]);
-            haar1(&mut rest[TF_LEVELS - 2], n_i32 >> lm, 1 << lm);
+            haar1(&mut rest[TF_LEVELS - 2][..n], 1 << lm);
         }
         let sums: [f32; TF_LEVELS] = sum_magnitudes(array::from_fn(|k| &levels[k][..]), n);
         let l1 = |sum: f32, blocks: i32| sum + blocks as f32 * bias * sum;
@@ -351,32 +351,41 @@ pub(crate) fn tf_decode(
     }
 }
 
+/// Order of the short blocks in a band after [`deinterleave_hadamard`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum BlockOrder {
+    /// The order of the blocks in the frame.
+    Time,
+    /// The order of [`ORDERY_TABLE`], for blocks that Haar steps split from a long block.
+    Hadamard,
+}
+
 /// Upstream C: celt/bands.c:deinterleave_hadamard
 #[inline]
 pub(crate) fn deinterleave_hadamard(
     x: &mut [f32],
-    n0: i32,
-    stride: i32,
-    hadamard: i32,
+    n0: usize,
+    stride: usize,
+    order: BlockOrder,
     tmp: &mut [f32],
 ) {
-    let n = (n0 * stride) as usize;
+    let n = n0 * stride;
     debug_assert!(stride > 0);
     let tmp = &mut tmp[..n];
     let x_in = &x[..n];
-    if hadamard != 0 {
-        let ordery = &ORDERY_TABLE[(stride - 2) as usize..];
-        for i in 0..stride as usize {
-            let dst_base = (ordery[i] * n0) as usize;
-            for j in 0..n0 as usize {
-                tmp[dst_base + j] = x_in[j * stride as usize + i];
+    if order == BlockOrder::Hadamard {
+        let ordery = &ORDERY_TABLE[stride - 2..];
+        for i in 0..stride {
+            let dst_base = ordery[i] * n0;
+            for j in 0..n0 {
+                tmp[dst_base + j] = x_in[j * stride + i];
             }
         }
     } else {
-        for i in 0..stride as usize {
-            let dst_base = i * n0 as usize;
-            for j in 0..n0 as usize {
-                tmp[dst_base + j] = x_in[j * stride as usize + i];
+        for i in 0..stride {
+            let dst_base = i * n0;
+            for j in 0..n0 {
+                tmp[dst_base + j] = x_in[j * stride + i];
             }
         }
     }
@@ -387,27 +396,27 @@ pub(crate) fn deinterleave_hadamard(
 #[inline]
 pub(crate) fn interleave_hadamard(
     x: &mut [f32],
-    n0: i32,
-    stride: i32,
-    hadamard: i32,
+    n0: usize,
+    stride: usize,
+    order: BlockOrder,
     tmp: &mut [f32],
 ) {
-    let n = (n0 * stride) as usize;
+    let n = n0 * stride;
     let tmp = &mut tmp[..n];
     let x_in = &x[..n];
-    if hadamard != 0 {
-        let ordery = &ORDERY_TABLE[(stride - 2) as usize..];
-        for i in 0..stride as usize {
-            let src_base = (ordery[i] * n0) as usize;
-            for j in 0..n0 as usize {
-                tmp[j * stride as usize + i] = x_in[src_base + j];
+    if order == BlockOrder::Hadamard {
+        let ordery = &ORDERY_TABLE[stride - 2..];
+        for i in 0..stride {
+            let src_base = ordery[i] * n0;
+            for j in 0..n0 {
+                tmp[j * stride + i] = x_in[src_base + j];
             }
         }
     } else {
-        for i in 0..stride as usize {
-            let src_base = i * n0 as usize;
-            for j in 0..n0 as usize {
-                tmp[j * stride as usize + i] = x_in[src_base + j];
+        for i in 0..stride {
+            let src_base = i * n0;
+            for j in 0..n0 {
+                tmp[j * stride + i] = x_in[src_base + j];
             }
         }
     }
@@ -416,16 +425,15 @@ pub(crate) fn interleave_hadamard(
 
 /// Upstream C: celt/bands.c:haar1
 #[inline]
-pub(crate) fn haar1(x: &mut [f32], n0: i32, stride: i32) {
-    let x = &mut x[..n0 as usize * stride as usize];
+pub(crate) fn haar1(x: &mut [f32], stride: usize) {
     match stride {
         1 => haar1_stride::<1>(x),
         2 => haar1_stride::<2>(x),
         4 => haar1_stride::<4>(x),
         8 => haar1_stride::<8>(x),
         _ => {
-            for pair in x.chunks_exact_mut(2 * stride as usize) {
-                let (first, second) = pair.split_at_mut(stride as usize);
+            for pair in x.chunks_exact_mut(2 * stride) {
+                let (first, second) = pair.split_at_mut(stride);
                 haar1_pair(first, second);
             }
         }

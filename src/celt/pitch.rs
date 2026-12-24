@@ -23,9 +23,8 @@ const MAX_SEARCH_LEN: usize = 1920;
 const MAX_QEXT_SCALE: usize = 1;
 #[cfg(feature = "qext")]
 const MAX_QEXT_SCALE: usize = 2;
-const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD as usize * MAX_QEXT_SCALE;
-const MAX_SEARCH_PITCH: usize =
-    MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD as usize * MAX_QEXT_SCALE;
+const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD * MAX_QEXT_SCALE;
+const MAX_SEARCH_PITCH: usize = MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD * MAX_QEXT_SCALE;
 /// Scratch values [`pitch_search`] needs for the longest input and lag.
 pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
     (MAX_SEARCH_LEN >> 2) + ((MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2) + (MAX_SEARCH_PITCH >> 1);
@@ -253,21 +252,20 @@ pub fn inner_prod_scalar(x: &[f32], y: &[f32], n: usize) -> f32 {
     xy
 }
 
+/// Returns the lags of the two highest normalized correlations in `xcorr`, the highest first.
 ///
-/// Finds the two best pitch candidates from cross-correlation values.
-/// Returns `[best_pitch_0, best_pitch_1]`.
 /// Upstream C: celt/pitch.c:find_best_pitch
-fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [i32; 2] {
+fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
     let mut syy: f32 = 1.0;
     let mut best_num: [f32; 2] = [-1.0, -1.0];
     let mut best_den: [f32; 2] = [0.0, 0.0];
-    let mut best_pitch: [i32; 2] = [0, 1];
+    let mut best_pitch: [usize; 2] = [0, 1];
     for yj in &y[..len] {
         syy += yj * yj;
     }
     let leaving = &y[..xcorr.len()];
     let entering = &y[len..][..xcorr.len()];
-    for (i, &xcorr) in xcorr.iter().enumerate() {
+    for (i, ((&xcorr, entering), leaving)) in xcorr.iter().zip(entering).zip(leaving).enumerate() {
         if xcorr > 0.0 {
             let xcorr16 = xcorr * 1e-12f32;
             let num = xcorr16 * xcorr16;
@@ -278,16 +276,16 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [i32; 2] {
                     best_pitch[1] = best_pitch[0];
                     best_num[0] = num;
                     best_den[0] = syy;
-                    best_pitch[0] = i as i32;
+                    best_pitch[0] = i;
                 } else {
                     best_num[1] = num;
                     best_den[1] = syy;
-                    best_pitch[1] = i as i32;
+                    best_pitch[1] = i;
                 }
             }
         }
         // C: syy += A - B, i.e. syy + (A - B), not (syy + A) - B.
-        syy += entering[i] * entering[i] - leaving[i] * leaving[i];
+        syy += entering * entering - leaving * leaving;
         // A rare branch keeps the clamp out of the chain of sums.
         if syy < 1.0 {
             cold_path();
@@ -420,101 +418,91 @@ pub fn pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     // Unrolled version of pitch correlation (faster on x86/ARM in upstream).
-    let mut i = 0i32;
-    while i < max_pitch as i32 - 3 {
+    let mut i = 0;
+    while i + 3 < max_pitch {
         let mut sum: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
-        xcorr_kernel_scalar(&x[..len], &y[i as usize..], &mut sum, len);
-        xcorr[i as usize] = sum[0];
-        xcorr[i as usize + 1] = sum[1];
-        xcorr[i as usize + 2] = sum[2];
-        xcorr[i as usize + 3] = sum[3];
+        xcorr_kernel_scalar(&x[..len], &y[i..], &mut sum, len);
+        xcorr[i] = sum[0];
+        xcorr[i + 1] = sum[1];
+        xcorr[i + 2] = sum[2];
+        xcorr[i + 3] = sum[3];
         i += 4;
     }
     // In case max_pitch isn't a multiple of 4, do the non-unrolled tail.
-    while (i as usize) < max_pitch {
-        xcorr[i as usize] = inner_prod_scalar(x, &y[i as usize..], len);
+    while i < max_pitch {
+        xcorr[i] = inner_prod_scalar(x, &y[i..], len);
         i += 1;
     }
 }
 
+/// Returns the lag at which `y` correlates best with `x_lp`.
 ///
-/// Pitch search: finds the best pitch period.
-/// Returns the pitch index. `scratch` holds at least `PITCH_SEARCH_SCRATCH_SIZE` values, and
-/// its contents on entry do not matter.
+/// `len`, `max_pitch` and the result count samples at twice the rate of `x_lp` and `y`. `scratch`
+/// holds at least [`PITCH_SEARCH_SCRATCH_SIZE`] values, and its contents on entry do not matter.
+///
 /// Upstream C: celt/pitch.c:pitch_search
 pub fn pitch_search(
     x_lp: &[f32],
     y: &[f32],
-    len: i32,
-    max_pitch: i32,
+    len: usize,
+    max_pitch: usize,
     scratch: &mut [f32],
     arch: Arch,
-) -> i32 {
+) -> usize {
     debug_assert!(len > 0);
     debug_assert!(max_pitch > 0);
-    debug_assert!(len as usize <= MAX_SEARCH_LEN);
-    debug_assert!(max_pitch as usize <= MAX_SEARCH_PITCH);
-    let lag: i32 = len + max_pitch;
+    debug_assert!(len <= MAX_SEARCH_LEN);
+    debug_assert!(max_pitch <= MAX_SEARCH_PITCH);
+    let lag = len + max_pitch;
 
-    let (x_lp4, rest) = scratch.split_at_mut((len >> 2) as usize);
-    let (y_lp4, rest) = rest.split_at_mut((lag >> 2) as usize);
-    let xcorr = &mut rest[..(max_pitch >> 1) as usize];
+    let (x_lp4, rest) = scratch.split_at_mut(len >> 2);
+    let (y_lp4, rest) = rest.split_at_mut(lag >> 2);
+    let xcorr = &mut rest[..max_pitch >> 1];
 
-    for j in 0..(len >> 2) as usize {
+    for j in 0..len >> 2 {
         x_lp4[j] = x_lp[2 * j];
     }
-    for j in 0..(lag >> 2) as usize {
+    for j in 0..lag >> 2 {
         y_lp4[j] = y[2 * j];
     }
 
     // Coarse search with 4x decimation.
-    pitch_xcorr(
-        x_lp4,
-        y_lp4,
-        &mut xcorr[..(max_pitch >> 2) as usize],
-        (len >> 2) as usize,
-        arch,
-    );
+    pitch_xcorr(x_lp4, y_lp4, &mut xcorr[..max_pitch >> 2], len >> 2, arch);
 
-    let best_pitch = find_best_pitch(
-        &xcorr[..(max_pitch >> 2) as usize],
-        y_lp4,
-        (len >> 2) as usize,
-    );
+    let best_pitch = find_best_pitch(&xcorr[..max_pitch >> 2], y_lp4, len >> 2);
 
     // Finer search with 2x decimation around coarse candidates.
     xcorr.fill(0.0);
     for coarse in best_pitch {
         // Lags outside the search repeat the first or last one and its value.
         let lags: [usize; 5] =
-            array::from_fn(|k| (2 * coarse - 2 + k as i32).clamp(0, (max_pitch >> 1) - 1) as usize);
-        let sums = inner_prods(lags.map(|lag| (x_lp, &y[lag..])), (len >> 1) as usize, arch);
+            array::from_fn(|k| (2 * coarse + k).saturating_sub(2).min((max_pitch >> 1) - 1));
+        let sums = inner_prods(lags.map(|lag| (x_lp, &y[lag..])), len >> 1, arch);
         for (lag, sum) in lags.into_iter().zip(sums) {
             xcorr[lag] = max32(-1.0f32, sum);
         }
     }
 
     // Every lag past the candidates correlates to zero and is never the best.
-    let searched = (2 * best_pitch[0].max(best_pitch[1]) + 3).min(max_pitch >> 1) as usize;
-    let best_pitch = find_best_pitch(&xcorr[..searched], y, (len >> 1) as usize);
+    let searched = (2 * best_pitch[0].max(best_pitch[1]) + 3).min(max_pitch >> 1);
+    let best_pitch = find_best_pitch(&xcorr[..searched], y, len >> 1);
 
     // Refine by pseudo-interpolation.
-    let offset;
+    let doubled = 2 * best_pitch[0];
     if best_pitch[0] > 0 && best_pitch[0] < (max_pitch >> 1) - 1 {
-        let a = xcorr[(best_pitch[0] - 1) as usize];
-        let b = xcorr[best_pitch[0] as usize];
-        let c = xcorr[(best_pitch[0] + 1) as usize];
+        let a = xcorr[best_pitch[0] - 1];
+        let b = xcorr[best_pitch[0]];
+        let c = xcorr[best_pitch[0] + 1];
         if c - a > 0.7f32 * (b - a) {
-            offset = 1;
+            doubled - 1
         } else if a - c > 0.7f32 * (b - c) {
-            offset = -1;
+            doubled + 1
         } else {
-            offset = 0;
+            doubled
         }
     } else {
-        offset = 0;
+        doubled
     }
-    2 * best_pitch[0] - offset
 }
 
 /// Upstream C: celt/pitch.c:compute_pitch_gain
@@ -523,29 +511,27 @@ fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
 }
 
 /// Upstream C: celt/pitch.c:second_check
-const SECOND_CHECK: [i32; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
+const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
+/// Checks whether a fraction of the period `t0` fits as well, and returns the gain and the period.
 ///
-/// Removes pitch period doubling/tripling.
-/// `x` is the full pitch buffer; `maxperiod` is the offset into `x` where
-/// the current frame starts (corresponding to `x += maxperiod` in the C code).
-/// `T0` is the initial pitch period (modified in place).
-/// `scratch` holds at least `REMOVE_DOUBLING_SCRATCH_SIZE` values, and its contents on entry do
+/// `x` has half the rate of the lengths and periods, so the frame starts at `maxperiod / 2`.
+/// `scratch` holds at least [`REMOVE_DOUBLING_SCRATCH_SIZE`] values, and its contents on entry do
 /// not matter.
-/// Returns the pitch gain.
+///
 /// Upstream C: celt/pitch.c:remove_doubling
 pub fn remove_doubling(
     x: &[f32],
-    mut maxperiod: i32,
-    mut minperiod: i32,
-    mut n: i32,
-    t0: &mut i32,
-    mut prev_period: i32,
+    mut maxperiod: usize,
+    mut minperiod: usize,
+    mut n: usize,
+    mut t0: usize,
+    mut prev_period: usize,
     prev_gain: f32,
     scratch: &mut [f32],
     arch: Arch,
-) -> f32 {
-    let mut t: i32;
+) -> (f32, usize) {
+    let mut t: usize;
 
     let mut g: f32;
 
@@ -556,84 +542,80 @@ pub fn remove_doubling(
     let mut best_xy: f32;
     let mut best_yy: f32;
 
-    let minperiod0: i32 = minperiod;
+    let minperiod0 = minperiod;
     maxperiod /= 2;
     minperiod /= 2;
-    *t0 /= 2;
+    t0 /= 2;
     prev_period /= 2;
     n /= 2;
     // x_off is the offset into the buffer (equivalent to x += maxperiod in C)
-    let x_off = maxperiod as usize;
-    if *t0 >= maxperiod {
-        *t0 = maxperiod - 1;
+    let x_off = maxperiod;
+    if t0 >= maxperiod {
+        t0 = maxperiod - 1;
     }
-    let t0_val: i32 = *t0;
-    t = t0_val;
+    t = t0;
     // Each candidate period, with the second lag that has to confirm it.
-    let mut candidates = [(0i32, 0i32); 14];
+    let mut candidates = [(0, 0); 14];
     let mut count = 0;
     for k in 2..=15 {
-        let t1 = udiv((2 * t0_val + k) as u32, (2 * k) as u32) as i32;
+        let t1 = udiv((2 * t0 + k) as u32, (2 * k) as u32) as usize;
         if t1 < minperiod {
             break;
         }
         let t1b;
         if k == 2 {
-            if t1 + t0_val > maxperiod {
-                t1b = t0_val;
+            if t1 + t0 > maxperiod {
+                t1b = t0;
             } else {
-                t1b = t0_val + t1;
+                t1b = t0 + t1;
             }
         } else {
-            t1b = udiv(
-                (2 * SECOND_CHECK[k as usize] * t0_val + k) as u32,
-                (2 * k) as u32,
-            ) as i32;
+            t1b = udiv((2 * SECOND_CHECK[k] * t0 + k) as u32, (2 * k) as u32) as usize;
         }
         candidates[count] = (t1, t1b);
         count += 1;
     }
     let candidates = &candidates[..count];
 
-    let current = &x[x_off..][..n as usize];
-    let at_lag = |lag: i32| (current, &x[x_off - lag as usize..]);
-    let [xx, xy_val] = inner_prods([(current, current), at_lag(t0_val)], n as usize, arch);
+    let current = &x[x_off..][..n];
+    let at_lag = |lag: usize| (current, &x[x_off - lag..]);
+    let [xx, xy_val] = inner_prods([(current, current), at_lag(t0)], n, arch);
     xy = xy_val;
     let mut products = [[0.0f32; 2]; 14];
     for (products, pair) in products.chunks_mut(2).zip(candidates.chunks(2)) {
         let [(t1, t1b), (t2, t2b)] = [pair[0], pair[pair.len() - 1]];
         let lags = [t1, t1b, t2, t2b].map(at_lag);
-        let [xy1, xy1b, xy2, xy2b] = inner_prods(lags, n as usize, arch);
+        let [xy1, xy1b, xy2, xy2b] = inner_prods(lags, n, arch);
         products.copy_from_slice(&[[xy1, xy1b], [xy2, xy2b]]);
     }
 
     let longest = candidates
         .iter()
-        .fold(t0_val, |longest, &(t1, t1b)| longest.max(t1).max(t1b)) as usize;
+        .fold(t0, |longest, &(t1, t1b)| longest.max(t1).max(t1b));
     let yy_lookup = &mut scratch[..=longest];
     yy_lookup[0] = xx;
     yy = xx;
     let entering = x[x_off - longest..x_off].iter().rev();
-    let leaving = x[x_off + n as usize - longest..][..longest].iter().rev();
+    let leaving = x[x_off + n - longest..][..longest].iter().rev();
     for ((energy, entering), leaving) in yy_lookup[1..].iter_mut().zip(entering).zip(leaving) {
         // Match C left-associative evaluation: (yy + add) - sub.
         yy += entering * entering;
         yy -= leaving * leaving;
         *energy = max32(0.0f32, yy);
     }
-    yy = yy_lookup[t0_val as usize];
+    yy = yy_lookup[t0];
     best_xy = xy;
     best_yy = yy;
     let g0: f32 = compute_pitch_gain(xy, xx, yy);
     g = g0;
     for ((k, &(t1, t1b)), [xy_new, xy2_new]) in (2..).zip(candidates).zip(products) {
         xy = 0.5f32 * (xy_new + xy2_new);
-        yy = 0.5f32 * (yy_lookup[t1 as usize] + yy_lookup[t1b as usize]);
+        yy = 0.5f32 * (yy_lookup[t1] + yy_lookup[t1b]);
         let g1 = compute_pitch_gain(xy, xx, yy);
         let mut cont: f32 = 0.0;
-        if (t1 - prev_period).abs() <= 1 {
+        if t1.abs_diff(prev_period) <= 1 {
             cont = prev_gain;
-        } else if (t1 - prev_period).abs() <= 2 && 5 * k * k < t0_val {
+        } else if t1.abs_diff(prev_period) <= 2 && 5 * k * k < t0 {
             cont = 0.5f32 * prev_gain;
         }
         let mut thresh = max32(0.3f32, 0.7f32 * g0 - cont);
@@ -655,22 +637,18 @@ pub fn remove_doubling(
     } else {
         pg = best_xy / (best_yy + 1.0);
     }
-    let xcorr = inner_prods([t - 1, t, t + 1].map(at_lag), n as usize, arch);
-    let offset: i32 = if xcorr[2] - xcorr[0] > 0.7f32 * (xcorr[1] - xcorr[0]) {
-        1
+    let xcorr = inner_prods([t - 1, t, t + 1].map(at_lag), n, arch);
+    let period = if xcorr[2] - xcorr[0] > 0.7f32 * (xcorr[1] - xcorr[0]) {
+        2 * t + 1
     } else if xcorr[0] - xcorr[2] > 0.7f32 * (xcorr[1] - xcorr[2]) {
-        -1
+        2 * t - 1
     } else {
-        0
+        2 * t
     };
     if pg > g {
         pg = g;
     }
-    *t0 = 2 * t + offset;
-    if *t0 < minperiod0 {
-        *t0 = minperiod0;
-    }
-    pg
+    (pg, period.max(minperiod0))
 }
 
 #[cfg(test)]

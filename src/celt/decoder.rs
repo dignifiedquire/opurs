@@ -16,9 +16,9 @@ use crate::{
     arch::{Arch, select_arch},
     celt::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
-        band_quantizer::{BAND_SCRATCH_LEN, quant_all_bands},
+        band_quantizer::{BAND_SCRATCH_LEN, StereoCoding, quant_all_bands},
         bands::{SPREAD_ICDF, SPREAD_NORMAL, anti_collapse, denormalise_bands},
-        comb_filter::{TAPSET_ICDF, comb_filter_inplace},
+        comb_filter::{CombTaps, TAPSET_ICDF, comb_filter_inplace},
         energy_quantizer::{unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy},
         float_cast::SIG_SCALE,
         lpc::LPC_ORDER,
@@ -26,9 +26,10 @@ use crate::{
         mode::{CustomMode, MAX_PERIOD, resampling_factor},
         pitch,
         plc::{PLC_PITCH_LAG_MAX, PLC_PITCH_LAG_MIN},
-        range_coder::{BITRES, RangeCoder},
+        range_coder::{BITRES, Direction, RangeCoder},
         time_frequency::tf_decode,
     },
+    enums::PhaseInversion,
     error::Error,
 };
 
@@ -303,6 +304,23 @@ impl Decoder {
         debug_assert!(self.postfilter_tapset >= 0);
         debug_assert!(self.postfilter_tapset_old <= 2);
         debug_assert!(self.postfilter_tapset_old >= 0);
+    }
+
+    /// Returns the postfilter settings of the last two frames, the older one first.
+    #[must_use]
+    pub(crate) fn postfilter_taps(&self) -> [CombTaps; 2] {
+        [
+            CombTaps {
+                period: self.postfilter_period_old as usize,
+                gain: self.postfilter_gain_old,
+                tapset: self.postfilter_tapset_old as usize,
+            },
+            CombTaps {
+                period: self.postfilter_period as usize,
+                gain: self.postfilter_gain,
+                tapset: self.postfilter_tapset as usize,
+            },
+        ]
     }
 
     /// Reset the decoder state to initial defaults.
@@ -973,32 +991,44 @@ impl Decoder {
         }
         let mut collapse_masks = [0u8; 42];
         let (x, band_scratch) = self.scratch.split_at_mut((channels * n_i32) as usize);
+        let stereo_coding = if dual_stereo != 0 {
+            StereoCoding::Dual
+        } else {
+            StereoCoding::Joint
+        };
+        let phase_inversion = if self.disable_inv != 0 {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        };
+        // A frame without short blocks is one long block.
+        let blocks = short_blocks.max(1) as usize;
         if channels == 2 {
             let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
             quant_all_bands(
-                0,
+                Direction::Decode,
                 mode,
-                start,
-                end,
+                start as usize,
+                end as usize,
                 x_part,
                 Some(y_part),
                 &mut collapse_masks,
                 &[],
                 &mut pulses,
-                short_blocks,
+                blocks,
                 spread_decision,
-                dual_stereo,
-                intensity,
+                stereo_coding,
+                intensity as usize,
                 &mut tf_res,
                 len * ((8) << BITRES) - anti_collapse_rsv,
                 balance,
                 dec,
                 lm,
-                coded_bands,
+                coded_bands as usize,
                 &mut self.rng,
                 0,
                 self.arch,
-                self.disable_inv,
+                phase_inversion,
                 band_scratch,
                 #[cfg(feature = "qext")]
                 &mut ext_dec,
@@ -1011,29 +1041,29 @@ impl Decoder {
             );
         } else {
             quant_all_bands(
-                0,
+                Direction::Decode,
                 mode,
-                start,
-                end,
+                start as usize,
+                end as usize,
                 x,
                 None,
                 &mut collapse_masks,
                 &[],
                 &mut pulses,
-                short_blocks,
+                blocks,
                 spread_decision,
-                dual_stereo,
-                intensity,
+                stereo_coding,
+                intensity as usize,
                 &mut tf_res,
                 len * ((8) << BITRES) - anti_collapse_rsv,
                 balance,
                 dec,
                 lm,
-                coded_bands,
+                coded_bands as usize,
                 &mut self.rng,
                 0,
                 self.arch,
-                self.disable_inv,
+                phase_inversion,
                 band_scratch,
                 #[cfg(feature = "qext")]
                 &mut ext_dec,
@@ -1076,32 +1106,37 @@ impl Decoder {
                     &mut ext_dec,
                     channels,
                 );
+                let qext_stereo_coding = if qext_dual_stereo != 0 {
+                    StereoCoding::Dual
+                } else {
+                    StereoCoding::Joint
+                };
                 if channels == 2 {
                     let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
                     quant_all_bands(
-                        0,
+                        Direction::Decode,
                         qm,
                         0,
-                        qext_end,
+                        qext_end as usize,
                         x_part,
                         Some(y_part),
                         &mut qext_collapse_masks,
                         &[],
                         &mut extra_pulses[nb_ebands as usize..],
-                        short_blocks,
+                        blocks,
                         spread_decision,
-                        qext_dual_stereo,
-                        qext_intensity,
+                        qext_stereo_coding,
+                        qext_intensity as usize,
                         tf_res,
                         qext_bytes * (8 << BITRES),
                         ext_balance,
                         &mut ext_dec,
                         lm,
-                        qext_end,
+                        qext_end as usize,
                         &mut self.rng,
                         0,
                         self.arch,
-                        self.disable_inv,
+                        phase_inversion,
                         band_scratch,
                         #[cfg(feature = "qext")]
                         &mut dummy_dec,
@@ -1114,29 +1149,29 @@ impl Decoder {
                     );
                 } else {
                     quant_all_bands(
-                        0,
+                        Direction::Decode,
                         qm,
                         0,
-                        qext_end,
+                        qext_end as usize,
                         x,
                         None,
                         &mut qext_collapse_masks,
                         &[],
                         &mut extra_pulses[nb_ebands as usize..],
-                        short_blocks,
+                        blocks,
                         spread_decision,
-                        qext_dual_stereo,
-                        qext_intensity,
+                        qext_stereo_coding,
+                        qext_intensity as usize,
                         tf_res,
                         qext_bytes * (8 << BITRES),
                         ext_balance,
                         &mut ext_dec,
                         lm,
-                        qext_end,
+                        qext_end as usize,
                         &mut self.rng,
                         0,
                         self.arch,
-                        self.disable_inv,
+                        phase_inversion,
                         band_scratch,
                         #[cfg(feature = "qext")]
                         &mut dummy_dec,
@@ -1269,34 +1304,27 @@ impl Decoder {
             };
             {
                 let ch_off = c as usize * chan_stride;
+                let [old, current] = self.postfilter_taps();
                 let dm_slice = &mut self.decode_mem[ch_off..ch_off + chan_stride];
                 comb_filter_inplace(
-                    dm_slice,
+                    &mut dm_slice[..out_syn_off + mode.short_mdct_size as usize],
                     out_syn_off,
-                    self.postfilter_period_old,
-                    self.postfilter_period,
-                    mode.short_mdct_size,
-                    self.postfilter_gain_old,
-                    self.postfilter_gain,
-                    self.postfilter_tapset_old,
-                    self.postfilter_tapset,
+                    old,
+                    current,
                     &mode.window[..overlap as usize],
-                    overlap,
                     self.arch,
                 );
                 if lm != 0 {
                     comb_filter_inplace(
-                        dm_slice,
+                        &mut dm_slice[..out_syn_off + n_i32 as usize],
                         out_syn_off + mode.short_mdct_size as usize,
-                        self.postfilter_period,
-                        postfilter_pitch,
-                        n_i32 - mode.short_mdct_size,
-                        self.postfilter_gain,
-                        postfilter_gain,
-                        self.postfilter_tapset,
-                        postfilter_tapset,
+                        current,
+                        CombTaps {
+                            period: postfilter_pitch as usize,
+                            gain: postfilter_gain,
+                            tapset: postfilter_tapset as usize,
+                        },
                         &mode.window[..overlap as usize],
-                        overlap,
                         self.arch,
                     );
                 }

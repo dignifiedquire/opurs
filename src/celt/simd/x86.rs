@@ -294,13 +294,12 @@ pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: u
 #[cold]
 #[inline(never)]
 #[target_feature(enable = "sse2")]
-pub(crate) fn pvq_search_sse2_large(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
-    assert!(n_i32 >= 0);
-    let len = n_i32 as usize + 3;
+pub(crate) fn pvq_search_sse2_large(x_in: &mut [f32], iy: &mut [i32], k: i32) -> f32 {
+    let len = x_in.len() + 3;
     let mut x = vec![0.0f32; len];
     let mut y = vec![0.0f32; len];
     let mut signy = vec![0.0f32; len];
-    pvq_search_sse2(x_in, iy, k, n_i32, &mut x, &mut y, &mut signy)
+    pvq_search_sse2(x_in, iy, k, &mut x, &mut y, &mut signy)
 }
 
 /// SSE2 PVQ search in caller-provided scratch of `n + 3` values each.
@@ -314,13 +313,11 @@ pub(crate) fn pvq_search_sse2(
     x_in: &mut [f32],
     iy: &mut [i32],
     k: i32,
-    n_i32: i32,
     x: &mut [f32],
     y: &mut [f32],
     signy: &mut [f32],
 ) -> f32 {
-    assert!(n_i32 >= 0);
-    let n = n_i32 as usize;
+    let n = x_in.len();
     // The 4-wide loops below reach index round_up(n, 4) - 1 of each buffer, and the sentinels
     // fill x[n + 2] and y[n + 2].
     assert!(x.len() >= n + 3 && y.len() >= n + 3 && signy.len() >= n + 3);
@@ -328,7 +325,7 @@ pub(crate) fn pvq_search_sse2(
     // The 4-wide loops run over round_up(n, 4) values of each buffer.
     let m = (n + 3) & !3;
 
-    x[..n].copy_from_slice(&x_in[..n]);
+    x[..n].copy_from_slice(x_in);
     x[n] = 0.0;
     x[n + 1] = 0.0;
     x[n + 2] = 0.0;
@@ -360,7 +357,7 @@ pub(crate) fn pvq_search_sse2(
     let mut pulses_left = k;
 
     // Pre-search by projecting on the pyramid
-    if k > (n_i32 >> 1) {
+    if k > (n >> 1) as i32 {
         let mut sum = _mm_cvtss_f32(sums);
         let epsilon = 1e-15f32;
         if !(sum > epsilon && sum < 64.0) {
@@ -422,7 +419,7 @@ pub(crate) fn pvq_search_sse2(
     y[n + 2] = 100.0;
 
     // Fill first bin with excess pulses (should never happen, but safety)
-    if pulses_left > n_i32 + 3 {
+    if pulses_left > n as i32 + 3 {
         let tmp = pulses_left as f32;
         yy += tmp * tmp;
         yy += tmp * y[0];
@@ -501,21 +498,17 @@ pub(crate) fn pvq_search_sse2(
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_sse(
     y: &mut [f32],
-    y_start: usize,
     x: &[f32],
     x_start: usize,
-    t_i32: i32,
-    n_i32: i32,
+    t: usize,
     g10: f32,
     g11: f32,
     g12: f32,
 ) {
     // The loads below reach from x[x_start - t - 2] to x[x_start + n - 1], and the stores reach
-    // y[y_start + n - 1].
-    assert!(t_i32 >= 2 && n_i32 >= 0);
-    let t = t_i32 as usize;
-    let n = n_i32 as usize;
-    assert!(x_start >= t + 2 && x_start + n <= x.len() && y_start + n <= y.len());
+    // y[n - 1].
+    let n = y.len();
+    assert!(t >= 2 && x_start >= t + 2 && x_start + n <= x.len());
     let g10v = _mm_set1_ps(g10);
     let g11v = _mm_set1_ps(g11);
     let g12v = _mm_set1_ps(g12);
@@ -524,11 +517,11 @@ pub(crate) fn comb_filter_const_sse(
     let mut x0v = loadu_ps(x, x_start - t - 2);
 
     // Each step reads x[x_start + i..][..4] and the delayed x[x_start + i - t + 2..][..4], and
-    // writes y[y_start + i..][..4], for i < n rounded down to 4.
+    // writes y[i..][..4], for i < n rounded down to 4.
     let n4 = n & !3;
     let current = x[x_start..x_start + n4].chunks_exact(4);
     let delayed = x[x_start - t + 2..x_start - t + 2 + n4].chunks_exact(4);
-    let out = y[y_start..y_start + n4].chunks_exact_mut(4);
+    let out = y[..n4].chunks_exact_mut(4);
     for ((xc, dc), yc) in current.zip(delayed).zip(out) {
         let yi = loadu_ps(xc, 0);
         let x4v = loadu_ps(dc, 0);
@@ -561,19 +554,16 @@ pub(crate) fn comb_filter_const_sse(
 pub(crate) fn comb_filter_const_inplace_sse(
     buf: &mut [f32],
     start: usize,
-    t_i32: i32,
-    n_i32: i32,
+    t: usize,
     g10: f32,
     g11: f32,
     g12: f32,
 ) {
-    debug_assert!(t_i32 >= 15);
+    debug_assert!(t >= 15);
 
     // The loads below reach from buf[start - t - 2] to buf[start + n - 1].
-    assert!(t_i32 >= 2 && n_i32 >= 0);
-    let t = t_i32 as usize;
-    let n = n_i32 as usize;
-    assert!(start >= t + 2 && start + n <= buf.len());
+    assert!(t >= 2 && start >= t + 2 && start <= buf.len());
+    let n = buf.len() - start;
     let g10v = _mm_set1_ps(g10);
     let g11v = _mm_set1_ps(g11);
     let g12v = _mm_set1_ps(g12);
