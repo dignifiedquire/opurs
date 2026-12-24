@@ -23,7 +23,7 @@ use crate::{
         encoder::{LoudInput, frame_size_select},
         multistream::{
             layout::{Layout, MappingFamily, VORBIS_MAPPINGS, frame_size, surround_layout},
-            surround::{MAX_OVERLAP, surround_analysis},
+            surround::MAX_OVERLAP,
         },
         packet::Framing,
         projection::matrix::MappingMatrix,
@@ -35,11 +35,11 @@ use crate::{
 ///
 /// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
-const MS_FRAME_TMP: i32 = 6 * 1275 + 12;
+const MS_FRAME_TMP: usize = 6 * 1275 + 12;
 
 /// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(feature = "qext")]
-const MS_FRAME_TMP: i32 = 6 * QEXT_PACKET_SIZE_CAP + 12;
+const MS_FRAME_TMP: usize = 6 * QEXT_PACKET_SIZE_CAP as usize + 12;
 
 /// The kind of channel mapping of a multistream encoder.
 ///
@@ -169,30 +169,30 @@ impl ChannelSource<'_> {
 /// Upstream C: include/opus_multistream.h:OpusMSEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
-    layout: Layout,
-    sample_rate: SampleRate,
+    pub(super) layout: Layout,
+    pub(super) sample_rate: SampleRate,
     /// Frame sizes and surround masking follow the application given at creation.
     application: Application,
     #[debug(skip)]
     encoders: Vec<opus::Encoder>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,
-    /// The stream carrying the LFE channel, or -1.
-    lfe_stream: i32,
+    /// The stream of the LFE channel.
+    lfe_stream: Option<usize>,
     variable_duration: Option<FrameDuration>,
-    arch: Arch,
+    pub(super) arch: Arch,
     /// The MDCT overlap of each channel's surround analysis.
     #[debug(skip)]
-    window_mem: Vec<f32>,
+    pub(super) window_mem: Vec<f32>,
     /// The pre-emphasis filter state of each channel's surround analysis.
     #[debug(skip)]
-    preemph_mem: Vec<f32>,
+    pub(super) preemph_mem: Vec<f32>,
     /// Two channels of the longest frame, the input of a single stream.
     #[debug(skip)]
     buf: Vec<f32>,
     /// The scratch of the surround analysis.
     #[debug(skip)]
-    surround_buf: Vec<f32>,
+    pub(super) surround_buf: Vec<f32>,
     /// The packet of a single stream.
     #[debug(skip)]
     tmp_data: Vec<u8>,
@@ -220,7 +220,7 @@ impl Encoder {
             layout.clone(),
             application,
             MappingType::None,
-            -1,
+            None,
         )
     }
 
@@ -243,11 +243,8 @@ impl Encoder {
         application: Application,
     ) -> Result<Self, Error> {
         let layout = surround_layout(channels, family)?;
-        let lfe_stream = if family == MappingFamily::Vorbis && channels >= 6 {
-            layout.streams() as i32 - 1
-        } else {
-            -1
-        };
+        let has_lfe = family == MappingFamily::Vorbis && channels >= 6;
+        let lfe_stream = has_lfe.then(|| layout.streams() - 1);
         let mapping_type = if channels > 2 && family == MappingFamily::Vorbis {
             MappingType::Surround
         } else if family == MappingFamily::Ambisonics {
@@ -266,7 +263,7 @@ impl Encoder {
         layout: Layout,
         application: Application,
         mapping_type: MappingType,
-        lfe_stream: i32,
+        lfe_stream: Option<usize>,
     ) -> Result<Self, Error> {
         if !layout.validate_for_encoder() {
             return Err(Error::BadArg);
@@ -280,7 +277,7 @@ impl Encoder {
                 Channels::Mono
             };
             let mut encoder = opus::Encoder::new(sample_rate, stream_channels, application)?;
-            if stream as i32 == lfe_stream {
+            if Some(stream) == lfe_stream {
                 encoder.set_lfe(Lfe::Enabled);
             }
             encoders.push(encoder);
@@ -291,12 +288,11 @@ impl Encoder {
         } else {
             0
         };
-        let fs = i32::from(sample_rate);
-        let max_frame = (fs / 25 * 3) as usize;
+        let max_frame = sample_rate as usize / 25 * 3;
         let surround_len = match encoders.first() {
             Some(encoder) if surround_channels > 0 => {
                 let mode = encoder.celt_enc.mode;
-                let frame = max_frame * resampling_factor(fs) as usize;
+                let frame = max_frame * resampling_factor(sample_rate.into()) as usize;
                 let freq = (mode.short_mdct_size << mode.max_lm) as usize;
                 frame + mode.overlap + max_frame + freq
             }
@@ -316,8 +312,8 @@ impl Encoder {
             preemph_mem: vec![0.0; surround_channels],
             buf: vec![0.0; 2 * max_frame],
             surround_buf: vec![0.0; surround_len],
-            tmp_data: vec![0; MS_FRAME_TMP as usize],
-            rp: Repacketizer::with_capacity(MS_FRAME_TMP as usize),
+            tmp_data: vec![0; MS_FRAME_TMP],
+            rp: Repacketizer::with_capacity(MS_FRAME_TMP),
         })
     }
 
@@ -712,15 +708,12 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        let len = self.encode_native(
+        self.encode_native(
             &ChannelSource::Int(pcm),
-            frame_size,
             output,
             DownmixInput::Int(pcm),
             LoudInput::Keep,
-        )?;
-        Ok(len as usize)
+        )
     }
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
@@ -729,15 +722,12 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        let len = self.encode_native(
+        self.encode_native(
             &ChannelSource::Float(pcm),
-            frame_size,
             output,
             DownmixInput::Float(pcm),
             LoudInput::Silence,
-        )?;
-        Ok(len as usize)
+        )
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
@@ -747,46 +737,44 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        let len = self.encode_native(
+        self.encode_native(
             &ChannelSource::Int24(pcm),
-            frame_size,
             output,
             DownmixInput::Int24(pcm),
             LoudInput::Keep,
-        )?;
-        Ok(len as usize)
+        )
     }
 
     /// Splits the bitrate across the streams into `rates`, and returns their sum.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:rate_allocation
-    fn rate_allocation(&self, frame_size: i32, rates: &mut [i32]) -> i32 {
-        let fs = i32::from(self.sample_rate);
+    fn rate_allocation(&self, frame_size: usize, rates: &mut [i32]) -> u32 {
         let rates = &mut rates[..self.layout.streams()];
         if self.mapping_type == MappingType::Ambisonics {
-            self.ambisonics_rate_allocation(frame_size, fs, rates);
+            self.ambisonics_rate_allocation(frame_size, rates);
         } else {
-            self.surround_rate_allocation(frame_size, fs, rates);
+            self.surround_rate_allocation(frame_size, rates);
         }
-        let mut rate_sum = 0i32;
+        let mut rate_sum = 0;
         for rate in rates {
             *rate = (*rate).max(500);
-            rate_sum = rate_sum.wrapping_add(*rate);
+            rate_sum += *rate as u32;
         }
         rate_sum
     }
 
     /// Upstream C: src/opus_multistream_encoder.c:surround_rate_allocation
-    fn surround_rate_allocation(&self, frame_size: i32, fs: i32, rates: &mut [i32]) {
+    fn surround_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
+        let fs = i32::from(self.sample_rate);
+        let frame_rate = fs / frame_size as i32;
         let streams = self.layout.streams() as i32;
-        let nb_lfe = i32::from(self.lfe_stream != -1);
+        let nb_lfe = i32::from(self.lfe_stream.is_some());
         let nb_coupled = self.layout.coupled_streams() as i32;
         let nb_uncoupled = streams - nb_coupled - nb_lfe;
         let nb_normal = 2 * nb_coupled + nb_uncoupled;
 
         // Give each non-LFE channel enough bits per channel for coding band energy.
-        let channel_offset = 40 * 50.max(fs / frame_size);
+        let channel_offset = 40 * frame_rate.max(50);
 
         let bitrate = match self.requested_bitrate {
             Bitrate::Auto => nb_normal * (channel_offset + fs + 10000) + 8000 * nb_lfe,
@@ -795,7 +783,7 @@ impl Encoder {
         };
 
         // The LFE gets a basic allocation, at most 1/20 of the rate beyond band energies.
-        let lfe_offset = (bitrate / 20).min(3000) + 15 * 50.max(fs / frame_size);
+        let lfe_offset = (bitrate / 20).min(3000) + 15 * frame_rate.max(50);
 
         // A starting bitrate per stream models the saving of coupled channels.
         let stream_offset =
@@ -813,11 +801,11 @@ impl Encoder {
             - channel_offset * nb_normal;
         let channel_rate = (256 * i64::from(remaining) / i64::from(total)) as i32;
 
-        for (i, rate) in (0..streams).zip(rates) {
-            *rate = if i < nb_coupled {
+        for (i, rate) in rates.iter_mut().enumerate() {
+            *rate = if i < self.layout.coupled_streams() {
                 2 * channel_offset
                     + 0.max(stream_offset + (channel_rate.wrapping_mul(coupled_ratio) >> 8))
-            } else if i != self.lfe_stream {
+            } else if Some(i) != self.lfe_stream {
                 channel_offset + 0.max(stream_offset + channel_rate)
             } else {
                 0.max(lfe_offset + (channel_rate.wrapping_mul(lfe_ratio) >> 8))
@@ -826,12 +814,15 @@ impl Encoder {
     }
 
     /// Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
-    fn ambisonics_rate_allocation(&self, frame_size: i32, fs: i32, rates: &mut [i32]) {
+    fn ambisonics_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
+        let fs = i32::from(self.sample_rate);
         let streams = self.layout.streams() as i32;
         let coupled = self.layout.coupled_streams() as i32;
         let nb_channels = streams + coupled;
         let total_rate = match self.requested_bitrate {
-            Bitrate::Auto => (coupled + streams) * (fs + 60 * fs / frame_size) + streams * 15000,
+            Bitrate::Auto => {
+                (coupled + streams) * (fs + 60 * fs / frame_size as i32) + streams * 15000
+            }
             Bitrate::Max => nb_channels * 750000,
             Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
         };
@@ -848,34 +839,31 @@ impl Encoder {
     pub(crate) fn encode_native(
         &mut self,
         pcm: &ChannelSource<'_>,
-        analysis_frame_size: i32,
         data: &mut [u8],
         samples: DownmixInput<'_>,
         loud_input: LoudInput,
-    ) -> Result<i32, Error> {
-        let streams = self.layout.streams() as i32;
-        let coupled = self.layout.coupled_streams() as i32;
-        let channels = self.layout.channels() as i32;
+    ) -> Result<usize, Error> {
+        let streams = self.layout.streams();
+        let coupled = self.layout.coupled_streams();
+        let channels = self.layout.channels();
         let application = self.application;
-        let mut max_data_bytes = i32::try_from(data.len()).unwrap_or(i32::MAX);
+        let analysis_frame_size = frame_size(samples.len(), channels)?;
+        let mut max_data_bytes = data.len();
         let Some(first) = self.encoders.first() else {
             return Err(Error::BadArg);
         };
-        let fs = first.fs as i32;
-        let vbr = i32::from(first.use_vbr);
+        let fs = first.fs;
+        let vbr = first.use_vbr;
         let celt_mode = first.celt_enc.mode;
 
-        let frame_size = frame_size_select(
-            application,
-            analysis_frame_size as usize,
-            self.variable_duration,
-            first.fs,
-        )? as i32;
+        let frame_size =
+            frame_size_select(application, analysis_frame_size, self.variable_duration, fs)?;
+        let frame_rate = fs / frame_size as u32;
 
         // The smallest packet the encoder can produce, with an extra ToC byte per stream for
         // 100 ms.
         let mut smallest_packet = streams * 2 - 1;
-        if fs / frame_size == 10 {
+        if frame_rate == 10 {
             smallest_packet += streams;
         }
         if max_data_bytes < smallest_packet {
@@ -886,40 +874,28 @@ impl Encoder {
         // Surround layouts have at most 8 channels.
         let mut band_smr = [0f32; 21 * VORBIS_MAPPINGS.len()];
         if surround_masks {
-            surround_analysis(
-                celt_mode,
-                pcm,
-                &mut band_smr,
-                &mut self.window_mem,
-                &mut self.preemph_mem,
-                &mut self.surround_buf,
-                frame_size,
-                celt_mode.overlap,
-                channels,
-                fs,
-                self.arch,
-            )?;
+            self.surround_analysis(celt_mode, pcm, frame_size, &mut band_smr)?;
         }
 
         let mut bitrates = [0i32; 256];
         let rate_sum = self.rate_allocation(frame_size, &mut bitrates);
 
-        if vbr == 0 {
+        if !vbr {
             match self.requested_bitrate {
                 Bitrate::Auto => {
-                    let bits = bitrate_to_bits(rate_sum as u32, fs as u32, frame_size as usize);
-                    max_data_bytes = max_data_bytes.min((bits + 4) as i32 / 8);
+                    let bits = bitrate_to_bits(rate_sum, fs, frame_size);
+                    max_data_bytes = max_data_bytes.min((bits as usize + 4) / 8);
                 }
                 Bitrate::Max => {}
                 Bitrate::BitsPerSecond(rate) => {
-                    let bits = bitrate_to_bits(rate.get(), fs as u32, frame_size as usize);
-                    max_data_bytes = max_data_bytes.min(smallest_packet.max((bits + 4) as i32 / 8));
+                    let bits = bitrate_to_bits(rate.get(), fs, frame_size);
+                    max_data_bytes =
+                        max_data_bytes.min(smallest_packet.max((bits as usize + 4) / 8));
                 }
             }
         }
         let bitrate_bps = i32::from(self.requested_bitrate);
         for (s, (encoder, &rate)) in self.encoders.iter_mut().zip(&bitrates).enumerate() {
-            let s = s as i32;
             // Upstream passes the raw rate, and a rate of 0 or less leaves the stream unchanged.
             if let Ok(bitrate) = Bitrate::try_from(rate) {
                 encoder.set_bitrate(bitrate);
@@ -929,8 +905,9 @@ impl Encoder {
                     // Upstream compares the raw setting, so `OPUS_AUTO` and
                     // `OPUS_BITRATE_MAX` select narrowband.
                     let mut equiv_rate = bitrate_bps;
-                    if frame_size * 50 < fs {
-                        equiv_rate -= 60 * (fs / frame_size - 50) * channels;
+                    let channels = channels as i32;
+                    if frame_rate > 50 {
+                        equiv_rate -= 60 * (frame_rate - 50) as i32 * channels;
                     }
                     let bandwidth = if equiv_rate > 10000 * channels {
                         Bandwidth::Fullband
@@ -956,70 +933,64 @@ impl Encoder {
         }
 
         let mut band_log_e = [0f32; 42];
-        let mut tot_size = 0i32;
+        let mut tot_size = 0;
         for s in 0..streams {
             let mixed = if s < coupled {
                 let (Some(left), Some(right)) = (
-                    self.layout.left_channel(s, -1),
-                    self.layout.right_channel(s, -1),
+                    self.layout.left_channels(s).next(),
+                    self.layout.right_channels(s).next(),
                 ) else {
                     return Err(Error::BadArg);
                 };
-                let channel_count = channels as usize;
-                let size = frame_size as usize;
-                pcm.copy_channel_in(&mut self.buf, 2, channel_count, left, size)?;
-                pcm.copy_channel_in(&mut self.buf[1..], 2, channel_count, right, size)?;
+                pcm.copy_channel_in(&mut self.buf, 2, channels, left, frame_size)?;
+                pcm.copy_channel_in(&mut self.buf[1..], 2, channels, right, frame_size)?;
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * left..21 * left + 21]);
                     band_log_e[21..].copy_from_slice(&band_smr[21 * right..21 * right + 21]);
                 }
                 MixedChannels::Two(left, right)
             } else {
-                let Some(chan) = self.layout.mono_channel(s, -1) else {
+                let Some(chan) = self.layout.mono_channels(s).next() else {
                     return Err(Error::BadArg);
                 };
-                pcm.copy_channel_in(
-                    &mut self.buf,
-                    1,
-                    channels as usize,
-                    chan,
-                    frame_size as usize,
-                )?;
+                pcm.copy_channel_in(&mut self.buf, 1, channels, chan, frame_size)?;
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * chan..21 * chan + 21]);
                 }
                 MixedChannels::One(chan)
             };
-            let stream_channels: usize = if s < coupled { 2 } else { 1 };
-            let encoder = &mut self.encoders[s as usize];
+            let stream_channels = if s < coupled { 2 } else { 1 };
+            let encoder = &mut self.encoders[s];
             if surround_masks {
                 let _ = encoder.set_energy_mask(Some(&band_log_e[..21 * stream_channels]));
             }
+            let later_streams = streams - s - 1;
+            let last = later_streams == 0;
             // Each later stream needs two bytes, and the last of them one.
-            let mut curr_max = max_data_bytes - tot_size;
-            curr_max -= 0.max(2 * (streams - s - 1) - 1);
+            let mut reserved = (2 * later_streams).saturating_sub(1);
             // 100 ms packets need an extra ToC byte per stream.
-            if fs / frame_size == 10 {
-                curr_max -= streams - s - 1;
+            if frame_rate == 10 {
+                reserved += later_streams;
             }
-            curr_max = curr_max.min(MS_FRAME_TMP);
+            let mut curr_max = (max_data_bytes - tot_size)
+                .saturating_sub(reserved)
+                .min(MS_FRAME_TMP);
             // The repacketizer adds one or two bytes to self-delimit all but the last stream.
-            if s != streams - 1 {
-                curr_max -= if curr_max > 253 { 2 } else { 1 };
+            if !last {
+                curr_max = curr_max.saturating_sub(if curr_max > 253 { 2 } else { 1 });
             }
-            let curr_max = curr_max.max(0) as usize;
-            if vbr == 0 && s == streams - 1 {
-                let rate = bits_to_bitrate(8 * curr_max as u32, fs as u32, frame_size as usize);
+            if !vbr && last {
+                let rate = bits_to_bitrate(8 * curr_max as u32, fs, frame_size);
                 if let Ok(bitrate) = Bitrate::try_from(rate as i32) {
                     encoder.set_bitrate(bitrate);
                 }
             }
             let len = encoder.encode_native(
-                &self.buf[..frame_size as usize * stream_channels],
+                &self.buf[..frame_size * stream_channels],
                 &mut self.tmp_data[..curr_max],
                 &AnalysisInput {
                     samples,
-                    channels: channels as usize,
+                    channels,
                     mixed,
                 },
                 loud_input,
@@ -1029,23 +1000,22 @@ impl Encoder {
             rp.clear();
             rp.push_framed(&self.tmp_data[..len], Framing::Standard)
                 .map_err(|_| Error::InternalError)?;
-            let last = s == streams - 1;
             // Upstream does not check the result, since the budget above always leaves room.
             let len = rp.emit_framed(
                 0..rp.frame_count(),
-                &mut data[tot_size as usize..max_data_bytes as usize],
+                &mut data[tot_size..max_data_bytes],
                 if last {
                     Framing::Standard
                 } else {
                     Framing::SelfDelimited
                 },
-                if vbr == 0 && last {
+                if !vbr && last {
                     Fill::Length
                 } else {
                     Fill::Extensions
                 },
             )?;
-            tot_size += len as i32;
+            tot_size += len;
         }
         Ok(tot_size)
     }
