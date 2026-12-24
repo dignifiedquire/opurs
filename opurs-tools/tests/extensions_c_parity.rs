@@ -11,10 +11,10 @@ use opurs::internals::{
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct COpusExtensionData {
-    id: i32,
-    frame: i32,
-    data: *const u8,
+    id: i16,
+    frame: i16,
     len: i32,
+    data: *const u8,
 }
 
 unsafe extern "C" {
@@ -130,8 +130,8 @@ fn extension_count_parse_matches_upstream_c() {
         // SAFETY: the parse succeeded, so C set `c.data` to `c.len` bytes inside `payload`, which
         // is still live.
         let c_data = unsafe { slice::from_raw_parts(c.data, c.len as usize) };
-        assert_eq!(i32::from(r.id), c.id);
-        assert_eq!(r.frame as i32, c.frame);
+        assert_eq!(i16::from(r.id), c.id);
+        assert_eq!(r.frame as i16, c.frame);
         assert_eq!(r.data.as_slice(), c_data);
     }
 
@@ -164,8 +164,8 @@ fn extension_count_parse_matches_upstream_c() {
         // SAFETY: the parse succeeded, so C set `c.data` to `c.len` bytes inside `payload`, which
         // is still live.
         let c_data = unsafe { slice::from_raw_parts(c.data, c.len as usize) };
-        assert_eq!(i32::from(r.id), c.id);
-        assert_eq!(r.frame as i32, c.frame);
+        assert_eq!(i16::from(r.id), c.id);
+        assert_eq!(r.frame as i16, c.frame);
         assert_eq!(r.data.as_slice(), c_data);
     }
 }

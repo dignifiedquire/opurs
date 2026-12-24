@@ -1630,18 +1630,18 @@ impl Drop for CRepacketizer {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct CExtension {
-    id: i32,
-    frame: i32,
-    data: *const u8,
+    id: i16,
+    frame: i16,
     len: i32,
+    data: *const u8,
 }
 
 impl CExtension {
     const EMPTY: Self = Self {
         id: 0,
         frame: 0,
-        data: ptr::null(),
         len: 0,
+        data: ptr::null(),
     };
 }
 
@@ -1649,10 +1649,10 @@ impl CExtension {
 impl From<&ExtensionData> for CExtension {
     fn from(extension: &ExtensionData) -> Self {
         Self {
-            id: i32::from(extension.id),
-            frame: c_count(extension.frame),
-            data: extension.data.as_ptr(),
+            id: i16::from(extension.id),
+            frame: i16::try_from(extension.frame).unwrap_or(i16::MAX),
             len: c_len(&extension.data),
+            data: extension.data.as_ptr(),
         }
     }
 }
