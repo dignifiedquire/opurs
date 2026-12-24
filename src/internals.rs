@@ -124,6 +124,7 @@ pub use crate::{
         },
         lpc::lpc_inverse_pred_gain_scalar,
         ltp::{VqWmatEcParams, VqWmatEcResult, vq_wmat_ec_scalar},
+        nlsf::a2nlsf,
         nsq::{
             noise_shape_quantizer_short_prediction, noise_shape_quantizer_short_prediction_scalar,
             nsq_noise_shape_feedback_loop, nsq_noise_shape_feedback_loop_scalar,

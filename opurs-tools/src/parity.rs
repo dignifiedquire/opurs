@@ -1044,6 +1044,7 @@ pub struct EncoderPair {
     rust: Box<Encoder>,
     c: CEncoder,
     vbr: VbrFlags,
+    last_packet: Vec<u8>,
 }
 
 impl EncoderPair {
@@ -1060,12 +1061,19 @@ impl EncoderPair {
                 rust,
                 c,
                 vbr: VbrFlags::new(1),
+                last_packet: Vec::new(),
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(i32::from, |_| OPUS_OK),
                 c: c.map_or_else(|code| code, |_| OPUS_OK),
             }),
         }
+    }
+
+    /// Returns the last packet, empty before the first and after a failed encode.
+    #[must_use]
+    pub fn last_packet(&self) -> &[u8] {
+        &self.last_packet
     }
 
     /// Applies `op` to both encoders and compares results and state.
@@ -1203,7 +1211,11 @@ impl EncoderPair {
         };
         let c_ret = self.c.encode_into(pcm, &mut c);
         compare_codes(rust_ret, c_ret)?;
-        compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+        let len = usize::try_from(c_ret).unwrap_or(0);
+        compare_bytes(&rust, &c, len)?;
+        rust.truncate(len);
+        self.last_packet = rust;
+        Ok(())
     }
 }
 

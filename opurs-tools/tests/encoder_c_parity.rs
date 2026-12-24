@@ -6,7 +6,9 @@ use libopus_sys::{
     OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-use opurs::{Application, Channels, Complexity, Dtx, Encoder, SampleRate};
+use opurs::{
+    Application, Bandwidth, Channels, Complexity, Dtx, Encoder, SampleRate, packet::Packet,
+};
 use opurs_tools::parity::{
     self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, Pcm,
     SampleFormat,
@@ -557,6 +559,118 @@ fn skipped_frames(scenario: &Scenario, complexity: u8) -> usize {
             _ => false,
         })
         .count()
+}
+
+/// SILK steps between 16, 12 and 8 kHz, and fades the upper band out for 2.5 seconds before each
+/// step down.
+#[test]
+fn silk_bandwidth_switches_match_c() {
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair = EncoderPair::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)
+            .expect("valid encoder");
+        let mut t = 0;
+        for (bitrate, bandwidth) in [
+            (24000, Bandwidth::Wideband),
+            (6000, Bandwidth::Mediumband),
+            (6000, Bandwidth::Narrowband),
+            (24000, Bandwidth::Mediumband),
+        ] {
+            pair.apply(&EncoderOp::Set(EncoderControl::Bitrate(bitrate)))
+                .expect("matches C");
+            let switched = (0..200).any(|_| {
+                // The encoder starts to switch in pauses.
+                let amplitude = if t / 320 % 20 < 15 { 6000 } else { 0 };
+                let pcm = render(&Signal::Noise { amplitude }, 320, 1, 16000, &mut t);
+                pair.apply(&EncoderOp::Encode {
+                    pcm: Pcm::I16(pcm),
+                    max_bytes: MAX_PACKET,
+                })
+                .expect("matches C");
+                let packet = Packet::parse(pair.last_packet()).expect("valid packet");
+                packet.bandwidth() == bandwidth
+            });
+            assert!(switched, "no {bandwidth:?} at {bitrate} bits per second");
+        }
+    }
+}
+
+/// A side channel that returns within a packet is coded without a scale for the prediction.
+#[test]
+fn stereo_that_widens_within_a_packet_matches_c() {
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (units, bitrate) in [(16, 20000), (24, 20000), (24, 32000)] {
+            let mut pair =
+                EncoderPair::new(SampleRate::Hz16000, Channels::Stereo, Application::Voip)
+                    .expect("valid encoder");
+            for control in [
+                EncoderControl::Bitrate(bitrate),
+                EncoderControl::ForceMode(MODE_SILK_ONLY),
+                EncoderControl::ForceChannels(2),
+            ] {
+                pair.apply(&EncoderOp::Set(control)).expect("matches C");
+            }
+            let mut t = 0;
+            for _ in 0..40 {
+                let mut pcm = render(
+                    &Signal::Noise { amplitude: 6000 },
+                    16000 / 400 * units,
+                    2,
+                    16000,
+                    &mut t,
+                );
+                let start = t as usize - pcm.len() / 2;
+                for (i, frame) in pcm.chunks_exact_mut(2).enumerate() {
+                    // Both channels are equal for 220 of every 440 ms.
+                    if ((start + i) / 3520).is_multiple_of(2) {
+                        frame[1] = frame[0];
+                    }
+                }
+                pair.apply(&EncoderOp::Encode {
+                    pcm: Pcm::I16(pcm),
+                    max_bytes: MAX_PACKET,
+                })
+                .expect("matches C");
+            }
+        }
+    }
+}
+
+/// The encoder codes silence for a frame far above full scale or with a NaN, and recovers.
+#[test]
+fn unusable_float_input_matches_c() {
+    let tone = Signal::Sine {
+        hz: 440,
+        amplitude: 8000,
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (application, channels) in [
+            (Application::Voip, Channels::Mono),
+            (Application::Audio, Channels::Stereo),
+            (Application::RestrictedLowDelay, Channels::Stereo),
+        ] {
+            for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e6, -1e30] {
+                let mut pair = EncoderPair::new(SampleRate::Hz48000, channels, application)
+                    .expect("valid encoder");
+                let mut t = 0;
+                for frame in 0..12 {
+                    let samples = render(&tone, 960, channels as usize, 48000, &mut t);
+                    let mut samples: Vec<f32> =
+                        samples.iter().map(|&s| f32::from(s) / 32768.0).collect();
+                    if frame % 6 == 3 {
+                        samples[501] = bad;
+                    }
+                    pair.apply(&EncoderOp::Encode {
+                        pcm: Pcm::F32(samples),
+                        max_bytes: MAX_PACKET,
+                    })
+                    .unwrap_or_else(|d| panic!("{application:?}, {bad}, frame {frame}: {d:?}"));
+                }
+            }
+        }
+    }
 }
 
 #[test]
