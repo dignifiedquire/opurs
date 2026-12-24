@@ -7,10 +7,10 @@ use crate::{celt::float_cast::SIG_SCALE, opus::analysis::ANALYSIS_BUF_SIZE};
 
 /// At most `ANALYSIS_BUF_SIZE` samples at 24 kHz, so twice that at 48 kHz, and the same once the
 /// 16 kHz input is tripled.
-pub(crate) const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
+pub(crate) const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE;
 
-/// Safe representation of interleaved PCM input for downmixing.
-#[derive(derive_more::Debug)]
+/// Interleaved PCM samples in one of the formats of the API.
+#[derive(Clone, Copy, derive_more::Debug)]
 pub enum DownmixInput<'a> {
     Float(#[debug(skip)] &'a [f32]),
     Int(#[debug(skip)] &'a [i16]),
@@ -19,60 +19,65 @@ pub enum DownmixInput<'a> {
     Int24AsInt(#[debug(skip)] &'a [i32]),
 }
 
-impl<'a> DownmixInput<'a> {
-    /// Downmix interleaved input into a mono output buffer.
-    ///
-    /// - `y`: output buffer (length >= `subframe`)
-    /// - `subframe`: number of output samples to produce
-    /// - `offset`: sample offset into the interleaved input
-    /// - `c1`: first channel index
-    /// - `c2`: second channel index (-1 = none, -2 = all channels)
-    /// - `channels`: total number of channels
-    pub fn downmix(
-        &self,
-        y: &mut [f32],
-        subframe: i32,
-        offset: i32,
-        c1: i32,
-        c2: i32,
-        channels: i32,
-    ) {
+impl DownmixInput<'_> {
+    /// Returns the bit depth of the format.
+    #[must_use]
+    pub(crate) fn lsb_depth(&self) -> u8 {
         match self {
+            DownmixInput::Int(_) => 16,
+            DownmixInput::Float(_) | DownmixInput::Int24(_) | DownmixInput::Int24AsInt(_) => 24,
+        }
+    }
+
+    /// Returns the number of samples in all channels.
+    fn len(&self) -> usize {
+        match self {
+            DownmixInput::Float(x) => x.len(),
+            DownmixInput::Int(x) => x.len(),
+            DownmixInput::Int24(x) | DownmixInput::Int24AsInt(x) => x.len(),
+        }
+    }
+}
+
+/// A choice of channels for the downmix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MixedChannels {
+    All,
+    One(usize),
+    Two(usize, usize),
+}
+
+/// The input of the tonality analysis.
+#[derive(Clone, Copy, Debug)]
+pub struct AnalysisInput<'a> {
+    pub samples: DownmixInput<'a>,
+    /// The number of interleaved channels in `samples`.
+    pub channels: usize,
+    pub mixed: MixedChannels,
+}
+
+impl AnalysisInput<'_> {
+    /// Returns the number of samples per channel.
+    #[must_use]
+    pub(crate) fn frame_size(&self) -> usize {
+        self.samples.len() / self.channels
+    }
+
+    /// Fills `y` with the mono downmix, starting at sample `offset` of each channel.
+    pub fn downmix(&self, y: &mut [f32], offset: usize) {
+        let (mixed, channels) = (self.mixed, self.channels);
+        match self.samples {
             DownmixInput::Float(x) => {
-                let mut j = 0;
-                while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] * SIG_SCALE;
-                    j += 1;
-                }
-                if c2 > -1 {
-                    j = 0;
-                    while j < subframe {
-                        y[j as usize] += x[((j + offset) * channels + c2) as usize] * SIG_SCALE;
-                        j += 1;
-                    }
-                } else if c2 == -2 {
-                    let mut c_idx = 1;
-                    while c_idx < channels {
-                        j = 0;
-                        while j < subframe {
-                            y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] * SIG_SCALE;
-                            j += 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
+                mix(|i| x[i] * SIG_SCALE, y, offset, mixed, channels);
                 // Saturate and replace NaN to prevent downstream issues
-                for sample in y.iter_mut().take(subframe as usize) {
+                for sample in y.iter_mut() {
                     *sample = sample.clamp(-65536.0, 65536.0);
                     if sample.is_nan() {
                         *sample = 0.0;
                     }
                 }
             }
-            DownmixInput::Int(x) => {
-                downmix_int(|i| x[i], y, subframe, offset, c1, c2, channels);
-            }
+            DownmixInput::Int(x) => mix(|i| f32::from(x[i]), y, offset, mixed, channels),
             DownmixInput::Int24AsInt(x) => {
                 let x = |i: usize| {
                     let [b0, b1, b2, b3] = x[i / 2].to_ne_bytes();
@@ -81,40 +86,19 @@ impl<'a> DownmixInput<'a> {
                     } else {
                         [b2, b3]
                     };
-                    i16::from_ne_bytes(half)
+                    f32::from(i16::from_ne_bytes(half))
                 };
-                downmix_int(x, y, subframe, offset, c1, c2, channels);
+                mix(x, y, offset, mixed, channels);
             }
-            DownmixInput::Int24(x) => {
-                let mut j = 0;
-                while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] as f32 / 256.0;
-                    j += 1;
-                }
-                if c2 > -1 {
-                    j = 0;
-                    while j < subframe {
-                        y[j as usize] += x[((j + offset) * channels + c2) as usize] as f32 / 256.0;
-                        j += 1;
-                    }
-                } else if c2 == -2 {
-                    let mut c_idx = 1;
-                    while c_idx < channels {
-                        j = 0;
-                        while j < subframe {
-                            y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] as f32 / 256.0;
-                            j += 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
-            }
+            DownmixInput::Int24(x) => mix(|i| x[i] as f32 / 256.0, y, offset, mixed, channels),
         }
     }
 
-    /// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
-    /// matter.
+    /// Fills `y` with the mono downmix at 24 kHz, and returns the energy above 12 kHz of 48 kHz
+    /// input.
+    ///
+    /// `offset` counts samples at 24 kHz. `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`]
+    /// values, and its contents on entry do not matter.
     ///
     /// Upstream C: src/analysis.c:downmix_and_resample
     pub fn downmix_and_resample(
@@ -122,15 +106,11 @@ impl<'a> DownmixInput<'a> {
         y: &mut [f32],
         s: &mut [f32; 3],
         buf: &mut [f32],
-        mut subframe: i32,
-        mut offset: i32,
-        c1: i32,
-        c2: i32,
-        c: i32,
-        fs: i32,
+        mut offset: usize,
+        fs: u32,
     ) -> f32 {
-        let mut j: i32;
         let mut ret: f32 = 0 as f32;
+        let mut subframe = y.len();
         if subframe == 0 {
             return 0 as f32;
         }
@@ -145,73 +125,65 @@ impl<'a> DownmixInput<'a> {
             subframe = subframe * 2 / 3;
             offset = offset * 2 / 3;
         }
-        let tmp = &mut buf[..subframe as usize];
-        self.downmix(tmp, subframe, offset, c1, c2, c);
-        if (c2 == -2 && c == 2) || c2 > -1 {
-            j = 0;
-            while j < subframe {
-                tmp[j as usize] *= 0.5f32;
-                j += 1;
+        let tmp = &mut buf[..subframe];
+        self.downmix(tmp, offset);
+        let mixes_two = match self.mixed {
+            MixedChannels::All => self.channels == 2,
+            MixedChannels::One(_) => false,
+            MixedChannels::Two(..) => true,
+        };
+        if mixes_two {
+            for x in tmp.iter_mut() {
+                *x *= 0.5f32;
             }
         }
         if fs == 48000 {
-            ret = resampler_down2_hp(s, y, tmp, subframe);
+            ret = resampler_down2_hp(s, y, tmp);
         } else if fs == 24000 {
-            y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
+            y.copy_from_slice(tmp);
         } else if fs == 16000 {
             // C copies each sample three times into a second buffer. This triples them in place, from
             // the end, so every sample is read before it is overwritten.
-            let n = subframe as usize;
+            let n = subframe;
             for j in (0..n).rev() {
                 let v = buf[j];
                 buf[3 * j..3 * j + 3].fill(v);
             }
-            resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
+            resampler_down2_hp(s, y, &buf[..3 * n]);
         }
         ret *= 1.0f32 / 32768.0 / 32768.0;
         ret
     }
 }
 
-/// Downmixes interleaved 16-bit input, reading sample `i` as `x(i)`.
+/// Mixes interleaved input, reading sample `i` as `x(i)`.
 ///
 /// Upstream C: src/opus_encoder.c:downmix_int
-fn downmix_int(
-    x: impl Fn(usize) -> i16,
+fn mix(
+    x: impl Fn(usize) -> f32,
     y: &mut [f32],
-    subframe: i32,
-    offset: i32,
-    c1: i32,
-    c2: i32,
-    channels: i32,
+    offset: usize,
+    mixed: MixedChannels,
+    channels: usize,
 ) {
-    let mut j = 0;
-    while j < subframe {
-        y[j as usize] = f32::from(x(((j + offset) * channels + c1) as usize));
-        j += 1;
+    let (first, rest) = match mixed {
+        MixedChannels::All => (0, 1..channels),
+        MixedChannels::One(c) => (c, 0..0),
+        MixedChannels::Two(c1, c2) => (c1, c2..c2 + 1),
+    };
+    for (j, y) in y.iter_mut().enumerate() {
+        *y = x((j + offset) * channels + first);
     }
-    if c2 > -1 {
-        j = 0;
-        while j < subframe {
-            y[j as usize] += i32::from(x(((j + offset) * channels + c2) as usize)) as f32;
-            j += 1;
-        }
-    } else if c2 == -2 {
-        let mut c_idx = 1;
-        while c_idx < channels {
-            j = 0;
-            while j < subframe {
-                y[j as usize] += i32::from(x(((j + offset) * channels + c_idx) as usize)) as f32;
-                j += 1;
-            }
-            c_idx += 1;
+    for c in rest {
+        for (j, y) in y.iter_mut().enumerate() {
+            *y += x((j + offset) * channels + c);
         }
     }
 }
 
 /// Upstream C: src/analysis.c:silk_resampler_down2_hp
-fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
-    let len2: i32 = in_len / 2;
+fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32]) -> f32 {
+    let len2 = in_0.len() / 2;
     let mut in32: f32;
     let mut out32: f32;
     let mut out32_hp: f32;
@@ -220,13 +192,13 @@ fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i
     let mut hp_ener: f32 = 0 as f32;
     let mut k = 0;
     while k < len2 {
-        in32 = in_0[(2 * k) as usize];
+        in32 = in_0[2 * k];
         y = in32 - s[0];
         x = 0.6074371f32 * y;
         out32 = s[0] + x;
         s[0] = in32 + x;
         out32_hp = out32;
-        in32 = in_0[(2 * k + 1) as usize];
+        in32 = in_0[2 * k + 1];
         y = in32 - s[1];
         x = 0.15063f32 * y;
         out32 += s[1];
@@ -238,7 +210,7 @@ fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i
         out32_hp += x;
         s[2] = -in32 + x;
         hp_ener += out32_hp * out32_hp;
-        out[k as usize] = 0.5f32 * out32;
+        out[k] = 0.5f32 * out32;
         k += 1;
     }
     hp_ener
@@ -251,21 +223,15 @@ mod tests {
     #[test]
     fn downmix_and_resample_24k_passthrough_matches_downmix_scale() {
         let input_pcm = vec![0.25f32; 16];
-        let input = DownmixInput::Float(&input_pcm);
+        let input = AnalysisInput {
+            samples: DownmixInput::Float(&input_pcm),
+            channels: 1,
+            mixed: MixedChannels::All,
+        };
         let mut y = vec![0.0f32; 8];
         let mut s = [0.0f32; 3];
 
-        let hp = input.downmix_and_resample(
-            &mut y,
-            &mut s,
-            &mut [0.0; DOWNMIX_BUF_SIZE],
-            8,
-            0,
-            0,
-            -1,
-            1,
-            24000,
-        );
+        let hp = input.downmix_and_resample(&mut y, &mut s, &mut [0.0; DOWNMIX_BUF_SIZE], 0, 24000);
         assert_eq!(hp, 0.0);
         for &v in &y {
             assert!((v - 8192.0).abs() < 1e-3, "unexpected sample {v}");
@@ -277,19 +243,13 @@ mod tests {
     #[should_panic]
     fn downmix_and_resample_unsupported_fs_triggers_debug_assert() {
         let input_pcm = vec![0.25f32; 8];
-        let input = DownmixInput::Float(&input_pcm);
+        let input = AnalysisInput {
+            samples: DownmixInput::Float(&input_pcm),
+            channels: 1,
+            mixed: MixedChannels::All,
+        };
         let mut y = vec![0.0f32; 4];
         let mut s = [0.0f32; 3];
-        let _ = input.downmix_and_resample(
-            &mut y,
-            &mut s,
-            &mut [0.0; DOWNMIX_BUF_SIZE],
-            4,
-            0,
-            0,
-            -1,
-            1,
-            44100,
-        );
+        let _ = input.downmix_and_resample(&mut y, &mut s, &mut [0.0; DOWNMIX_BUF_SIZE], 0, 44100);
     }
 }

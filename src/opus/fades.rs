@@ -11,37 +11,25 @@ use crate::{
 /// Upstream C: src/opus_encoder.c:stereo_fade
 #[cold]
 #[inline(never)]
-pub(crate) fn stereo_fade(
-    buf: &mut [f32],
-    mut g1: f32,
-    mut g2: f32,
-    overlap48: i32,
-    frame_size: i32,
-    window: &[f32],
-    fs: i32,
-) {
-    let mut i: i32;
-
-    let inc: i32 = (48000 / fs).max(1);
-    let overlap: i32 = overlap48 / inc;
+pub(crate) fn stereo_fade(buf: &mut [f32], mut g1: f32, mut g2: f32, window: &[f32], fs: u32) {
+    let inc = (48000 / fs).max(1) as usize;
     g1 = Q15ONE - g1;
     g2 = Q15ONE - g2;
-    i = 0;
-    while i < overlap {
-        let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
+    let (frames, _) = buf.as_chunks_mut::<2>();
+    let (start, rest) = frames.split_at_mut(window.len() / inc);
+    for ([x0, x1], w) in start.iter_mut().zip(window.iter().step_by(inc)) {
+        let w: f32 = w * w;
         let g: f32 = w * g2 + (1.0f32 - w) * g1;
-        let mut diff: f32 = 0.5f32 * (buf[(i * 2) as usize] - buf[(i * 2 + 1) as usize]);
+        let mut diff: f32 = 0.5f32 * (*x0 - *x1);
         diff *= g;
-        buf[(i * 2) as usize] -= diff;
-        buf[(i * 2 + 1) as usize] += diff;
-        i += 1;
+        *x0 -= diff;
+        *x1 += diff;
     }
-    while i < frame_size {
-        let mut diff_0: f32 = 0.5f32 * (buf[(i * 2) as usize] - buf[(i * 2 + 1) as usize]);
+    for [x0, x1] in rest {
+        let mut diff_0: f32 = 0.5f32 * (*x0 - *x1);
         diff_0 *= g2;
-        buf[(i * 2) as usize] -= diff_0;
-        buf[(i * 2 + 1) as usize] += diff_0;
-        i += 1;
+        *x0 -= diff_0;
+        *x1 += diff_0;
     }
 }
 
@@ -51,34 +39,23 @@ pub(crate) fn gain_fade(
     buf: &mut [f32],
     g1: f32,
     g2: f32,
-    overlap48: i32,
-    frame_size: i32,
-    channels: i32,
+    channels: usize,
     window: &[f32],
-    fs: i32,
+    fs: u32,
 ) {
-    let mut i: i32;
-    let inc: i32 = (48000 / fs).max(1);
-    let overlap: i32 = overlap48 / inc;
-    if channels == 1 {
-        i = 0;
-        while i < overlap {
-            let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
-            let g: f32 = w * g2 + (1.0f32 - w) * g1;
-            buf[i as usize] *= g;
-            i += 1;
-        }
-    } else {
-        i = 0;
-        while i < overlap {
-            let w_0: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
-            let g_0: f32 = w_0 * g2 + (1.0f32 - w_0) * g1;
-            buf[(i * 2) as usize] *= g_0;
-            buf[(i * 2 + 1) as usize] *= g_0;
-            i += 1;
+    let inc = (48000 / fs).max(1) as usize;
+    let (start, rest) = buf.split_at_mut(window.len() / inc * channels);
+    for (frame, w) in start
+        .chunks_exact_mut(channels)
+        .zip(window.iter().step_by(inc))
+    {
+        let w: f32 = w * w;
+        let g: f32 = w * g2 + (1.0f32 - w) * g1;
+        for x in frame {
+            *x *= g;
         }
     }
-    for x in &mut buf[(overlap * channels) as usize..(frame_size * channels) as usize] {
+    for x in rest {
         *x *= g2;
     }
 }
@@ -90,22 +67,19 @@ pub(crate) fn smooth_fade(
     in1: &[f32],
     in2: &[f32],
     out: &mut [f32],
-    overlap: i32,
     channels: Channels,
     window: &[f32],
     fs: SampleRate,
 ) {
-    let channels = i32::from(channels);
-    let inc: i32 = 48000 / i32::from(fs);
-    let mut c: i32 = 0;
-    while c < channels {
-        let mut i: i32 = 0;
-        while i < overlap {
-            let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
-            out[(i * channels + c) as usize] = w * in2[(i * channels + c) as usize]
-                + (1.0f32 - w) * in1[(i * channels + c) as usize];
-            i += 1;
+    let channels = channels as usize;
+    let inc = (48000 / fs as u32) as usize;
+    let frames = out
+        .chunks_exact_mut(channels)
+        .zip(in1.chunks_exact(channels).zip(in2.chunks_exact(channels)));
+    for (i, (out, (in1, in2))) in frames.enumerate() {
+        let w: f32 = window[i * inc] * window[i * inc];
+        for (out, (x1, x2)) in out.iter_mut().zip(in1.iter().zip(in2)) {
+            *out = w * x2 + (1.0f32 - w) * x1;
         }
-        c += 1;
     }
 }
