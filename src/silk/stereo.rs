@@ -148,9 +148,9 @@ impl StereoEncoderState {
         }
         let is10ms_frame = frame_length == 10 * fs_khz;
         smooth_coef_q16 = if is10ms_frame {
-            (0.01f64 / 2_f64 * f64::from((1) << 16) + 0.5f64) as i32
+            fix_const!(0.01 / 2.0, 16)
         } else {
-            (0.01f64 * f64::from((1) << 16) + 0.5f64) as i32
+            fix_const!(0.01, 16)
         };
         smooth_coef_q16 = smulwb(
             smulbb(prev_speech_act_q8, prev_speech_act_q8),
@@ -171,10 +171,10 @@ impl StereoEncoderState {
             smooth_coef_q16,
         );
         frac_q16 = hp_ratio_q14 + i32::from(lp_ratio_q14 as i16) * 3;
-        frac_q16 = if frac_q16 < (f64::from((1) << 16) + 0.5f64) as i32 {
+        frac_q16 = if frac_q16 < fix_const!(1.0, 16) {
             frac_q16
         } else {
-            (f64::from((1) << 16) + 0.5f64) as i32
+            fix_const!(1.0, 16)
         };
         // The stereo parameters take about 12 bits per frame.
         total_rate_bps -= if is10ms_frame { 1200 } else { 600 };
@@ -186,7 +186,7 @@ impl StereoEncoderState {
         // Mid gets 8 parts of the rate, and side gets 5 + 3 * frac parts.
         mid_side_rates_bps[0] = div32_varq(
             total_rate_bps,
-            ((i64::from(8 + 5) * ((1) << 16)) as f64 + 0.5f64) as i32 + frac_3_q16,
+            fix_const!(8.0 + 5.0, 16) + frac_3_q16,
             16 + 3,
         );
         if mid_side_rates_bps[0] < min_mid_rate_bps {
@@ -195,22 +195,19 @@ impl StereoEncoderState {
             // width = 4 * (2 * side_rate - min_rate) / ((1 + 3 * frac) * min_rate)
             width_q14 = div32_varq(
                 (mid_side_rates_bps[1] << 1) - min_mid_rate_bps,
-                smulwb(
-                    (f64::from(1 << 16) + 0.5f64) as i32 + frac_3_q16,
-                    min_mid_rate_bps,
-                ),
+                smulwb(fix_const!(1.0, 16) + frac_3_q16, min_mid_rate_bps),
                 14 + 2,
             );
-            width_q14 = if 0 > (f64::from((1) << 14) + 0.5f64) as i32 {
+            width_q14 = if 0 > fix_const!(1.0, 14) {
                 if width_q14 > 0 {
                     0
-                } else if width_q14 < (f64::from((1) << 14) + 0.5f64) as i32 {
-                    (f64::from((1) << 14) + 0.5f64) as i32
+                } else if width_q14 < fix_const!(1.0, 14) {
+                    fix_const!(1.0, 14)
                 } else {
                     width_q14
                 }
-            } else if width_q14 > (f64::from((1) << 14) + 0.5f64) as i32 {
-                (f64::from((1) << 14) + 0.5f64) as i32
+            } else if width_q14 > fix_const!(1.0, 14) {
+                fix_const!(1.0, 14)
             } else if width_q14 < 0 {
                 0
             } else {
@@ -218,7 +215,7 @@ impl StereoEncoderState {
             };
         } else {
             mid_side_rates_bps[1] = total_rate_bps - mid_side_rates_bps[0];
-            width_q14 = (f64::from((1) << 14) + 0.5f64) as i32;
+            width_q14 = fix_const!(1.0, 14);
         }
         self.smth_width_q14 = smlawb(
             i32::from(self.smth_width_q14),
@@ -234,8 +231,7 @@ impl StereoEncoderState {
             quant_pred(&mut pred_q13, &mut self.pred_ix[frame_idx]);
         } else if i32::from(self.width_prev_q14) == 0
             && (8 * total_rate_bps < 13 * min_mid_rate_bps
-                || smulwb(frac_q16, i32::from(self.smth_width_q14))
-                    < (0.05f64 * f64::from((1) << 14) + 0.5f64) as i32)
+                || smulwb(frac_q16, i32::from(self.smth_width_q14)) < fix_const!(0.05, 14))
         {
             // At very low rates, or for almost amplitude-panned input, only mid is coded.
             pred_q13[0_usize] =
@@ -251,8 +247,7 @@ impl StereoEncoderState {
             self.mid_only_flags[frame_idx] = true;
         } else if i32::from(self.width_prev_q14) != 0
             && (8 * total_rate_bps < 11 * min_mid_rate_bps
-                || smulwb(frac_q16, i32::from(self.smth_width_q14))
-                    < (0.02f64 * f64::from((1) << 14) + 0.5f64) as i32)
+                || smulwb(frac_q16, i32::from(self.smth_width_q14)) < fix_const!(0.02, 14))
         {
             pred_q13[0_usize] =
                 (i32::from(self.smth_width_q14) * i32::from(pred_q13[0_usize] as i16)) >> 14;
@@ -262,10 +257,9 @@ impl StereoEncoderState {
             width_q14 = 0;
             pred_q13[0_usize] = 0;
             pred_q13[1_usize] = 0;
-        } else if i32::from(self.smth_width_q14) > (0.95f64 * f64::from((1) << 14) + 0.5f64) as i32
-        {
+        } else if i32::from(self.smth_width_q14) > fix_const!(0.95, 14) {
             quant_pred(&mut pred_q13, &mut self.pred_ix[frame_idx]);
-            width_q14 = (f64::from((1) << 14) + 0.5f64) as i32;
+            width_q14 = fix_const!(1.0, 14);
         } else {
             pred_q13[0_usize] =
                 (i32::from(self.smth_width_q14) * i32::from(pred_q13[0_usize] as i16)) >> 14;
@@ -490,7 +484,7 @@ fn quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
             low_q13 = i32::from(STEREO_PRED_QUANT_Q13[_i]);
             step_q13 = smulwb(
                 i32::from(STEREO_PRED_QUANT_Q13[_i + 1]) - low_q13,
-                (0.5f64 / 5_f64 * f64::from(1 << 16) + 0.5f64) as i32,
+                fix_const!(0.5 / 5.0, 16),
             );
             for j in 0..STEREO_QUANT_SUB_STEPS {
                 lvl_q13 = low_q13 + smulbb(step_q13, 2 * j + 1);

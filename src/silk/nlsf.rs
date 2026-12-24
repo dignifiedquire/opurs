@@ -16,7 +16,9 @@ use crate::{
     silk::{
         constants::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
         encoder_state::CommonEncoderState,
-        fixed_point::{MAX_FILTER_ORDER, rshift_round, rshift_round64, smlawb, smulbb, smulww},
+        fixed_point::{
+            MAX_FILTER_ORDER, fix_const, rshift_round, rshift_round64, smlawb, smulbb, smulww,
+        },
         lpc::{bwexpander_32, lpc_fit},
         nlsf_tables::LSF_COS_TAB_FIX_Q12,
     },
@@ -50,8 +52,8 @@ impl CommonEncoderState {
             self.use_interpolated_nlsfs || i32::from(self.indices.nlsf_interp_coef_q2) == (1) << 2
         );
         nlsf_mu_q20 = smlawb(
-            (0.003f64 * f64::from(1 << 20) + 0.5f64) as i32,
-            (-0.001f64 * f64::from(1 << 28) + 0.5f64) as i32,
+            fix_const!(0.003, 20),
+            fix_const!(-0.001, 28),
             self.speech_activity_q8,
         );
         if self.nb_subfr == 2 {

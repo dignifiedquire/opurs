@@ -14,8 +14,8 @@ use crate::silk::{
         MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
     },
     fixed_point::{
-        RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, inverse32_varq, lin2log, rand, rshift_round,
-        smlawb, smlawt, smulbb, smulwb, smulww,
+        RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, fix_const, inverse32_varq, lin2log, rand,
+        rshift_round, smlawb, smlawt, smulbb, smulwb, smulww,
     },
     indices::{SideInfoIndices, SignalType},
     ltp::{VqWmatEcParams, VqWmatEcResult},
@@ -874,7 +874,7 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     for k in 0..l {
         let cb_row_q7 = &cb_q7[k * LTP_ORDER..][..LTP_ORDER];
         let gain_tmp_q7 = i32::from(cb_gain_q7[k]);
-        let mut sum1_q15: i32 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
+        let mut sum1_q15: i32 = fix_const!(1.001, 15);
 
         let penalty: i32 = (if gain_tmp_q7 - max_gain_q7 > 0 {
             gain_tmp_q7 - max_gain_q7

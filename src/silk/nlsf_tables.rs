@@ -4,7 +4,7 @@
 //! Upstream C: `silk/tables_NLSF_CB_NB_MB.c`
 //! Upstream C: `silk/table_LSF_cos.c`
 
-use crate::silk::nlsf_codebook::NlsfCodebook;
+use crate::silk::{fixed_point::fix_const, nlsf_codebook::NlsfCodebook};
 
 const NLSF_CB1_WB_Q8: [u8; 512] = [
     7, 23, 38, 54, 69, 85, 100, 116, 131, 147, 162, 178, 193, 208, 223, 239, 13, 25, 41, 55, 69,
@@ -115,8 +115,8 @@ const NLSF_DELTA_MIN_WB_Q15: [i16; 17] =
 pub(crate) const NLSF_CB_WB: NlsfCodebook = NlsfCodebook {
     n_vectors: 32,
     order: 16,
-    quant_step_size_q16: (0.15f64 * ((1) << 16) as f64 + 0.5f64) as i32 as i16,
-    inv_quant_step_size_q6: (1.0f64 / 0.15f64 * ((1) << 6) as f64 + 0.5f64) as i32 as i16,
+    quant_step_size_q16: fix_const!(0.15, 16) as i16,
+    inv_quant_step_size_q6: fix_const!(1.0 / 0.15, 6) as i16,
     cb1_nlsf_q8: &NLSF_CB1_WB_Q8,
     cb1_wght_q9: &NLSF_CB1_WB_WGHT_Q9,
     cb1_icdf: &NLSF_CB1_ICDF_WB,
@@ -209,8 +209,8 @@ const NLSF_DELTA_MIN_NB_MB_Q15: [i16; 11] = [250, 3, 6, 3, 3, 3, 4, 3, 3, 3, 461
 pub(crate) const NLSF_CB_NB_MB: NlsfCodebook = NlsfCodebook {
     n_vectors: 32,
     order: 10,
-    quant_step_size_q16: (0.18f64 * ((1) << 16) as f64 + 0.5f64) as i32 as i16,
-    inv_quant_step_size_q6: (1.0f64 / 0.18f64 * ((1) << 6) as f64 + 0.5f64) as i32 as i16,
+    quant_step_size_q16: fix_const!(0.18, 16) as i16,
+    inv_quant_step_size_q6: fix_const!(1.0 / 0.18, 6) as i16,
     cb1_nlsf_q8: &NLSF_CB1_NB_MB_Q8,
     cb1_wght_q9: &NLSF_CB1_WGHT_Q9,
     cb1_icdf: &NLSF_CB1_ICDF_NB_MB,

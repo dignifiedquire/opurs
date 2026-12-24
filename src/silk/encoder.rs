@@ -10,7 +10,7 @@ use crate::{
     silk::{
         constants::{ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS},
         errors::SilkError,
-        fixed_point::smlawb,
+        fixed_point::{fix_const, smlawb},
         float::encoder_state::{EncoderState, ShapeState},
         indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
         nsq::NsqState,
@@ -135,7 +135,7 @@ impl Encoder {
             self.stereo.mid_side_amp_q0[2] = 0;
             self.stereo.mid_side_amp_q0[3] = 1;
             self.stereo.width_prev_q14 = 0;
-            self.stereo.smth_width_q14 = (f64::from(1 << 14) + 0.5f64) as i32 as i16;
+            self.stereo.smth_width_q14 = fix_const!(1.0, 14) as i16;
             if self.n_channels_api == 2 {
                 self.channel_state[1].common.resampler_state =
                     self.channel_state[0].common.resampler_state;
@@ -574,11 +574,13 @@ impl Encoder {
                     enc_control.bit_rate * enc_control.payload_size_ms as i32 / 1000;
                 self.n_bits_exceeded = self.n_bits_exceeded.clamp(0, 10000);
                 let speech_act_thr_for_switch_q8 = smlawb(
-                    (f64::from(SPEECH_ACTIVITY_DTX_THRES * (1 << 8) as f32) + 0.5f64) as i32,
-                    (f64::from(
-                        (1_f32 - SPEECH_ACTIVITY_DTX_THRES) / MAX_BANDWIDTH_SWITCH_DELAY_MS
-                            * (1 << (16 + 8)) as f32,
-                    ) + 0.5f64) as i32,
+                    fix_const!(f64::from(SPEECH_ACTIVITY_DTX_THRES), 8),
+                    fix_const!(
+                        f64::from(
+                            (1.0 - SPEECH_ACTIVITY_DTX_THRES) / MAX_BANDWIDTH_SWITCH_DELAY_MS
+                        ),
+                        16 + 8
+                    ),
                     self.time_since_switch_allowed_ms,
                 );
                 if self.channel_state[0].common.speech_activity_q8 < speech_act_thr_for_switch_q8 {
