@@ -232,7 +232,7 @@ impl DredEncoder {
                     self.latent_offset += 1;
                 }
             }
-            pcm_offset += process_size;
+            pcm_offset += process_size * self.channels;
             remaining16k -= process_size16k;
         }
     }

@@ -589,6 +589,20 @@ fn dred_with_few_latents_matches_c() {
 
 #[cfg(feature = "dnn")]
 #[test]
+fn dred_of_long_stereo_frames_matches_c() {
+    for units in [16, 24] {
+        assert_dred_matches_c(
+            16000,
+            2,
+            OPUS_APPLICATION_VOIP,
+            MODE_SILK_ONLY,
+            repeat_frame(&TONE, units, 6),
+        );
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
 fn dred_restarted_after_silence_matches_c() {
     for units in [1, 4, 8] {
         let mut steps = repeat_frame(&TONE, 8, 10);
