@@ -124,7 +124,7 @@ enum DredSamples {
 enum DredDecodeStep {
     AtParse,
     AtProcess,
-    /// The parse defers the decoding and nothing processes it, so the decode finds no features.
+    /// The parse defers the decoding and nothing processes it, so the decode fails.
     Never,
 }
 
@@ -833,13 +833,11 @@ fn dred_packet(payload: &[u8]) -> Vec<u8> {
     packet
 }
 
+/// Returns 400 ms of `signal` at `sample_rate` in packets of 20 ms.
 #[cfg(feature = "dnn")]
-#[test]
-fn every_dred_quantizer_limit_decodes_like_c() {
-    const LATENT_SAMPLES: usize = 640;
-    let signal = Signal::Noise { amplitude: 8000 };
-    let packets = encode(&Stream {
-        sample_rate: 16_000,
+fn voice_packets(signal: &Signal, sample_rate: i32) -> Vec<Vec<u8>> {
+    encode(&Stream {
+        sample_rate,
         channels: 1,
         application: OPUS_APPLICATION_VOIP,
         segments: vec![Segment {
@@ -848,54 +846,253 @@ fn every_dred_quantizer_limit_decodes_like_c() {
             frame_units: 8,
             frames: 20,
         }],
-    });
-    let arch = select_arch();
+    })
+}
+
+/// Returns a DRED encoder with the latent vectors of 1.2 s of `signal`.
+#[cfg(feature = "dnn")]
+fn dred_encoder(signal: &Signal) -> DredEncoder {
     let mut encoder = DredEncoder::new();
     encoder.init(16_000, 1);
     let mut t = 0;
     for _ in 0..60 {
-        let pcm = render(&signal, 320, 1, 16_000, &mut t);
+        let pcm = render(signal, 320, 1, 16_000, &mut t);
         let pcm: Vec<_> = pcm.iter().map(|&x| f32::from(x) / 32768.0).collect();
-        encoder.compute_latents(&pcm, 320, 0, arch);
+        encoder.compute_latents(&pcm, 320, 0, select_arch());
     }
+    encoder
+}
+
+/// Returns a packet with the latent vectors of `encoder`, coded with the quantizers from `q0` to
+/// `qmax`.
+#[cfg(feature = "dnn")]
+fn dred_encoder_packet(encoder: &mut DredEncoder, q0: usize, qmax: usize) -> Vec<u8> {
+    let mut payload = [0; 1000];
+    let active = [1; 512];
+    let len = encoder.encode_payload(&mut payload, 16, 1000, q0, 7, qmax, &active, select_arch());
+    dred_packet(&payload[..len])
+}
+
+/// Returns an operation that decodes a 20 ms `packet` at 16 kHz.
+#[cfg(feature = "dnn")]
+fn decode_20_ms_op(packet: &[u8], format: SampleFormat) -> DecoderOp {
+    DecoderOp::Decode {
+        packet: packet.to_vec(),
+        part: PacketPart::Audio,
+        format,
+        frame_size: 320,
+    }
+}
+
+/// Returns operations that conceal all the audio that the DRED data of `packet` covers.
+#[cfg(feature = "dnn")]
+fn dred_concealment_ops(packet: Vec<u8>, format: SampleFormat) -> Vec<DecoderOp> {
+    let rate = SampleRate::Hz16000;
     let decoder = DredDecoder::new().expect("built-in model");
+    let span = decoder
+        .parse(&packet, 16_000, rate, Processing::Now, &mut Dred::new())
+        .expect("valid payload");
+    assert_ne!(span.available, 0);
+    let mut ops = vec![DecoderOp::DredParse {
+        packet,
+        max_dred_samples: 16_000,
+        sampling_rate: rate,
+        processing: Processing::Now,
+    }];
+    let frames = span.available / 320;
+    ops.extend((1..=frames).rev().map(|frames| DecoderOp::DredDecode {
+        dred_offset: frames * 320,
+        format,
+        frame_size: 320,
+    }));
+    ops
+}
 
+/// Applies `ops` to a mono decoder at 16 kHz and fails on the first difference from C.
+#[cfg(feature = "dnn")]
+fn compare_with_c(context: &str, ops: &[DecoderOp]) {
+    let mut pair = DecoderPair::new(SampleRate::Hz16000, Channels::Mono).expect("valid decoder");
+    for (index, op) in ops.iter().enumerate() {
+        if let Err(divergence) = pair.apply(op) {
+            panic!("{context}, op {index} {}: {divergence:?}", format_op(op));
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn every_dred_quantizer_limit_decodes_like_c() {
+    let signal = Signal::Noise { amplitude: 8000 };
+    let packets = voice_packets(&signal, 16_000);
+    let mut encoder = dred_encoder(&signal);
     for qmax in 9..=15 {
-        let mut payload = [0; 500];
-        let len = encoder.encode_payload(&mut payload, 16, 500, 8, 7, qmax, &[1; 512], arch);
-        let packet = dred_packet(&payload[..len]);
-        let rate = SampleRate::Hz16000;
-        let span = decoder
-            .parse(&packet, 16_000, rate, Processing::Now, &mut Dred::new())
-            .expect("valid payload");
-        // With `dq` 7 the quantizer grows by 1 per latent vector, so the eighth one reaches 15.
-        assert!(span.available >= 8 * LATENT_SAMPLES);
-
+        let packet = dred_encoder_packet(&mut encoder, 8, qmax);
         let mut ops = vec![DecoderOp::SetComplexity(5)];
-        ops.extend(packets.iter().map(|packet| DecoderOp::Decode {
-            packet: packet.clone(),
-            part: PacketPart::Audio,
-            format: SampleFormat::F32,
-            frame_size: 320,
-        }));
-        ops.push(DecoderOp::DredParse {
-            packet,
-            max_dred_samples: 16_000,
-            sampling_rate: rate,
-            processing: Processing::Now,
-        });
-        let frames = span.available / 320;
-        ops.extend((1..=frames).rev().map(|frames| DecoderOp::DredDecode {
-            dred_offset: frames * 320,
-            format: SampleFormat::F32,
-            frame_size: 320,
-        }));
-        let mut pair = DecoderPair::new(rate, Channels::Mono).expect("valid decoder");
-        for op in &ops {
-            if let Err(divergence) = pair.apply(op) {
-                panic!("qmax {qmax}, {op:?}: {divergence:?}");
+        ops.extend(
+            packets
+                .iter()
+                .map(|p| decode_20_ms_op(p, SampleFormat::F32)),
+        );
+        let concealment = dred_concealment_ops(packet, SampleFormat::F32);
+        // With `dq` 7 the quantizer grows by 1 per latent vector, so the eighth one reaches 15.
+        // A latent vector covers two frames.
+        assert!(concealment.len() > 8 * 2);
+        ops.extend(concealment);
+        compare_with_c(&format!("qmax {qmax}"), &ops);
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_latents_beyond_the_range_of_the_encoder_decode_like_c() {
+    let signal = Signal::Noise { amplitude: 8000 };
+    let packets = voice_packets(&signal, 16_000);
+    let encoder = dred_encoder(&signal);
+    for value in [-2000.0, 2000.0] {
+        let mut loud_latent = encoder.clone();
+        loud_latent.latents_buffer[0] = value;
+        let mut loud_state = encoder.clone();
+        loud_state.state_buffer[0] = value;
+        for (vector, mut encoder) in [("latent", loud_latent), ("state", loud_state)] {
+            let packet = dred_encoder_packet(&mut encoder, 0, 15);
+            let mut ops = vec![DecoderOp::SetComplexity(5)];
+            ops.extend(
+                packets
+                    .iter()
+                    .map(|p| decode_20_ms_op(p, SampleFormat::F32)),
+            );
+            ops.extend(dred_concealment_ops(packet, SampleFormat::F32));
+            compare_with_c(&format!("{vector} of {value}"), &ops);
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_parse_covers_the_requested_audio_as_c_does() {
+    let mut encoder = dred_encoder(&Signal::Noise { amplitude: 8000 });
+    let mut pair = DecoderPair::new(SampleRate::Hz16000, Channels::Mono).expect("valid decoder");
+    for dred_offset in -40..=16 {
+        encoder.dred_offset = dred_offset;
+        let packet = dred_encoder_packet(&mut encoder, 8, 15);
+        for ms in 0..=100 {
+            let op = DecoderOp::DredParse {
+                packet: packet.clone(),
+                max_dred_samples: ms * 16,
+                sampling_rate: SampleRate::Hz16000,
+                processing: Processing::Deferred,
+            };
+            if let Err(divergence) = pair.apply(&op) {
+                panic!("offset {dred_offset}, {ms} ms: {divergence:?}");
             }
         }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn unused_dred_features_do_not_change_a_later_loss() {
+    let signal = Signal::Sine {
+        hz: 440,
+        amplitude: 8000,
+    };
+    let narrowband = voice_packets(&signal, 8_000);
+    let wideband = voice_packets(&signal, 16_000);
+    let packet = dred_encoder_packet(&mut dred_encoder(&signal), 8, 15);
+    // Below complexity 5 only DRED features select the neural vocoder. Narrowband frames leave
+    // them unread.
+    let mut ops = vec![DecoderOp::SetComplexity(0)];
+    ops.extend(
+        narrowband
+            .iter()
+            .map(|p| decode_20_ms_op(p, SampleFormat::F32)),
+    );
+    ops.extend(dred_concealment_ops(packet, SampleFormat::F32));
+    ops.extend(
+        wideband
+            .iter()
+            .map(|p| decode_20_ms_op(p, SampleFormat::F32)),
+    );
+    ops.push(decode_20_ms_op(&[], SampleFormat::F32));
+    compare_with_c("loss without DRED", &ops);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_concealment_past_the_end_of_the_features_matches_c() {
+    let signal = Signal::Sine {
+        hz: 440,
+        amplitude: 8000,
+    };
+    let packets = voice_packets(&signal, 16_000);
+    let packet = dred_encoder_packet(&mut dred_encoder(&signal), 8, 15);
+    // Below complexity 5 only DRED features select the neural vocoder.
+    let mut ops = vec![DecoderOp::SetComplexity(0)];
+    ops.extend(
+        packets
+            .iter()
+            .map(|p| decode_20_ms_op(p, SampleFormat::F32)),
+    );
+    ops.push(DecoderOp::DredParse {
+        packet,
+        max_dred_samples: 16_000,
+        sampling_rate: SampleRate::Hz16000,
+        processing: Processing::Now,
+    });
+    ops.push(DecoderOp::DredDecode {
+        dred_offset: 320,
+        format: SampleFormat::F32,
+        frame_size: 960,
+    });
+    compare_with_c("60 ms from 20 ms of features", &ops);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_output_above_twice_full_scale_matches_c_in_24_bits() {
+    let signal = Signal::Noise { amplitude: 30_000 };
+    let packets = voice_packets(&signal, 16_000);
+    let packet = dred_encoder_packet(&mut dred_encoder(&signal), 8, 15);
+    let mut ops = vec![DecoderOp::SetGain(40 << 8)];
+    ops.extend(
+        packets
+            .iter()
+            .map(|p| decode_20_ms_op(p, SampleFormat::F32)),
+    );
+    ops.extend(dred_concealment_ops(packet, SampleFormat::I24));
+    compare_with_c("24-bit output", &ops);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn unprocessed_dred_is_rejected_as_in_c() {
+    let signal = Signal::Noise { amplitude: 8000 };
+    let packets = voice_packets(&signal, 16_000);
+    let packet = dred_encoder_packet(&mut dred_encoder(&signal), 8, 15);
+    let parse = |packet: &[u8], processing| DecoderOp::DredParse {
+        packet: packet.to_vec(),
+        max_dred_samples: 16_000,
+        sampling_rate: SampleRate::Hz16000,
+        processing,
+    };
+    for format in [SampleFormat::I16, SampleFormat::I24, SampleFormat::F32] {
+        let decode = DecoderOp::DredDecode {
+            dred_offset: 320,
+            format,
+            frame_size: 320,
+        };
+        let ops = [
+            decode_20_ms_op(&packets[0], format),
+            decode.clone(),
+            parse(&packet, Processing::Deferred),
+            decode.clone(),
+            DecoderOp::DredProcess,
+            decode.clone(),
+            parse(&packets[1], Processing::Now),
+            decode,
+            decode_20_ms_op(&[], format),
+        ];
+        compare_with_c(&format!("{format:?}"), &ops);
     }
 }
 
@@ -922,6 +1119,36 @@ fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
         .recv_timeout(Duration::from_secs(10))
         .expect("parse finishes");
     result.expect("matches C");
+}
+
+#[test]
+fn output_above_twice_full_scale_matches_c_in_24_bits() {
+    let packets = encode(&Stream {
+        sample_rate: 48_000,
+        channels: 2,
+        application: OPUS_APPLICATION_AUDIO,
+        segments: vec![Segment {
+            controls: Vec::new(),
+            signal: Signal::Sine {
+                hz: 440,
+                amplitude: 30_000,
+            },
+            frame_units: 8,
+            frames: 5,
+        }],
+    });
+    let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+    pair.apply(&DecoderOp::SetGain(20 << 8))
+        .expect("valid gain");
+    for packet in packets {
+        let op = DecoderOp::Decode {
+            packet,
+            part: PacketPart::Audio,
+            format: SampleFormat::I24,
+            frame_size: 960,
+        };
+        pair.apply(&op).expect("matches C");
+    }
 }
 
 #[test]

@@ -396,7 +396,8 @@ impl DecoderState {
                 && lpcnet.loaded
                 && self.plc.fs_khz == 16
             {
-                let run_deep_plc = self.plc.enable_deep_plc || lpcnet.fec_fill_pos != 0;
+                let run_deep_plc =
+                    self.plc.enable_deep_plc || lpcnet.fec_fill_pos > lpcnet.fec_read_pos;
                 if run_deep_plc {
                     let subfr_length = self.subfr_length;
                     for k in (0..self.nb_subfr).step_by(2) {

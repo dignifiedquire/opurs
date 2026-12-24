@@ -61,7 +61,7 @@ impl Dred {
         &mut self,
         bytes: &[u8],
         num_bytes: usize,
-        min_feature_frames: usize,
+        max_dred_features: i32,
         dred_frame_offset: i32,
     ) -> usize {
         // Each latent vector covers two of these frames.
@@ -76,6 +76,11 @@ impl Dred {
             0
         };
         self.dred_offset = 16 - ec.decode_uint(32) as i32 - extra_offset + dred_frame_offset;
+
+        // These frames cover the requested duration and the offset. `dred_offset` is in units of
+        // 2.5 ms, and `max_dred_features` in units of 10 ms.
+        let min_feature_frames =
+            usize::try_from((4 * max_dred_features + self.dred_offset + 3) / 4).unwrap_or(0);
 
         // Half of the probability goes to a `qmax` of 15, and the rest evenly to `q0 + 1..15`.
         let mut qmax = 15;
@@ -278,6 +283,9 @@ fn decode_latents(
         } else {
             ec.decode_laplace_p0(u16::from(p0[i]) << 7, u16::from(r[i]) << 7)
         };
+        // The encoder never writes values anywhere near these limits. They bound what a malicious
+        // packet can inject into the decoder network.
+        let q = q.clamp(-1024, 1024);
         x[i] = q as f32 * 256.0 / f32::from(if scale[i] == 0 { 1 } else { scale[i] });
     }
 }

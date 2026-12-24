@@ -549,6 +549,49 @@ proptest! {
 }
 
 #[test]
+fn output_above_twice_full_scale_matches_c_in_24_bits() {
+    let layouts = [
+        EncoderLayout::Surround {
+            channels: 6,
+            mapping_family: 1,
+        },
+        EncoderLayout::Projection { channels: 4 },
+    ];
+    for layout in layouts {
+        let stream = Stream {
+            sample_rate: 48_000,
+            layout,
+            application: OPUS_APPLICATION_AUDIO,
+            segments: vec![Segment {
+                controls: Vec::new(),
+                signal: Signal::Sine {
+                    hz: 440,
+                    amplitude: 30_000,
+                },
+                frame_units: 8,
+                frames: 5,
+            }],
+        };
+        let (encoder, packets) = encode(&stream).expect("valid layout");
+        let steps = packets
+            .iter()
+            .map(|_| DecoderStep {
+                control: Some(DecoderOp::SetGain(20 << 8)),
+                reception: Reception::Received,
+                format: SampleFormat::I24,
+                size: DecodeSize::Exact,
+            })
+            .collect();
+        let scenario = DecoderScenario {
+            stream,
+            decoder_rate: 48_000,
+            steps,
+        };
+        decode(&scenario, &packets, encoder.layout()).expect("matches C");
+    }
+}
+
+#[test]
 fn typed_controls_reject_the_values_c_rejects() {
     let layouts = [
         EncoderLayout::Surround {

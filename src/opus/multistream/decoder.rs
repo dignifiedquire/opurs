@@ -3,7 +3,7 @@
 //! Upstream C: `src/opus_multistream_decoder.c`
 
 use crate::{
-    celt::float_cast::{float2int, float2int16},
+    celt::float_cast::{float2int16, float2int24},
     enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},
     error::Error,
     opus,
@@ -182,7 +182,7 @@ impl Decoder {
                     Some(src) => {
                         let src = src.iter().step_by(src_stride);
                         for (d, &s) in dst.take(frame_size).zip(src) {
-                            *d = float2int(32768.0f32 * 256.0f32 * s);
+                            *d = float2int24(s);
                         }
                     }
                     None => dst.take(frame_size).for_each(|d| *d = 0),

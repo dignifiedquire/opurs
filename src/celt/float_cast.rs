@@ -23,6 +23,20 @@ pub fn float2int16(x: f32) -> i16 {
     float2int(x) as i16
 }
 
+/// Converts a sample to 24 bits, rounds ties to even, and limits it to twice full scale.
+///
+/// NaN becomes -16777216.
+///
+/// Upstream C: celt/float_cast.h:FLOAT2INT24
+#[inline]
+#[must_use]
+pub(crate) fn float2int24(x: f32) -> i32 {
+    let x = x * (SIG_SCALE * 256.0);
+    let x = x.max(-16_777_216.0);
+    let x = x.min(16_777_216.0);
+    float2int(x)
+}
+
 /// Converts the first `cnt` samples of `input` to 16 bits.
 ///
 /// NEON rounds ties away from zero in whole blocks of 16 samples, as C's kernel does. Every other

@@ -3,7 +3,7 @@
 //! Upstream C: `src/mapping_matrix.c`
 
 use crate::{
-    celt::float_cast::{float2int, float2int16},
+    celt::float_cast::{float2int16, float2int24},
     error::Error,
 };
 
@@ -369,7 +369,7 @@ impl MappingMatrix {
         let coeffs = &coeffs[..output_rows];
         let input = input.iter().step_by(input_rows).take(frame_size);
         for (output, &x) in output.chunks_exact_mut(output_rows).zip(input) {
-            let x = i64::from(float2int(32768.0 * 256.0 * x));
+            let x = i64::from(float2int24(x));
             for (out, &coeff) in output.iter_mut().zip(coeffs) {
                 let tmp = coeff * x;
                 *out = out.wrapping_add(((tmp + 16384) >> 15) as i32);

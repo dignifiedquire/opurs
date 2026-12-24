@@ -9,7 +9,7 @@ use crate::celt::float_cast::float2int16;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "dred")]
-use crate::dnn::dred::decoder::Dred;
+use crate::dnn::dred::decoder::{Dred, DredStage};
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{OsceMethod, OsceMode};
 #[cfg(feature = "deep-plc")]
@@ -27,7 +27,7 @@ use crate::{
     celt,
     celt::{
         decoder::OutputMode,
-        float_cast::{float2int, float2int16_slice},
+        float_cast::{float2int16_slice, float2int24},
         math::exp2,
         range_coder::RangeCoder,
     },
@@ -284,8 +284,8 @@ impl Decoder {
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
     /// channel written.
     ///
-    /// The frame size and the errors are as for [`decode`](Self::decode). Loud samples can exceed
-    /// 24 bits, because this output is not clipped.
+    /// The frame size and the errors are as for [`decode`](Self::decode). Samples are limited to
+    /// twice full scale, -16777216 to 16777216, so loud ones can exceed 24 bits.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
@@ -317,7 +317,7 @@ impl Decoder {
             |out, samples| {
                 let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int(32768.0f32 * 256.0f32 * x);
+                    *sample = float2int24(x);
                 }
             },
         )
@@ -332,6 +332,10 @@ impl Decoder {
     ///
     /// Several lost packets take a call each, from the oldest to the newest. DRED works at every
     /// complexity. Audio outside its span is concealed as for [`Input::Lost`].
+    ///
+    /// A `dred` without processed DRED data returns [`Error::BadArg`]: a new one, one parsed with
+    /// [`Processing::Deferred`](crate::dred::Processing::Deferred) and not processed, and one parsed
+    /// from a packet without DRED.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
     #[cfg(feature = "dred")]
@@ -371,7 +375,7 @@ impl Decoder {
     }
 
     /// Conceals lost audio from `dred` into interleaved 24-bit samples in `i32`, as
-    /// [`decode_dred`](Self::decode_dred) does.
+    /// [`decode_dred`](Self::decode_dred) does, with the same errors.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
     #[cfg(feature = "dred")]
@@ -403,14 +407,14 @@ impl Decoder {
             |out, samples| {
                 let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int(32768.0f32 * 256.0f32 * x);
+                    *sample = float2int24(x);
                 }
             },
         )
     }
 
     /// Conceals lost audio from `dred` into interleaved `f32` samples, as
-    /// [`decode_dred`](Self::decode_dred) does.
+    /// [`decode_dred`](Self::decode_dred) does, with the same errors.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
     #[cfg(feature = "dred")]
@@ -1222,8 +1226,14 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         #[cfg(feature = "dred")]
-        if let Some((dred, dred_offset)) = dred {
-            self.stage_dred_features(frame_size, dred, dred_offset);
+        {
+            if dred.is_some_and(|(dred, _)| dred.process_stage != DredStage::Processed) {
+                return Err(Error::BadArg);
+            }
+            self.lpcnet.clear_fec();
+            if let Some((dred, dred_offset)) = dred {
+                self.stage_dred_features(frame_size, dred, dred_offset);
+            }
         }
 
         if data.is_empty() {
@@ -1387,7 +1397,8 @@ mod tests {
         assert_eq!(dec.decode24(Input::Lost, &mut [0; 961]), Err(Error::BadArg));
         #[cfg(feature = "dred")]
         {
-            let dred = Dred::new();
+            let mut dred = Dred::new();
+            dred.process_stage = DredStage::Processed;
             assert_eq!(dec.decode_dred(&dred, 0, &mut [0; 961]), Err(Error::BadArg));
             assert_eq!(
                 dec.decode_dred24(&dred, 0, &mut [0; 961]),
