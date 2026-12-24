@@ -58,20 +58,19 @@ pub(crate) fn hysteresis_decision(
     val: f32,
     thresholds: &[f32],
     hysteresis: &[f32],
-    n: i32,
-    prev: i32,
-) -> i32 {
-    let mut i: i32 = 0;
-    while i < n {
-        if val < thresholds[i as usize] {
+    prev: usize,
+) -> usize {
+    let mut i = 0;
+    while i < thresholds.len() {
+        if val < thresholds[i] {
             break;
         }
         i += 1;
     }
-    if i > prev && val < thresholds[prev as usize] + hysteresis[prev as usize] {
+    if i > prev && val < thresholds[prev] + hysteresis[prev] {
         i = prev;
     }
-    if i < prev && val > thresholds[(prev - 1) as usize] - hysteresis[(prev - 1) as usize] {
+    if i < prev && val > thresholds[prev - 1] - hysteresis[prev - 1] {
         i = prev;
     }
     i

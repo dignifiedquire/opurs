@@ -12,9 +12,10 @@ use crate::celt::math::median_of_5;
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 use crate::celt::{
     band_quantizer::StereoCoding,
+    encoder::MAX_BANDS,
     math::udiv,
-    mode::{CustomMode, PULSE_SEARCH_LEN},
-    range_coder::{BITRES, Direction, RangeCoder},
+    mode::{BandRange, CustomMode, PULSE_SEARCH_LEN},
+    range_coder::{BITRES, RangeCoder},
 };
 
 /// Upstream C: celt/rate.h:FINE_OFFSET
@@ -36,15 +37,33 @@ const LOG2_FRAC_TABLE: [u8; 24] = [
 /// Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
-/// Result of [`compute_allocation`], besides the bits of each band.
+/// Choices of the encoder that shape the allocation. The decoder reads them from the packet.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct AllocationChoices {
+    /// First band in intensity stereo.
+    pub intensity: usize,
+    pub stereo_coding: StereoCoding,
+    /// Coded bands of the frame before.
+    pub prev_coded_bands: usize,
+    /// Last band with a relevant signal.
+    pub signal_bandwidth: usize,
+}
+
+/// Bits of each band, and the parameters the packet carries for them.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct Allocation {
+    /// Bits for the shape of each band, in eighths.
+    pub pulses: [i32; MAX_BANDS],
+    /// Bits for the fine energy of each band, per channel.
+    pub fine_quant: [i32; MAX_BANDS],
+    /// Bands that get remaining bits only after the others.
+    pub fine_priority: [bool; MAX_BANDS],
     /// Bands with bits for more than their energy.
-    pub coded_bands: i32,
+    pub coded_bands: usize,
     /// Bits left over, in eighths.
     pub balance: i32,
     /// First band in intensity stereo.
-    pub intensity: i32,
+    pub intensity: usize,
     pub stereo_coding: StereoCoding,
 }
 
@@ -96,47 +115,40 @@ pub fn pulses2bits(m: &CustomMode, band: usize, lm: i32, pulses: usize) -> i32 {
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn interp_bits2pulses(
-    m: &CustomMode,
-    start: i32,
-    end: i32,
-    skip_start: i32,
-    bits1: &[i32],
-    bits2: &[i32],
-    thresh: &[i32],
+    range: &BandRange<'_>,
+    skip_start: usize,
+    bits1: &[i32; MAX_BANDS],
+    bits2: &[i32; MAX_BANDS],
+    thresh: &[i32; MAX_BANDS],
     cap: &[i32],
     mut total: i32,
     skip_rsv: i32,
-    mut intensity: i32,
     mut intensity_rsv: i32,
-    stereo_coding: StereoCoding,
     mut dual_stereo_rsv: i32,
-    bits: &mut [i32],
-    ebits: &mut [i32],
-    fine_priority: &mut [bool],
-    c: i32,
-    lm: i32,
+    choices: Option<&AllocationChoices>,
     ec: &mut RangeCoder<'_>,
-    direction: Direction,
-    prev: i32,
-    signal_bandwidth: i32,
 ) -> Allocation {
-    let encode = direction == Direction::Encode;
-    let mut psum: i32;
-    let mut j: i32;
-    let stereo: i32 = i32::from(c > 1);
-    let log_m: i32 = lm << BITRES;
-    let mut coded_bands: i32;
-    let alloc_floor: i32 = c << BITRES;
-    let mut left: i32;
-    let mut percoeff: i32;
-    let mut balance: i32;
-    let mut lo: i32 = 0;
-    let mut hi: i32 = (1) << ALLOC_STEPS;
+    let &BandRange {
+        mode: m,
+        start,
+        end,
+        lm,
+        channels,
+    } = range;
+    let c = channels as i32;
+    let stereo = i32::from(channels > 1);
+    let log_m = lm << BITRES;
+    let alloc_floor = c << BITRES;
+    let mut bits = [0; MAX_BANDS];
+    let mut ebits = [0; MAX_BANDS];
+    let mut fine_priority = [false; MAX_BANDS];
+    let mut lo = 0;
+    let mut hi = 1 << ALLOC_STEPS;
     for _ in 0..ALLOC_STEPS {
-        let mid: i32 = (lo + hi) >> 1;
-        psum = 0;
+        let mid = (lo + hi) >> 1;
+        let mut psum = 0;
         let bits_of = |j: usize| bits1[j] + ((mid * bits2[j]) >> ALLOC_STEPS);
-        let mut bands = (start as usize..end as usize).rev();
+        let mut bands = (start..end).rev();
         for j in bands.by_ref() {
             let tmp = bits_of(j);
             if tmp >= thresh[j] {
@@ -156,311 +168,241 @@ fn interp_bits2pulses(
             lo = mid;
         }
     }
-    psum = 0;
+    let mut psum = 0;
     let mut done = false;
-    j = end;
-    loop {
-        let fresh1 = j;
-        j -= 1;
-        if fresh1 <= start {
-            break;
-        }
-        let mut tmp_0: i32 = bits1[j as usize] + ((lo * bits2[j as usize]) >> ALLOC_STEPS);
-        done |= tmp_0 >= thresh[j as usize];
+    for j in (start..end).rev() {
+        let mut tmp = bits1[j] + ((lo * bits2[j]) >> ALLOC_STEPS);
+        done |= tmp >= thresh[j];
         if !done {
-            if tmp_0 >= alloc_floor {
-                tmp_0 = alloc_floor;
-            } else {
-                tmp_0 = 0;
-            }
+            tmp = if tmp >= alloc_floor { alloc_floor } else { 0 };
         }
-        tmp_0 = tmp_0.min(cap[j as usize]);
-        bits[j as usize] = tmp_0;
-        psum += tmp_0;
+        bits[j] = tmp.min(cap[j]);
+        psum += bits[j];
     }
-    coded_bands = end;
+
+    let mut coded_bands = end;
     loop {
-        let band_width: i32;
-        let mut band_bits: i32;
-        let rem: i32;
-        j = coded_bands - 1;
+        let j = coded_bands - 1;
         if j <= skip_start {
             total += skip_rsv;
             break;
-        } else {
-            left = total - psum;
-            percoeff = udiv(
-                left as u32,
-                (i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[start as usize]))
-                    as u32,
-            ) as i32;
-            left -= (i32::from(m.ebands[coded_bands as usize])
-                - i32::from(m.ebands[start as usize]))
-                * percoeff;
-            rem = (left - (i32::from(m.ebands[j as usize]) - i32::from(m.ebands[start as usize])))
-                .max(0);
-            band_width =
-                i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[j as usize]);
-            band_bits = bits[j as usize] + percoeff * band_width + rem;
-            if band_bits >= thresh[j as usize].max(alloc_floor + ((1) << 3)) {
-                if encode {
-                    let mut depth_threshold: i32 = 0;
-                    if coded_bands > 17 {
-                        depth_threshold = if j < prev { 7 } else { 9 };
-                    }
-                    let is_last = coded_bands <= start + 2
-                        || band_bits > (depth_threshold * band_width) << lm << BITRES >> 4
-                            && j <= signal_bandwidth;
-                    ec.encode_bit_logp(is_last, 1);
-                    if is_last {
-                        break;
-                    }
-                } else if ec.decode_bit_logp(1) {
+        }
+        let bins = m.bins(start..coded_bands);
+        let mut left = total - psum;
+        let percoeff = udiv(left as u32, bins as u32) as i32;
+        left -= bins * percoeff;
+        let rem = (left - m.bins(start..j)).max(0);
+        let band_width = m.band_width(j);
+        let mut band_bits = bits[j] + percoeff * band_width + rem;
+        if band_bits >= thresh[j].max(alloc_floor + (1 << BITRES)) {
+            if let Some(choices) = choices {
+                let depth_threshold = match coded_bands {
+                    ..=17 => 0,
+                    _ if j < choices.prev_coded_bands => 7,
+                    _ => 9,
+                };
+                let is_last = coded_bands <= start + 2
+                    || band_bits > (depth_threshold * band_width) << lm << BITRES >> 4
+                        && j <= choices.signal_bandwidth;
+                ec.encode_bit_logp(is_last, 1);
+                if is_last {
                     break;
                 }
-                psum += (1) << BITRES;
-                band_bits -= (1) << BITRES;
+            } else if ec.decode_bit_logp(1) {
+                break;
             }
-            psum -= bits[j as usize] + intensity_rsv;
-            if intensity_rsv > 0 {
-                intensity_rsv = i32::from(LOG2_FRAC_TABLE[(j - start) as usize]);
-            }
-            psum += intensity_rsv;
-            if band_bits >= alloc_floor {
-                psum += alloc_floor;
-                bits[j as usize] = alloc_floor;
-            } else {
-                bits[j as usize] = 0;
-            }
-            coded_bands -= 1;
+            psum += 1 << BITRES;
+            band_bits -= 1 << BITRES;
         }
+        psum -= bits[j] + intensity_rsv;
+        if intensity_rsv > 0 {
+            intensity_rsv = i32::from(LOG2_FRAC_TABLE[j - start]);
+        }
+        psum += intensity_rsv;
+        bits[j] = if band_bits >= alloc_floor {
+            alloc_floor
+        } else {
+            0
+        };
+        psum += bits[j];
+        coded_bands -= 1;
     }
     debug_assert!(coded_bands > start);
+
+    let mut intensity = 0;
     if intensity_rsv > 0 {
-        if encode {
-            intensity = intensity.min(coded_bands);
-            ec.encode_uint((intensity - start) as u32, (coded_bands + 1 - start) as u32);
+        let positions = (coded_bands + 1 - start) as u32;
+        if let Some(choices) = choices {
+            intensity = choices.intensity.min(coded_bands);
+            ec.encode_uint((intensity - start) as u32, positions);
         } else {
-            intensity = (start as u32)
-                .wrapping_add(ec.decode_uint((coded_bands + 1 - start) as u32))
-                as i32;
+            intensity = start + ec.decode_uint(positions) as usize;
         }
-    } else {
-        intensity = 0;
     }
     if intensity <= start {
         total += dual_stereo_rsv;
         dual_stereo_rsv = 0;
     }
-    let mut dual_stereo = false;
+    let mut stereo_coding = StereoCoding::Joint;
     if dual_stereo_rsv > 0 {
-        if encode {
-            dual_stereo = stereo_coding == StereoCoding::Dual;
-            ec.encode_bit_logp(dual_stereo, 1);
-        } else {
-            dual_stereo = ec.decode_bit_logp(1);
+        if let Some(choices) = choices {
+            stereo_coding = choices.stereo_coding;
+            ec.encode_bit_logp(stereo_coding == StereoCoding::Dual, 1);
+        } else if ec.decode_bit_logp(1) {
+            stereo_coding = StereoCoding::Dual;
         }
     }
-    left = total - psum;
-    percoeff = udiv(
-        left as u32,
-        (i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[start as usize])) as u32,
-    ) as i32;
-    left -= (i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[start as usize]))
-        * percoeff;
-    j = start;
-    while j < coded_bands {
-        bits[j as usize] +=
-            percoeff * (i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize]));
-        j += 1;
-    }
-    j = start;
-    while j < coded_bands {
-        let tmp_1: i32 =
-            left.min(i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize]));
-        bits[j as usize] += tmp_1;
-        left -= tmp_1;
-        j += 1;
-    }
-    balance = 0;
-    j = start;
-    while j < coded_bands {
-        let den: i32;
-        let mut offset: i32;
-        let nc_log_n: i32;
-        let mut excess: i32;
 
-        debug_assert!(bits[j as usize] >= 0);
-        let n0: i32 = i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize]);
-        let n: i32 = n0 << lm;
-        let bit: i32 = bits[j as usize] + balance;
+    let bins = m.bins(start..coded_bands);
+    let mut left = total - psum;
+    let percoeff = udiv(left as u32, bins as u32) as i32;
+    left -= bins * percoeff;
+    for j in start..coded_bands {
+        bits[j] += percoeff * m.band_width(j);
+    }
+    for j in start..coded_bands {
+        let extra = left.min(m.band_width(j));
+        bits[j] += extra;
+        left -= extra;
+    }
+
+    let mut balance = 0;
+    for j in start..coded_bands {
+        debug_assert!(bits[j] >= 0);
+        let n = m.band_width(j) << lm;
+        let bit = bits[j] + balance;
+        let mut excess;
         if n > 1 {
-            excess = (bit - cap[j as usize]).max(0);
-            bits[j as usize] = bit - excess;
-            den = c * n
-                + (if c == 2 && n > 2 && !dual_stereo && j < intensity {
-                    1
-                } else {
-                    0
-                });
-            nc_log_n = den * (i32::from(m.log_n[j as usize]) + log_m);
-            offset = (nc_log_n >> 1) - den * FINE_OFFSET;
+            excess = (bit - cap[j]).max(0);
+            bits[j] = bit - excess;
+            let has_theta =
+                channels == 2 && n > 2 && stereo_coding == StereoCoding::Joint && j < intensity;
+            let den = c * n + i32::from(has_theta);
+            let nc_log_n = den * (i32::from(m.log_n[j]) + log_m);
+            let mut offset = (nc_log_n >> 1) - den * FINE_OFFSET;
             if n == 2 {
                 offset += den << BITRES >> 2;
             }
-            if bits[j as usize] + offset < (den * 2) << BITRES {
+            if bits[j] + offset < (den * 2) << BITRES {
                 offset += nc_log_n >> 2;
-            } else if bits[j as usize] + offset < (den * 3) << BITRES {
+            } else if bits[j] + offset < (den * 3) << BITRES {
                 offset += nc_log_n >> 3;
             }
-            ebits[j as usize] = (bits[j as usize] + offset + (den << (BITRES - 1))).max(0);
-            ebits[j as usize] = (udiv(ebits[j as usize] as u32, den as u32) >> BITRES) as i32;
-            if c * ebits[j as usize] > bits[j as usize] >> BITRES {
-                ebits[j as usize] = bits[j as usize] >> stereo >> BITRES;
+            ebits[j] = (bits[j] + offset + (den << (BITRES - 1))).max(0);
+            ebits[j] = (udiv(ebits[j] as u32, den as u32) >> BITRES) as i32;
+            if c * ebits[j] > bits[j] >> BITRES {
+                ebits[j] = bits[j] >> stereo >> BITRES;
             }
-            ebits[j as usize] = ebits[j as usize].min(8);
-            fine_priority[j as usize] =
-                ebits[j as usize] * (den << BITRES) >= bits[j as usize] + offset;
-            bits[j as usize] -= (c * ebits[j as usize]) << BITRES;
+            ebits[j] = ebits[j].min(MAX_FINE_BITS);
+            fine_priority[j] = ebits[j] * (den << BITRES) >= bits[j] + offset;
+            bits[j] -= (c * ebits[j]) << BITRES;
         } else {
-            excess = (bit - (c << 3)).max(0);
-            bits[j as usize] = bit - excess;
-            ebits[j as usize] = 0;
-            fine_priority[j as usize] = true;
+            excess = (bit - (c << BITRES)).max(0);
+            bits[j] = bit - excess;
+            ebits[j] = 0;
+            fine_priority[j] = true;
         }
         if excess > 0 {
-            let extra_fine: i32 =
-                (excess >> (stereo + BITRES)).min(MAX_FINE_BITS - ebits[j as usize]);
-            ebits[j as usize] += extra_fine;
-            let extra_bits: i32 = (extra_fine * c) << BITRES;
-            fine_priority[j as usize] = extra_bits >= excess - balance;
+            let extra_fine = (excess >> (stereo + BITRES)).min(MAX_FINE_BITS - ebits[j]);
+            ebits[j] += extra_fine;
+            let extra_bits = (extra_fine * c) << BITRES;
+            fine_priority[j] = extra_bits >= excess - balance;
             excess -= extra_bits;
         }
         balance = excess;
-        debug_assert!(bits[j as usize] >= 0);
-        debug_assert!(ebits[j as usize] >= 0);
-        j += 1;
+        debug_assert!(bits[j] >= 0);
+        debug_assert!(ebits[j] >= 0);
     }
-    while j < end {
-        ebits[j as usize] = bits[j as usize] >> stereo >> BITRES;
-        debug_assert!((c * ebits[j as usize]) << 3 == bits[j as usize]);
-        bits[j as usize] = 0;
-        fine_priority[j as usize] = ebits[j as usize] < 1;
-        j += 1;
+    for j in coded_bands..end {
+        ebits[j] = bits[j] >> stereo >> BITRES;
+        debug_assert!((c * ebits[j]) << BITRES == bits[j]);
+        bits[j] = 0;
+        fine_priority[j] = ebits[j] < 1;
     }
     Allocation {
+        pulses: bits,
+        fine_quant: ebits,
+        fine_priority,
         coded_bands,
         balance,
         intensity,
-        stereo_coding: if dual_stereo {
-            StereoCoding::Dual
-        } else {
-            StereoCoding::Joint
-        },
+        stereo_coding,
     }
 }
 
 /// Computes the bits of each band, and codes the parameters the decoder cannot derive.
 ///
-/// The encoder passes its choice in `intensity` and `stereo_coding`, and the decoder reads both
-/// from the packet.
+/// The encoder passes its `choices`. `None` reads them from the packet.
 ///
 /// Upstream C: celt/rate.c:clt_compute_allocation
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn compute_allocation(
-    m: &CustomMode,
-    start: i32,
-    end: i32,
-    offsets: &[i32],
+    range: &BandRange<'_>,
+    offsets: &[i32; MAX_BANDS],
     cap: &[i32],
     alloc_trim: i32,
-    intensity: i32,
-    stereo_coding: StereoCoding,
-    mut total: i32,
-    pulses: &mut [i32],
-    ebits: &mut [i32],
-    fine_priority: &mut [bool],
-    c: i32,
-    lm: i32,
+    total: i32,
+    choices: Option<&AllocationChoices>,
     ec: &mut RangeCoder<'_>,
-    direction: Direction,
-    prev: i32,
-    signal_bandwidth: i32,
 ) -> Allocation {
-    let mut j: i32;
-    let len: i32 = m.nb_ebands as i32;
-    let mut skip_start: i32;
-
-    let mut intensity_rsv: i32;
-    let mut dual_stereo_rsv: i32;
-    total = total.max(0);
-    skip_start = start;
-    let skip_rsv: i32 = if total >= (1) << BITRES {
-        (1) << BITRES
-    } else {
-        0
-    };
+    let &BandRange {
+        mode: m,
+        start,
+        end,
+        lm,
+        channels,
+    } = range;
+    let c = channels as i32;
+    let reserve_bit = |total: i32| if total >= 1 << BITRES { 1 << BITRES } else { 0 };
+    let mut total = total.max(0);
+    let skip_rsv = reserve_bit(total);
     total -= skip_rsv;
-    dual_stereo_rsv = 0;
-    intensity_rsv = 0;
-    if c == 2 {
-        intensity_rsv = i32::from(LOG2_FRAC_TABLE[(end - start) as usize]);
+    let mut intensity_rsv = 0;
+    let mut dual_stereo_rsv = 0;
+    if channels == 2 {
+        intensity_rsv = i32::from(LOG2_FRAC_TABLE[end - start]);
         if intensity_rsv > total {
             intensity_rsv = 0;
         } else {
             total -= intensity_rsv;
-            dual_stereo_rsv = if total >= (1) << BITRES {
-                (1) << BITRES
-            } else {
-                0
-            };
+            dual_stereo_rsv = reserve_bit(total);
             total -= dual_stereo_rsv;
         }
     }
-    let mut bits1 = [0i32; 21];
-    let mut bits2 = [0i32; 21];
-    let mut thresh = [0i32; 21];
-    let mut trim_offset = [0i32; 21];
-    j = start;
-    while j < end {
-        thresh[j as usize] = (c << 3).max(
-            (3 * (i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize])))
-                << lm
-                << 3
-                >> 4,
-        );
-        trim_offset[j as usize] = (c
-            * (i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize]))
-            * (alloc_trim - 5 - lm)
-            * (end - j - 1)
-            * ((1) << (lm + BITRES)))
-            >> 6;
-        if (i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize])) << lm == 1 {
-            trim_offset[j as usize] -= c << BITRES;
+    let mut bits1 = [0; MAX_BANDS];
+    let mut bits2 = [0; MAX_BANDS];
+    let mut thresh = [0; MAX_BANDS];
+    let mut trim_offset = [0; MAX_BANDS];
+    for j in start..end {
+        let width = m.band_width(j);
+        thresh[j] = (c << BITRES).max((3 * width) << lm << BITRES >> 4);
+        trim_offset[j] =
+            (c * width * (alloc_trim - 5 - lm) * (end - j - 1) as i32 * (1 << (lm + BITRES))) >> 6;
+        if width << lm == 1 {
+            trim_offset[j] -= c << BITRES;
         }
-        j += 1;
     }
-    let mut lo: i32 = 1;
-    let mut hi: i32 = m.nb_alloc_vectors - 1;
-    loop {
-        let mut psum: i32 = 0;
-        let mid: i32 = (lo + hi) >> 1;
-        let bits_of = |j: usize| {
-            let n: i32 = i32::from(m.ebands[j + 1]) - i32::from(m.ebands[j]);
-            let mut bitsj: i32 =
-                (c * n * i32::from(m.alloc_vectors[mid as usize * m.nb_ebands + j])) << lm >> 2;
-            if bitsj > 0 {
-                bitsj = (bitsj + trim_offset[j]).max(0);
-            }
-            bitsj + offsets[j]
-        };
-        let mut bands = (start as usize..end as usize).rev();
+    let vector_bits = |vector: usize, j: usize| {
+        let bits =
+            (c * m.band_width(j) * i32::from(m.alloc_vectors[vector * m.nb_ebands + j])) << lm >> 2;
+        if bits > 0 {
+            (bits + trim_offset[j]).max(0)
+        } else {
+            bits
+        }
+    };
+    let mut lo = 1;
+    let mut hi = m.nb_alloc_vectors as usize - 1;
+    while lo <= hi {
+        let mut psum = 0;
+        let mid = (lo + hi) >> 1;
+        let bits_of = |j: usize| vector_bits(mid, j) + offsets[j];
+        let mut bands = (start..end).rev();
         for j in bands.by_ref() {
-            let bitsj = bits_of(j);
-            if bitsj >= thresh[j] {
-                psum += bitsj.min(cap[j]);
+            let bits = bits_of(j);
+            if bits >= thresh[j] {
+                psum += bits.min(cap[j]);
                 break;
-            } else if bitsj >= c << BITRES {
+            } else if bits >= c << BITRES {
                 psum += c << BITRES;
             }
         }
@@ -473,46 +415,30 @@ pub(crate) fn compute_allocation(
         } else {
             lo = mid + 1;
         }
-        if lo > hi {
-            break;
-        }
     }
-    let fresh3 = lo;
-    lo -= 1;
-    hi = fresh3;
-    j = start;
-    while j < end {
-        let n_0: i32 = i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize]);
-        let mut bits1j: i32 =
-            (c * n_0 * i32::from(m.alloc_vectors[(lo * len + j) as usize])) << lm >> 2;
-        let mut bits2j: i32 = if hi >= m.nb_alloc_vectors {
-            cap[j as usize]
+    // `lo` is now the first vector that needs too many bits.
+    let (lo, hi) = (lo - 1, lo);
+    let mut skip_start = start;
+    for j in start..end {
+        let mut low_bits = vector_bits(lo, j);
+        let mut high_bits = if hi >= m.nb_alloc_vectors as usize {
+            (cap[j] + trim_offset[j]).max(0)
         } else {
-            (c * n_0 * i32::from(m.alloc_vectors[(hi * len + j) as usize])) << lm >> 2
+            vector_bits(hi, j)
         };
-        if bits1j > 0 {
-            bits1j = (bits1j + trim_offset[j as usize]).max(0);
-        }
-        if bits2j > 0 {
-            bits2j = (bits2j + trim_offset[j as usize]).max(0);
-        }
         if lo > 0 {
-            bits1j += offsets[j as usize];
+            low_bits += offsets[j];
         }
-        bits2j += offsets[j as usize];
-        if offsets[j as usize] > 0 {
+        high_bits += offsets[j];
+        if offsets[j] > 0 {
             skip_start = j;
         }
-        bits2j = (bits2j - bits1j).max(0);
-        bits1[j as usize] = bits1j;
-        bits2[j as usize] = bits2j;
-        j += 1;
+        bits1[j] = low_bits;
+        bits2[j] = (high_bits - low_bits).max(0);
     }
 
     interp_bits2pulses(
-        m,
-        start,
-        end,
+        range,
         skip_start,
         &bits1,
         &bits2,
@@ -520,19 +446,10 @@ pub(crate) fn compute_allocation(
         cap,
         total,
         skip_rsv,
-        intensity,
         intensity_rsv,
-        stereo_coding,
         dual_stereo_rsv,
-        pulses,
-        ebits,
-        fine_priority,
-        c,
-        lm,
+        choices,
         ec,
-        direction,
-        prev,
-        signal_bandwidth,
     )
 }
 
@@ -607,141 +524,108 @@ impl RangeCoder<'_> {
     }
 }
 
-/// Compute extra bit allocation (depth) for QEXT extended bands.
+/// Bands of the base mode and of QEXT.
+#[cfg(feature = "qext")]
+const MAX_EXTRA_BANDS: usize = MAX_BANDS + NB_QEXT_BANDS;
+
+/// Signal properties for the depth of each band.
+#[cfg(feature = "qext")]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct DepthAnalysis<'a> {
+    pub band_log_e: &'a [f32],
+    pub qext_band_log_e: &'a [f32],
+    pub tone_freq: f32,
+    pub toneishness: f32,
+}
+
+/// Bits of the QEXT payload for each band of the base mode, then for each QEXT band.
+#[cfg(feature = "qext")]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ExtraAllocation {
+    /// Bits for the shape of each band, in eighths.
+    pub pulses: [i32; MAX_EXTRA_BANDS],
+    /// Bits for the fine energy of each band, per channel.
+    pub fine_quant: [i32; MAX_EXTRA_BANDS],
+}
+
+/// Computes the bits of each band in the QEXT payload, and codes their depths.
 ///
-/// On encode: analyses the spectrum, computes depth per band, entropy-codes the depths.
-/// On decode: reads the depths from the bitstream.
-/// For both: converts depth to `extra_pulses` and `extra_equant` per band.
-///
-/// `qext_mode`: the QEXT mode (or None if no QEXT bands).
-/// `qext_end`: number of QEXT bands to allocate for.
-/// `band_log_e` / `qext_band_log_e`: per-band log energies. The encoder passes them, and `None`
-/// selects decoding.
-/// `total`: total bits available for extra allocation (in BITRES units).
-/// `extra_pulses` / `extra_equant`: output arrays, length = end + qext_end.
-/// `tone_freq`, `toneishness`: tone detection parameters (encoder only).
+/// The encoder passes its `analysis`. `None` reads the depths from the packet.
+/// `total` is in eighths of a bit.
 ///
 /// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn compute_extra_allocation(
-    m: &CustomMode,
-    qext_mode: Option<&CustomMode>,
-    start: i32,
-    end: i32,
-    qext_end: i32,
-    band_log_e: Option<&[f32]>,
-    qext_band_log_e: Option<&[f32]>,
+    range: &BandRange<'_>,
+    qext_range: Option<&BandRange<'_>>,
+    analysis: Option<&DepthAnalysis<'_>>,
     total: i32,
-    extra_pulses: &mut [i32],
-    extra_equant: &mut [i32],
-    c: i32,
-    lm: i32,
     ec: &mut RangeCoder<'_>,
-    tone_freq: f32,
-    toneishness: f32,
-) {
-    let mut last: i32 = 0;
-    let tot_bands: i32;
-    let tot_samples: i32;
-
-    if let Some(qm) = qext_mode {
-        debug_assert!(end == m.nb_ebands as i32);
-        tot_bands = end + qext_end;
-        tot_samples = (i32::from(qm.ebands[qext_end as usize]) * c) << lm;
-    } else {
-        tot_bands = end;
-        tot_samples =
-            ((i32::from(m.ebands[end as usize]) - i32::from(m.ebands[start as usize])) * c) << lm;
-    }
-
-    // Max bands: 21 standard + 14 QEXT = 35; use stack buffers.
-    const MAX_BANDS: usize = 40;
-    debug_assert!((tot_bands as usize) <= MAX_BANDS);
-    let mut cap = [0i32; MAX_BANDS];
-    for i in start..end {
-        cap[i as usize] = 12;
-    }
-    if qext_mode.is_some() {
-        for i in 0..qext_end {
-            cap[(end + i) as usize] = 14;
-        }
-    }
-
+) -> ExtraAllocation {
+    let &BandRange {
+        mode: m,
+        start,
+        end,
+        lm,
+        channels,
+    } = range;
+    let c = channels as i32;
+    let mut allocation = ExtraAllocation {
+        pulses: [0; MAX_EXTRA_BANDS],
+        fine_quant: [0; MAX_EXTRA_BANDS],
+    };
     if total <= 0 {
-        for i in start..(m.nb_ebands as i32 + qext_end) {
-            extra_pulses[i as usize] = 0;
-            extra_equant[i as usize] = 0;
-        }
-        return;
+        return allocation;
     }
+    debug_assert!(qext_range.is_none() || end == m.nb_ebands);
+    let qext_end = qext_range.map_or(0, |r| r.end);
+    let tot_bands = end + qext_end;
+    // The QEXT bands start after the base mode, so their last limit counts the bins of both.
+    let tot_bins = qext_range.map_or_else(
+        || m.bins(start..end),
+        |r| i32::from(r.mode.ebands[qext_end]),
+    );
+    let tot_samples = (tot_bins * c) << lm;
 
-    let mut depth = [0i32; MAX_BANDS];
+    let mut cap = [0; MAX_EXTRA_BANDS];
+    cap[start..end].fill(12);
+    cap[end..tot_bands].fill(14);
+    let mut depth = [0; MAX_EXTRA_BANDS];
+    let mut last = 0;
 
-    if let Some(band_log_e) = band_log_e {
-        let mut flat_e = [0.0f32; MAX_BANDS];
-        let mut min_arr = [0.0f32; MAX_BANDS];
-        let mut ncoef = [0i32; MAX_BANDS];
-
-        for i in start..end {
-            let iu = i as usize;
-            ncoef[iu] = ((i32::from(m.ebands[iu + 1]) - i32::from(m.ebands[iu])) * c) << lm;
-        }
+    if let Some(analysis) = analysis {
+        let mut flat_e = [0.0f32; MAX_EXTRA_BANDS];
+        let mut min_arr = [0.0f32; MAX_EXTRA_BANDS];
+        let mut ncoef = [0; MAX_EXTRA_BANDS];
 
         // Remove the effect of band width, E_MEANS and pre-emphasis to compute flat spectrum.
+        let flat = |energy: f32, m: &CustomMode, band: usize, i: usize| {
+            energy - 0.0625 * f32::from(m.log_n[band]) + E_MEANS[band]
+                - 0.0062 * (i + 5) as f32 * (i + 5) as f32
+        };
         for i in start..end {
-            let iu = i as usize;
-            flat_e[iu] = band_log_e[iu] - 0.0625 * f32::from(m.log_n[iu]) + E_MEANS[iu]
-                - 0.0062 * (i + 5) as f32 * (i + 5) as f32;
-            min_arr[iu] = 0.0;
-        }
-        if c == 2 {
-            for i in start..end {
-                let iu = i as usize;
-                let alt = band_log_e[m.nb_ebands + iu] - 0.0625 * f32::from(m.log_n[iu])
-                    + E_MEANS[iu]
-                    - 0.0062 * (i + 5) as f32 * (i + 5) as f32;
-                if alt > flat_e[iu] {
-                    flat_e[iu] = alt;
+            ncoef[i] = (m.band_width(i) * c) << lm;
+            flat_e[i] = flat(analysis.band_log_e[i], m, i, i);
+            if channels == 2 {
+                let alt = flat(analysis.band_log_e[m.nb_ebands + i], m, i, i);
+                if alt > flat_e[i] {
+                    flat_e[i] = alt;
                 }
             }
         }
-        flat_e[(end - 1) as usize] += 2.0; // QCONST16(2.f, 10) = 2.0 in float
+        flat_e[end - 1] += 2.0;
 
-        if let (Some(qm), Some(qext_band_log_e)) = (qext_mode, qext_band_log_e) {
-            let mut min_depth: f32 = 0.0;
+        if let Some(r) = qext_range {
             // If we have enough bits, give at least 1 bit of depth to all higher bands.
-            if total
-                >= ((3
-                    * c
-                    * (i32::from(qm.ebands[qext_end as usize])
-                        - i32::from(qm.ebands[start as usize])))
-                    << lm)
-                    << BITRES
-                && (toneishness < 0.98 || tone_freq > 1.33)
-            {
-                min_depth = 1.0; // QCONST16(1.f, 10) = 1.0 in float
-            }
+            let has_min_depth = total >= ((3 * c * r.mode.bins(start..qext_end)) << lm) << BITRES
+                && (analysis.toneishness < 0.98 || analysis.tone_freq > 1.33);
             for i in 0..qext_end {
-                let iu = i as usize;
-                let eid = (end + i) as usize;
-                ncoef[eid] = ((i32::from(qm.ebands[iu + 1]) - i32::from(qm.ebands[iu])) * c) << lm;
-                min_arr[eid] = min_depth;
-            }
-            for i in 0..qext_end {
-                let iu = i as usize;
-                let eid = (end + i) as usize;
-                flat_e[eid] = qext_band_log_e[iu] - 0.0625 * f32::from(qm.log_n[iu]) + E_MEANS[iu]
-                    - 0.0062 * (end + i + 5) as f32 * (end + i + 5) as f32;
-            }
-            if c == 2 {
-                for i in 0..qext_end {
-                    let iu = i as usize;
-                    let eid = (end + i) as usize;
-                    let alt = qext_band_log_e[NB_QEXT_BANDS + iu]
-                        - 0.0625 * f32::from(qm.log_n[iu])
-                        + E_MEANS[iu]
-                        - 0.0062 * (end + i + 5) as f32 * (end + i + 5) as f32;
+                let eid = end + i;
+                ncoef[eid] = (r.mode.band_width(i) * c) << lm;
+                min_arr[eid] = if has_min_depth { 1.0 } else { 0.0 };
+                flat_e[eid] = flat(analysis.qext_band_log_e[i], r.mode, i, eid);
+                if channels == 2 {
+                    let alt = flat(analysis.qext_band_log_e[NB_QEXT_BANDS + i], r.mode, i, eid);
                     if alt > flat_e[eid] {
                         flat_e[eid] = alt;
                     }
@@ -750,44 +634,37 @@ pub(crate) fn compute_extra_allocation(
         }
 
         // Median filter to smooth spectrum
-        let mut follower = [0.0f32; MAX_BANDS];
-        for i in (start + 2)..(tot_bands - 2) {
-            follower[i as usize] = median_of_5(&flat_e[(i - 2) as usize..]);
+        let mut follower = [0.0f32; MAX_EXTRA_BANDS];
+        for i in start + 2..tot_bands - 2 {
+            follower[i] = median_of_5(&flat_e[i - 2..]);
         }
-        follower[start as usize] = follower[(start + 2) as usize];
-        follower[(start + 1) as usize] = follower[(start + 2) as usize];
-        follower[(tot_bands - 1) as usize] = follower[(tot_bands - 3) as usize];
-        follower[(tot_bands - 2) as usize] = follower[(tot_bands - 3) as usize];
+        follower[start] = follower[start + 2];
+        follower[start + 1] = follower[start + 2];
+        follower[tot_bands - 1] = follower[tot_bands - 3];
+        follower[tot_bands - 2] = follower[tot_bands - 3];
 
         // Monotonic increase from left
-        for i in (start + 1)..tot_bands {
-            let iu = i as usize;
-            follower[iu] = follower[iu].max(follower[iu - 1] - 1.0);
+        for i in start + 1..tot_bands {
+            follower[i] = follower[i].max(follower[i - 1] - 1.0);
         }
         // Monotonic increase from right
-        for i in (start..=(tot_bands - 2)).rev() {
-            let iu = i as usize;
-            follower[iu] = follower[iu].max(follower[iu + 1] - 1.0);
+        for i in (start..tot_bands - 1).rev() {
+            follower[i] = follower[i].max(follower[i + 1] - 1.0);
         }
 
         // Blend out the follower based on tone content
         for i in start..tot_bands {
-            let iu = i as usize;
-            flat_e[iu] -= (1.0 - toneishness) * follower[iu];
+            flat_e[i] -= (1.0 - analysis.toneishness) * follower[i];
         }
         // QEXT boost
-        if qext_mode.is_some() {
-            for i in 0..qext_end {
-                let eid = (end + i) as usize;
-                flat_e[eid] = flat_e[eid] + 3.0 + 0.2 * i as f32;
-            }
+        for i in 0..qext_end {
+            flat_e[end + i] = flat_e[end + i] + 3.0 + 0.2 * i as f32;
         }
 
         // Approximate fill level assuming all bands contribute fully.
         let mut sum: f32 = 0.0;
         for i in start..tot_bands {
-            let iu = i as usize;
-            sum += ncoef[iu] as f32 * flat_e[iu];
+            sum += ncoef[i] as f32 * flat_e[i];
         }
         // The float build's `SHL32(x, 10)` leaves `x` unscaled, so the budget and caps stay in
         // whole bits here.
@@ -795,79 +672,59 @@ pub(crate) fn compute_extra_allocation(
         let mut fill: f32 = (total_shifted as f32 + sum) / tot_samples as f32;
 
         // Iteratively refine the fill level considering depth min and cap.
-        for _iter in 0..10 {
+        for _ in 0..10 {
             sum = 0.0;
             for i in start..tot_bands {
-                let iu = i as usize;
-                let clamped = (flat_e[iu] - fill).max(min_arr[iu]).min(cap[iu] as f32);
-                sum += ncoef[iu] as f32 * clamped;
+                let clamped = (flat_e[i] - fill).max(min_arr[i]).min(cap[i] as f32);
+                sum += ncoef[i] as f32 * clamped;
             }
             fill -= (total_shifted as f32 - sum) / tot_samples as f32;
         }
 
         // Convert fill level to depth and encode
         for i in start..tot_bands {
-            let iu = i as usize;
-            let clamped = (flat_e[iu] - fill).max(min_arr[iu]).min(cap[iu] as f32);
-            // Upstream rounds with the double `.5`.
-            depth[iu] = (0.5 + f64::from(4.0 * clamped)).floor() as i32;
-
             if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
-                ec.encode_depth(depth[iu], 4 * cap[iu], &mut last);
-            } else {
-                depth[iu] = 0;
+                let clamped = (flat_e[i] - fill).max(min_arr[i]).min(cap[i] as f32);
+                // Upstream rounds with the double `.5`.
+                depth[i] = (0.5 + f64::from(4.0 * clamped)).floor() as i32;
+                ec.encode_depth(depth[i], 4 * cap[i], &mut last);
             }
         }
     } else {
-        // Decode path
         for i in start..tot_bands {
-            let iu = i as usize;
             if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
-                depth[iu] = ec.decode_depth(4 * cap[iu], &mut last);
-            } else {
-                depth[iu] = 0;
+                depth[i] = ec.decode_depth(4 * cap[i], &mut last);
             }
         }
     }
 
-    // Convert depth to extra_equant and extra_pulses for main bands
-    for i in start..end {
-        let iu = i as usize;
-        extra_equant[iu] = (depth[iu] + 3) >> 2;
-        extra_pulses[iu] = ((((i32::from(m.ebands[iu + 1]) - i32::from(m.ebands[iu])) << lm) - 1)
-            * c
-            * depth[iu]
-            * (1 << BITRES)
-            + 2)
-            >> 2;
+    for i in start..tot_bands {
+        let width = match qext_range {
+            Some(r) if i >= end => r.mode.band_width(i - end),
+            _ => m.band_width(i),
+        };
+        allocation.fine_quant[i] = (depth[i] + 3) >> 2;
+        allocation.pulses[i] = (((width << lm) - 1) * c * depth[i] * (1 << BITRES) + 2) >> 2;
     }
-    // Convert for QEXT bands
-    if let Some(qm) = qext_mode {
-        for i in 0..qext_end {
-            let iu = i as usize;
-            let eid = (end + i) as usize;
-            extra_equant[eid] = (depth[eid] + 3) >> 2;
-            extra_pulses[eid] =
-                ((((i32::from(qm.ebands[iu + 1]) - i32::from(qm.ebands[iu])) << lm) - 1)
-                    * c
-                    * depth[eid]
-                    * (1 << BITRES)
-                    + 2)
-                    >> 2;
-        }
-    }
+    allocation
 }
 
+/// Returns the most bits each band can use, in eighths.
+///
 /// Upstream C: celt/celt.c:init_caps
-pub(crate) fn init_caps(m: &CustomMode, cap: &mut [i32], lm: i32, c: i32) {
-    for (i, cap_i) in cap.iter_mut().enumerate().take(m.nb_ebands) {
-        let n = (i32::from(m.ebands[i + 1]) - i32::from(m.ebands[i])) << lm;
-        *cap_i = ((i32::from(m.cache.caps[m.nb_ebands * (2 * lm as usize + c as usize - 1) + i])
-            + 64)
-            * c
-            * n)
-            >> 2;
+pub(crate) fn init_caps(range: &BandRange<'_>) -> [i32; MAX_BANDS] {
+    let &BandRange {
+        mode: m,
+        lm,
+        channels,
+        ..
+    } = range;
+    let caps = &m.cache.caps[m.nb_ebands * (2 * lm as usize + channels - 1)..];
+    let mut cap = [0; MAX_BANDS];
+    for (i, cap) in cap.iter_mut().enumerate().take(m.nb_ebands) {
+        *cap = ((i32::from(caps[i]) + 64) * channels as i32 * (m.band_width(i) << lm)) >> 2;
     }
+    cap
 }
 
 #[cfg(test)]
