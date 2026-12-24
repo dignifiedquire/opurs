@@ -7,13 +7,10 @@ use crate::opus::analysis::mlp_weights::{LAYER0, LAYER1, LAYER2};
 /// Upstream C: src/mlp.h:WEIGHTS_SCALE
 pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 
-/// Matrix-vector multiply-accumulate: out[i] += sum_j(weights[i + j * col_stride] * x[j])
+/// Adds the product of an `n` by `m` matrix and `x` to `out`.
 ///
-/// The weight matrix is stored in interleaved layout with `col_stride` between columns,
-/// where rows are contiguous starting at offset `row` (stride 1 between rows).
-///
-/// Note: accumulates directly into `out[i]` (not via a temporary), matching the upstream C
-/// accumulation order for bit-exact results.
+/// `weights` holds the element of row `i` and column `j` at `i + j * col_stride`. The products are
+/// added to `out` one by one, because the order of the additions decides the rounding.
 ///
 /// Upstream C: src/mlp.c:gemm_accum
 fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: usize, x: &[f32]) {

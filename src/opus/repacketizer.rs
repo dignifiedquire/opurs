@@ -512,15 +512,8 @@ impl Repacketizer {
     }
 }
 
-/// Pad a packet and optionally embed extension data.
-///
-/// - `data`: The buffer containing the packet to pad. Must be large enough for `new_len`.
-/// - `len`: The current size of the packet.
-/// - `new_len`: The desired size after padding.
-/// - `fill`: The bytes to add.
-/// - `extensions`: Extension data to embed in the packet padding.
-///
-/// Returns the new packet size, or 0 if the packet has that size already.
+/// Pads the packet in `data[..len]` to at most `new_len` bytes with `extensions`, and returns its
+/// new length, or 0 if it has that length already.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_pad_impl
 pub fn pad_with_extensions(

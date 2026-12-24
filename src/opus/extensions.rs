@@ -24,13 +24,16 @@ const EXTENSION_ID_MIN: u8 = 3;
 
 /// Extension data associated with a specific frame in an Opus packet.
 ///
-/// The payload is owned by default, and `ExtensionData<&[u8]>` borrows it as C's does.
+/// The payload is owned by default, and `ExtensionData<&[u8]>` borrows it.
 ///
 /// Upstream C: src/opus_private.h:opus_extension_data
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtensionData<D = Vec<u8>> {
+    /// The extension ID, from 3 to 127.
     pub id: u8,
+    /// The index of the frame in its packet.
     pub frame: usize,
+    /// The payload, with at most one byte for an ID below 32.
     pub data: D,
 }
 
@@ -277,7 +280,9 @@ impl<'a> ExtensionWriter<'a> {
     }
 }
 
-/// Internal generator used for both size-only and write modes.
+/// Writes `extensions` to `out` in at most `len` bytes, and returns their size.
+///
+/// Without `out`, it only computes the size, and leaves out the padding of [`Fill::Length`].
 ///
 /// Upstream C: `src/extensions.c:opus_packet_extensions_generate`.
 pub(crate) fn write_extensions<D: AsRef<[u8]>>(
@@ -298,6 +303,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
     let mut frame_max_idx = [0; MAX_FRAMES];
     let mut frame_repeat_idx = [0; MAX_FRAMES];
 
+    // The index range of each frame keeps the loops short if the extensions are in frame order.
     frame_min_idx[..nb_frames].fill(nb_extensions);
     for (idx, ext) in extensions.iter().enumerate() {
         let frame = ext.frame;
@@ -344,10 +350,13 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                     if g < nb_frames {
                         break;
                     }
+                    // The last long extension needs no length if nothing follows it.
                     if ext_i.id >= 32 {
                         last_long_idx = Some(frame_repeat_idx[nb_frames - 1]);
                     }
 
+                    // A repeat can enlarge the output only if a payload of 255 bytes or more is
+                    // then no longer the last one, and so needs a length. This is not checked.
                     for g in f + 1..nb_frames {
                         let mut j = frame_repeat_idx[g] + 1;
                         while j < frame_max_idx[g] && extensions[j].frame != g {
@@ -423,6 +432,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
         && let Some(buf) = writer.out.as_deref_mut()
         && writer.pos < buf.len()
     {
+        // Zeros at the end could need a length for the last long extension.
         let padding = buf.len() - writer.pos;
         buf.copy_within(0..writer.pos, padding);
         for byte in &mut buf[..padding] {
@@ -437,7 +447,8 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
 /// Splits the payload of the extension with the first byte `id_byte` off the front of `data`, or
 /// returns `None` if it is malformed.
 ///
-/// `trailing_short_len` is the number of bytes kept behind a long extension without a length.
+/// `trailing_short_len` is the number of bytes kept behind a long extension without a length. The
+/// payloads after a repeat indicator stay in `data`.
 ///
 /// Upstream C: src/extensions.c:skip_extension_payload
 fn split_off_payload<'a>(
@@ -530,6 +541,7 @@ impl<'a> ExtensionIterator<'a> {
         let mut rest = self.rest.take().ok_or(Error::InvalidPacket)?;
         while self.repeat_frame < self.nb_frames {
             while let Some(&repeat_id_byte) = self.src.split_off_first() {
+                // These extensions were read once already, so this does not fail.
                 split_off_payload(&mut self.src, repeat_id_byte, 0).ok_or(Error::InvalidPacket)?;
 
                 // Don't repeat padding or frame separators with a 0 increment
@@ -565,7 +577,7 @@ impl<'a> ExtensionIterator<'a> {
         self.repeat = rest;
         self.after_last_long = None;
 
-        // If L==0, advance frame for unfinished L=0 long extension
+        // Without the L bit, any data left belongs to the next frame.
         if !self.repeat_l {
             self.curr_frame += 1;
             if self.curr_frame >= self.nb_frames {

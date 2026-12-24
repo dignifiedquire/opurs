@@ -8,6 +8,8 @@ use crate::{
     opus::encoder::Encoder,
 };
 
+/// The equivalent bitrates FEC needs, each with its hysteresis, from narrowband to fullband.
+///
 /// Upstream C: src/opus_encoder.c:fec_thresholds
 const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
@@ -55,6 +57,7 @@ impl Encoder {
             if rate > lbrr_rate_thres_bps {
                 return true;
             } else if packet_loss <= 5 {
+                // FEC is not worth a narrower bandwidth at such a low loss.
                 return false;
             } else if let Some(narrower_bandwidth) = self.bandwidth.narrow() {
                 self.bandwidth = narrower_bandwidth;
@@ -72,6 +75,8 @@ impl Encoder {
     #[must_use]
     pub(crate) fn compute_silk_rate_for_hybrid(&self, mut rate: i32, frame_size: usize) -> i32 {
         let mut silk_rate: i32;
+        // The columns hold the total bitrate per channel, and SILK's share of it without FEC for
+        // 10 and 20 ms, then with FEC for 10 and 20 ms.
         const RATE_TABLE: [[i32; 5]; 7] = [
             [0, 0, 0, 0, 0],
             [12000, 10000, 10000, 11000, 11000],
@@ -108,6 +113,7 @@ impl Encoder {
             silk_rate += 300;
         }
         silk_rate *= channels;
+        // This correction is calibrated for 32 kb/s only.
         if self.stream_channels == Channels::Stereo && rate >= 12000 {
             silk_rate -= 1000;
         }
@@ -128,21 +134,26 @@ impl Encoder {
         let complexity = i32::from(self.silk_mode.complexity);
         let loss = i32::from(self.silk_mode.packet_loss_percentage);
         let mut equiv = self.bitrate_bps as i32;
+        // Shorter frames have more overhead.
         if frame_rate > 50 {
             equiv -= (40 * channels as i32 + 20) * (frame_rate as i32 - 50);
         }
+        // CBR costs about 8 percent.
         if !self.use_vbr {
             equiv -= equiv / 12;
         }
+        // Complexity 0 costs about 10 percent.
         equiv = equiv * (90 + complexity) / 100;
         match mode {
             Some(Mode::SilkOnly | Mode::Hybrid) => {
+                // Below complexity 2, SILK has no delayed decision, at a cost of about 20 percent.
                 if complexity < 2 {
                     equiv = equiv * 4 / 5;
                 }
                 equiv -= equiv * loss / (6 * loss + 10);
             }
             Some(Mode::CeltOnly) => {
+                // Below complexity 5, CELT searches no pitch, at a cost of about 10 percent.
                 if complexity < 5 {
                     equiv = equiv * 9 / 10;
                 }

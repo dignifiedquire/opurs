@@ -67,26 +67,45 @@ const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 /// The extensions of a packet padded without any.
 const NO_EXTENSIONS: &[ExtensionData] = &[];
 
+/// The equivalent bitrates between the bandwidths for mono voice, each with its hysteresis.
+///
+/// The first pair is between narrowband and mediumband, the last one between superwideband and
+/// fullband.
+///
 /// Upstream C: src/opus_encoder.c:mono_voice_bandwidth_thresholds
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
+/// The counterpart of [`MONO_VOICE_BANDWIDTH_THRESHOLDS`] for mono music.
+///
 /// Upstream C: src/opus_encoder.c:mono_music_bandwidth_thresholds
 const MONO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
+/// The counterpart of [`MONO_VOICE_BANDWIDTH_THRESHOLDS`] for stereo voice.
+///
 /// Upstream C: src/opus_encoder.c:stereo_voice_bandwidth_thresholds
 const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
+/// The counterpart of [`MONO_VOICE_BANDWIDTH_THRESHOLDS`] for stereo music.
+///
 /// Upstream C: src/opus_encoder.c:stereo_music_bandwidth_thresholds
 const STEREO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
+/// The equivalent bitrate between mono and stereo for voice.
+///
 /// Upstream C: src/opus_encoder.c:stereo_voice_threshold
 const STEREO_VOICE_THRESHOLD: i32 = 19000;
 
+/// The equivalent bitrate between mono and stereo for music.
+///
 /// Upstream C: src/opus_encoder.c:stereo_music_threshold
 const STEREO_MUSIC_THRESHOLD: i32 = 17000;
 
+/// The equivalent bitrates between SILK or hybrid frames and CELT frames.
+///
+/// The rows are for mono and stereo, the columns for voice and music.
+///
 /// Upstream C: src/opus_encoder.c:mode_thresholds
 const MODE_THRESHOLDS: [[i32; 2]; 2] = [[64000, 10000], [44000, 10000]];
 
@@ -144,6 +163,9 @@ pub struct Encoder {
     pub(crate) silk_mode: EncoderControl,
     pub(crate) application: Application,
     pub(crate) channels: Channels,
+    /// The delay aligning CELT with SILK, 4 ms in samples per channel.
+    ///
+    /// SILK needs 2.5 ms of extra look-ahead, and 1.5 ms for resampling and stereo prediction.
     pub(crate) delay_compensation: usize,
     pub(crate) force_channels: Option<Channels>,
     pub(crate) signal_type: Option<Signal>,
@@ -252,7 +274,7 @@ fn initial_activity(pcm: &[f32], lsb_depth: u8) -> OpusActivity {
     }
 }
 
-/// Sets the CELT bitrate unless upstream's `OPUS_SET_BITRATE` rejects it.
+/// Sets the CELT bitrate, unless it is invalid.
 fn set_celt_bitrate(celt_enc: &mut celt::Encoder, bitrate: i32) {
     // Upstream ignores the status of the request.
     let _ = Bitrate::try_from(bitrate).and_then(|bitrate| celt_enc.set_bitrate(bitrate));
@@ -504,7 +526,6 @@ impl Encoder {
     pub fn reset(&mut self) {
         let mut dummy = EncoderControl::default();
         self.analysis.reset();
-        // Zero from stream_channels to end of struct (matches C OPUS_RESET_STATE)
         self.hp_mem = [0.0; 4];
         self.prev_mode = None;
         self.prev_channels = None;
@@ -546,7 +567,8 @@ impl Encoder {
         self.dred_encoder.reset();
     }
 
-    /// Cold path: produce a minimal packet when bitrate is too low to encode.
+    /// Writes a packet without audio for a bitrate too low to encode at. The decoder conceals it.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encode_native
     #[cold]
     #[inline(never)]
@@ -569,6 +591,8 @@ impl Encoder {
             packet_code = 1;
         }
         if frame_rate <= 16 {
+            // SILK takes a frame of 60 ms, two of 40 ms or two of 60 ms. Any other packet takes
+            // frames of 20 ms.
             if data.len() == 1 || tocmode == Mode::SilkOnly && frame_rate != 10 {
                 tocmode = Mode::SilkOnly;
                 packet_code = u8::from(frame_rate <= 12);
@@ -607,7 +631,8 @@ impl Encoder {
         Ok(ret)
     }
 
-    /// Cold path: reinitialize SILK encoder after switching from CELT-only mode.
+    /// Resets SILK for a switch from CELT.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encode_native
     #[cold]
     #[inline(never)]
@@ -656,6 +681,7 @@ impl Encoder {
         let fs = self.fs as usize;
         let mut prefill = Prefill::Off;
         let mut switch = ModeSwitch::None;
+        // The probability of voice in Q7.
         let mut voice_est: i32;
         let mut equiv_rate: i32;
         let mut curr_bandwidth: Bandwidth;
@@ -672,11 +698,13 @@ impl Encoder {
         };
         #[cfg(not(feature = "qext"))]
         let packet_size_cap = MAX_FRAME_PACKET;
+        // A call codes at most 6 frames.
         max_data_bytes = (packet_size_cap * 6).min(data.len());
         self.range_final = 0;
         if frame_size == 0 || max_data_bytes == 0 {
             return Err(Error::BadArg);
         }
+        // Only a packet with a frame count in its second byte can hold 100 ms.
         if max_data_bytes == 1 && fs == frame_size * 10 {
             return Err(Error::BufferTooSmall);
         }
@@ -697,8 +725,7 @@ impl Encoder {
         } else if self.analysis.initialized {
             self.analysis.reset();
         }
-        // Reset voice_ratio if this frame is not silent or if analysis is disabled.
-        // Otherwise, preserve voice_ratio from the last non-silent frame.
+        // A silent frame keeps the ratio of the last frame, unless the analysis has a new one.
         if !is_silence {
             self.voice_ratio = None;
         }
@@ -749,6 +776,7 @@ impl Encoder {
             let bits = bitrate_to_bits(self.bitrate_bps, self.fs, frame_size);
             let bytes = ((bits + 4) as usize / 8).min(max_data_bytes);
             self.bitrate_bps = bits_to_bitrate(8 * bytes as u32, self.fs, frame_size);
+            // A rate below one byte per packet still gets a packet.
             max_data_bytes = bytes.max(1);
             cbr_bytes = Some(bytes);
         }
@@ -774,6 +802,7 @@ impl Encoder {
             voice_est = 0;
         } else if let Some(voice_ratio) = self.voice_ratio {
             voice_est = (i32::from(voice_ratio) * 327) >> 8;
+            // `Audio` is never more than 90 percent sure of voice.
             if self.application == Application::Audio {
                 voice_est = if voice_est < 115 { voice_est } else { 115 };
             }
@@ -804,6 +833,8 @@ impl Encoder {
             self.stream_channels = self.channels;
         }
         equiv_rate = self.compute_equiv_rate(self.stream_channels, frame_rate, None);
+        // SILK decides on DTX if the encoder cannot, because its complexity or sample rate rules
+        // out the analysis.
         self.silk_mode.use_dtx = self.use_dtx && !(analysis_info.valid || is_silence);
         if self.application == Application::RestrictedSilk {
             self.mode = Mode::SilkOnly;
@@ -822,6 +853,7 @@ impl Encoder {
                 as i32;
             let mut threshold: i32 =
                 mode_music + ((voice_est * voice_est * (mode_voice - mode_music)) >> 14);
+            // SILK has useful features for calls, such as in-band FEC.
             if self.application == Application::Voip {
                 threshold += 8000;
             }
@@ -835,6 +867,7 @@ impl Encoder {
             } else {
                 Mode::SilkOnly
             };
+            // FEC needs SILK, and so does its DTX below.
             if self.silk_mode.use_in_band_fec
                 && i32::from(self.silk_mode.packet_loss_percentage) > (128 - voice_est) >> 4
                 && (self.fec_config != InbandFec::EnabledWithoutSilkSwitch || voice_est > 25)
@@ -849,6 +882,7 @@ impl Encoder {
                 self.mode = Mode::CeltOnly;
             }
         }
+        // SILK has no frames below 10 ms.
         if self.mode != Mode::CeltOnly && frame_size < fs / 100 {
             self.mode = Mode::CeltOnly;
         }
@@ -862,6 +896,7 @@ impl Encoder {
             if self.mode != Mode::CeltOnly {
                 switch = ModeSwitch::FromCelt;
             } else if frame_size >= fs / 100 {
+                // The frame stays in its old mode, and its redundant part starts CELT.
                 self.mode = prev_mode;
                 switch = ModeSwitch::ToCelt;
             }
@@ -872,6 +907,7 @@ impl Encoder {
             && self.mode != Mode::CeltOnly
             && self.prev_mode != Some(Mode::CeltOnly)
         {
+            // A last stereo frame lets SILK fade to mono smoothly.
             self.silk_mode.to_mono = true;
             self.stream_channels = Channels::Stereo;
         } else {
@@ -926,11 +962,13 @@ impl Encoder {
                     break;
                 }
             }
+            // The bitrate alone never selects mediumband.
             if bandwidth == Bandwidth::Mediumband {
                 bandwidth = Bandwidth::Wideband;
             }
             self.auto_bandwidth = Some(bandwidth);
             self.bandwidth = bandwidth;
+            // Hybrid frames wait until SILK is in wideband and its variable low-pass is off.
             if !self.first
                 && self.mode != Mode::CeltOnly
                 && !self.silk_mode.in_wb_mode_without_variable_lp
@@ -943,9 +981,11 @@ impl Encoder {
         if let Some(user_bandwidth) = self.user_bandwidth {
             self.bandwidth = user_bandwidth;
         }
+        // Hybrid frames are not safe at such a low maximum rate.
         if self.mode != Mode::CeltOnly && max_rate < 15000 {
             self.bandwidth = self.bandwidth.min(Bandwidth::Wideband);
         }
+        // The input has no frequencies above half its sample rate.
         if self.fs <= 24000 && self.bandwidth > Bandwidth::Superwideband {
             self.bandwidth = Bandwidth::Superwideband;
         }
@@ -961,6 +1001,8 @@ impl Encoder {
         if let Some(detected_bandwidth) = self.detected_bandwidth
             && self.user_bandwidth.is_none()
         {
+            // The detection can be wrong, so it limits the bandwidth less at higher rates. SILK
+            // does not go below wideband here, because such switches need redundant frames.
             let min_detected_bandwidth = if equiv_rate <= 18000 * self.stream_channels as i32
                 && self.mode == Mode::CeltOnly
             {
@@ -984,6 +1026,7 @@ impl Encoder {
         if self.application != Application::RestrictedSilk {
             self.celt_enc.lsb_depth = lsb_depth;
         }
+        // CELT has no mediumband.
         if self.mode == Mode::CeltOnly && self.bandwidth == Bandwidth::Mediumband {
             self.bandwidth = Bandwidth::Wideband;
         }
@@ -995,6 +1038,7 @@ impl Encoder {
             self.bandwidth = Bandwidth::Wideband;
             curr_bandwidth = Bandwidth::Wideband;
         }
+        // This must not switch to or from CELT, because the code above depends on that choice.
         if self.mode == Mode::SilkOnly && curr_bandwidth > Bandwidth::Wideband {
             self.mode = Mode::Hybrid;
         }
@@ -1003,6 +1047,7 @@ impl Encoder {
         }
         // Frames over 60 ms, and hybrid or CELT frames over 20 ms, are coded as several frames.
         if frame_size > fs / 50 && self.mode != Mode::SilkOnly || frame_size > 3 * fs / 50 {
+            // SILK codes 80 ms as 2 frames of 40 ms, 120 ms as 2 of 60 ms and 100 ms as 5 of 20 ms.
             let enc_frame_size = if self.mode == Mode::SilkOnly {
                 if frame_size == 2 * fs / 25 {
                     fs / 25
@@ -1218,6 +1263,7 @@ impl Encoder {
                 );
             }
         }
+        // The last frame switched the bandwidth of SILK, so CELT covers the start of this one.
         if self.silk_bw_switch {
             redundancy = true;
             celt_to_silk = true;
@@ -1281,7 +1327,7 @@ impl Encoder {
                     self.fs,
                 );
             } else if skip_hp {
-                // At 96 kHz with QEXT, skip DC rejection and copy directly.
+                // A change of the QEXT setting between frames can cause a glitch here.
                 pcm_buf[out_off..].copy_from_slice(pcm);
             } else {
                 dc_reject(
@@ -1305,7 +1351,7 @@ impl Encoder {
                 self.hp_mem[0_usize] = self.hp_mem[1_usize];
             }
         }
-        // DRED encoder: compute latents from HP-filtered PCM
+        // DRED takes the input before SILK runs, because DTX can end the frame there.
         #[cfg(feature = "dred")]
         {
             if self.dred_duration > 0 && self.dred_encoder.loaded {
@@ -1334,6 +1380,7 @@ impl Encoder {
             if self.mode == Mode::Hybrid {
                 self.silk_mode.bit_rate =
                     self.compute_silk_rate_for_hybrid(total_bit_rate, frame_size);
+                // The high band fades out as its bitrate falls.
                 if self.energy_masking_len == 0 {
                     celt_rate = total_bit_rate - self.silk_mode.bit_rate;
                     hb_gain = Q15ONE - exp2(-celt_rate as f32 * (1.0f32 / 1024f32));
@@ -1396,6 +1443,7 @@ impl Encoder {
                 debug_assert!(self.mode == Mode::Hybrid || curr_bandwidth == Bandwidth::Wideband);
                 self.silk_mode.desired_internal_sample_rate = 16000;
             }
+            // In hybrid frames, SILK stays in wideband at any bitrate.
             if self.mode == Mode::Hybrid {
                 self.silk_mode.min_internal_sample_rate = 16000;
             } else {
@@ -1435,6 +1483,8 @@ impl Encoder {
             }
             self.silk_mode.use_cbr = !self.use_vbr;
             self.silk_mode.max_bits = (max_data_bytes - 1) as i32 * 8;
+            // The position of the redundant frame takes a bit, and in hybrid frames its flag and
+            // size take at most 20 more.
             if redundancy && redundancy_bytes >= 2 {
                 self.silk_mode.max_bits -= redundancy_bytes as i32 * 8 + 1;
                 if self.mode == Mode::Hybrid {
@@ -1448,7 +1498,8 @@ impl Encoder {
                 let switch_silk_to_vbr = self.mode == Mode::Hybrid;
                 if switch_silk_to_vbr {
                     // When we have non-SILK data to encode, switch SILK to VBR with cap.
-                    // Any variations will be absorbed by CELT and/or DRED.
+                    // Any variations will be absorbed by CELT and/or DRED. SILK can take up to a
+                    // quarter of their bits.
                     let silk_bits = self.silk_mode.bit_rate * frame_size as i32 / self.fs as i32;
                     let other_bits = 0.max(self.silk_mode.max_bits - silk_bits);
                     self.silk_mode.max_bits = 0.max(self.silk_mode.max_bits - other_bits * 3 / 4);
@@ -1465,6 +1516,9 @@ impl Encoder {
             if prefill != Prefill::Off && self.application != Application::RestrictedSilk {
                 let prefill_offset =
                     channels * (self.encoder_buffer - self.delay_compensation - fs / 400);
+                // The fade-in keeps SILK from coding a discontinuity. Its position leaves no gap
+                // before the redundant CELT frame. Only the CELT prefill below reads `delay_buffer`
+                // again before it is overwritten.
                 gain_fade(
                     &mut self.delay_buffer[prefill_offset..prefill_offset + fs / 400 * channels],
                     0 as f32,
@@ -1483,6 +1537,7 @@ impl Encoder {
                     prefill,
                     activity,
                 );
+                // The encode call below must not switch a second time.
                 self.silk_mode.opus_can_switch = false;
             }
             let n_bytes = self
@@ -1570,6 +1625,7 @@ impl Encoder {
             let src_off = pcm_buf.len() - buffer_len;
             self.delay_buffer[..buffer_len].copy_from_slice(&pcm_buf[src_off..]);
         }
+        // The fades come after the copy into `delay_buffer`, because they must not reach SILK.
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
             gain_fade(
                 &mut pcm_buf[..frame_size * channels],
@@ -1611,12 +1667,14 @@ impl Encoder {
             && enc.tell() as usize + 17 + 20 * usize::from(self.mode == Mode::Hybrid)
                 <= 8 * (max_data_bytes - 1)
         {
+            // In SILK frames, the length of the packet implies the redundant frame.
             if self.mode == Mode::Hybrid {
                 enc.encode_bit_logp(redundancy, 12);
             }
             if redundancy {
                 enc.encode_bit_logp(celt_to_silk, 1);
                 let tell = enc.tell() as usize;
+                // The length takes 8 bits, and CELT needs a few as well.
                 let max_redundancy = if self.mode == Mode::Hybrid {
                     max_data_bytes - 1 - ((tell + 8 + 3 + 7) >> 3)
                 } else {
@@ -1734,6 +1792,7 @@ impl Encoder {
                 self.celt_enc.disable_pf = true;
                 self.celt_enc.force_intra = true;
             }
+            // Otherwise SILK has used up the packet, and the decoder only conceals the frame.
             if enc.tell() as usize <= 8 * nb_compr_bytes {
                 #[cfg(feature = "qext")]
                 if self.mode == Mode::CeltOnly {
@@ -1782,12 +1841,9 @@ impl Encoder {
             )?;
             redundancy_copy_off = 1 + nb_compr_bytes;
         }
-        // Save enc state and drop it so we can write to data[] directly.
         let enc_tell = enc.tell() as usize;
-        // Move `enc` to a throwaway binding so it is dropped now, releasing
-        // the mutable borrow of `data[1..]` before direct writes below.
         let _ = enc;
-        // Write redundancy data into the output buffer now that enc's borrow is released.
+        // `enc` borrows `data` up to here, so the redundant frame is copied only now.
         if redundancy_copy_off > 0 {
             data[redundancy_copy_off..redundancy_copy_off + redundancy_bytes]
                 .copy_from_slice(redundancy_tmp);
@@ -1812,6 +1868,8 @@ impl Encoder {
             self.nb_no_activity_ms_q1 = 0;
             self.in_dtx = false;
         }
+        // SILK rarely uses more than its bits. A payload of one byte makes the decoder conceal the
+        // frame.
         if enc_tell > (max_data_bytes - 1) * 8 {
             if max_data_bytes < 2 {
                 return Err(Error::BufferTooSmall);
@@ -1820,9 +1878,8 @@ impl Encoder {
             ret = 1;
             self.range_final = 0;
         } else if self.mode == Mode::SilkOnly && !redundancy {
-            // ret is relative to data+1 (the body), so data.offset(ret) when data was
-            // at +1 means data[1 + ret] in the original buffer. But after data.offset(-1),
-            // data.offset(ret) = original data[ret]. We need to check data[ret] for trailing zeros.
+            // The range decoder reads zeros past the end, so a SILK packet needs none there. CELT
+            // needs the exact length for its bit allocation.
             while ret > 2 && data[ret] == 0 {
                 ret -= 1;
             }

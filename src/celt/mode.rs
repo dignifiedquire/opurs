@@ -185,7 +185,7 @@ pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
 }
 
 /// Upstream C: celt/modes.h:MAX_PERIOD
-pub(crate) const MAX_PERIOD: i32 = 1024;
+pub(crate) const MAX_PERIOD: usize = 1024;
 
 pub(crate) mod tables_48000;
 #[cfg(feature = "qext")]

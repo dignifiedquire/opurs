@@ -213,7 +213,7 @@ impl Decoder {
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt = celt::Decoder::new(mode_rate(rate)?, channels as usize)?;
+        let celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -281,7 +281,7 @@ impl Decoder {
         celt.decode(
             packet,
             pcm,
-            frame_size,
+            frame_size as usize,
             None,
             OutputMode::Overwrite,
             #[cfg(feature = "deep-plc")]
@@ -313,7 +313,7 @@ impl Decoder {
     #[doc(hidden)]
     #[must_use]
     pub fn complexity(&self) -> i32 {
-        self.celt.complexity
+        i32::from(self.celt.complexity)
     }
 
     #[cfg(feature = "internals")]
@@ -327,14 +327,14 @@ impl Decoder {
     #[doc(hidden)]
     #[must_use]
     pub fn downsample(&self) -> i32 {
-        self.celt.downsample
+        self.celt.downsample as i32
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
     #[must_use]
     pub fn postfilter_period(&self) -> i32 {
-        self.celt.postfilter_period
+        self.celt.postfilter_period as i32
     }
 
     #[cfg(feature = "internals")]

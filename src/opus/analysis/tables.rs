@@ -378,6 +378,8 @@ pub(crate) const ANALYSIS_WINDOW: [f32; 240] = [
     1.000000f32,
 ];
 
+/// The limits of the bands, in bins of 50 Hz.
+///
 /// Upstream C: src/analysis.c:tbands
 pub(crate) const TBANDS: [usize; 19] = [
     4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 136, 160, 192, 240,

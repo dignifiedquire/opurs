@@ -10,6 +10,8 @@ use crate::celt::band_quantizer::StereoCoding;
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_EXTENSION_ID;
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_PAYLOAD_SIZE_CAP;
 #[cfg(feature = "deep-plc")]
 use crate::celt::plc::PLC_UPDATE_SAMPLES;
 #[cfg(feature = "deep-plc")]
@@ -20,7 +22,7 @@ use crate::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_SCRATCH_LEN, quant_all_bands},
         bands::{SPREAD_ICDF, Spread, anti_collapse, denormalise_bands},
-        comb_filter::{CombTaps, TAPSET_ICDF, Tapset, comb_filter_inplace},
+        comb_filter::{COMBFILTER_MINPERIOD, CombTaps, TAPSET_ICDF, Tapset, comb_filter_inplace},
         energy_quantizer::{
             EnergyPrediction, unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy,
         },
@@ -122,22 +124,22 @@ pub(crate) struct Decoder {
     pub(crate) overlap: usize,
     pub(crate) channels: usize,
     pub(crate) stream_channels: usize,
-    pub(crate) downsample: i32,
-    pub(crate) start: i32,
-    pub(crate) end: i32,
+    pub(crate) downsample: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
     pub(crate) signalling: bool,
     pub(crate) disable_inv: bool,
-    pub(crate) complexity: i32,
+    pub(crate) complexity: u8,
     pub(crate) arch: Arch,
     pub(crate) rng: u32,
     pub(crate) error: bool,
-    pub(crate) last_pitch_index: i32,
-    pub(crate) loss_duration: i32,
-    pub(crate) plc_duration: i32,
+    pub(crate) last_pitch_index: usize,
+    pub(crate) loss_duration: usize,
+    pub(crate) plc_duration: usize,
     pub(crate) last_frame_type: FrameType,
     pub(crate) skip_plc: bool,
-    pub(crate) postfilter_period: i32,
-    pub(crate) postfilter_period_old: i32,
+    pub(crate) postfilter_period: usize,
+    pub(crate) postfilter_period_old: usize,
     pub(crate) postfilter_gain: f32,
     pub(crate) postfilter_gain_old: f32,
     pub(crate) postfilter_tapset: Tapset,
@@ -173,7 +175,7 @@ pub(crate) struct Decoder {
     pub(crate) scratch: Vec<f32>,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
-    pub(crate) qext_scale: i32,
+    pub(crate) qext_scale: usize,
     /// QEXT: old band energies for extension bands
     #[cfg(feature = "qext")]
     #[debug(skip)]
@@ -189,23 +191,13 @@ impl Decoder {
     /// Returns [`Error::BadArg`] for more than two channels, and for a rate CELT cannot resample.
     ///
     /// Upstream C: celt/celt_decoder.c:celt_decoder_init
-    pub(crate) fn new(sampling_rate: i32, channels: usize) -> Result<Self, Error> {
+    pub(crate) fn new(sampling_rate: u32, channels: usize) -> Result<Self, Error> {
         #[cfg(feature = "qext")]
-        let (mode, downsample) = if sampling_rate == 96000 {
-            (CustomMode::find(96000, 1920)?, 1)
-        } else {
-            (
-                CustomMode::find(48000, 960)?,
-                resampling_factor(sampling_rate as u32) as i32,
-            )
-        };
-        #[cfg(not(feature = "qext"))]
-        let (mode, downsample) = (
-            CustomMode::find(48000, 960)?,
-            resampling_factor(sampling_rate as u32) as i32,
-        );
-        let mut st = Self::with_mode(mode, channels)?;
-        st.downsample = downsample;
+        if sampling_rate == 96000 {
+            return Self::with_mode(CustomMode::find(96000, 1920)?, channels);
+        }
+        let mut st = Self::with_mode(CustomMode::find(48000, 960)?, channels)?;
+        st.downsample = resampling_factor(sampling_rate);
         if st.downsample == 0 {
             return Err(Error::BadArg);
         }
@@ -227,7 +219,7 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         #[cfg(feature = "qext")]
-        let qext_scale = mode.qext_scale() as i32;
+        let qext_scale = mode.qext_scale();
         #[cfg(not(feature = "qext"))]
         let qext_scale = 1;
 
@@ -238,7 +230,7 @@ impl Decoder {
             stream_channels: channels,
             downsample: 1,
             start: 0,
-            end: mode.eff_ebands,
+            end: mode.eff_ebands as usize,
             signalling: true,
             disable_inv: channels == 1,
             complexity: 0,
@@ -266,10 +258,7 @@ impl Decoder {
             #[cfg(feature = "deep-plc")]
             plc_preemphasis_mem: 0.0,
 
-            decode_mem: vec![
-                0.0;
-                channels * (qext_scale as usize * DECODE_BUFFER_SIZE + mode.overlap)
-            ],
+            decode_mem: vec![0.0; channels * (qext_scale * DECODE_BUFFER_SIZE + mode.overlap)],
             lpc: [0.0; 2 * LPC_ORDER],
             old_ebands: [0.0; 2 * 21],
             old_log_e: [0.0; 2 * 21],
@@ -289,7 +278,7 @@ impl Decoder {
 
     #[inline]
     #[must_use]
-    pub(crate) fn qext_scale(&self) -> i32 {
+    pub(crate) fn qext_scale(&self) -> usize {
         #[cfg(feature = "qext")]
         {
             self.qext_scale
@@ -304,12 +293,12 @@ impl Decoder {
     #[inline]
     #[must_use]
     pub(crate) fn buffer_size(&self) -> usize {
-        DECODE_BUFFER_SIZE * self.qext_scale() as usize
+        DECODE_BUFFER_SIZE * self.qext_scale()
     }
 
     #[inline]
     #[must_use]
-    pub(crate) fn max_period(&self) -> i32 {
+    pub(crate) fn max_period(&self) -> usize {
         MAX_PERIOD * self.qext_scale()
     }
 
@@ -328,7 +317,7 @@ impl Decoder {
         debug_assert!(self.downsample > 0);
         debug_assert!(self.start == 0 || self.start == 17);
         debug_assert!(self.start < self.end);
-        debug_assert!(self.end <= self.mode.eff_ebands);
+        debug_assert!(self.end <= self.mode.eff_ebands as usize);
         // arch is now an enum — no range check needed
         debug_assert!(self.last_pitch_index <= PLC_PITCH_LAG_MAX * self.qext_scale());
         debug_assert!(
@@ -347,12 +336,12 @@ impl Decoder {
     pub(crate) fn postfilter_taps(&self) -> [CombTaps; 2] {
         [
             CombTaps {
-                period: self.postfilter_period_old as usize,
+                period: self.postfilter_period_old,
                 gain: self.postfilter_gain_old,
                 tapset: self.postfilter_tapset_old,
             },
             CombTaps {
-                period: self.postfilter_period as usize,
+                period: self.postfilter_period,
                 gain: self.postfilter_gain,
                 tapset: self.postfilter_tapset,
             },
@@ -413,157 +402,101 @@ impl Decoder {
         &mut self,
         data: Option<&[u8]>,
         pcm: &mut [f32],
-        mut frame_size: i32,
+        frame_size: usize,
         dec: Option<&mut RangeCoder<'_>>,
         output_mode: OutputMode,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
     ) -> Result<usize, Error> {
         #[cfg(feature = "qext")]
-        let mut qext_payload: Option<&[u8]> = qext_payload;
-        let coded_channels: i32 = self.channels as i32;
-        let mut channels: i32 = self.stream_channels as i32;
-        let mut len: i32 = data.map_or(0, |d| d.len() as i32);
+        let mut qext_payload = qext_payload;
         self.validate();
         let mode = self.mode;
-        let nb_ebands = mode.nb_ebands as i32;
-        let overlap = mode.overlap as i32;
-        let ebands = &mode.ebands;
-        let start = self.start;
-        let mut end = self.end;
-        let decode_buffer_size = self.buffer_size();
-        frame_size *= self.downsample;
-        let chan_stride = decode_buffer_size + overlap as usize;
-        let mut packet_data = data;
-
-        let mut lm: i32 = 0;
-        if self.signalling {
-            if let Some(d) = packet_data {
-                let mut cursor = 0usize;
-                let mut data0 = d[cursor];
-                if mode.has_opus_header() {
-                    let Some(v) = from_opus_header_byte(data0) else {
-                        return Err(Error::InvalidPacket);
-                    };
-                    data0 = v;
-                }
-                end = 1.max(mode.eff_ebands - 2 * (i32::from(data0) >> 5));
-                self.end = end;
-                lm = (i32::from(data0) >> 3) & 0x3;
-                channels = 1 + ((i32::from(data0) >> 2) & 0x1);
-                if (d[0] & 0x03) == 0x03 {
-                    cursor += 1;
-                    len -= 1;
-                    if len <= 0 {
-                        return Err(Error::InvalidPacket);
-                    }
-                    if d[cursor] & 0x40 != 0 {
-                        cursor += 1;
-                        len -= 1;
-                        let mut p: i32;
-                        let mut padding = 0i32;
-                        loop {
-                            if len <= 0 || cursor >= d.len() {
-                                return Err(Error::InvalidPacket);
-                            }
-                            p = i32::from(d[cursor]);
-                            cursor += 1;
-                            len -= 1;
-                            let tmp = if p == 255 { 254 } else { p };
-                            len -= tmp;
-                            padding += tmp;
-                            if p != 255 {
-                                break;
-                            }
-                        }
-                        padding -= 1;
-                        if len <= 0 || padding < 0 {
+        let short_mdct_size = mode.short_mdct_size as usize;
+        let frame_size = frame_size * self.downsample;
+        let mut channels = self.stream_channels;
+        let mut data = data;
+        let lm: i32;
+        if let Some(packet) = data.filter(|_| self.signalling) {
+            let mut header = packet[0];
+            if mode.has_opus_header() {
+                header = from_opus_header_byte(header).ok_or(Error::InvalidPacket)?;
+            }
+            self.end = 1.max(mode.eff_ebands - 2 * i32::from(header >> 5)) as usize;
+            lm = i32::from((header >> 3) & 0x3);
+            channels = 1 + usize::from((header >> 2) & 0x1);
+            let mut frame = &packet[1..];
+            if packet[0] & 0x03 == 0x03 {
+                let Some((&frame_count, mut rest)) = frame.split_first() else {
+                    return Err(Error::InvalidPacket);
+                };
+                if frame_count & 0x40 != 0 {
+                    let mut padding = 0;
+                    loop {
+                        if rest.len() <= padding {
                             return Err(Error::InvalidPacket);
                         }
-                        // The padding carries a QEXT payload after its extension ID byte.
-                        #[cfg(feature = "qext")]
-                        {
-                            let id = cursor + len as usize;
-                            qext_payload = match d.get(id) {
-                                Some(&byte) if i32::from(byte) == QEXT_EXTENSION_ID << 1 => {
-                                    d.get(id + 1..id + 1 + padding as usize)
-                                }
-                                _ => None,
-                            };
+                        let size = rest[0];
+                        rest = &rest[1..];
+                        if size != 255 {
+                            padding += usize::from(size);
+                            break;
                         }
+                        padding += 254;
                     }
-                } else {
-                    cursor += 1;
-                    len -= 1;
-                }
-                if lm > mode.max_lm {
-                    return Err(Error::InvalidPacket);
-                }
-                if frame_size < (mode.short_mdct_size << lm) {
-                    return Err(Error::BufferTooSmall);
-                }
-                frame_size = mode.short_mdct_size << lm;
-                if len < 0 || cursor + len as usize > d.len() {
-                    return Err(Error::InvalidPacket);
-                }
-                packet_data = Some(&d[cursor..cursor + len as usize]);
-            } else {
-                while lm <= mode.max_lm {
-                    if mode.short_mdct_size << lm == frame_size {
-                        break;
+                    if padding == 0 || rest.len() <= padding {
+                        return Err(Error::InvalidPacket);
                     }
-                    lm += 1;
+                    frame = &rest[..rest.len() - padding];
+                    // The padding carries a QEXT payload after its extension ID byte.
+                    #[cfg(feature = "qext")]
+                    {
+                        qext_payload = match &rest[frame.len()..] {
+                            [id, payload @ ..] if i32::from(*id) == QEXT_EXTENSION_ID << 1 => {
+                                Some(payload)
+                            }
+                            _ => None,
+                        };
+                    }
                 }
-                if lm > mode.max_lm {
-                    return Err(Error::BadArg);
-                }
-            }
-        } else {
-            while lm <= mode.max_lm {
-                if mode.short_mdct_size << lm == frame_size {
-                    break;
-                }
-                lm += 1;
             }
             if lm > mode.max_lm {
-                return Err(Error::BadArg);
+                return Err(Error::InvalidPacket);
             }
+            if frame_size < short_mdct_size << lm {
+                return Err(Error::BufferTooSmall);
+            }
+            data = Some(frame);
+        } else {
+            lm = (0..=mode.max_lm)
+                .find(|&lm| short_mdct_size << lm == frame_size)
+                .ok_or(Error::BadArg)?;
         }
-        let m_stride: i32 = (1) << lm;
-        if !(0..=1275).contains(&len) {
+        if data.is_some_and(|data| data.len() > 1275) {
             return Err(Error::BadArg);
         }
-        let n_i32: i32 = m_stride * mode.short_mdct_size;
-        let n = n_i32 as usize;
-        let out_syn_off = decode_buffer_size - n;
-        let mut eff_end: i32 = end;
-        if eff_end > mode.eff_ebands {
-            eff_end = mode.eff_ebands;
-        }
-        let Some(data_slice) = packet_data.filter(|_| len > 1) else {
+        let Some(data) = data.filter(|data| data.len() > 1) else {
             self.decode_lost(
-                n_i32,
                 lm,
                 #[cfg(feature = "deep-plc")]
                 lpcnet,
             );
-            {
-                let pcm_len = (frame_size / self.downsample * coded_channels) as usize;
-                deemphasis(
-                    &self.decode_mem,
-                    chan_stride,
-                    out_syn_off,
-                    &mut pcm[..pcm_len],
-                    n_i32,
-                    coded_channels,
-                    self.downsample,
-                    &mode.preemph,
-                    &mut self.preemph_mem_d,
-                    output_mode,
-                    &mut self.scratch,
-                );
-            }
-            return Ok((frame_size / self.downsample) as usize);
+            let decode_buffer_size = self.buffer_size();
+            let n = short_mdct_size << lm;
+            let samples = n / self.downsample;
+            deemphasis(
+                &self.decode_mem,
+                decode_buffer_size + mode.overlap,
+                decode_buffer_size - n,
+                &mut pcm[..samples * self.channels],
+                self.channels,
+                self.downsample,
+                &mode.preemph,
+                &mut self.preemph_mem_d,
+                output_mode,
+                &mut self.scratch,
+            );
+            return Ok(samples);
         };
         // Upstream clears `blend` here so the Opus layer knows concealment has ended.
         #[cfg(feature = "deep-plc")]
@@ -579,26 +512,11 @@ impl Decoder {
         if let Some(dec) = dec {
             return self.decode_body(
                 pcm,
-                frame_size,
                 dec,
                 output_mode,
+                data.len(),
                 channels,
-                coded_channels,
-                len,
-                n_i32,
-                n,
                 lm,
-                m_stride,
-                start,
-                end,
-                eff_end,
-                nb_ebands,
-                overlap,
-                mode,
-                ebands,
-                out_syn_off,
-                decode_buffer_size,
-                chan_stride,
                 #[cfg(feature = "qext")]
                 qext_payload,
             );
@@ -606,30 +524,15 @@ impl Decoder {
         // Copy data into a stack buffer so `RangeCoder::new_decoder` can take &mut [u8] without
         // a const-to-mut cast. Max 1275 bytes per validation above.
         let mut data_copy = [0u8; 1275];
-        data_copy[..data_slice.len()].copy_from_slice(data_slice);
-        let mut _dec = RangeCoder::new_decoder(&mut data_copy[..data_slice.len()]);
+        data_copy[..data.len()].copy_from_slice(data);
+        let mut dec = RangeCoder::new_decoder(&mut data_copy[..data.len()]);
         self.decode_body(
             pcm,
-            frame_size,
-            &mut _dec,
+            &mut dec,
             output_mode,
+            data.len(),
             channels,
-            coded_channels,
-            len,
-            n_i32,
-            n,
             lm,
-            m_stride,
-            start,
-            end,
-            eff_end,
-            nb_ebands,
-            overlap,
-            mode,
-            ebands,
-            out_syn_off,
-            decode_buffer_size,
-            chan_stride,
             #[cfg(feature = "qext")]
             qext_payload,
         )
@@ -641,72 +544,54 @@ impl Decoder {
     ///
     /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec_dred
     #[inline]
-    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn decode_body(
         &mut self,
         pcm: &mut [f32],
-        frame_size: i32,
         dec: &mut RangeCoder<'_>,
         output_mode: OutputMode,
-        channels: i32,
-        coded_channels: i32,
-        len: i32,
-        n_i32: i32,
-        n: usize,
+        len: usize,
+        channels: usize,
         lm: i32,
-        m_stride: i32,
-        start: i32,
-        end: i32,
-        eff_end: i32,
-        nb_ebands: i32,
-        overlap: i32,
-        mode: &'static CustomMode,
-        ebands: &[i16],
-        out_syn_off: usize,
-        decode_buffer_size: usize,
-        chan_stride: usize,
         #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
     ) -> Result<usize, Error> {
-        let mut c: i32;
-        let mut i: i32;
-        let mut bits: i32;
+        let mode = self.mode;
+        let nb_ebands = mode.nb_ebands;
+        let ebands = mode.ebands;
+        let overlap = mode.overlap;
+        let short_mdct_size = mode.short_mdct_size as usize;
+        let n = short_mdct_size << lm;
+        let coded_channels = self.channels;
+        let (start, end) = (self.start, self.end);
+        let decode_buffer_size = self.buffer_size();
+        let chan_stride = decode_buffer_size + overlap;
+        let out_syn_off = decode_buffer_size - n;
+        let packet_bits = 8 * len as i32;
 
-        let mut postfilter_pitch: i32;
-        let mut postfilter_gain: f32;
-        let mut total_bits: i32;
-        let mut tell: i32;
-        let mut dynalloc_logp: i32;
-        let mut postfilter_tapset = Tapset::Wide;
         if channels == 1 {
-            i = 0;
-            let nb = nb_ebands as usize;
-            while i < nb_ebands {
-                self.old_ebands[i as usize] =
-                    if self.old_ebands[i as usize] > self.old_ebands[nb + i as usize] {
-                        self.old_ebands[i as usize]
-                    } else {
-                        self.old_ebands[nb + i as usize]
-                    };
-                i += 1;
+            for i in 0..nb_ebands {
+                self.old_ebands[i] = if self.old_ebands[i] > self.old_ebands[nb_ebands + i] {
+                    self.old_ebands[i]
+                } else {
+                    self.old_ebands[nb_ebands + i]
+                };
             }
         }
-        total_bits = len * 8;
-        tell = dec.tell();
+        let mut total_bits = packet_bits;
+        let mut tell = dec.tell();
         let silence = tell >= total_bits || tell == 1 && dec.decode_bit_logp(15);
         if silence {
             // Pretend we've read all the remaining bits.
-            tell = len * 8;
+            tell = packet_bits;
             dec.nbits_total += tell - dec.tell();
         }
-        postfilter_gain = 0 as f32;
-        postfilter_pitch = 0;
+        let mut postfilter_gain = 0.0;
+        let mut postfilter_pitch = 0;
+        let mut postfilter_tapset = Tapset::Wide;
         if start == 0 && tell + 16 <= total_bits {
             if dec.decode_bit_logp(1) {
-                let octave: i32 = dec.decode_uint(6) as i32;
-                postfilter_pitch = (((16) << octave) as u32)
-                    .wrapping_add(dec.decode_bits((4 + octave) as u32))
-                    .wrapping_sub(1) as i32;
-                let qg: i32 = dec.decode_bits(3) as i32;
+                let octave = dec.decode_uint(6);
+                postfilter_pitch = (16 << octave) + dec.decode_bits(4 + octave) as usize - 1;
+                let qg = dec.decode_bits(3);
                 if dec.tell() + 2 <= total_bits {
                     postfilter_tapset = Tapset::from_symbol(dec.decode_icdf(&TAPSET_ICDF, 2));
                 }
@@ -730,19 +615,15 @@ impl Decoder {
         // If recovering from packet loss, make sure we make the energy prediction safe to reduce the
         // risk of getting loud artifacts.
         if energy_prediction == EnergyPrediction::Inter && self.loss_duration != 0 {
-            c = 0;
-            loop {
-                let safety: f32 = if lm == 0 {
-                    1.5f32
-                } else if lm == 1 {
-                    0.5f32
-                } else {
-                    0.0f32
-                };
-                let missing = 10i32.min(self.loss_duration >> lm);
-                i = start;
-                while i < end {
-                    let idx = (c * nb_ebands + i) as usize;
+            let safety = match lm {
+                0 => 1.5f32,
+                1 => 0.5f32,
+                _ => 0.0f32,
+            };
+            let missing = 10.min(self.loss_duration >> lm);
+            for c in 0..2 {
+                for i in start..end {
+                    let idx = c * nb_ebands + i;
                     if self.old_ebands[idx]
                         < if self.old_log_e[idx] > self.old_log_e2[idx] {
                             self.old_log_e[idx]
@@ -775,82 +656,64 @@ impl Decoder {
                     }
                     // Shorter frames have more natural fluctuations -- play it safe.
                     self.old_ebands[idx] -= safety;
-                    i += 1;
-                }
-                c += 1;
-                if c >= 2 {
-                    break;
                 }
             }
         }
         // Get band energies.
         let range = BandRange {
             mode,
-            start: start as usize,
-            end: end as usize,
+            start,
+            end,
             lm,
-            channels: channels as usize,
+            channels,
         };
         unquant_coarse_energy(
             &range,
-            &mut self.old_ebands[..(channels * nb_ebands) as usize],
+            &mut self.old_ebands[..channels * nb_ebands],
             energy_prediction,
             dec,
         );
 
         // QEXT: Set up extension decoder and decode QEXT band energies
         #[cfg(feature = "qext")]
-        let qext_bytes: i32;
+        let mut qext_end = 0;
         #[cfg(feature = "qext")]
-        let mut qext_end: i32 = 0;
-        #[cfg(feature = "qext")]
-        let mut qext_intensity: i32 = 0;
+        let mut qext_intensity = 0;
         #[cfg(feature = "qext")]
         let mut qext_stereo_coding = StereoCoding::Joint;
         #[cfg(feature = "qext")]
-        let _qext_band_e = [0.0f32; 2 * NB_QEXT_BANDS];
+        let mut ext_dec_buf = qext_payload
+            .filter(|payload| payload.len() <= QEXT_PAYLOAD_SIZE_CAP)
+            .unwrap_or_default()
+            .to_vec();
         #[cfg(feature = "qext")]
-        let _qext_band_log_e = [0.0f32; 2 * NB_QEXT_BANDS];
+        let qext_packet_bits = 8 * ext_dec_buf.len() as i32;
         #[cfg(feature = "qext")]
-        let mut ext_dec_buf: Vec<u8>;
-        #[cfg(feature = "qext")]
-        let mut ext_dec: RangeCoder<'_>;
+        let mut ext_dec = RangeCoder::new_decoder(&mut ext_dec_buf);
         #[cfg(feature = "qext")]
         let qext_mode: Option<CustomMode>;
         #[cfg(feature = "qext")]
         {
-            use crate::celt::mode::tables_96000::{NB_QEXT_BANDS, QEXT_PAYLOAD_SIZE_CAP};
-
-            if let Some(payload) = qext_payload.filter(|p| p.len() <= QEXT_PAYLOAD_SIZE_CAP) {
-                ext_dec_buf = payload.to_vec();
-                ext_dec = RangeCoder::new_decoder(&mut ext_dec_buf);
-                qext_bytes = payload.len() as i32;
-            } else {
-                ext_dec_buf = Vec::new();
-                ext_dec = RangeCoder::new_decoder(&mut ext_dec_buf);
-                qext_bytes = 0;
-            }
-
-            if qext_bytes > 0
+            if qext_packet_bits > 0
                 && end == nb_ebands
                 && (mode.fs == 48000 || mode.fs == 96000)
-                && (mode.short_mdct_size == 120 * self.qext_scale
-                    || mode.short_mdct_size == 90 * self.qext_scale)
+                && (short_mdct_size == 120 * self.qext_scale
+                    || short_mdct_size == 90 * self.qext_scale)
             {
                 let qext_mode_struct = mode.qext_mode();
                 qext_end = if ext_dec.decode_bit_logp(1) {
-                    NB_QEXT_BANDS as i32
+                    NB_QEXT_BANDS
                 } else {
                     2
                 };
                 if channels == 2 {
-                    qext_intensity = ext_dec.decode_uint((qext_end + 1) as u32) as i32;
+                    qext_intensity = ext_dec.decode_uint(qext_end as u32 + 1) as usize;
                     if qext_intensity != 0 && ext_dec.decode_bit_logp(1) {
                         qext_stereo_coding = StereoCoding::Dual;
                     }
                 }
                 let qext_energy_prediction =
-                    if ext_dec.tell() + 3 <= qext_bytes * 8 && ext_dec.decode_bit_logp(3) {
+                    if ext_dec.tell() + 3 <= qext_packet_bits && ext_dec.decode_bit_logp(3) {
                         EnergyPrediction::Intra
                     } else {
                         EnergyPrediction::Inter
@@ -859,10 +722,10 @@ impl Decoder {
                     &BandRange {
                         mode: &qext_mode_struct,
                         start: 0,
-                        end: qext_end as usize,
+                        end: qext_end,
                         ..range
                     },
-                    &mut self.qext_old_band_e[..(channels * NB_QEXT_BANDS as i32) as usize],
+                    &mut self.qext_old_band_e[..channels * NB_QEXT_BANDS],
                     qext_energy_prediction,
                     &mut ext_dec,
                 );
@@ -875,7 +738,7 @@ impl Decoder {
         let qext_range = qext_mode.as_ref().map(|mode| BandRange {
             mode,
             start: 0,
-            end: qext_end as usize,
+            end: qext_end,
             ..range
         });
 
@@ -888,26 +751,16 @@ impl Decoder {
         };
         let cap = init_caps(&range);
         let mut offsets = [0i32; 21];
-        dynalloc_logp = 6;
+        let mut dynalloc_logp = 6;
         total_bits <<= BITRES;
         tell = dec.tell_frac() as i32;
-        i = start;
-        while i < end {
-            let mut dynalloc_loop_logp: i32;
-            let mut boost: i32;
-            let width: i32 = (channels
-                * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
-                << lm;
-            let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
-                width << 3
-            } else if (6) << 3 > width {
-                (6) << 3
-            } else {
-                width
-            };
-            dynalloc_loop_logp = dynalloc_logp;
-            boost = 0;
-            while tell + (dynalloc_loop_logp << BITRES) < total_bits && boost < cap[i as usize] {
+        for i in start..end {
+            let bins = i32::from(ebands[i + 1]) - i32::from(ebands[i]);
+            let width = (channels as i32 * bins) << lm;
+            let quanta = (width << BITRES).min((6 << BITRES).max(width));
+            let mut dynalloc_loop_logp = dynalloc_logp;
+            let mut boost = 0;
+            while tell + (dynalloc_loop_logp << BITRES) < total_bits && boost < cap[i] {
                 let flag = dec.decode_bit_logp(dynalloc_loop_logp as u32);
                 tell = dec.tell_frac() as i32;
                 if !flag {
@@ -917,24 +770,17 @@ impl Decoder {
                 total_bits -= quanta;
                 dynalloc_loop_logp = 1;
             }
-            offsets[i as usize] = boost;
+            offsets[i] = boost;
             if boost > 0 {
-                dynalloc_logp = if 2 > dynalloc_logp - 1 {
-                    2
-                } else {
-                    dynalloc_logp - 1
-                };
+                dynalloc_logp = 2.max(dynalloc_logp - 1);
             }
-            i += 1;
         }
         let alloc_trim: i32 = if tell + ((6) << BITRES) <= total_bits {
             dec.decode_icdf(&TRIM_ICDF, 7)
         } else {
             5
         };
-        bits = (((len * 8) << BITRES) as u32)
-            .wrapping_sub(dec.tell_frac())
-            .wrapping_sub(1) as i32;
+        let mut bits = (packet_bits << BITRES) - dec.tell_frac() as i32 - 1;
         let anti_collapse_rsv: i32 =
             if block_size == BlockSize::Short && lm >= 2 && bits >= (lm + 2) << BITRES {
                 (1) << BITRES
@@ -946,7 +792,7 @@ impl Decoder {
             compute_allocation(&range, &offsets, &cap, alloc_trim, bits, None, dec);
         unquant_fine_energy(
             &range,
-            &mut self.old_ebands[..(channels * nb_ebands) as usize],
+            &mut self.old_ebands[..channels * nb_ebands],
             None,
             &allocation.fine_quant,
             dec,
@@ -955,15 +801,15 @@ impl Decoder {
         // QEXT: Compute extra allocation and decode QEXT fine energy
         #[cfg(feature = "qext")]
         let mut extra = {
-            let qext_bits = ((qext_bytes * 8) << BITRES) - dec.tell_frac() as i32 - 1;
+            let qext_bits = (qext_packet_bits << BITRES) - dec.tell_frac() as i32 - 1;
             compute_extra_allocation(&range, qext_range.as_ref(), None, qext_bits, &mut ext_dec)
         };
         #[cfg(feature = "qext")]
         {
-            if qext_bytes > 0 {
+            if qext_packet_bits > 0 {
                 unquant_fine_energy(
                     &range,
-                    &mut self.old_ebands[..(channels * nb_ebands) as usize],
+                    &mut self.old_ebands[..channels * nb_ebands],
                     Some(&allocation.fine_quant),
                     &extra.fine_quant,
                     &mut ext_dec,
@@ -971,19 +817,13 @@ impl Decoder {
             }
         }
 
-        c = 0;
-        loop {
-            let ch_off = c as usize * chan_stride;
-            let shift_len = decode_buffer_size - n + overlap as usize;
+        for c in 0..coded_channels {
+            let ch_off = c * chan_stride;
             self.decode_mem
-                .copy_within(ch_off + n..ch_off + n + shift_len, ch_off);
-            c += 1;
-            if c >= coded_channels {
-                break;
-            }
+                .copy_within(ch_off + n..ch_off + chan_stride, ch_off);
         }
         let mut collapse_masks = [0u8; 42];
-        let (x, band_scratch) = self.scratch.split_at_mut((channels * n_i32) as usize);
+        let (x, band_scratch) = self.scratch.split_at_mut(channels * n);
         let phase_inversion = if self.disable_inv {
             PhaseInversion::Disabled
         } else {
@@ -991,14 +831,14 @@ impl Decoder {
         };
         let blocks = match block_size {
             BlockSize::Long => 1,
-            BlockSize::Short => m_stride as usize,
+            BlockSize::Short => 1 << lm,
         };
-        let (left, right) = x.split_at_mut(n_i32 as usize);
+        let (left, right) = x.split_at_mut(n);
         quant_all_bands(
             Direction::Decode,
             mode,
-            start as usize,
-            end as usize,
+            start,
+            end,
             left,
             (channels == 2).then_some(right),
             &mut collapse_masks,
@@ -1009,7 +849,7 @@ impl Decoder {
             allocation.stereo_coding,
             allocation.intensity,
             &mut tf_res,
-            len * ((8) << BITRES) - anti_collapse_rsv,
+            (packet_bits << BITRES) - anti_collapse_rsv,
             allocation.balance,
             dec,
             lm,
@@ -1024,39 +864,37 @@ impl Decoder {
             #[cfg(feature = "qext")]
             &extra.pulses,
             #[cfg(feature = "qext")]
-            (qext_bytes * (8 << BITRES)),
+            (qext_packet_bits << BITRES),
             #[cfg(feature = "qext")]
             &cap,
         );
         // QEXT: Decode high-frequency band residuals
         #[cfg(feature = "qext")]
         {
-            use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
-
             if let Some(qext_range) = &qext_range {
                 let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
                 let mut dummy_buf = [0u8; 0];
                 let mut dummy_dec = RangeCoder::new_decoder(&mut dummy_buf);
                 let zeros = [0i32; 21];
-                let zeros = &zeros[..nb_ebands as usize];
+                let zeros = &zeros[..nb_ebands];
                 let mut tf_res = [0i32; 21];
-                let tf_res = &mut tf_res[..nb_ebands as usize];
+                let tf_res = &mut tf_res[..nb_ebands];
                 let ext_balance = {
-                    let mut bal = qext_bytes * (8 << BITRES) - ext_dec.tell_frac() as i32;
+                    let mut bal = (qext_packet_bits << BITRES) - ext_dec.tell_frac() as i32;
                     for j in 0..qext_range.end {
-                        bal -= extra.pulses[nb_ebands as usize + j]
-                            + channels * (extra.fine_quant[nb_ebands as usize + 1] << BITRES);
+                        bal -= extra.pulses[nb_ebands + j]
+                            + channels as i32 * (extra.fine_quant[nb_ebands + 1] << BITRES);
                     }
                     bal
                 };
                 unquant_fine_energy(
                     qext_range,
-                    &mut self.qext_old_band_e[..(channels * NB_QEXT_BANDS as i32) as usize],
+                    &mut self.qext_old_band_e[..channels * NB_QEXT_BANDS],
                     None,
-                    &extra.fine_quant[nb_ebands as usize..],
+                    &extra.fine_quant[nb_ebands..],
                     &mut ext_dec,
                 );
-                let (left, right) = x.split_at_mut(n_i32 as usize);
+                let (left, right) = x.split_at_mut(n);
                 quant_all_bands(
                     Direction::Decode,
                     qext_range.mode,
@@ -1066,17 +904,17 @@ impl Decoder {
                     (channels == 2).then_some(right),
                     &mut qext_collapse_masks,
                     &[],
-                    &mut extra.pulses[nb_ebands as usize..],
+                    &mut extra.pulses[nb_ebands..],
                     blocks,
                     spread,
                     qext_stereo_coding,
-                    qext_intensity as usize,
+                    qext_intensity,
                     tf_res,
-                    qext_bytes * (8 << BITRES),
+                    qext_packet_bits << BITRES,
                     ext_balance,
                     &mut ext_dec,
                     lm,
-                    qext_end as usize,
+                    qext_range.end,
                     &mut self.rng,
                     0,
                     self.arch,
@@ -1097,23 +935,23 @@ impl Decoder {
         let anti_collapse_on = anti_collapse_rsv > 0 && dec.decode_bits(1) != 0;
         #[cfg(feature = "qext")]
         {
-            if qext_bytes > 0 {
+            if qext_packet_bits > 0 {
                 // Upstream passes NULL old_band_e when QEXT payload is present:
                 // keep base-band history unchanged during finalise.
                 let mut dummy_old = [0.0f32; 2 * 21];
                 unquant_energy_finalise(
                     &range,
-                    &mut dummy_old[..(channels * nb_ebands) as usize],
+                    &mut dummy_old[..channels * nb_ebands],
                     &allocation,
-                    len * 8 - dec.tell(),
+                    packet_bits - dec.tell(),
                     dec,
                 );
             } else {
                 unquant_energy_finalise(
                     &range,
-                    &mut self.old_ebands[..(channels * nb_ebands) as usize],
+                    &mut self.old_ebands[..channels * nb_ebands],
                     &allocation,
-                    len * 8 - dec.tell(),
+                    packet_bits - dec.tell(),
                     dec,
                 );
             }
@@ -1121,109 +959,78 @@ impl Decoder {
         #[cfg(not(feature = "qext"))]
         unquant_energy_finalise(
             &range,
-            &mut self.old_ebands[..(channels * nb_ebands) as usize],
+            &mut self.old_ebands[..channels * nb_ebands],
             &allocation,
-            len * 8 - dec.tell(),
+            packet_bits - dec.tell(),
             dec,
         );
         if anti_collapse_on {
             anti_collapse(
                 &range,
-                &mut self.scratch[..(channels * n_i32) as usize],
+                &mut self.scratch[..channels * n],
                 &collapse_masks,
-                &self.old_ebands[..(2 * nb_ebands) as usize],
-                &self.old_log_e[..(2 * nb_ebands) as usize],
-                &self.old_log_e2[..(2 * nb_ebands) as usize],
+                &self.old_ebands[..2 * nb_ebands],
+                &self.old_log_e[..2 * nb_ebands],
+                &self.old_log_e2[..2 * nb_ebands],
                 &allocation.pulses,
                 self.rng,
                 self.arch,
             );
         }
         if silence {
-            i = 0;
-            while i < channels * nb_ebands {
-                self.old_ebands[i as usize] = -28.0f32;
-                i += 1;
-            }
+            self.old_ebands[..channels * nb_ebands].fill(-28.0);
         }
         if self.prefilter_and_fold {
-            self.prefilter_and_fold(n_i32);
+            self.prefilter_and_fold(n);
         }
-        {
-            let out_syn_len = n + overlap as usize;
-            let (ch0, ch1_region) = self.decode_mem.split_at_mut(chan_stride);
-            synthesize(
-                mode,
-                &mut self.scratch,
-                &mut ch0[out_syn_off..out_syn_off + out_syn_len],
-                if coded_channels >= 2 {
-                    &mut ch1_region[out_syn_off..out_syn_off + out_syn_len]
-                } else {
-                    &mut []
-                },
-                &self.old_ebands[..(2 * nb_ebands) as usize],
-                start,
-                eff_end,
-                channels,
-                coded_channels,
-                block_size,
-                lm,
-                self.downsample,
-                if silence {
-                    FrameContent::Silence
-                } else {
-                    FrameContent::Bands
-                },
-                #[cfg(feature = "qext")]
-                qext_mode.as_ref(),
-                #[cfg(feature = "qext")]
-                &self.qext_old_band_e,
-                #[cfg(feature = "qext")]
-                qext_end,
+        let (ch0, ch1) = self.decode_mem.split_at_mut(chan_stride);
+        synthesize(
+            &BandRange {
+                end: end.min(mode.eff_ebands as usize),
+                ..range
+            },
+            &mut self.scratch,
+            &mut ch0[out_syn_off..],
+            (coded_channels == 2).then(|| &mut ch1[out_syn_off..]),
+            &self.old_ebands,
+            block_size,
+            self.downsample,
+            if silence {
+                FrameContent::Silence
+            } else {
+                FrameContent::Bands
+            },
+            #[cfg(feature = "qext")]
+            qext_range.as_ref(),
+            #[cfg(feature = "qext")]
+            &self.qext_old_band_e,
+        );
+        for c in 0..coded_channels {
+            self.postfilter_period = self.postfilter_period.max(COMBFILTER_MINPERIOD);
+            self.postfilter_period_old = self.postfilter_period_old.max(COMBFILTER_MINPERIOD);
+            let [old, current] = self.postfilter_taps();
+            let channel = &mut self.decode_mem[c * chan_stride..(c + 1) * chan_stride];
+            comb_filter_inplace(
+                &mut channel[..out_syn_off + short_mdct_size],
+                out_syn_off,
+                old,
+                current,
+                &mode.window[..overlap],
+                self.arch,
             );
-        }
-        c = 0;
-        loop {
-            self.postfilter_period = if self.postfilter_period > 15 {
-                self.postfilter_period
-            } else {
-                15
-            };
-            self.postfilter_period_old = if self.postfilter_period_old > 15 {
-                self.postfilter_period_old
-            } else {
-                15
-            };
-            {
-                let ch_off = c as usize * chan_stride;
-                let [old, current] = self.postfilter_taps();
-                let dm_slice = &mut self.decode_mem[ch_off..ch_off + chan_stride];
+            if lm != 0 {
                 comb_filter_inplace(
-                    &mut dm_slice[..out_syn_off + mode.short_mdct_size as usize],
-                    out_syn_off,
-                    old,
+                    &mut channel[..out_syn_off + n],
+                    out_syn_off + short_mdct_size,
                     current,
-                    &mode.window[..overlap as usize],
+                    CombTaps {
+                        period: postfilter_pitch,
+                        gain: postfilter_gain,
+                        tapset: postfilter_tapset,
+                    },
+                    &mode.window[..overlap],
                     self.arch,
                 );
-                if lm != 0 {
-                    comb_filter_inplace(
-                        &mut dm_slice[..out_syn_off + n_i32 as usize],
-                        out_syn_off + mode.short_mdct_size as usize,
-                        current,
-                        CombTaps {
-                            period: postfilter_pitch as usize,
-                            gain: postfilter_gain,
-                            tapset: postfilter_tapset,
-                        },
-                        &mode.window[..overlap as usize],
-                        self.arch,
-                    );
-                }
-            }
-            c += 1;
-            if c >= coded_channels {
-                break;
             }
         }
         self.postfilter_period_old = self.postfilter_period;
@@ -1237,93 +1044,66 @@ impl Decoder {
             self.postfilter_gain_old = self.postfilter_gain;
             self.postfilter_tapset_old = self.postfilter_tapset;
         }
-        let nb = nb_ebands as usize;
         if channels == 1 {
-            self.old_ebands.copy_within(0..nb, nb);
+            self.old_ebands.copy_within(0..nb_ebands, nb_ebands);
         }
         if block_size == BlockSize::Long {
-            let nb2 = (2 * nb_ebands) as usize;
-            self.old_log_e2[..nb2].copy_from_slice(&self.old_log_e[..nb2]);
-            self.old_log_e[..nb2].copy_from_slice(&self.old_ebands[..nb2]);
+            self.old_log_e2[..2 * nb_ebands].copy_from_slice(&self.old_log_e[..2 * nb_ebands]);
+            self.old_log_e[..2 * nb_ebands].copy_from_slice(&self.old_ebands[..2 * nb_ebands]);
         } else {
-            i = 0;
-            while i < 2 * nb_ebands {
-                self.old_log_e[i as usize] =
-                    if self.old_log_e[i as usize] < self.old_ebands[i as usize] {
-                        self.old_log_e[i as usize]
-                    } else {
-                        self.old_ebands[i as usize]
-                    };
-                i += 1;
+            for i in 0..2 * nb_ebands {
+                self.old_log_e[i] = if self.old_log_e[i] < self.old_ebands[i] {
+                    self.old_log_e[i]
+                } else {
+                    self.old_ebands[i]
+                };
             }
         }
-        let max_background_increase: f32 =
-            (160_i32.min(self.loss_duration + m_stride) as f32) * 0.001f32;
-        i = 0;
-        while i < 2 * nb_ebands {
-            self.background_log_e[i as usize] = if self.background_log_e[i as usize]
-                + max_background_increase
-                < self.old_ebands[i as usize]
-            {
-                self.background_log_e[i as usize] + max_background_increase
-            } else {
-                self.old_ebands[i as usize]
-            };
-            i += 1;
+        let max_background_increase = 160.min(self.loss_duration + (1 << lm)) as f32 * 0.001f32;
+        for i in 0..2 * nb_ebands {
+            self.background_log_e[i] =
+                if self.background_log_e[i] + max_background_increase < self.old_ebands[i] {
+                    self.background_log_e[i] + max_background_increase
+                } else {
+                    self.old_ebands[i]
+                };
         }
-        c = 0;
-        loop {
-            i = 0;
-            while i < start {
-                self.old_ebands[(c * nb_ebands + i) as usize] = 0 as f32;
-                self.old_log_e2[(c * nb_ebands + i) as usize] = -28.0f32;
-                self.old_log_e[(c * nb_ebands + i) as usize] = -28.0f32;
-                i += 1;
-            }
-            i = end;
-            while i < nb_ebands {
-                self.old_ebands[(c * nb_ebands + i) as usize] = 0 as f32;
-                self.old_log_e2[(c * nb_ebands + i) as usize] = -28.0f32;
-                self.old_log_e[(c * nb_ebands + i) as usize] = -28.0f32;
-                i += 1;
-            }
-            c += 1;
-            if c >= 2 {
-                break;
+        for c in 0..2 {
+            for i in (0..start).chain(end..nb_ebands) {
+                self.old_ebands[c * nb_ebands + i] = 0.0;
+                self.old_log_e2[c * nb_ebands + i] = -28.0;
+                self.old_log_e[c * nb_ebands + i] = -28.0;
             }
         }
         self.rng = dec.rng;
         #[cfg(feature = "qext")]
-        if qext_bytes > 0 {
+        if qext_packet_bits > 0 {
             self.rng ^= ext_dec.rng;
         }
-        {
-            let pcm_len = (frame_size / self.downsample * coded_channels) as usize;
-            deemphasis(
-                &self.decode_mem,
-                chan_stride,
-                out_syn_off,
-                &mut pcm[..pcm_len],
-                n_i32,
-                coded_channels,
-                self.downsample,
-                &mode.preemph,
-                &mut self.preemph_mem_d,
-                output_mode,
-                &mut self.scratch,
-            );
-        }
+        let samples = n / self.downsample;
+        deemphasis(
+            &self.decode_mem,
+            chan_stride,
+            out_syn_off,
+            &mut pcm[..samples * coded_channels],
+            coded_channels,
+            self.downsample,
+            &mode.preemph,
+            &mut self.preemph_mem_d,
+            output_mode,
+            &mut self.scratch,
+        );
         self.loss_duration = 0;
         self.plc_duration = 0;
         self.last_frame_type = FrameType::Normal;
         self.prefilter_and_fold = false;
-        if dec.tell() > 8 * len {
+        if dec.tell() > packet_bits {
             return Err(Error::InternalError);
         }
         if dec.error() {
             self.error = true;
         }
-        Ok((frame_size / self.downsample) as usize)
+        Ok(samples)
     }
 }
 
@@ -1348,18 +1128,14 @@ fn deemphasis_stereo_simple(
     ch0: &[f32],
     ch1: &[f32],
     pcm: &mut [f32],
-    n_i32: i32,
     coef0: f32,
     mem: &mut [f32; 2],
 ) {
     let mut m0: f32 = mem[0];
     let mut m1: f32 = mem[1];
-    let n = n_i32 as usize;
-    for ((&c0, &c1), out) in ch0[..n]
-        .iter()
-        .zip(&ch1[..n])
-        .zip(pcm[..2 * n].chunks_exact_mut(2))
-    {
+    let n = ch0.len();
+    let (frames, _) = pcm.as_chunks_mut::<2>();
+    for ((&c0, &c1), out) in ch0.iter().zip(&ch1[..n]).zip(&mut frames[..n]) {
         let tmp0: f32 = c0 + VERY_SMALL + m0;
         let tmp1: f32 = c1 + VERY_SMALL + m1;
         m0 = coef0 * tmp0;
@@ -1371,206 +1147,143 @@ fn deemphasis_stereo_simple(
     mem[1] = m1;
 }
 
-/// Channel `c` of the input is `n_i32` samples of `decode_mem` from `c * chan_stride + offset`.
-/// `scratch` holds at least `n_i32` values.
+/// Channel `c` of the input starts at `c * chan_stride + offset` in `decode_mem`, and it has
+/// `downsample` samples for each one of the output. `scratch` holds at least as many values.
 ///
 /// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn deemphasis(
     decode_mem: &[f32],
     chan_stride: usize,
     offset: usize,
     pcm: &mut [f32],
-    n_i32: i32,
-    channels: i32,
-    downsample: i32,
+    channels: usize,
+    downsample: usize,
     coef: &[f32],
     mem: &mut [f32; 2],
     output_mode: OutputMode,
     scratch: &mut [f32],
 ) {
-    let mut apply_downsampling = false;
+    let n = pcm.len() / channels * downsample;
     #[cfg(feature = "qext")]
     let use_custom_iir = coef.len() > 1 && coef[1] != 0.0;
     #[cfg(not(feature = "qext"))]
     let use_custom_iir = false;
 
     if downsample == 1 && channels == 2 && output_mode == OutputMode::Overwrite && !use_custom_iir {
-        let n = n_i32 as usize;
         deemphasis_stereo_simple(
             &decode_mem[offset..offset + n],
             &decode_mem[chan_stride + offset..chan_stride + offset + n],
             pcm,
-            n_i32,
             coef[0],
             mem,
         );
         return;
     }
-    let scratch = &mut scratch[..n_i32 as usize];
+    let scratch = &mut scratch[..n];
     let coef0: f32 = coef[0];
-    let n_down: i32 = n_i32 / downsample;
-    let mut c = 0;
-    loop {
-        let mut j: i32;
-        let mut m: f32 = mem[c as usize];
-        let x = &decode_mem[c as usize * chan_stride + offset..][..n_i32 as usize];
-        #[cfg(feature = "qext")]
+    for c in 0..channels {
+        let mut m: f32 = mem[c];
+        let x = &decode_mem[c * chan_stride + offset..][..n];
         if use_custom_iir {
             let coef1: f32 = coef[1];
             let coef3: f32 = coef.get(3).copied().unwrap_or(0.0);
-            j = 0;
-            while j < n_i32 {
-                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
-                m = coef0 * tmp - coef1 * x[j as usize];
-                scratch[j as usize] = coef3 * tmp;
-                j += 1;
+            for (out, &x) in scratch.iter_mut().zip(x) {
+                let tmp: f32 = x + m + VERY_SMALL;
+                m = coef0 * tmp - coef1 * x;
+                *out = coef3 * tmp;
             }
-            apply_downsampling = true;
         } else if downsample > 1 {
-            j = 0;
-            while j < n_i32 {
-                let tmp: f32 = x[j as usize] + VERY_SMALL + m;
+            for (out, &x) in scratch.iter_mut().zip(x) {
+                let tmp: f32 = x + VERY_SMALL + m;
                 m = coef0 * tmp;
-                scratch[j as usize] = tmp;
-                j += 1;
+                *out = tmp;
             }
-            apply_downsampling = true;
         } else if output_mode == OutputMode::Add {
-            j = 0;
-            while j < n_i32 {
-                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
+            for (frame, &x) in pcm.chunks_exact_mut(channels).zip(x) {
+                let tmp: f32 = x + m + VERY_SMALL;
                 m = coef0 * tmp;
-                pcm[(c + j * channels) as usize] += tmp * (1_f32 / SIG_SCALE);
-                j += 1;
+                frame[c] += tmp * (1_f32 / SIG_SCALE);
             }
         } else {
-            j = 0;
-            while j < n_i32 {
-                let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
-                m = coef0 * tmp_0;
-                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / SIG_SCALE);
-                j += 1;
+            for (frame, &x) in pcm.chunks_exact_mut(channels).zip(x) {
+                let tmp: f32 = x + VERY_SMALL + m;
+                m = coef0 * tmp;
+                frame[c] = tmp * (1_f32 / SIG_SCALE);
             }
         }
-        #[cfg(not(feature = "qext"))]
-        if downsample > 1 {
-            j = 0;
-            while j < n_i32 {
-                let tmp: f32 = x[j as usize] + VERY_SMALL + m;
-                m = coef0 * tmp;
-                scratch[j as usize] = tmp;
-                j += 1;
-            }
-            apply_downsampling = true;
-        } else if output_mode == OutputMode::Add {
-            j = 0;
-            while j < n_i32 {
-                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
-                m = coef0 * tmp;
-                pcm[(c + j * channels) as usize] += tmp * (1_f32 / SIG_SCALE);
-                j += 1;
-            }
-        } else {
-            j = 0;
-            while j < n_i32 {
-                let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
-                m = coef0 * tmp_0;
-                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / SIG_SCALE);
-                j += 1;
-            }
-        }
-        mem[c as usize] = m;
-        if apply_downsampling {
+        mem[c] = m;
+        if use_custom_iir || downsample > 1 {
+            let output = pcm.chunks_exact_mut(channels);
+            let input = scratch.chunks_exact(downsample);
             if output_mode == OutputMode::Add {
-                j = 0;
-                while j < n_down {
-                    pcm[(c + j * channels) as usize] +=
-                        scratch[(j * downsample) as usize] * (1_f32 / SIG_SCALE);
-                    j += 1;
+                for (frame, x) in output.zip(input) {
+                    frame[c] += x[0] * (1_f32 / SIG_SCALE);
                 }
             } else {
-                j = 0;
-                while j < n_down {
-                    pcm[(c + j * channels) as usize] =
-                        scratch[(j * downsample) as usize] * (1_f32 / SIG_SCALE);
-                    j += 1;
+                for (frame, x) in output.zip(input) {
+                    frame[c] = x[0] * (1_f32 / SIG_SCALE);
                 }
             }
-        }
-        c += 1;
-        if c >= channels {
-            break;
         }
     }
 }
 
 /// Synthesizes a frame from the spectrum in `x`, and overwrites that spectrum.
 ///
-/// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values.
+/// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values. The output has a
+/// second channel if `out_syn_ch1` is present.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_synthesis
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn synthesize(
-    mode: &CustomMode,
+    range: &BandRange<'_>,
     x: &mut [f32],
     out_syn_ch0: &mut [f32],
-    out_syn_ch1: &mut [f32],
+    out_syn_ch1: Option<&mut [f32]>,
     old_band_e: &[f32],
-    start: i32,
-    eff_end: i32,
-    channels: i32,
-    coded_channels: i32,
     block_size: BlockSize,
-    lm: i32,
-    downsample: i32,
+    downsample: usize,
     content: FrameContent,
-    #[cfg(feature = "qext")] qext_mode: Option<&CustomMode>,
+    #[cfg(feature = "qext")] qext_range: Option<&BandRange<'_>>,
     #[cfg(feature = "qext")] qext_band_log_e: &[f32],
-    #[cfg(feature = "qext")] mut qext_end: i32,
 ) {
-    let blocks: usize;
-    let nb: usize;
-    let shift: usize;
+    let &BandRange {
+        mode,
+        start,
+        end,
+        lm,
+        channels,
+    } = range;
     let overlap = mode.overlap;
-    let n = (mode.short_mdct_size << lm) as usize;
-    let m_stride: i32 = (1) << lm;
-    #[cfg(feature = "qext")]
-    let qext_stride = NB_QEXT_BANDS;
-    #[cfg(feature = "qext")]
-    if mode.fs != 96000 {
-        qext_end = 2;
-    }
-    if block_size == BlockSize::Short {
-        blocks = m_stride as usize;
-        nb = mode.short_mdct_size as usize;
-        shift = mode.max_lm as usize;
-    } else {
-        blocks = 1;
-        nb = n;
-        shift = (mode.max_lm - lm) as usize;
-    }
+    let short_mdct_size = mode.short_mdct_size as usize;
+    let n = short_mdct_size << lm;
+    let m_stride = 1 << lm;
+    let (blocks, nb, shift) = match block_size {
+        BlockSize::Short => (m_stride, short_mdct_size, mode.max_lm as usize),
+        BlockSize::Long => (1, n, (mode.max_lm - lm) as usize),
+    };
     let mdct_sub_len = (mode.mdct.n >> shift) / 2;
     // Nothing reads the normalized spectrum afterwards, so its bands are scaled in place.
-    for c in 0..channels as usize {
+    for c in 0..channels {
         let freq = &mut x[c * n..(c + 1) * n];
         if content == FrameContent::Silence {
             freq.fill(0.0);
             continue;
         }
         #[cfg(feature = "qext")]
-        let freq = if let Some(qm) = qext_mode {
+        let freq = if let Some(qext_range) = qext_range {
+            let qext_mode = qext_range.mode;
+            let qext_end = if mode.fs == 96000 { qext_range.end } else { 2 };
             denormalise_bands(
-                qm,
+                qext_mode,
                 freq,
-                &qext_band_log_e[c * qext_stride..(c + 1) * qext_stride],
-                0..qext_end as usize,
-                m_stride as usize,
-                downsample as usize,
+                &qext_band_log_e[c * NB_QEXT_BANDS..(c + 1) * NB_QEXT_BANDS],
+                0..qext_end,
+                m_stride,
+                downsample,
             );
             // The mode's own bands end where the QEXT bands start.
-            &mut freq[..(m_stride * i32::from(qm.ebands[0])) as usize]
+            &mut freq[..m_stride * qext_mode.ebands[0] as usize]
         } else {
             freq
         };
@@ -1578,9 +1291,9 @@ pub(crate) fn synthesize(
             mode,
             freq,
             &old_band_e[c * mode.nb_ebands..(c + 1) * mode.nb_ebands],
-            start as usize..eff_end as usize,
-            m_stride as usize,
-            downsample as usize,
+            start..end,
+            m_stride,
+            downsample,
         );
     }
     let inverse_mdct = |freq: &[f32], out_syn: &mut [f32]| {
@@ -1595,19 +1308,20 @@ pub(crate) fn synthesize(
             );
         }
     };
-    if coded_channels == 2 && channels == 1 {
-        inverse_mdct(x, out_syn_ch0);
-        inverse_mdct(x, out_syn_ch1);
-    } else if coded_channels == 1 && channels == 2 {
-        let (left, right) = x.split_at_mut(n);
-        for (l, &r) in left.iter_mut().zip(&*right) {
-            *l = 0.5f32 * *l + 0.5f32 * r;
+    match out_syn_ch1 {
+        Some(out_syn_ch1) => {
+            let second = if channels == 2 { &x[n..] } else { &*x };
+            inverse_mdct(x, out_syn_ch0);
+            inverse_mdct(second, out_syn_ch1);
         }
-        inverse_mdct(x, out_syn_ch0);
-    } else {
-        inverse_mdct(x, out_syn_ch0);
-        if coded_channels >= 2 {
-            inverse_mdct(&x[n..], out_syn_ch1);
+        None => {
+            if channels == 2 {
+                let (left, right) = x.split_at_mut(n);
+                for (l, &r) in left.iter_mut().zip(&*right) {
+                    *l = 0.5f32 * *l + 0.5f32 * r;
+                }
+            }
+            inverse_mdct(x, out_syn_ch0);
         }
     }
 }
@@ -1678,7 +1392,6 @@ mod tests {
             x.len(),
             0,
             &mut pcm,
-            x.len() as i32,
             1,
             1,
             &coef,

@@ -4,6 +4,10 @@
 
 use crate::celt::math::VERY_SMALL;
 
+/// Filters every `stride`-th sample with a biquad in direct form II transposed.
+///
+/// `b_q28` holds 3 MA coefficients, `a_q28` 2 AR coefficients and `s` 2 state values.
+///
 /// Upstream C: src/opus_encoder.c:silk_biquad_res
 fn biquad(
     in_0: &[f32],
