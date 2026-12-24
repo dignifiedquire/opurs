@@ -130,9 +130,9 @@ pub struct Decoder {
     pub(crate) bandwidth: Option<Bandwidth>,
     pub(crate) mode: Option<Mode>,
     pub(crate) prev_mode: Option<Mode>,
-    pub(crate) frame_size: i32,
+    pub(crate) frame_size: usize,
     pub(crate) prev_redundancy: bool,
-    pub(crate) last_packet_duration: i32,
+    pub(crate) last_packet_duration: usize,
     #[debug(skip)]
     pub(crate) softclip_mem: [f32; 2],
     pub(crate) range_final: u32,
@@ -186,7 +186,7 @@ impl Decoder {
             bandwidth: None,
             mode: None,
             prev_mode: None,
-            frame_size: fs / 400,
+            frame_size: sample_rate as usize / 400,
             prev_redundancy: false,
             last_packet_duration: 0,
             softclip_mem: [0.0; 2],
@@ -214,21 +214,21 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
-        let mut frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size <= 0 {
+        let mut frame_size = self.channels.frame_size(pcm.len())? as usize;
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs as u32) {
-                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples as i32),
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
                 _ => return Err(Error::InvalidPacket),
             }
         }
-        let channels = i32::from(self.channels);
+        let channels = self.channels as usize;
         let arch = self.celt_dec.arch;
         self.decode_through_scratch(
-            (frame_size * channels) as usize,
+            frame_size * channels,
             |st, out| {
                 st.decode_native(
                     data,
@@ -236,13 +236,11 @@ impl Decoder {
                     frame_size,
                     part,
                     Framing::Standard,
-                    None,
                     Clip::Soft,
                     None,
-                    0,
                 )
             },
-            |out, ret| float2int16_slice(out, pcm, (ret * channels) as usize, arch),
+            |out, samples| float2int16_slice(out, pcm, samples * channels, arch),
         )
     }
 
@@ -252,23 +250,21 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size <= 0 {
+        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
         let (data, part) = input.into_parts();
-        let ret = self.decode_native(
+        let (samples, _) = self.decode_native(
             data,
             pcm,
             frame_size,
             part,
             Framing::Standard,
-            None,
             Clip::None,
             None,
-            0,
         )?;
-        Ok(ret as usize)
+        Ok(samples)
     }
 
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
@@ -278,20 +274,20 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
-        let mut frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size <= 0 {
+        let mut frame_size = self.channels.frame_size(pcm.len())? as usize;
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs as u32) {
-                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples as i32),
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
                 _ => return Err(Error::InvalidPacket),
             }
         }
-        let channels = i32::from(self.channels);
+        let channels = self.channels as usize;
         self.decode_through_scratch(
-            (frame_size * channels) as usize,
+            frame_size * channels,
             |st, out| {
                 st.decode_native(
                     data,
@@ -299,14 +295,12 @@ impl Decoder {
                     frame_size,
                     part,
                     Framing::Standard,
-                    None,
                     Clip::None,
                     None,
-                    0,
                 )
             },
-            |out, ret| {
-                let n = (ret * channels) as usize;
+            |out, samples| {
+                let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
                     *sample = float2int(32768.0f32 * 256.0f32 * x);
                 }
@@ -330,13 +324,13 @@ impl Decoder {
         pcm: &mut [i16],
     ) -> Result<usize, Error> {
         let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size <= 0 {
+        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let channels = i32::from(self.channels);
+        let channels = self.channels as usize;
         self.decode_through_scratch(
-            (frame_size * channels) as usize,
+            frame_size * channels,
             |st, out| {
                 st.decode_native(
                     &[],
@@ -344,15 +338,13 @@ impl Decoder {
                     frame_size,
                     PacketPart::Audio,
                     Framing::Standard,
-                    None,
                     Clip::Soft,
-                    Some(dred),
-                    dred_offset,
+                    Some((dred, dred_offset)),
                 )
             },
-            |out, ret| {
+            |out, samples| {
                 // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
-                let n = (ret * channels) as usize;
+                let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
                     *sample = float2int16(x);
                 }
@@ -372,13 +364,13 @@ impl Decoder {
         pcm: &mut [i32],
     ) -> Result<usize, Error> {
         let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size <= 0 {
+        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let channels = i32::from(self.channels);
+        let channels = self.channels as usize;
         self.decode_through_scratch(
-            (frame_size * channels) as usize,
+            frame_size * channels,
             |st, out| {
                 st.decode_native(
                     &[],
@@ -386,14 +378,12 @@ impl Decoder {
                     frame_size,
                     PacketPart::Audio,
                     Framing::Standard,
-                    None,
                     Clip::Soft,
-                    Some(dred),
-                    dred_offset,
+                    Some((dred, dred_offset)),
                 )
             },
-            |out, ret| {
-                let n = (ret * channels) as usize;
+            |out, samples| {
+                let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
                     *sample = float2int(32768.0f32 * 256.0f32 * x);
                 }
@@ -413,22 +403,20 @@ impl Decoder {
         pcm: &mut [f32],
     ) -> Result<usize, Error> {
         let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size <= 0 {
+        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let ret = self.decode_native(
+        let (samples, _) = self.decode_native(
             &[],
             pcm,
             frame_size,
             PacketPart::Audio,
             Framing::Standard,
-            None,
             Clip::None,
-            Some(dred),
-            dred_offset,
+            Some((dred, dred_offset)),
         )?;
-        Ok(ret as usize)
+        Ok(samples)
     }
 
     /// Decodes `samples` floats into the output scratch with `decode`, and passes them to
@@ -436,8 +424,8 @@ impl Decoder {
     fn decode_through_scratch(
         &mut self,
         samples: usize,
-        decode: impl FnOnce(&mut Self, &mut [f32]) -> Result<i32, Error>,
-        convert: impl FnOnce(&[f32], i32),
+        decode: impl FnOnce(&mut Self, &mut [f32]) -> Result<(usize, usize), Error>,
+        convert: impl FnOnce(&[f32], usize),
     ) -> Result<usize, Error> {
         // The scratch leaves the decoder while the decoder writes it, and grows to the largest
         // frame decoded.
@@ -447,11 +435,11 @@ impl Decoder {
             out.resize(samples, 0.0);
         }
         let result = decode(self, &mut out[..samples]);
-        if let Ok(ret) = result {
-            convert(&out[..samples], ret);
+        if let Ok((decoded, _)) = result {
+            convert(&out[..samples], decoded);
         }
         self.pcm_out = out;
-        result.map(|ret| ret as usize)
+        result.map(|(decoded, _)| decoded)
     }
 
     // -- Type-safe CTL getters and setters --
@@ -513,8 +501,7 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn last_packet_duration(&self) -> usize {
-        // Every write stores a frame size, never negative.
-        self.last_packet_duration as usize
+        self.last_packet_duration
     }
 
     /// Sets whether intensity stereo may invert the phase of a channel.
@@ -656,7 +643,7 @@ impl Decoder {
         self.bandwidth = None;
         self.mode = None;
         self.prev_mode = None;
-        self.frame_size = i32::from(self.fs) / 400;
+        self.frame_size = self.fs as usize / 400;
         self.prev_redundancy = false;
         self.last_packet_duration = 0;
         self.softclip_mem = [0.0; 2];
@@ -694,11 +681,10 @@ impl Decoder {
         &mut self,
         data: Option<&[u8]>,
         pcm: &mut [f32],
-        mut frame_size: i32,
+        mut frame_size: usize,
         part: PacketPart,
         #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
-    ) -> Result<i32, Error> {
-        let mut i: i32;
+    ) -> Result<usize, Error> {
         let mut celt_ret = Ok(0);
         // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
         #[cfg(feature = "qext")]
@@ -739,26 +725,25 @@ impl Decoder {
             error: false,
         };
 
-        let mut audiosize: i32;
+        let mut audiosize: usize;
         let mode: Option<Mode>;
         let bandwidth: Option<Bandwidth>;
-        let mut transition: i32 = 0;
+        let mut transition = false;
         let mut start_band: i32;
         let mut redundancy = false;
-        let mut redundancy_bytes: i32 = 0;
+        let mut redundancy_bytes = 0;
         let mut celt_to_silk = false;
-        let mut c: i32;
 
         let mut redundant_rng: u32 = 0;
 
-        let mut len = data.map_or(0i32, |d| d.len() as i32);
+        let mut len = data.map_or(0, <[u8]>::len);
         let data = if len <= 1 { None } else { data };
-        let channels = i32::from(self.channels);
-        let fs = i32::from(self.fs);
-        let f20: i32 = fs / 50;
-        let f10: i32 = f20 >> 1;
-        let f5: i32 = f10 >> 1;
-        let f2_5: i32 = f5 >> 1;
+        let channels = self.channels as usize;
+        let fs = self.fs as usize;
+        let f20 = fs / 50;
+        let f10 = f20 >> 1;
+        let f5 = f10 >> 1;
+        let f2_5 = f5 >> 1;
         if frame_size < f2_5 {
             return Err(Error::BufferTooSmall);
         }
@@ -788,15 +773,13 @@ impl Decoder {
             };
             bandwidth = None;
             if mode.is_none() {
-                for sample in pcm[..(audiosize * channels) as usize].iter_mut() {
-                    *sample = 0 as f32;
-                }
+                pcm[..audiosize * channels].fill(0.0);
                 return Ok(audiosize);
             }
             if audiosize > f20 {
-                let mut pcm_off: usize = 0;
+                let mut pcm_off = 0;
                 loop {
-                    let ret: i32 = self.decode_frame(
+                    let samples = self.decode_frame(
                         None,
                         &mut pcm[pcm_off..],
                         if audiosize < f20 { audiosize } else { f20 },
@@ -804,9 +787,9 @@ impl Decoder {
                         #[cfg(feature = "qext")]
                         None,
                     )?;
-                    pcm_off += (ret * channels) as usize;
-                    audiosize -= ret;
-                    if audiosize <= 0 {
+                    pcm_off += samples * channels;
+                    audiosize -= samples;
+                    if audiosize == 0 {
                         break;
                     }
                 }
@@ -831,10 +814,10 @@ impl Decoder {
                 && !self.prev_redundancy
                 || mode != Some(Mode::CeltOnly) && self.prev_mode == Some(Mode::CeltOnly))
         {
-            transition = 1;
+            transition = true;
         }
         let mut pcm_transition = None;
-        if transition != 0 && mode == Some(Mode::CeltOnly) {
+        if transition && mode == Some(Mode::CeltOnly) {
             // Upstream ignores the result of the transition frame.
             let _ = self.decode_frame(
                 None,
@@ -859,7 +842,7 @@ impl Decoder {
             } else {
                 None
             };
-            let mut decoded_samples: i32;
+            let mut decoded_samples: usize;
             let mut pcm_ptr_off: usize = 0;
             if self.prev_mode == Some(Mode::CeltOnly) {
                 self.silk_dec.reset();
@@ -944,7 +927,7 @@ impl Decoder {
                     self.celt_dec.arch,
                 );
                 let silk_frame_size = match decoded {
-                    Ok(silk_frame_size) => silk_frame_size as i32,
+                    Ok(silk_frame_size) => silk_frame_size,
                     Err(_) if decode_mode != DecodeMode::Normal => {
                         // Earlier sub-frames already filled the start of the frame.
                         let silk_frame_size = frame_size - decoded_samples;
@@ -952,29 +935,26 @@ impl Decoder {
                             Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                             None => &mut pcm[pcm_ptr_off..],
                         };
-                        for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
-                            *s = 0.;
-                        }
+                        silk_out[..silk_frame_size * channels].fill(0.0);
                         silk_frame_size
                     }
                     Err(_) => return Err(Error::InternalError),
                 };
-                pcm_ptr_off += (silk_frame_size * channels) as usize;
+                pcm_ptr_off += silk_frame_size * channels;
                 decoded_samples += silk_frame_size;
                 if decoded_samples >= frame_size {
                     break;
                 }
             }
             if let Some(pcm_silk) = &pcm_silk {
-                pcm[..(frame_size * channels) as usize]
-                    .copy_from_slice(&pcm_silk[..(frame_size * channels) as usize]);
+                pcm[..frame_size * channels].copy_from_slice(&pcm_silk[..frame_size * channels]);
             }
         }
         start_band = 0;
         if part == PacketPart::Audio
             && mode != Some(Mode::CeltOnly)
             && data.is_some()
-            && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
+            && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len as i32
         {
             if mode == Some(Mode::Hybrid) {
                 redundancy = dec.decode_bit_logp(12);
@@ -984,15 +964,18 @@ impl Decoder {
             if redundancy {
                 celt_to_silk = dec.decode_bit_logp(1);
                 redundancy_bytes = if mode == Some(Mode::Hybrid) {
-                    dec.decode_uint(256) as i32 + 2
+                    dec.decode_uint(256) as usize + 2
                 } else {
-                    len - ((dec.tell() + 7) >> 3)
+                    len - ((dec.tell() + 7) >> 3) as usize
                 };
-                len -= redundancy_bytes;
-                if (len * 8) < dec.tell() {
-                    len = 0;
-                    redundancy_bytes = 0;
-                    redundancy = false;
+                // A damaged packet can claim more redundancy than it has bytes.
+                match len.checked_sub(redundancy_bytes) {
+                    Some(rest) if 8 * rest as i32 >= dec.tell() => len = rest,
+                    _ => {
+                        len = 0;
+                        redundancy_bytes = 0;
+                        redundancy = false;
+                    }
                 }
                 dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
             }
@@ -1001,9 +984,9 @@ impl Decoder {
             start_band = 17;
         }
         if redundancy {
-            transition = 0;
+            transition = false;
         }
-        if transition != 0 && mode != Some(Mode::CeltOnly) {
+        if transition && mode != Some(Mode::CeltOnly) {
             // Upstream ignores the result of the transition frame.
             let _ = self.decode_frame(
                 None,
@@ -1037,9 +1020,9 @@ impl Decoder {
             celt_dec.start = 0;
             // Upstream ignores the result of the redundant frame.
             let _ = celt_dec.decode(
-                data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
+                data.map(|data| &data[len..len + redundancy_bytes]),
                 redundant_audio,
-                f5,
+                f5 as i32,
                 None,
                 OutputMode::Overwrite,
                 #[cfg(feature = "deep-plc")]
@@ -1056,7 +1039,7 @@ impl Decoder {
         #[cfg(not(feature = "osce"))]
         let celt_decode_enabled = mode != Some(Mode::SilkOnly);
         if celt_decode_enabled {
-            let celt_frame_size: i32 = if f20 < frame_size { f20 } else { frame_size };
+            let celt_frame_size = if f20 < frame_size { f20 } else { frame_size };
             if mode != self.prev_mode && self.prev_mode.is_some() && !self.prev_redundancy {
                 celt_dec.reset();
             }
@@ -1064,10 +1047,10 @@ impl Decoder {
                 if part == PacketPart::Fec {
                     None
                 } else {
-                    data.as_ref().map(|d| &d[..len as usize])
+                    data.as_ref().map(|d| &d[..len])
                 },
-                &mut pcm[..(celt_frame_size * channels) as usize],
-                celt_frame_size,
+                &mut pcm[..celt_frame_size * channels],
+                celt_frame_size as i32,
                 Some(&mut dec),
                 celt_output_mode,
                 #[cfg(feature = "deep-plc")]
@@ -1079,9 +1062,7 @@ impl Decoder {
         } else {
             let silence: [u8; 2] = [0xff, 0xff];
             if celt_output_mode == OutputMode::Overwrite {
-                for sample in pcm[..(frame_size * channels) as usize].iter_mut() {
-                    *sample = 0 as f32;
-                }
+                pcm[..frame_size * channels].fill(0.0);
             }
             if self.prev_mode == Some(Mode::Hybrid)
                 && !(redundancy && celt_to_silk && self.prev_redundancy)
@@ -1090,8 +1071,8 @@ impl Decoder {
                 // Upstream ignores the result of the silent frame.
                 let _ = celt_dec.decode(
                     Some(&silence[..2]),
-                    &mut pcm[..(f2_5 * channels) as usize],
-                    f2_5,
+                    &mut pcm[..f2_5 * channels],
+                    f2_5 as i32,
                     None,
                     celt_output_mode,
                     #[cfg(feature = "deep-plc")]
@@ -1112,9 +1093,9 @@ impl Decoder {
             celt_dec.start = 0;
             // Upstream ignores the result of the redundant frame.
             let _ = celt_dec.decode(
-                data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
+                data.map(|data| &data[len..len + redundancy_bytes]),
                 redundant_audio,
-                f5,
+                f5 as i32,
                 None,
                 OutputMode::Overwrite,
                 #[cfg(feature = "deep-plc")]
@@ -1123,10 +1104,10 @@ impl Decoder {
                 None,
             );
             redundant_rng = celt_dec.rng;
-            let fade_off = (channels * (frame_size - f2_5)) as usize;
-            let red_off = (channels * f2_5) as usize;
+            let fade_off = channels * (frame_size - f2_5);
+            let red_off = channels * f2_5;
             // Need a temporary copy for the in1 argument since pcm is also out
-            let copy_len = (f2_5 * channels) as usize;
+            let copy_len = f2_5 * channels;
             debug_assert!(copy_len <= MAX_F2_5_CH);
             let mut in1_copy = [0.0f32; MAX_F2_5_CH];
             in1_copy[..copy_len].copy_from_slice(&pcm[fade_off..fade_off + copy_len]);
@@ -1143,18 +1124,10 @@ impl Decoder {
             && celt_to_silk
             && (self.prev_mode != Some(Mode::SilkOnly) || self.prev_redundancy)
         {
-            c = 0;
-            while c < channels {
-                i = 0;
-                while i < f2_5 {
-                    pcm[(channels * i + c) as usize] = redundant_audio[(channels * i + c) as usize];
-                    i += 1;
-                }
-                c += 1;
-            }
-            let red_off = (channels * f2_5) as usize;
+            let red_off = channels * f2_5;
+            pcm[..red_off].copy_from_slice(&redundant_audio[..red_off]);
             // Need a temporary copy for the in2 argument since pcm is also out
-            let copy_len2 = (f2_5 * channels) as usize;
+            let copy_len2 = f2_5 * channels;
             debug_assert!(copy_len2 <= MAX_F2_5_CH);
             let mut in2_copy = [0.0f32; MAX_F2_5_CH];
             in2_copy[..copy_len2].copy_from_slice(&pcm[red_off..red_off + copy_len2]);
@@ -1169,7 +1142,7 @@ impl Decoder {
         }
         if let Some(pcm_transition) = &pcm_transition {
             if audiosize >= f5 {
-                let ch_f2_5 = (channels * f2_5) as usize;
+                let ch_f2_5 = channels * f2_5;
                 pcm[..ch_f2_5].copy_from_slice(&pcm_transition[..ch_f2_5]);
                 // Need a temporary copy for the in2 argument since pcm is also out
                 debug_assert!(ch_f2_5 <= MAX_F2_5_CH);
@@ -1185,7 +1158,7 @@ impl Decoder {
                 );
             } else {
                 // Need a temporary copy since pcm is both in2 and out
-                let fade_len = (f2_5 * channels) as usize;
+                let fade_len = f2_5 * channels;
                 debug_assert!(fade_len <= MAX_F2_5_CH);
                 let mut in2_copy = [0.0f32; MAX_F2_5_CH];
                 in2_copy[..fade_len].copy_from_slice(&pcm[..fade_len]);
@@ -1201,10 +1174,8 @@ impl Decoder {
         }
         if self.decode_gain != 0 {
             let gain: f32 = exp2(6.488_141e-4_f32 * self.decode_gain as f32);
-            i = 0;
-            while i < frame_size * channels {
-                pcm[i as usize] *= gain;
-                i += 1;
+            for sample in &mut pcm[..frame_size * channels] {
+                *sample *= gain;
             }
         }
         if len <= 1 {
@@ -1219,101 +1190,92 @@ impl Decoder {
 
     /// Core decode path shared by the typed decode entry points.
     ///
+    /// Returns the samples per channel, and the bytes of `data` the packet takes.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn decode_native(
         &mut self,
         data: &[u8],
         pcm: &mut [f32],
-        frame_size: i32,
+        frame_size: usize,
         part: PacketPart,
         framing: Framing,
-        packet_offset: Option<&mut i32>,
         clip: Clip,
-        #[cfg(feature = "dred")] dred: Option<&Dred>,
-        #[cfg(not(feature = "dred"))] _dred: Option<&()>,
-        dred_offset: i32,
-    ) -> Result<i32, Error> {
-        let mut nb_samples: usize = 0;
+        #[cfg(feature = "dred")] dred: Option<(&Dred, i32)>,
+        #[cfg(not(feature = "dred"))] _dred: Option<()>,
+    ) -> Result<(usize, usize), Error> {
+        let mut nb_samples = 0;
         self.validate();
-        let channels = i32::from(self.channels);
-        let fs = i32::from(self.fs);
-        if (part == PacketPart::Fec || data.is_empty()) && frame_size % (fs / 400) != 0 {
+        let channels = self.channels as usize;
+        let fs = self.fs as usize;
+        if (part == PacketPart::Fec || data.is_empty()) && !frame_size.is_multiple_of(fs / 400) {
             return Err(Error::BadArg);
         }
         #[cfg(feature = "dred")]
-        if let Some(dred) = dred {
+        if let Some((dred, dred_offset)) = dred {
             self.stage_dred_features(frame_size, dred, dred_offset);
         }
-        #[cfg(not(feature = "dred"))]
-        let _ = dred_offset;
 
         if data.is_empty() {
-            let mut pcm_count: i32 = 0;
+            let mut pcm_count = 0;
             loop {
-                let ret = self.decode_frame(
+                pcm_count += self.decode_frame(
                     None,
-                    &mut pcm[(pcm_count * channels) as usize..],
+                    &mut pcm[pcm_count * channels..],
                     frame_size - pcm_count,
                     PacketPart::Audio,
                     #[cfg(feature = "qext")]
                     None,
                 )?;
-                pcm_count += ret;
                 if pcm_count >= frame_size {
                     break;
                 }
             }
             debug_assert_eq!(pcm_count, frame_size);
             self.last_packet_duration = pcm_count;
-            return Ok(pcm_count);
+            return Ok((pcm_count, 0));
         }
 
         let toc = Toc(data[0]);
         let packet_mode = toc.mode();
         let packet_bandwidth = toc.bandwidth();
-        let packet_frame_size = toc.samples_per_frame(self.fs as u32) as i32;
+        let packet_frame_size = toc.samples_per_frame(self.fs as u32);
         let packet_stream_channels = toc.channels();
         let layout = parse_frames(data, framing)?;
-        if let Some(out_offset) = packet_offset {
-            *out_offset = layout.packet_len() as i32;
-        }
         if part == PacketPart::Fec {
-            let duration_copy: i32 = self.last_packet_duration;
+            let duration_copy = self.last_packet_duration;
             if frame_size < packet_frame_size
                 || packet_mode == Mode::CeltOnly
                 || self.mode == Some(Mode::CeltOnly)
             {
-                return self.decode_native(
+                let (samples, _) = self.decode_native(
                     &[][..],
                     pcm,
                     frame_size,
                     PacketPart::Audio,
                     Framing::Standard,
-                    None,
                     clip,
                     None,
-                    0,
-                );
+                )?;
+                return Ok((samples, layout.packet_len()));
             }
-            if frame_size - packet_frame_size != 0 {
-                let ret_0 = match self.decode_native(
+            if frame_size != packet_frame_size {
+                let samples = match self.decode_native(
                     &[][..],
                     pcm,
                     frame_size - packet_frame_size,
                     PacketPart::Audio,
                     Framing::Standard,
-                    None,
                     clip,
                     None,
-                    0,
                 ) {
-                    Ok(ret_0) => ret_0,
+                    Ok((samples, _)) => samples,
                     Err(err) => {
                         self.last_packet_duration = duration_copy;
                         return Err(err);
                     }
                 };
-                debug_assert_eq!(ret_0, frame_size - packet_frame_size);
+                debug_assert_eq!(samples, frame_size - packet_frame_size);
             }
             self.mode = Some(packet_mode);
             self.bandwidth = Some(packet_bandwidth);
@@ -1321,16 +1283,16 @@ impl Decoder {
             self.stream_channels = packet_stream_channels;
             self.decode_frame(
                 layout.frames().next().map(|frame| &data[frame]),
-                &mut pcm[(channels * (frame_size - packet_frame_size)) as usize..],
+                &mut pcm[channels * (frame_size - packet_frame_size)..],
                 packet_frame_size,
                 PacketPart::Fec,
                 #[cfg(feature = "qext")]
                 None,
             )?;
             self.last_packet_duration = frame_size;
-            return Ok(frame_size);
+            return Ok((frame_size, layout.packet_len()));
         }
-        if layout.count() as i32 * packet_frame_size > frame_size {
+        if layout.count() * packet_frame_size > frame_size {
             return Err(Error::BufferTooSmall);
         }
         self.mode = Some(packet_mode);
@@ -1362,23 +1324,23 @@ impl Decoder {
                     }
                 }
             }
-            let ret_1 = self.decode_frame(
+            let samples = self.decode_frame(
                 Some(&data[frame]),
-                &mut pcm[(nb_samples * channels as usize)..],
-                frame_size - nb_samples as i32,
+                &mut pcm[nb_samples * channels..],
+                frame_size - nb_samples,
                 PacketPart::Audio,
                 #[cfg(feature = "qext")]
                 qext_payload,
             )?;
-            debug_assert_eq!(ret_1, packet_frame_size);
-            nb_samples += ret_1 as usize;
+            debug_assert_eq!(samples, packet_frame_size);
+            nb_samples += samples;
         }
-        self.last_packet_duration = nb_samples as i32;
+        self.last_packet_duration = nb_samples;
         if clip == Clip::Soft {
             soft_clip(
                 pcm,
                 nb_samples,
-                channels as usize,
+                channels,
                 &mut self.softclip_mem,
                 self.celt_dec.arch,
             );
@@ -1386,7 +1348,7 @@ impl Decoder {
             self.softclip_mem[1_usize] = 0 as f32;
             self.softclip_mem[0_usize] = self.softclip_mem[1_usize];
         }
-        Ok(nb_samples as i32)
+        Ok((nb_samples, layout.packet_len()))
     }
 }
 
