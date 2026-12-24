@@ -22,7 +22,7 @@ use std::{fs, path::PathBuf, process::ExitCode};
 use clap::Parser;
 use opurs_tools::demo::{
     Application, Channels, Complexity, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, Error,
-    OpusBackend, SampleRate, opus_demo_decode, opus_demo_encode,
+    OpusBackend, SampleRate, count_dred_packets, opus_demo_decode, opus_demo_encode,
 };
 
 #[derive(Parser)]
@@ -38,6 +38,10 @@ struct Cli {
     /// DRED duration in frames (0 = no DRED)
     #[arg(long, default_value_t = 10)]
     dred_duration: i32,
+
+    /// Packet loss the encoder expects, in percent (0-100, 0 = no DRED)
+    #[arg(long, default_value_t = 20)]
+    expected_loss: u32,
 
     /// Encoder complexity
     #[arg(long, default_value = "10")]
@@ -79,13 +83,14 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
         options: EncoderOptions {
             complexity: cli.complexity,
             dred_duration: cli.dred_duration,
+            expected_loss: cli.expected_loss,
             ..Default::default()
         },
     };
 
     eprintln!(
-        "Encoding: bitrate={}, complexity={:?}, dred_duration={}",
-        cli.bitrate, cli.complexity, cli.dred_duration
+        "Encoding: bitrate={}, complexity={:?}, dred_duration={}, expected_loss={}",
+        cli.bitrate, cli.complexity, cli.dred_duration, cli.expected_loss
     );
 
     // Encode with both backends
@@ -102,6 +107,9 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
         rust_skip,
         if encode_match { "YES" } else { "NO" }
     );
+
+    let (dred_packets, packets) = count_dred_packets(&upstream_encoded)?;
+    eprintln!("DRED: {dred_packets} of {packets} packets");
 
     if !encode_match {
         eprintln!("  WARNING: encoded bitstreams differ!");

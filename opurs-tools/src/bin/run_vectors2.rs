@@ -36,9 +36,7 @@ use libopus_sys::{
 };
 use opurs::{
     Application as OpusApplication, Bitrate as OpusBitrate, Input, SampleRate as OpusSampleRate,
-    internals::parse_extensions,
     multistream::{Layout, MappingFamily},
-    packet::Packet,
     projection::{self, DemixingMatrix},
 };
 use opurs_tools::{
@@ -180,9 +178,6 @@ struct SuiteDefinition {
 
 /// The number of test vectors in RFC 8251.
 const CLASSIC_VECTORS: usize = 12;
-
-/// Upstream C: dnn/dred_config.h:DRED_EXTENSION_ID
-const DRED_EXTENSION_ID: u8 = 126;
 
 const SUITE_DEFINITIONS: [SuiteDefinition; 6] = [
     SuiteDefinition {
@@ -1745,14 +1740,6 @@ fn pcm_i16_slice_diff_stats(lhs: &[i16], rhs: &[i16]) -> Option<(i32, f64)> {
     }
 }
 
-/// Returns true if `packet` has a DRED extension in its padding.
-fn has_dred(packet: &[u8]) -> bool {
-    Packet::parse(packet).is_ok_and(|packet| {
-        parse_extensions(packet.padding(), usize::MAX, packet.frames().len())
-            .is_ok_and(|extensions| extensions.iter().any(|ext| ext.id == DRED_EXTENSION_ID))
-    })
-}
-
 fn first_mux_packet_diff(upstream: &[u8], rust: &[u8]) -> Option<String> {
     let mut upos = 0usize;
     let mut rpos = 0usize;
@@ -2126,13 +2113,7 @@ fn run_test(
                 );
                 return Ok(TestResult::fail(detail));
             }
-            let mut stream = upstream_encoded.as_slice();
-            let mut packets = 0;
-            let mut dred_packets = 0;
-            while let Some((packet, _)) = demo::next_packet(&mut stream)? {
-                packets += 1;
-                dred_packets += usize::from(has_dred(packet));
-            }
+            let (dred_packets, packets) = demo::count_dred_packets(&upstream_encoded)?;
             if dred_packets == 0 {
                 return Ok(TestResult::fail(format!(
                     "none of the {packets} packets has DRED, so the DRED encoder is not compared"
