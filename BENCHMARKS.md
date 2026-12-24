@@ -1,9 +1,7 @@
 # Benchmarks
 
 These measurements compare opurs with the C builds of libopus that people
-actually ship. They were taken on December 22, 2026, at commit `6e5f30f2`. A later
-change makes encoding stereo music another 2 to 5 percent faster, which the tables
-do not include.
+actually ship. They were taken on December 22 and 23, 2026, at commit `65f7fdd4`.
 
 ## C builds people ship
 
@@ -44,9 +42,9 @@ out.
   fixed-point library. The Debian and Arch builds here have custom modes, the
   others do not, as shipped.
 - Every build is timed in three separate processes, and each process times Rust and
-  C one after the other. The builds take turns on the Linux hosts, on one pinned core
-  of an otherwise idle machine. The Mac runs with the other workloads paused,
-  starting below a load of 4.
+  C one after the other. The builds take turns. The Linux hosts run them on one
+  pinned core of an otherwise idle machine, and the Mac with the other workloads
+  paused, starting below a load of 4.
 - A time is the median of the processes' Criterion medians. The Rust column covers
   the processes of all builds, and each table states how far those times spread.
 - A ratio is the median over the three processes of Rust's time divided by C's, so
@@ -54,8 +52,8 @@ out.
   by 0.01.
 - A program can run slower for as long as its file stays in memory, depending on the
   memory pages it lands in. On the EPYC, opurs decoded music 10 percent slower in one
-  such file, with many more instruction cache misses. That build was measured again.
-  The repeated run, and every process on the Xeon, uses a fresh copy of the program.
+  such file, with many more instruction cache misses. Every process therefore uses a
+  fresh copy of the program.
 
 ## Speed
 
@@ -63,42 +61,39 @@ out.
 
 | Operation | Signal | Complexity | Rust | Chromium | Firefox | Debian, Fedora | Arch | CMake | Fixed-point | Rust / fastest C with Rust's output | Rust / Debian, Fedora |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Encode | voice, 12 kbps mono | 5 | 24.16 ms | 30.87 ms | 30.92 ms | 34.58 ms | 34.57 ms | 32.62 ms | 38.89 ms | 0.78x | 0.70x |
-| Encode | voice, 12 kbps mono | 10 | 30.92 ms | 45.91 ms | 45.91 ms | 51.50 ms | 51.48 ms | 49.52 ms | 57.72 ms | 0.67x | 0.60x |
-| Encode | voice, 32 kbps mono | 5 | 29.15 ms | 37.10 ms | 37.20 ms | 41.40 ms | 41.41 ms | 39.13 ms | 50.01 ms | 0.79x | 0.70x |
-| Encode | voice, 32 kbps mono | 10 | 36.22 ms | 52.85 ms | 52.84 ms | 58.79 ms | 58.84 ms | 56.46 ms | 69.61 ms | 0.69x | 0.62x |
-| Encode | music, 64 kbps stereo | 5 | 15.21 ms | 20.28 ms | 20.34 ms | 25.67 ms | 25.63 ms | 24.33 ms | 39.98 ms | 0.75x | 0.59x |
-| Encode | music, 64 kbps stereo | 10 | 22.16 ms | 27.89 ms | 28.07 ms | 34.03 ms | 33.97 ms | 31.94 ms | 50.31 ms | 0.80x | 0.65x |
-| Encode | music, 128 kbps stereo | 5 | 18.89 ms | 24.03 ms | 24.10 ms | 29.59 ms | 29.48 ms | 28.21 ms | 46.69 ms | 0.79x | 0.64x |
-| Encode | music, 128 kbps stereo | 10 | 29.97 ms | 35.85 ms | 36.19 ms | 43.28 ms | 43.10 ms | 40.75 ms | 65.70 ms | 0.84x | 0.69x |
-| Decode | voice, 12 kbps mono | - | 3.46 ms | 4.43 ms | 4.44 ms | 5.11 ms | 5.11 ms | 4.89 ms | 4.33 ms | 0.79x | 0.68x |
-| Decode | voice, 32 kbps mono | - | 6.55 ms | 8.00 ms | 7.99 ms | 9.19 ms | 9.19 ms | 8.54 ms | 10.22 ms | 0.83x | 0.71x |
-| Decode | music, 64 kbps stereo | - | 7.54 ms | 8.49 ms | 8.46 ms | 10.87 ms | 10.87 ms | 9.77 ms | 13.37 ms | 0.89x | 0.70x |
-| Decode | music, 128 kbps stereo | - | 11.26 ms | 12.10 ms | 12.07 ms | 14.88 ms | 14.90 ms | 13.54 ms | 17.76 ms | 0.93x | 0.76x |
+| Encode | voice, 12 kbps mono | 5 | 24.16 ms | 30.81 ms | 30.85 ms | 34.49 ms | 34.47 ms | 32.61 ms | 39.03 ms | 0.78x | 0.70x |
+| Encode | voice, 12 kbps mono | 10 | 30.91 ms | 46.19 ms | 46.22 ms | 51.53 ms | 51.54 ms | 49.49 ms | 57.77 ms | 0.67x | 0.60x |
+| Encode | voice, 32 kbps mono | 5 | 29.11 ms | 37.06 ms | 37.07 ms | 41.36 ms | 41.33 ms | 39.05 ms | 50.10 ms | 0.78x | 0.70x |
+| Encode | voice, 32 kbps mono | 10 | 36.16 ms | 53.18 ms | 53.12 ms | 58.84 ms | 58.85 ms | 56.41 ms | 69.61 ms | 0.68x | 0.61x |
+| Encode | music, 64 kbps stereo | 5 | 14.61 ms | 20.29 ms | 20.26 ms | 25.70 ms | 25.69 ms | 24.32 ms | 40.01 ms | 0.72x | 0.57x |
+| Encode | music, 64 kbps stereo | 10 | 21.46 ms | 27.85 ms | 27.99 ms | 34.05 ms | 34.05 ms | 31.88 ms | 50.40 ms | 0.77x | 0.63x |
+| Encode | music, 128 kbps stereo | 5 | 17.86 ms | 24.07 ms | 24.05 ms | 29.61 ms | 29.56 ms | 28.17 ms | 46.79 ms | 0.74x | 0.60x |
+| Encode | music, 128 kbps stereo | 10 | 28.60 ms | 35.84 ms | 36.12 ms | 43.27 ms | 43.23 ms | 40.67 ms | 65.80 ms | 0.80x | 0.66x |
+| Decode | voice, 12 kbps mono | - | 3.29 ms | 4.40 ms | 4.39 ms | 5.10 ms | 5.10 ms | 4.89 ms | 4.33 ms | 0.75x | 0.64x |
+| Decode | voice, 32 kbps mono | - | 6.33 ms | 7.96 ms | 7.98 ms | 9.20 ms | 9.19 ms | 8.55 ms | 10.20 ms | 0.79x | 0.69x |
+| Decode | music, 64 kbps stereo | - | 6.68 ms | 8.48 ms | 8.46 ms | 10.90 ms | 10.86 ms | 9.71 ms | 13.35 ms | 0.79x | 0.61x |
+| Decode | music, 128 kbps stereo | - | 9.87 ms | 12.08 ms | 12.12 ms | 14.91 ms | 14.90 ms | 13.45 ms | 17.75 ms | 0.82x | 0.66x |
 
-Rust's measurements spread by up to 2.0 percent, C's by up to 1.3 percent.
+Rust's measurements spread by up to 3.5 percent, C's by up to 1.4 percent.
 
 ### x86_64: Intel Xeon Platinum 8358P, rustc 1.100.0, gcc 14.2, clang 19.1
 
 | Operation | Signal | Complexity | Rust | Chromium | Firefox | Debian, Fedora | Arch | CMake | Fixed-point | Rust / fastest C with Rust's output | Rust / Debian, Fedora |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Encode | voice, 12 kbps mono | 5 | 23.40 ms | 30.48 ms | 30.41 ms | 33.89 ms | 33.93 ms | 32.64 ms | 35.40 ms | 0.77x | 0.69x |
-| Encode | voice, 12 kbps mono | 10 | 31.13 ms | 46.78 ms | 46.25 ms | 48.24 ms | 48.28 ms | 45.21 ms | 50.20 ms | 0.69x | 0.65x |
-| Encode | voice, 32 kbps mono | 5 | 28.65 ms | 37.64 ms | 37.60 ms | 41.69 ms | 41.76 ms | 40.20 ms | 45.23 ms | 0.76x | 0.69x |
-| Encode | voice, 32 kbps mono | 10 | 36.53 ms | 54.43 ms | 53.80 ms | 56.31 ms | 56.35 ms | 52.93 ms | 60.50 ms | 0.69x | 0.65x |
-| Encode | music, 64 kbps stereo | 5 | 15.77 ms | 22.71 ms | 22.81 ms | 27.36 ms | 27.97 ms | 26.93 ms | 34.72 ms | 0.69x | 0.58x |
-| Encode | music, 64 kbps stereo | 10 | 22.42 ms | 29.77 ms | 29.95 ms | 35.39 ms | 35.56 ms | 34.46 ms | 44.40 ms | 0.75x | 0.64x |
-| Encode | music, 128 kbps stereo | 5 | 19.40 ms | 26.43 ms | 26.51 ms | 31.36 ms | 31.53 ms | 30.89 ms | 40.86 ms | 0.74x | 0.62x |
-| Encode | music, 128 kbps stereo | 10 | 30.45 ms | 37.80 ms | 38.14 ms | 44.71 ms | 44.85 ms | 44.20 ms | 59.00 ms | 0.81x | 0.68x |
-| Decode | voice, 12 kbps mono | - | 3.09 ms | 3.66 ms | 3.65 ms | 4.39 ms | 4.52 ms | 4.13 ms | 3.64 ms | 0.84x | 0.71x |
-| Decode | voice, 32 kbps mono | - | 6.29 ms | 7.19 ms | 7.16 ms | 8.48 ms | 8.50 ms | 7.87 ms | 8.99 ms | 0.87x | 0.75x |
-| Decode | music, 64 kbps stereo | - | 7.19 ms | 7.89 ms | 7.88 ms | 10.26 ms | 10.24 ms | 9.22 ms | 11.66 ms | 0.91x | 0.70x |
-| Decode | music, 128 kbps stereo | - | 11.08 ms | 11.11 ms | 11.10 ms | 13.91 ms | 13.94 ms | 12.77 ms | 15.71 ms | 1.00x | 0.80x |
+| Encode | voice, 12 kbps mono | 5 | 23.41 ms | 30.47 ms | 30.44 ms | 33.93 ms | 33.93 ms | 31.96 ms | 35.40 ms | 0.77x | 0.69x |
+| Encode | voice, 12 kbps mono | 10 | 31.10 ms | 46.65 ms | 46.56 ms | 48.25 ms | 48.32 ms | 44.95 ms | 50.17 ms | 0.69x | 0.64x |
+| Encode | voice, 32 kbps mono | 5 | 28.55 ms | 37.61 ms | 37.60 ms | 41.65 ms | 41.75 ms | 39.68 ms | 45.27 ms | 0.76x | 0.69x |
+| Encode | voice, 32 kbps mono | 10 | 36.37 ms | 54.32 ms | 54.19 ms | 56.28 ms | 56.42 ms | 52.95 ms | 60.49 ms | 0.69x | 0.65x |
+| Encode | music, 64 kbps stereo | 5 | 15.15 ms | 22.76 ms | 22.73 ms | 27.41 ms | 27.48 ms | 26.93 ms | 34.73 ms | 0.66x | 0.55x |
+| Encode | music, 64 kbps stereo | 10 | 21.74 ms | 29.83 ms | 29.91 ms | 35.40 ms | 35.51 ms | 34.37 ms | 44.38 ms | 0.72x | 0.61x |
+| Encode | music, 128 kbps stereo | 5 | 18.36 ms | 26.44 ms | 26.42 ms | 31.36 ms | 31.47 ms | 30.86 ms | 40.86 ms | 0.70x | 0.59x |
+| Encode | music, 128 kbps stereo | 10 | 28.91 ms | 37.92 ms | 38.04 ms | 44.69 ms | 44.80 ms | 43.55 ms | 58.91 ms | 0.76x | 0.65x |
+| Decode | voice, 12 kbps mono | - | 2.97 ms | 3.64 ms | 3.65 ms | 4.40 ms | 4.40 ms | 4.14 ms | 3.64 ms | 0.82x | 0.67x |
+| Decode | voice, 32 kbps mono | - | 6.10 ms | 7.17 ms | 7.17 ms | 8.51 ms | 8.48 ms | 7.88 ms | 9.01 ms | 0.85x | 0.71x |
+| Decode | music, 64 kbps stereo | - | 6.45 ms | 7.86 ms | 7.88 ms | 10.27 ms | 10.21 ms | 9.20 ms | 11.67 ms | 0.83x | 0.63x |
+| Decode | music, 128 kbps stereo | - | 9.41 ms | 11.08 ms | 11.11 ms | 13.93 ms | 13.83 ms | 12.81 ms | 15.68 ms | 0.86x | 0.67x |
 
-Other work loaded this host during the second of the three rounds, and single times
-were up to 26 percent slower there. In the other two rounds Rust's measurements
-spread by up to 6.0 percent and C's by up to 4.1 percent. Leaving the second round
-out changes no ratio by more than 2 percent.
+Rust's measurements spread by up to 4.5 percent, C's by up to 1.2 percent.
 
 ### aarch64: Apple M4 Max, rustc 1.100.0
 
@@ -107,41 +102,25 @@ build Apple clang 21.
 
 | Operation | Signal | Complexity | Rust | Chromium | Firefox | Homebrew | Android (fixed-point) | Rust / Chromium | Rust / Firefox | Rust / Homebrew |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Encode | voice, 12 kbps mono | 5 | 11.15 ms | 13.75 ms | 13.31 ms | 15.14 ms | 12.85 ms | 0.80x | 0.84x | 0.75x |
-| Encode | voice, 12 kbps mono | 10 | 16.06 ms | 20.86 ms | 20.82 ms | 22.81 ms | 18.96 ms | 0.77x | 0.77x | 0.71x |
-| Encode | voice, 32 kbps mono | 5 | 14.09 ms | 17.35 ms | 16.79 ms | 19.00 ms | 16.15 ms | 0.80x | 0.84x | 0.74x |
-| Encode | voice, 32 kbps mono | 10 | 18.93 ms | 24.39 ms | 24.25 ms | 26.87 ms | 22.48 ms | 0.77x | 0.78x | 0.71x |
-| Encode | music, 64 kbps stereo | 5 | 9.78 ms | 12.13 ms | 11.74 ms | 14.24 ms | 11.64 ms | 0.79x | 0.83x | 0.69x |
-| Encode | music, 64 kbps stereo | 10 | 13.48 ms | 16.03 ms | 15.31 ms | 18.72 ms | 16.12 ms | 0.83x | 0.88x | 0.72x |
-| Encode | music, 128 kbps stereo | 5 | 12.26 ms | 14.67 ms | 14.24 ms | 16.64 ms | 14.41 ms | 0.83x | 0.86x | 0.74x |
-| Encode | music, 128 kbps stereo | 10 | 18.73 ms | 21.24 ms | 20.53 ms | 24.40 ms | 22.26 ms | 0.87x | 0.91x | 0.77x |
-| Decode | voice, 12 kbps mono | - | 1.19 ms | 1.55 ms | 1.55 ms | 1.54 ms | 1.54 ms | 0.77x | 0.77x | 0.78x |
-| Decode | voice, 32 kbps mono | - | 2.70 ms | 3.16 ms | 3.10 ms | 3.38 ms | 3.61 ms | 0.85x | 0.87x | 0.80x |
-| Decode | music, 64 kbps stereo | - | 3.42 ms | 3.41 ms | 3.25 ms | 4.20 ms | 4.62 ms | 0.99x | 1.05x | 0.81x |
-| Decode | music, 128 kbps stereo | - | 5.29 ms | 5.15 ms | 4.97 ms | 6.08 ms | 6.58 ms | 1.02x | 1.06x | 0.88x |
+@@M4 rows@@
 
 Only the Chromium build produces Rust's output on aarch64. Rust's measurements
-spread by up to 7.7 percent on this laptop, so differences of a few percent between
+spread by up to @@M4 spread@@ percent on this laptop, so differences of a few percent between
 columns are noise.
 
 ### Summary
 
-- Against the fastest C build with the same output, opurs takes 67 to 93 percent of
-  C's time on the EPYC, 69 to 100 percent on the Xeon and 77 to 102 percent on the
+- Against the fastest C build with the same output, opurs takes 67 to 82 percent of
+  C's time on the EPYC, 66 to 86 percent on the Xeon and @@M4 Chromium range@@ on the
   M4.
-- Decoding stereo music is the closest case. At 128 kbps opurs is level with C on
-  the Xeon and takes 2 percent longer on the M4. Against Firefox's settings it takes
-  5 to 6 percent longer there at both music bitrates. They fuse multiply-adds, which
-  changes the output.
-- Against the builds Debian and Fedora ship, opurs takes 58 to 80 percent of the
-  time, and against Homebrew's 69 to 88 percent.
+- Decoding stereo music at 128 kbps is the closest case. @@M4 and Firefox@@
+- Against the builds Debian and Fedora ship, opurs takes 55 to 71 percent of the
+  time, and against Homebrew's @@M4 Homebrew range@@ percent.
 - clang builds of libopus are faster than gcc builds. A clang build is the fastest C
   build in 22 of the 24 x86_64 cases.
 - Upstream's fixed-point build is 4 to 58 percent slower than the gcc `-O2` float
   build on x86_64, except for decoding 12 kbps voice, where it is 15 to 17 percent
-  faster. On the M4, against the Chromium build, it is 7 to 9 percent faster for
-  encoding voice, within 5 percent for encoding music, and 14 to 35 percent slower
-  for decoding above 12 kbps.
+  faster. On the M4, against the Chromium build, it is @@M4 fixed-point@@.
 
 ## Memory
 
@@ -170,28 +149,30 @@ frame size, where they grow their scratch to that size and keep it.
 
 | Operation | Configuration | opurs stack (aarch64) | C stack (aarch64) | opurs stack (x86_64) | C stack (x86_64) | opurs heap |
 |---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 30,272 B | 59,440 B | 30,208 B | 60,048 B | 2 allocations on the first frame, 16,896 B kept |
-| Encode | 128 kbps stereo | 30,272 B | 59,440 B | 30,208 B | 60,048 B | 2 allocations on the first frame, 16,896 B kept |
+| Encode | 64 kbps stereo | 30,240 B | 59,440 B | 30,176 B | 60,048 B | 2 allocations on the first frame, 16,896 B kept |
+| Encode | 128 kbps stereo | 30,240 B | 59,440 B | 30,176 B | 60,048 B | 2 allocations on the first frame, 16,896 B kept |
 | Encode | 16 kbps mono VoIP | 65,936 B | 40,640 B | 55,232 B | 40,256 B | 2 allocations on the first frame, 8,448 B kept |
-| Encode | 64 kbps mono VoIP | 30,272 B | 33,312 B | 30,208 B | 33,120 B | 2 allocations on the first frame, 8,448 B kept |
-| Decode | 64 kbps stereo | 18,992 B | 24,912 B | 18,896 B | 24,976 B | 1 allocation on the first frame, 7,680 B kept |
-| Decode | 128 kbps stereo | 18,992 B | 24,944 B | 18,896 B | 24,976 B | 1 allocation on the first frame, 7,680 B kept |
-| Decode | 16 kbps mono VoIP | 19,128 B | 13,976 B | 19,152 B | 14,288 B | 1 allocation on the first frame, 3,840 B kept |
-| Decode | 64 kbps mono VoIP | 18,992 B | 14,496 B | 18,896 B | 14,496 B | 1 allocation on the first frame, 3,840 B kept |
+| Encode | 64 kbps mono VoIP | 30,240 B | 33,312 B | 30,176 B | 33,120 B | 2 allocations on the first frame, 8,448 B kept |
+| Decode | 64 kbps stereo | 19,024 B | 24,912 B | 18,944 B | 24,976 B | 1 allocation on the first frame, 7,680 B kept |
+| Decode | 128 kbps stereo | 19,024 B | 24,944 B | 18,944 B | 24,976 B | 1 allocation on the first frame, 7,680 B kept |
+| Decode | 16 kbps mono VoIP | 19,160 B | 13,976 B | 19,184 B | 14,288 B | 1 allocation on the first frame, 3,840 B kept |
+| Decode | 64 kbps mono VoIP | 19,024 B | 14,496 B | 18,944 B | 14,496 B | 1 allocation on the first frame, 3,840 B kept |
 
 ## Binary size
 
 `scripts/binary_size.sh` builds minimal programs that encode and decode one
 frame, strips them, and subtracts an empty program. "Release defaults" is
 Cargo's `release` profile with C at `-O2`. "Size-optimized" is `opt-level = "s"`,
-fat LTO, one codegen unit and `panic = "abort"`, with C at `-Os`.
+fat LTO, one codegen unit and `panic = "abort"`, with C at `-Os`. All programs are
+built with rustc 1.100.0. macOS pads each segment of a program to 16 KB, so the
+aarch64 sizes change in steps of about that size.
 
 | Program | aarch64, release defaults | aarch64, size-optimized | x86_64, release defaults | x86_64, size-optimized |
 |---|---|---|---|---|
-| opurs, encode and decode | 696,400 B | 397,200 B | 887,456 B | 503,712 B |
-| libopus, encode and decode | 371,936 B | 272,640 B | 363,296 B | 277,328 B |
-| opurs, decode only | 249,088 B | 165,616 B | 324,176 B | 209,568 B |
-| libopus, decode only | 153,360 B | 120,288 B | 151,464 B | 120,008 B |
+| opurs, encode and decode | 712,944 B | 397,200 B | 907,576 B | 517,344 B |
+| libopus, encode and decode | 371,936 B | 272,640 B | 363,648 B | 277,672 B |
+| opurs, decode only | 249,104 B | 182,112 B | 340,904 B | 222,880 B |
+| libopus, decode only | 153,360 B | 120,288 B | 151,688 B | 120,192 B |
 
 ## SIMD Implementations
 
