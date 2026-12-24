@@ -183,9 +183,8 @@ impl MultistreamEncoderPair {
                     (RustEncoder::Multistream(Box::new(encoder)), layout)
                 })
             }
-            // C's create returns OPUS_ALLOC_FAIL for every channel count it rejects.
             EncoderLayout::Projection { channels } => u8::try_from(*channels)
-                .map_err(|_| Error::AllocFail)
+                .map_err(|_| Error::BadArg)
                 .and_then(|channels| {
                     let family = MappingFamily::AmbisonicsProjection;
                     projection::Encoder::new(sample_rate, channels, family, application)
