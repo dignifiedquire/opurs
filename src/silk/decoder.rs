@@ -558,8 +558,7 @@ mod tests {
         ctrl: &mut DecoderControl,
         out: &mut [f32],
     ) -> Result<usize, SilkError> {
-        let mut bytes = [0u8; 1];
-        let mut range_dec = RangeCoder::new_decoder(&mut bytes);
+        let mut range_dec = RangeCoder::new_decoder(&[0]);
         #[cfg(feature = "deep-plc")]
         {
             dec.decode(

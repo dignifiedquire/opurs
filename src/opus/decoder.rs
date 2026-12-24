@@ -721,24 +721,7 @@ impl Decoder {
         const MAX_F2_5_CH: usize = 240;
         const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
         const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
-        // data_copy must be declared before dec so it outlives the borrow.
-        // `RangeCoder::new_decoder` takes a `&mut [u8]` and only reads from it.
-        // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
-        // up to QEXT_PACKET_SIZE_CAP (3825) with QEXT.
-        #[cfg(feature = "qext")]
-        const MAX_DATA_COPY: usize = 3825; // QEXT_PACKET_SIZE_CAP
-        #[cfg(not(feature = "qext"))]
-        const MAX_DATA_COPY: usize = 1275;
-        let mut data_copy = [0u8; MAX_DATA_COPY];
-        let data_copy_len = match data {
-            Some(d) if d.len() > MAX_DATA_COPY => return Err(Error::InvalidPacket),
-            Some(d) => {
-                data_copy[..d.len()].copy_from_slice(d);
-                d.len()
-            }
-            None => 0,
-        };
-        let mut dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
+        let mut dec = RangeCoder::new_decoder(data.unwrap_or_default());
 
         let mut audiosize: usize;
         let mode: Option<Mode>;

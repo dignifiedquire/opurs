@@ -9,8 +9,6 @@ use std::{
 
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 use opurs::OsceBwe;
-#[cfg(feature = "qext")]
-use opurs::Qext;
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use opurs::internals::select_arch;
 use opurs::{
@@ -24,6 +22,8 @@ use opurs::{
     DredDuration,
     dred::{Dred, DredDecoder, Processing},
 };
+#[cfg(feature = "qext")]
+use opurs::{Qext, packet::Packet};
 
 thread_local! {
     static COUNTING: Cell<bool> = const { Cell::new(false) };
@@ -328,6 +328,35 @@ fn float_decoding_allocates_nothing() {
             stream.rate,
             stream.channels,
             stream.ms
+        );
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn qext_decoding_allocates_nothing() {
+    for rate in [SampleRate::Hz48000, SampleRate::Hz96000] {
+        let frame = i32::from(rate) as usize / 50;
+        let mut encoder =
+            Encoder::new(rate, Channels::Stereo, Application::Audio).expect("encoder");
+        encoder.set_qext(Qext::Enabled);
+        encoder.set_bitrate(Bitrate::try_from(600_000).expect("valid bitrate"));
+        let mut packet = [0u8; 8000];
+        let packets: Vec<Vec<u8>> = signal(12, frame, 2)
+            .iter()
+            .map(|pcm| {
+                let len = encoder.encode_float(pcm, &mut packet).expect("encode");
+                packet[..len].to_vec()
+            })
+            .collect();
+        let padding = |packet: &[u8]| Packet::parse(packet).expect("valid packet").padding().len();
+        assert!(packets.iter().any(|packet| padding(packet) > 0));
+
+        let mut decoder = Decoder::new(rate, Channels::Stereo).expect("decoder");
+        assert_eq!(
+            decode_with_losses(&mut decoder, &packets, frame, Channels::Stereo),
+            0,
+            "{rate:?}"
         );
     }
 }

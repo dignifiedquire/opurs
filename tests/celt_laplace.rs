@@ -60,7 +60,7 @@ fn test_laplace_roundtrip() {
     let enc_bytes = enc.range_bytes();
 
     // Decode
-    let mut dec = RangeCoder::new_decoder(&mut buf[..enc_bytes]);
+    let mut dec = RangeCoder::new_decoder(&buf[..enc_bytes]);
     for i in 0..10_000 {
         let fs = laplace_start_freq(decay[i]) as u32;
         let d = dec.decode_laplace(fs, decay[i]);
