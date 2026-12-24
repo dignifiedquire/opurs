@@ -174,14 +174,14 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 }
 
 #[test]
-fn packet_pad_impl_rejects_len_beyond_buffer() {
+fn pad_with_extensions_rejects_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
     let ret = pad_with_extensions(&mut packet, 5, 6, true, &[]);
     assert_eq!(ret, Error::BadArg as i32);
 }
 
 #[test]
-fn packet_pad_impl_rejects_new_len_beyond_buffer() {
+fn pad_with_extensions_rejects_new_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
     packet[0] = 0xF8;
     let ret = pad_with_extensions(&mut packet, 1, 5, true, &[]);

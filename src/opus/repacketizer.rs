@@ -228,7 +228,7 @@ impl Repacketizer {
         OPUS_OK
     }
 
-    /// Internal wrapper for `out_range_impl_ext` when no extensions are supplied.
+    /// Internal wrapper for `emit_with_extensions` when no extensions are supplied.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_framed(
@@ -242,7 +242,7 @@ impl Repacketizer {
         self.emit_with_extensions::<Vec<u8>>(begin, end, data, self_delimited, pad, &[])
     }
 
-    /// Like `out_range_impl` but also embeds extension data into the packet padding.
+    /// Like `emit_framed` but also embeds extension data into the packet padding.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_with_extensions<D: AsRef<[u8]>>(
