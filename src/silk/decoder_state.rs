@@ -540,21 +540,19 @@ impl DecoderState {
 
         /* Decode excitation */
         let mut rand_seed = i32::from(self.indices.seed);
-        let mut _i = 0;
-        while _i < self.frame_length {
+        let pulses = &pulses[..self.frame_length];
+        for (exc_q14, &pulse) in self.exc_q14[..self.frame_length].iter_mut().zip(pulses) {
             rand_seed = rand(rand_seed);
-            self.exc_q14[_i] = i32::from(pulses[_i]) << 14;
-            if self.exc_q14[_i] > 0 {
-                self.exc_q14[_i] -= QUANT_LEVEL_ADJUST_Q10 << 4;
-            } else if self.exc_q14[_i] < 0 {
-                self.exc_q14[_i] += QUANT_LEVEL_ADJUST_Q10 << 4;
+            let pulse = i32::from(pulse);
+            let mut exc = pulse << 14;
+            if exc > 0 {
+                exc -= QUANT_LEVEL_ADJUST_Q10 << 4;
+            } else if exc < 0 {
+                exc += QUANT_LEVEL_ADJUST_Q10 << 4;
             }
-            self.exc_q14[_i] += offset_q10 << 4;
-            if rand_seed < 0 {
-                self.exc_q14[_i] = -self.exc_q14[_i];
-            }
-            rand_seed = rand_seed.wrapping_add(i32::from(pulses[_i]));
-            _i += 1;
+            exc += offset_q10 << 4;
+            *exc_q14 = if rand_seed < 0 { -exc } else { exc };
+            rand_seed = rand_seed.wrapping_add(pulse);
         }
 
         /* Copy LPC state */
