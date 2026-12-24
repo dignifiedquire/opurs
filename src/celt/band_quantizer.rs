@@ -87,7 +87,7 @@ struct BandCtx<'a, 'b> {
     seed: u32,
     arch: Arch,
     theta_rounding: ThetaRounding,
-    /// Turns phase inversion off, even if the stream asks for it.
+    /// Turns phase inversion off, even if the stream contains it.
     disable_inv: bool,
     /// Set for the first band of a frame with short blocks, because it has nothing to fold from.
     avoid_split_noise: bool,
