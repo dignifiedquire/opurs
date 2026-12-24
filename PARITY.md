@@ -7,7 +7,7 @@ compared yet.
 
 ## Reference
 
-The C reference is libopus 1.6.1 with the 49 upstream commits listed below. It is
+The C reference is libopus 1.6.1 with the 73 upstream commits listed below. It is
 vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
@@ -30,6 +30,8 @@ decoded sample that 1.6.1 defines:
 | 5f74436d | Custom modes above 1024 samples per frame are limited to 1440 and 1920 samples at 96 kHz. |
 | e6ea66c2, 241cd242 | Checks of the DNN code that only the `assertions` feature and hardened builds run. |
 | 774cb40f, c6f8d82f, ca2d60aa, a6c78b2c | Handling of memory and variable arguments in C. |
+| 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
+| 18d0565b | `in_dtx()` reads a flag that the DTX decision sets. |
 | c42ef851, 788cc89c, c2043238 | Comments, a compiler warning and dead code. |
 | 70a4886c, a8193003, a949ea00, 084bb732 | The fixed-point and MIPS builds. |
 | 3704fb81, 475cbc5d, 2d862ea1, fed7c79c, 4e56a2e2, 2afd6616 | Upstream's build files, the MSVC build for ARM64 and a checksum. |
@@ -45,6 +47,25 @@ These change packets or decoded samples, so the output differs from that of 1.6.
 | 2825044c | The CELT encoder drops the pitch gain of a very short period when a shorter lag correlates as well, as low-frequency noise does. |
 | f8f99516 | Above 320 bytes per frame, the CELT encoder allocates more bits to the lowest band. |
 | 02ba31e1 | The de-emphasis adds the constant against denormals before the filter memory in every loop. |
+| b3ef6034 | The DRED encoder converts its input to 16 bits before it upsamples from 8, 12 or 24 kHz, so loud input does not clip. |
+| f8a36de4 | A DRED payload can hold the oldest latent of the buffer. |
+| e488a1b1 | The DRED encoder reads all samples of stereo frames above 20 ms. The commit also clears the OSCE features completely and restores C's stack after a repacketizer error, which changes no output. |
+| a47aa584, 831277c0 | The silence scan of the DRED encoder ends at the oldest latent and does not read past the voice activity history. |
+| 03647f52 | The SILK encoder adds more noise to the signal energy when it computes the prediction, because low periodic noise made the prediction unstable. Almost every SILK packet changes. |
+| bafd40dc | The SILK encoder converts both channels to 16 bits before it downmixes them. 1.6.1 converts their sum, which clips the mono signal at half of full scale. |
+| 0145a624 | When the SILK encoder changes its internal rate at the first mono frame after stereo, it no longer mixes in the output of the second channel's resampler, which still runs at the old rate. |
+| 212d66c2 | The AVX2 delayed-decision quantizer rounds without overflow, also for a residual close to `i32::MAX`. |
+| 5a8a2be8, 9bb5c28c | A DRED parse decodes as many latents as the requested duration and the offset of the DRED data need. 1.6.1 adds a fixed 20 ms instead of the offset. |
+| 3da9f7a6 | Decoding from DRED data that is not processed returns `OPUS_BAD_ARG`. 1.6.1 conceals as for a lost packet. |
+| 4f9a2708 | A DRED parse limits latents to -1024 to 1024. Only crafted packets hold larger ones. |
+| 43be5cce | 24-bit output is limited to twice full scale, and NaN becomes -16777216. |
+| af3c8af9 | DRED features left from an earlier call do not affect the concealment of a later loss. |
+| 2f0c23c5 | At very low bitrates, the encoder codes a frame with SILK alone where hybrid mode leaves CELT 500 bits per second or less. |
+| 6b43d3b7 | A packet of several frames has at most six times the size of the largest frame. At the maximum constant bitrate, 1.6.1 pads it to the whole buffer of the caller. |
+| 7ccc7164 | CELT does not predict the first frame, nor the frame after one that DTX dropped. |
+| 564b7243 | CELT restarts after hybrid frames that the DTX of SILK dropped. |
+| 70f1c41d, b587a66d | The encoder keeps its mode and the bandwidth of SILK while DTX is active. |
+| 20d68ddd | The encoder switches to CELT without a last SILK frame where that frame has no space for the redundant CELT part. |
 
 The vendored tree leaves out upstream's `.github`, `doc`, `scripts` and `training`
 folders and the files `.gitignore`, `.gitmodules` and `update_version`.
@@ -173,18 +194,11 @@ aborts, so output is unchanged wherever the reference is defined.
 |---|---|
 | 28796b57, part | A FARGAN pitch period below 1 becomes 32, so the pitch loop stays inside its buffer. |
 | 93ac0e06, part | The decoder ignores a QEXT payload of 2^25 bytes or more, where the bit budget overflows 32 bits. |
-| 212d66c2, part | The AVX2 delayed-decision quantizer rounds its scalar shifts as `silk_RSHIFT_ROUND` does, without overflow. |
-| 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
-| 18d0565b | `in_dtx()` reads a flag the DTX decision sets, which changes no output. |
 
 These upstream fixes are in neither yet:
 
 | Upstream | Why |
 |---|---|
 | 28796b57, rest | It also clamps FARGAN pitch periods from 1 to 31 and above 256, which the reference handles. |
-| 4f9a2708 | It clamps decoded DRED latents to -1024 to 1024, where the reference decodes crafted values up to about 32767. |
 | 431e82cf | It changes the generic `lpcnet_exp2` at -50 and from 50 to 256, where the reference is defined. |
-| a47aa584 | It ends the DRED encoder's silence scan one latent early, which changes the coded offset for a partly filled buffer. |
-| 831277c0 | It stops `dred_voice_active` at the end of `activity_mem`. The reference reads the 8 bytes after it, and opurs reproduces that read until a47aa584 lands. |
 | 93ac0e06, rest | It ignores QEXT payloads over 12000 bytes, which the reference decodes. |
-| 212d66c2, rest | Its SIMD shift rounds without overflow. In the reference that shift wraps a lane within 2^(bits-1) of `i32::MAX`, so a saturated residual quantizes differently at the AVX2 tier. |
