@@ -404,7 +404,10 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     }
 }
 
-/// Sorts the NLSFs, and moves them apart with as little change as possible.
+/// Sorts the NLSFs, and moves them apart where they are too close.
+///
+/// The change is almost the smallest possible one, unless `MAX_LOOPS` rounds are
+/// not enough and the simple fallback at the end takes over.
 ///
 /// `ndelta_min_q15[i]` is the smallest distance between NLSFs `i - 1` and `i`.
 /// The first entry is the distance to 0, and an extra one at the end is the
