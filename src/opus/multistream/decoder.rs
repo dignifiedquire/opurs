@@ -19,7 +19,7 @@ use crate::{
 /// Upstream C: include/opus_multistream.h:OpusMSDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
-    sample_rate: i32,
+    sample_rate: SampleRate,
     layout: Layout,
     #[debug(skip)]
     decoders: Vec<opus::Decoder>,
@@ -32,8 +32,8 @@ impl Decoder {
     /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decode_native
     #[inline]
     #[must_use]
-    pub(crate) fn max_decode_frame_size(&self) -> i32 {
-        self.sample_rate / 25 * 3
+    pub(crate) fn max_decode_frame_size(&self) -> usize {
+        max_frame_size(self.sample_rate)
     }
 
     /// Creates a decoder for the streams and channels of `layout`.
@@ -49,12 +49,11 @@ impl Decoder {
             };
             decoders.push(opus::Decoder::new(sample_rate, stream_channels)?);
         }
-        let fs: i32 = sample_rate.into();
         Ok(Self {
-            sample_rate: fs,
+            sample_rate,
             layout: layout.clone(),
             decoders,
-            buf: vec![0.0; 2 * (fs / 25 * 3) as usize],
+            buf: vec![0.0; 2 * max_frame_size(sample_rate)],
         })
     }
 
@@ -64,8 +63,7 @@ impl Decoder {
     #[inline]
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
-        // `new` takes a `SampleRate`, so the fallback is never used.
-        SampleRate::try_from(self.sample_rate).unwrap_or(SampleRate::Hz48000)
+        self.sample_rate
     }
 
     /// Returns the streams and channels the decoder decodes.
@@ -203,12 +201,12 @@ impl Decoder {
     pub(crate) fn decode_streams_native(
         &mut self,
         data: &[u8],
-        frame_size: i32,
+        frame_size: usize,
         part: PacketPart,
         clip: Clip,
         mut copy_channel_out: impl FnMut(usize, Option<&[f32]>, usize, usize) -> Result<(), Error>,
     ) -> Result<usize, Error> {
-        if frame_size <= 0 {
+        if frame_size == 0 {
             return Err(Error::BadArg);
         }
 
@@ -220,7 +218,7 @@ impl Decoder {
         }
         if !do_plc {
             let samples = validate_packet(data, self.layout.streams(), self.sample_rate as u32)?;
-            if samples > frame_size as usize {
+            if samples > frame_size {
                 return Err(Error::BufferTooSmall);
             }
         }
@@ -237,21 +235,14 @@ impl Decoder {
             if !do_plc && remaining == 0 {
                 return Err(Error::InternalError);
             }
-            let buf = &mut self.buf[..frame_size as usize * stream_channels];
+            let buf = &mut self.buf[..frame_size * stream_channels];
             let framing = if stream_id + 1 == self.layout.streams() {
                 Framing::Standard
             } else {
                 Framing::SelfDelimited
             };
-            let (samples, packet_len) = self.decoders[stream_id].decode_native(
-                payload,
-                buf,
-                frame_size as usize,
-                part,
-                framing,
-                clip,
-                None,
-            )?;
+            let (samples, packet_len) = self.decoders[stream_id]
+                .decode_native(payload, buf, frame_size, part, framing, clip, None)?;
             if samples == 0 {
                 return Err(Error::InternalError);
             }
@@ -264,34 +255,26 @@ impl Decoder {
                 remaining -= packet_len;
             }
 
-            frame_size = samples as i32;
-            let size = frame_size as usize;
-            let stream = stream_id as i32;
+            frame_size = samples;
             if stream_channels == 2 {
-                let mut prev = -1;
-                while let Some(chan) = self.layout.left_channel(stream, prev) {
-                    copy_channel_out(chan, Some(&self.buf), 2, size)?;
-                    prev = chan as i32;
+                for chan in self.layout.left_channels(stream_id) {
+                    copy_channel_out(chan, Some(&self.buf), 2, frame_size)?;
                 }
-                let mut prev = -1;
-                while let Some(chan) = self.layout.right_channel(stream, prev) {
-                    copy_channel_out(chan, Some(&self.buf[1..]), 2, size)?;
-                    prev = chan as i32;
+                for chan in self.layout.right_channels(stream_id) {
+                    copy_channel_out(chan, Some(&self.buf[1..]), 2, frame_size)?;
                 }
             } else {
-                let mut prev = -1;
-                while let Some(chan) = self.layout.mono_channel(stream, prev) {
-                    copy_channel_out(chan, Some(&self.buf), 1, size)?;
-                    prev = chan as i32;
+                for chan in self.layout.mono_channels(stream_id) {
+                    copy_channel_out(chan, Some(&self.buf), 1, frame_size)?;
                 }
             }
         }
         for (chan, &mapping) in self.layout.mapping().iter().enumerate() {
             if mapping == 255 {
-                copy_channel_out(chan, None, 0, frame_size as usize)?;
+                copy_channel_out(chan, None, 0, frame_size)?;
             }
         }
-        Ok(frame_size as usize)
+        Ok(frame_size)
     }
 
     /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.
@@ -381,6 +364,11 @@ impl Decoder {
             .first()
             .map_or(0, opus::Decoder::last_packet_duration)
     }
+}
+
+/// Returns the samples of 120 ms, the longest packet.
+fn max_frame_size(sample_rate: SampleRate) -> usize {
+    sample_rate as usize / 25 * 3
 }
 
 /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate

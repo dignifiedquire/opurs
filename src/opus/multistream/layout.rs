@@ -170,57 +170,42 @@ impl Layout {
         if self.streams() + self.coupled_streams() > self.channels() {
             return false;
         }
-        let coupled = i32::from(self.nb_coupled_streams);
-        for stream in 0..i32::from(self.nb_streams) {
-            if stream < coupled {
-                if self.left_channel(stream, -1).is_none()
-                    || self.right_channel(stream, -1).is_none()
-                {
-                    return false;
-                }
-            } else if self.mono_channel(stream, -1).is_none() {
-                return false;
+        (0..self.streams()).all(|stream| {
+            if stream < self.coupled_streams() {
+                self.left_channels(stream).next().is_some()
+                    && self.right_channels(stream).next().is_some()
+            } else {
+                self.mono_channels(stream).next().is_some()
             }
-        }
-        true
+        })
     }
 
-    /// Find channel index mapped as left channel for coupled stream `stream_id`.
+    /// Returns the channels for the left side of coupled stream `stream`.
     ///
     /// Upstream C: src/opus_multistream.c:get_left_channel
-    #[must_use]
-    pub(crate) fn left_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
-        let target = stream_id.checked_mul(2)?;
-        self.find_channel(target, prev)
+    pub(crate) fn left_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
+        self.channels_of(2 * stream)
     }
 
-    /// Find channel index mapped as right channel for coupled stream `stream_id`.
+    /// Returns the channels for the right side of coupled stream `stream`.
     ///
     /// Upstream C: src/opus_multistream.c:get_right_channel
-    #[must_use]
-    pub(crate) fn right_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
-        let target = stream_id.checked_mul(2)?.checked_add(1)?;
-        self.find_channel(target, prev)
+    pub(crate) fn right_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
+        self.channels_of(2 * stream + 1)
     }
 
-    /// Find channel index mapped as mono channel for stream `stream_id`.
+    /// Returns the channels for mono stream `stream`.
     ///
     /// Upstream C: src/opus_multistream.c:get_mono_channel
-    #[must_use]
-    pub(crate) fn mono_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
-        let target = stream_id.checked_add(i32::from(self.nb_coupled_streams))?;
-        self.find_channel(target, prev)
+    pub(crate) fn mono_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
+        self.channels_of(self.coupled_streams() + stream)
     }
 
-    fn find_channel(&self, target: i32, prev: i32) -> Option<usize> {
-        if target < 0 {
-            return None;
-        }
-        let start = if prev < 0 { 0 } else { prev as usize + 1 };
-        self.mapping[start..]
-            .iter()
-            .position(|&m| i32::from(m) == target)
-            .map(|idx| start + idx)
+    fn channels_of(&self, decoded_channel: usize) -> impl Iterator<Item = usize> {
+        let channels = self.mapping.iter().enumerate();
+        channels
+            .filter(move |&(_, &mapped)| usize::from(mapped) == decoded_channel)
+            .map(|(channel, _)| channel)
     }
 }
 
@@ -228,13 +213,12 @@ impl Layout {
 ///
 /// # Errors
 ///
-/// [`Error::BadArg`] if `len` is 0 or not a multiple of `channels`, or the frame size does not fit
-/// `i32`.
-pub(crate) fn frame_size(len: usize, channels: usize) -> Result<i32, Error> {
+/// [`Error::BadArg`] if `len` is 0 or not a multiple of `channels`.
+pub(crate) fn frame_size(len: usize, channels: usize) -> Result<usize, Error> {
     if len == 0 || channels == 0 || !len.is_multiple_of(channels) {
         return Err(Error::BadArg);
     }
-    i32::try_from(len / channels).map_err(|_| Error::BadArg)
+    Ok(len / channels)
 }
 
 /// Returns the Ambisonics order of `channels` channels plus one, and whether two of them are
@@ -334,11 +318,19 @@ mod tests {
     #[test]
     fn channel_lookup_matches_upstream_semantics() {
         let layout = Layout::new(4, 2, &[0, 4, 1, 2, 3, 5]).unwrap();
-        assert_eq!(layout.left_channel(0, -1), Some(0));
-        assert_eq!(layout.right_channel(0, -1), Some(2));
-        assert_eq!(layout.left_channel(1, -1), Some(3));
-        assert_eq!(layout.right_channel(1, -1), Some(4));
-        assert_eq!(layout.mono_channel(2, -1), Some(1));
-        assert_eq!(layout.mono_channel(3, -1), Some(5));
+        assert_eq!(layout.left_channels(0).next(), Some(0));
+        assert_eq!(layout.right_channels(0).next(), Some(2));
+        assert_eq!(layout.left_channels(1).next(), Some(3));
+        assert_eq!(layout.right_channels(1).next(), Some(4));
+        assert_eq!(layout.mono_channels(2).next(), Some(1));
+        assert_eq!(layout.mono_channels(3).next(), Some(5));
+    }
+
+    #[test]
+    fn channel_lookup_finds_every_channel_of_a_stream() {
+        let layout = Layout::new(2, 1, &[2, 0, 255, 2, 1, 0]).unwrap();
+        assert_eq!(layout.left_channels(0).collect::<Vec<_>>(), [1, 5]);
+        assert_eq!(layout.right_channels(0).collect::<Vec<_>>(), [4]);
+        assert_eq!(layout.mono_channels(1).collect::<Vec<_>>(), [0, 3]);
     }
 }

@@ -66,18 +66,15 @@ impl MappingMatrix {
     /// Returns whether a matrix of these dimensions is supported.
     ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_get_size
-    fn is_supported_size(rows: i32, cols: i32) -> bool {
-        let channels = 0..=MAX_CHANNELS as i32;
-        channels.contains(&rows) && channels.contains(&cols) && 2 * rows * cols <= 65004
+    fn is_supported_size(rows: usize, cols: usize) -> bool {
+        rows <= MAX_CHANNELS && cols <= MAX_CHANNELS && 2 * rows * cols <= 65004
     }
 
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init
-    pub fn new(rows: i32, cols: i32, gain: i16, data: &[i16]) -> Result<Self, Error> {
+    pub fn new(rows: usize, cols: usize, gain: i16, data: &[i16]) -> Result<Self, Error> {
         if !Self::is_supported_size(rows, cols) {
             return Err(Error::BadArg);
         }
-        let rows = rows as usize;
-        let cols = cols as usize;
         if data.len() != rows * cols {
             return Err(Error::BadArg);
         }
@@ -90,7 +87,7 @@ impl MappingMatrix {
     }
 
     /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init
-    pub fn from_bytes_le(rows: i32, cols: i32, gain: i16, data: &[u8]) -> Result<Self, Error> {
+    pub fn from_bytes_le(rows: usize, cols: usize, gain: i16, data: &[u8]) -> Result<Self, Error> {
         if !data.len().is_multiple_of(2) {
             return Err(Error::BadArg);
         }
@@ -359,8 +356,8 @@ impl MappingMatrix {
 mod tests {
     use super::*;
 
-    const SIMPLE_MATRIX_ROWS: i32 = 4;
-    const SIMPLE_MATRIX_COLS: i32 = 3;
+    const SIMPLE_MATRIX_ROWS: usize = 4;
+    const SIMPLE_MATRIX_COLS: usize = 3;
     const SIMPLE_MATRIX_DATA: [i16; 12] = [0, 32767, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 32767];
     const SIMPLE_MATRIX_FRAME_SIZE: usize = 10;
     const SIMPLE_INPUT: [i16; 30] = [
@@ -379,8 +376,6 @@ mod tests {
         assert!(MappingMatrix::is_supported_size(4, 3));
         assert!(MappingMatrix::is_supported_size(0, 3));
         assert!(MappingMatrix::is_supported_size(3, 0));
-        assert!(!MappingMatrix::is_supported_size(-1, 3));
-        assert!(!MappingMatrix::is_supported_size(3, -1));
         assert!(!MappingMatrix::is_supported_size(256, 3));
         assert!(!MappingMatrix::is_supported_size(3, 256));
         // 181*181*2 > 65004
@@ -396,15 +391,15 @@ mod tests {
             &SIMPLE_MATRIX_DATA,
         )
         .expect("matrix create");
-        let mut out = vec![0f32; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
-        for row in 0..SIMPLE_MATRIX_ROWS as usize {
+        let mut out = [0f32; SIMPLE_MATRIX_ROWS * SIMPLE_MATRIX_FRAME_SIZE];
+        for row in 0..SIMPLE_MATRIX_ROWS {
             matrix
                 .multiply_channel_in_short(
                     &SIMPLE_INPUT,
-                    SIMPLE_MATRIX_COLS as usize,
+                    SIMPLE_MATRIX_COLS,
                     &mut out[row..],
                     row,
-                    SIMPLE_MATRIX_ROWS as usize,
+                    SIMPLE_MATRIX_ROWS,
                     SIMPLE_MATRIX_FRAME_SIZE,
                 )
                 .expect("in_short");
@@ -432,15 +427,15 @@ mod tests {
             .iter()
             .map(|&x| f32::from(x) / 32768.0)
             .collect::<Vec<_>>();
-        let mut out = vec![0i16; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
-        for col in 0..SIMPLE_MATRIX_COLS as usize {
+        let mut out = [0i16; SIMPLE_MATRIX_ROWS * SIMPLE_MATRIX_FRAME_SIZE];
+        for col in 0..SIMPLE_MATRIX_COLS {
             matrix
                 .multiply_channel_out_short(
                     &input_res[col..],
                     col,
-                    SIMPLE_MATRIX_COLS as usize,
+                    SIMPLE_MATRIX_COLS,
                     &mut out,
-                    SIMPLE_MATRIX_ROWS as usize,
+                    SIMPLE_MATRIX_ROWS,
                     SIMPLE_MATRIX_FRAME_SIZE,
                 )
                 .expect("out_short");
@@ -468,15 +463,15 @@ mod tests {
             .map(|&x| f32::from(x) / 32768.0)
             .collect::<Vec<_>>();
 
-        let mut out_in = vec![0f32; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
-        for row in 0..SIMPLE_MATRIX_ROWS as usize {
+        let mut out_in = [0f32; SIMPLE_MATRIX_ROWS * SIMPLE_MATRIX_FRAME_SIZE];
+        for row in 0..SIMPLE_MATRIX_ROWS {
             matrix
                 .multiply_channel_in_float(
                     &input_res,
-                    SIMPLE_MATRIX_COLS as usize,
+                    SIMPLE_MATRIX_COLS,
                     &mut out_in[row..],
                     row,
-                    SIMPLE_MATRIX_ROWS as usize,
+                    SIMPLE_MATRIX_ROWS,
                     SIMPLE_MATRIX_FRAME_SIZE,
                 )
                 .expect("in_float");
@@ -489,15 +484,15 @@ mod tests {
             );
         }
 
-        let mut out_out = vec![0f32; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
-        for col in 0..SIMPLE_MATRIX_COLS as usize {
+        let mut out_out = [0f32; SIMPLE_MATRIX_ROWS * SIMPLE_MATRIX_FRAME_SIZE];
+        for col in 0..SIMPLE_MATRIX_COLS {
             matrix
                 .multiply_channel_out_float(
                     &input_res[col..],
                     col,
-                    SIMPLE_MATRIX_COLS as usize,
+                    SIMPLE_MATRIX_COLS,
                     &mut out_out,
-                    SIMPLE_MATRIX_ROWS as usize,
+                    SIMPLE_MATRIX_ROWS,
                     SIMPLE_MATRIX_FRAME_SIZE,
                 )
                 .expect("out_float");

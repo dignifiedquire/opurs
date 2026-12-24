@@ -41,9 +41,9 @@ impl Matrices {
             Application::Audio,
         )
         .unwrap();
+        let matrix = encoder.demixing_matrix();
+        let rust = MappingMatrix::from_bytes_le(channels, channels, 0, matrix.as_bytes()).unwrap();
         let n = channels as i32;
-        let rust =
-            MappingMatrix::from_bytes_le(n, n, 0, encoder.demixing_matrix().as_bytes()).unwrap();
         // SAFETY: `data` holds the `n * n` coefficients C copies.
         let c = unsafe { c::opurs_hot_mapping_matrix_create(n, n, rust.data().as_ptr()) };
         Self { rust, c }

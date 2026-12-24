@@ -4,8 +4,8 @@
 
 #[derive(Clone, Copy, derive_more::Debug)]
 pub(crate) struct MatrixDef {
-    pub rows: i32,
-    pub cols: i32,
+    pub rows: usize,
+    pub cols: usize,
     pub gain: i16,
     #[debug(skip)]
     pub data: &'static [i16],
@@ -470,7 +470,7 @@ const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
 
 /// Upstream C: src/opus_projection_encoder.c:opus_projection_ambisonics_encoder_init
 #[must_use]
-pub(crate) fn matrix_defs(order_plus_one: i32) -> Option<(&'static MatrixDef, &'static MatrixDef)> {
+pub(crate) fn matrix_defs(order_plus_one: u8) -> Option<(&'static MatrixDef, &'static MatrixDef)> {
     match order_plus_one {
         2 => Some((&FOA_MIXING, &FOA_DEMIXING)),
         3 => Some((&SOA_MIXING, &SOA_DEMIXING)),
