@@ -31,8 +31,8 @@ use opurs::internals::{
     NOLACE_AF4_IN_CHANNELS, NOLACE_AF4_KERNEL_SIZE, NOLACE_AF4_LEFT_PADDING,
     NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN, NOLACE_COND_DIM, NOLACE_FRAME_SIZE,
     NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K, NOLACE_TDSHAPE1_FEATURE_DIM,
-    NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, builtin_weights, compute_overlap_window, opus_select_arch,
-    scale_kernel,
+    NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, builtin_weights, compute_overlap_window, scale_kernel,
+    select_arch,
 };
 
 /// Same xorshift32 PRNG as the C test harness.
@@ -192,7 +192,7 @@ fn rust_adaconv(
         _ => panic!("invalid use_nolace"),
     };
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut state = AdaConvState::default();
     let mut prng = Prng::new(seed);
     let mut all_out = Vec::with_capacity(num_frames * frame_size * out_channels);
@@ -230,7 +230,7 @@ fn rust_adaconv(
 
 /// Run Rust adacomb with same PRNG inputs as C harness.
 fn rust_adacomb(lace: &Lace, num_frames: usize, seed: u32) -> Vec<f32> {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut state = AdaCombState::default();
     let mut prng = Prng::new(seed);
     let frame_size = LACE_FRAME_SIZE;
@@ -270,7 +270,7 @@ fn rust_adacomb(lace: &Lace, num_frames: usize, seed: u32) -> Vec<f32> {
 
 /// Run Rust adashape with same PRNG inputs as C harness.
 fn rust_adashape(nolace: &NoLace, num_frames: usize, seed: u32) -> Vec<f32> {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut state = AdaShapeState::default();
     let mut prng = Prng::new(seed);
     let frame_size = NOLACE_TDSHAPE1_FRAME_SIZE;
@@ -476,7 +476,7 @@ fn test_adashape_nolace_tdshape1() {
 /// Test compute_linear in isolation on the LACE af1_kernel layer.
 #[test]
 fn test_compute_linear_lace_af1_kernel() {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -502,7 +502,7 @@ fn test_compute_linear_lace_af1_kernel() {
 /// Test compute_generic_dense with ACTIVATION_TANH on LACE af1_gain layer.
 #[test]
 fn test_dense_tanh_lace_af1_gain() {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -547,7 +547,7 @@ fn test_celt_pitch_xcorr_neon() {
         .map(|_| prng.next_float() * 0.5)
         .collect();
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut rust_out = vec![0.0f32; max_pitch];
     pitch_xcorr(&kernel, &signal, &mut rust_out, len, arch);
 
@@ -558,7 +558,7 @@ fn test_celt_pitch_xcorr_neon() {
 /// Isolates whether the divergence in nolace_tdshape1 starts at the linear layer.
 #[test]
 fn test_compute_linear_nolace_tdshape() {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
 
@@ -588,7 +588,7 @@ fn test_compute_linear_nolace_tdshape() {
 /// Isolates whether the divergence in nolace_af2 starts at the linear layer.
 #[test]
 fn test_compute_linear_nolace_af2() {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
 
@@ -620,7 +620,7 @@ fn test_compute_linear_nolace_af2() {
 fn test_tanh_approx() {
     use opurs::internals::vec_tanh;
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -654,7 +654,7 @@ fn test_tanh_approx() {
 /// Test compute_linear on LACE fnet_conv2 layer (int8 weights, exercises cgemv8x4).
 #[test]
 fn test_compute_linear_int8_lace_fnet_conv2() {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -717,7 +717,7 @@ fn detected_tiers() -> Vec<(Arch, i32, &'static str)> {
     let levels = [(0, "scalar"), (3, "neon"), (4, "dotprod")];
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
     let levels = [(0, "scalar")];
-    let detected = opus_select_arch();
+    let detected = select_arch();
     levels
         .into_iter()
         .filter_map(|(level, name)| {
@@ -961,7 +961,7 @@ fn test_compute_activation_edge_inputs_tiers_match_c() {
 fn test_gru_lace_fnet() {
     use opurs::internals::{LACE_COND_DIM, compute_gru};
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -1004,7 +1004,7 @@ fn test_gru_lace_fnet() {
 fn test_dense_tanh_lace_tconv() {
     use opurs::internals::ACTIVATION_TANH;
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -1045,7 +1045,7 @@ fn assert_conv2d_3x3_matches_c(seed: u32) {
     const HEIGHT: usize = 17;
     const HSTRIDE: usize = 17;
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let time_stride = IN_CHANNELS * (HEIGHT + KHEIGHT - 1);
     let hist_size = (KTIME - 1) * time_stride;
     let w_size = OUT_CHANNELS * IN_CHANNELS * KTIME * KHEIGHT;
@@ -1097,7 +1097,7 @@ fn assert_conv2d_3x3_matches_c(seed: u32) {
 fn test_adacomb_intermediates() {
     use opurs::internals::{ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH, pitch_xcorr};
 
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let arrays = builtin_weights();
     let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
@@ -1245,7 +1245,7 @@ fn test_adacomb_intermediates() {
     kernel_padded[..kernel_size].copy_from_slice(&scaled[..kernel_size]);
 
     let xcorr_start = p_offset - left_padding - pitch_lag as usize;
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut rust_xcorr = vec![0.0f32; frame_size];
     pitch_xcorr(
         &kernel_padded,

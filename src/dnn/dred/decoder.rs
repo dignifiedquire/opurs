@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::{config::*, quantizer::compute_quantizer, rdovae_dec::RdovaeDec, stats::*};
 use crate::{
-    arch::opus_select_arch,
+    arch::select_arch,
     celt::range_coder::RangeCoder,
     dnn::weights::parse_weights,
     error::{Error, Result},
@@ -231,7 +231,7 @@ impl DredDecoder {
             &dred.state,
             &dred.latents,
             dred.nb_latents as usize,
-            opus_select_arch(),
+            select_arch(),
         );
         dred.process_stage = 2;
     }

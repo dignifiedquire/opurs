@@ -1678,10 +1678,10 @@ pub fn selected_arch_levels() -> (i32, i32) {
     // SAFETY: the call takes no arguments and only reads CPU features and the cap.
     #[cfg(feature = "simd")]
     let c = unsafe { c::opus_select_arch() };
-    // Without SIMD, the C build has no runtime detection, and `opus_select_arch` returns 0.
+    // Without SIMD, the C build has no runtime detection, and `select_arch` returns 0.
     #[cfg(not(feature = "simd"))]
     let c = 0;
-    (internals::opus_select_arch().level(), c)
+    (internals::select_arch().level(), c)
 }
 
 /// Returns the C arch levels both sides can run on this machine, lowest first.

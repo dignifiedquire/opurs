@@ -85,7 +85,7 @@ use crate::{
     celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
 };
 pub use crate::{
-    arch::{Arch, detect_arch, opus_select_arch, set_arch_cap},
+    arch::{Arch, detect_arch, select_arch, set_arch_cap},
     celt::{
         allocation::get_pulses,
         band_quantizer::{bitexact_cos, bitexact_log2tan},
@@ -167,7 +167,7 @@ pub mod hot_functions {
     pub use num_complex::Complex32;
 
     use crate::{
-        arch::{Arch, opus_select_arch},
+        arch::{Arch, select_arch},
         celt::{encoder, encoder::Encoder, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
     };
     pub use crate::{
@@ -213,7 +213,7 @@ pub mod hot_functions {
         /// Creates the prefilter of a 48 kHz encoder, or returns `None` for a bad channel count.
         #[must_use]
         pub fn new(channels: i32) -> Option<Self> {
-            let encoder = Encoder::new(48000, channels, opus_select_arch()).ok()?;
+            let encoder = Encoder::new(48000, channels, select_arch()).ok()?;
             Some(Self(encoder))
         }
 

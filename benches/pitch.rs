@@ -5,8 +5,8 @@ use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_ma
 #[cfg(feature = "simd")]
 use opurs::internals::comb_filter_const;
 use opurs::internals::{
-    Arch, comb_filter_const_scalar, dual_inner_prod, inner_prod, inner_prod_scalar,
-    opus_select_arch, pitch_xcorr, pitch_xcorr_scalar, xcorr_kernel, xcorr_kernel_scalar,
+    Arch, comb_filter_const_scalar, dual_inner_prod, inner_prod, inner_prod_scalar, pitch_xcorr,
+    pitch_xcorr_scalar, select_arch, xcorr_kernel, xcorr_kernel_scalar,
 };
 use test_rng::TestRng;
 
@@ -20,7 +20,7 @@ fn generate_signal(len: usize, seed: u32) -> Vec<f32> {
 }
 
 fn bench_xcorr_kernel(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("xcorr_kernel");
     for &n in &[64, 240, 480, 960] {
         let x = generate_signal(n, 42);
@@ -44,7 +44,7 @@ fn bench_xcorr_kernel(c: &mut Criterion) {
 }
 
 fn bench_celt_inner_prod(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("celt_inner_prod");
     for &n in &[64, 240, 480, 960] {
         let x = generate_signal(n, 42);
@@ -60,7 +60,7 @@ fn bench_celt_inner_prod(c: &mut Criterion) {
 }
 
 fn bench_dual_inner_prod(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dual_inner_prod");
     for &n in &[64, 240, 480, 960] {
         let x = generate_signal(n, 42);
@@ -77,7 +77,7 @@ fn bench_dual_inner_prod(c: &mut Criterion) {
 }
 
 fn bench_celt_pitch_xcorr(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("celt_pitch_xcorr");
     for &(len, max_pitch) in &[(240, 60), (480, 120), (960, 240)] {
         let x = generate_signal(len, 42);
@@ -111,7 +111,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
 
 fn bench_comb_filter_const(c: &mut Criterion) {
     #[cfg(feature = "simd")]
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("comb_filter_const");
     for &(n, t) in &[(120, 15), (480, 40), (960, 100)] {
         let total = n + t + 2;

@@ -17,7 +17,7 @@ use crate::dnn::osce::OsceState;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt::range_coder::RangeCoder,
     silk::{
         cng::ComfortNoiseState,
@@ -137,7 +137,7 @@ impl DecoderState {
         self.cng = ComfortNoiseState::default();
         self.loss_cnt = 0;
         self.prev_signal_type = 0;
-        self.arch = opus_select_arch();
+        self.arch = select_arch();
         self.plc = ConcealmentState::default();
         #[cfg(feature = "osce")]
         {
@@ -786,14 +786,7 @@ mod tests {
         xq[0] = i16::MIN;
         let expected: Vec<i16> = xq.iter().map(|&x| x.max(-i16::MAX)).collect();
 
-        OsceModel::default().enhance_frame(
-            &mut dec,
-            &params,
-            &mut xq,
-            240,
-            &mut [],
-            opus_select_arch(),
-        );
+        OsceModel::default().enhance_frame(&mut dec, &params, &mut xq, 240, &mut [], select_arch());
 
         assert_eq!(xq, expected);
     }

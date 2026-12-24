@@ -31,7 +31,7 @@ use crate::opus::dred::stage_dred_features_for_decode;
 #[cfg(feature = "qext")]
 use crate::opus::extensions::ExtensionRef;
 use crate::{
-    arch::opus_select_arch,
+    arch::select_arch,
     celt,
     celt::{
         float_cast::{float2int, float2int16_slice},
@@ -207,7 +207,7 @@ impl Decoder {
         };
 
         st.celt_dec.signalling = 0;
-        st.celt_dec.arch = opus_select_arch();
+        st.celt_dec.arch = select_arch();
         // Upstream's init loads the built-in OSCE models in `silk_InitDecoder` and the PLC,
         // FARGAN and PitchDNN models in `lpcnet_plc_init`.
         #[cfg(feature = "builtin-weights")]

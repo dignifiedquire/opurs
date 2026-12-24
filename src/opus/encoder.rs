@@ -17,7 +17,7 @@ use crate::dnn::dred::encoder::DredEncoder;
 #[cfg(feature = "dred")]
 use crate::opus::dred::compute_dred_bitrate;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt,
     celt::{
         encoder::{AnalysisInfo, SilkInfo},
@@ -232,7 +232,7 @@ impl Encoder {
         application: Application,
     ) -> Result<Self, Error> {
         let fs: i32 = sample_rate.into();
-        let arch = opus_select_arch();
+        let arch = select_arch();
         // Build silk encoder state
         let mut silk_enc = silk::Encoder::default();
         let mut silk_mode = EncoderControl::default();

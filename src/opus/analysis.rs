@@ -11,7 +11,7 @@ use std::{cmp::Ordering, f64::consts::PI};
 use num_complex::Complex32;
 
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt::{
         encoder::{AnalysisInfo, LEAK_BANDS},
         float_cast::float2int,
@@ -143,7 +143,7 @@ impl Default for TonalityAnalysisState {
 
 impl TonalityAnalysisState {
     pub(crate) fn init(&mut self, fs: i32) {
-        self.arch = opus_select_arch();
+        self.arch = select_arch();
         self.fs = fs;
         self.reset();
     }

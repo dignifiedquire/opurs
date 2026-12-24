@@ -10,7 +10,7 @@ use opurs::internals::{
         NsqConfig, NsqState, ResamplerState, SideInfoIndices, lpc_analysis_filter,
         warped_autocorrelation,
     },
-    opus_select_arch,
+    select_arch,
 };
 
 use crate::{
@@ -109,7 +109,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
     const MIN_INV_GAIN: f32 = 1.6e-4;
     const STACKED_SIZE: usize = LPC_ORDER + SUBFRAME_SIZE;
 
-    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
+    let (arch, c_arch) = (select_arch(), select_c_arch());
     let signal = Signal::read_speech().resample_to_wideband();
     // The encoder analyzes whole frames, and half frames to interpolate between them.
     for (label, subframes) in [("4x96", SUBFRAMES), ("2x96", SUBFRAMES / 2)] {
@@ -162,7 +162,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         shaping_lpc_order: 24,
         n_states_delayed_decision: 4,
         warping_q16: 15728,
-        arch: opus_select_arch(),
+        arch: select_arch(),
     };
     let start_indices = SideInfoIndices {
         signal_type: voiced_frame::SIGNAL_TYPE,

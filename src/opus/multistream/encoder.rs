@@ -7,7 +7,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt::{
         mode::resampling_factor,
         rate_control::{bitrate_to_bits, bits_to_bitrate},
@@ -298,7 +298,7 @@ impl Encoder {
             mapping_type,
             lfe_stream,
             variable_duration: None,
-            arch: opus_select_arch(),
+            arch: select_arch(),
             window_mem: vec![0.0; surround_channels * MAX_OVERLAP],
             preemph_mem: vec![0.0; surround_channels],
             buf: vec![0.0; 2 * max_frame],
