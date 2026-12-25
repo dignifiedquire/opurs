@@ -889,7 +889,7 @@ fn apply_valin_activation(x: &mut [f32]) {
     }
     for (x_i, &y_i) in x.iter_mut().zip(y.iter()).take(len) {
         // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
-        let arg = (0.5 * PI * f64::from(y_i) - 1.0) as f32;
+        let arg = (2.0 / PI * f64::from(y_i) - 1.0) as f32;
         *x_i *= cos_norm2(arg);
     }
 }
