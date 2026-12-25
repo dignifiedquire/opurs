@@ -16,16 +16,6 @@ env:
   TARGET: armv7-unknown-linux-gnueabihf
 
 jobs:
-  machines:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    steps:
-      - run: lscpu | grep -E 'op-mode|Model name'
-
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -53,9 +43,8 @@ jobs:
         run: bash trial/build_c.sh "$PWD/../c" arm-linux-gnueabihf-gcc-14 clang-20
       - name: Build opurs
         run: |
-          mkdir -p ../tree && git archive HEAD | tar x -C ../tree
-          cp -n libopus-sys/opus/dnn/*_data.[ch] ../tree/libopus-sys/opus/dnn/ || true
-          (cd ../tree && git init -q && git apply trial/safe-kernels.patch)
+          cp -r . ../tree
+          (cd ../tree && git apply trial/safe-kernels.patch)
           mkdir -p ../out/c ../out/opus_newvectors ../out/lib
           for tree in now safe; do
             dir=$PWD; [ $tree = now ] || dir=$PWD/../tree
