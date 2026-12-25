@@ -23,7 +23,7 @@ args = ["run", "--release", "-p", "opurs-tools", "--bin", "run_vectors2", "--", 
 # --- DNN weight data ---
 
 [tasks.download-dnn-data]
-description = "Download the DNN model weight data of libopus 1.6.1"
+description = "Download the DNN model weight data of libopus"
 condition = { files_not_exist = ["libopus-sys/opus/dnn/fargan_data.c"] }
 command = "bash"
 args = ["scripts/fetch_test_files.sh", "dnn"]
