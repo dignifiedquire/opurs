@@ -324,6 +324,7 @@ pub(crate) fn sudiv(n: i32, d: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
     use core::mem;
 
     use super::maxabs16;

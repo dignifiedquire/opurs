@@ -3,6 +3,8 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
+use alloc::{vec, vec::Vec};
+
 use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static BBWENET_FNET_CONV1_WEIGHTS_FLOAT: &[u8] = &[

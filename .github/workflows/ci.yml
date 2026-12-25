@@ -172,13 +172,13 @@ jobs:
         include:
           - name: no-default-features
             cache-key: no-default-features
-            cargo-args: --no-default-features
+            cargo-args: --no-default-features --features std
           - name: qext
             cache-key: qext
             cargo-args: --features qext
           - name: qext-no-simd
             cache-key: qext-no-simd
-            cargo-args: --no-default-features --features qext
+            cargo-args: --no-default-features --features std,qext
           - name: qext-osce
             cache-key: qext-osce
             cargo-args: --features qext,osce
@@ -256,11 +256,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo check ${{ matrix.cargo-args }} --no-default-features
+          cargo check ${{ matrix.cargo-args }} --no-default-features --features std
           for features in ${{ matrix.features }}; do
-            cargo check ${{ matrix.cargo-args }} --no-default-features --features "$features"
+            cargo check ${{ matrix.cargo-args }} --no-default-features --features "std,$features"
             cargo check ${{ matrix.cargo-args }} --features "$features"
           done
+
+  no-std:
+    name: Check without std
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabihf, aarch64-unknown-none, riscv32imac-unknown-none-elf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: no-std
+      - name: Check the library for bare metal, and with the x86 kernels
+        shell: bash
+        run: |
+          set -euo pipefail
+          check() {
+            cargo check -p opurs --lib --no-default-features --target "$1" --features "$2"
+          }
+          check thumbv7em-none-eabihf libm,dnn,qext
+          check aarch64-unknown-none libm,simd,dnn,qext
+          check riscv32imac-unknown-none-elf libm,dnn,qext
+          check x86_64-unknown-linux-gnu libm,simd,dnn,qext
 
   bench-smoke:
     name: Bench smoke (linux-x86_64)

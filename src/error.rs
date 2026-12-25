@@ -50,6 +50,7 @@ pub type Result<T> = result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
     use core::error;
 
     use super::*;

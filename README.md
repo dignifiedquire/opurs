@@ -65,12 +65,14 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | Feature | Default | Effect |
 |---|---|---|
 | `simd` | yes | SIMD kernels: SSE to AVX2 on x86 and x86_64, NEON and DOTPROD on aarch64 |
+| `std` | yes | Uses std. Without it, opurs needs an allocator and the feature `libm` |
+| `libm` | no | Uses the float functions of the `libm` crate, unless `std` is on |
 | `qext` | no | The quality extension (Opus HD): 96 kHz audio, extra CELT bands and precision |
 | `deep-plc` | no | Neural packet loss concealment, at decoder complexity 5 and above |
 | `dred` | no | DRED encoding, and the `dred` module to decode it. Enables `deep-plc` |
 | `osce` | no | LACE and NoLACE speech enhancement at decoder complexity 6 and above, and bandwidth extension |
 | `dnn` | no | Enables `deep-plc`, `dred` and `osce` |
-| `builtin-weights` | no | Compiles the models of the enabled DNN features into the binary and loads them at creation. Without it, `set_dnn_blob` loads them |
+| `builtin-weights` | no | Compiles the models of the enabled DNN features into the binary and loads them at creation. Without it, `set_dnn_blob` loads them. Enables `std` |
 | `assertions` | no | Upstream's internal assertions |
 | `ent-dump` | no | Prints entropy coder calls, for tracing a divergence from C |
 | `osce-dump-debug` | no | Writes OSCE intermediates to files, for debugging |

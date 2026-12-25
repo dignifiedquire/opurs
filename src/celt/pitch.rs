@@ -605,6 +605,8 @@ pub fn remove_doubling(
 
 #[cfg(test)]
 mod tests {
+    use alloc::{format, vec, vec::Vec};
+
     use super::*;
     use crate::{arch::select_arch, test_rng::TestRng};
 

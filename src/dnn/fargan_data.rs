@@ -3,6 +3,8 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
+use alloc::{vec, vec::Vec};
+
 use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static COND_NET_PEMBED_WEIGHTS_FLOAT: &[u8] = &[

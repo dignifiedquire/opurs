@@ -7,6 +7,9 @@
 //! Upstream C: `silk/decode_core.c`
 
 #[cfg(feature = "osce")]
+use alloc::boxed::Box;
+
+#[cfg(feature = "osce")]
 use crate::dnn::osce::OsceBweState;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::OsceMethod;
@@ -745,6 +748,9 @@ fn synthesize_speech<const ORDER: usize>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "osce")]
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

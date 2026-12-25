@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/nnet.h`, `dnn/nnet.c`, `dnn/nnet_arch.h`, `dnn/parse_lpcnet_weights.c`
 
+use alloc::vec::Vec;
+
 use super::kernels::*;
 use crate::{
     arch::Arch,
@@ -513,6 +515,8 @@ const MAX_CONV2D_INPUTS: usize = 8192;
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
     use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8};
 

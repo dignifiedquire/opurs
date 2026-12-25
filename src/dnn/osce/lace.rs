@@ -4,6 +4,7 @@
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
+use alloc::{vec, vec::Vec};
 use core::hint;
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;

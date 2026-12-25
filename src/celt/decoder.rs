@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `celt/celt_decoder.c`
 
+use alloc::{vec, vec::Vec};
+
 #[cfg(feature = "qext")]
 use crate::celt::allocation::compute_extra_allocation;
 #[cfg(feature = "qext")]

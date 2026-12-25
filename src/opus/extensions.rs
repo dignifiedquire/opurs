@@ -7,6 +7,10 @@
 //!
 //! Upstream C: `src/extensions.c`
 
+#[cfg(any(feature = "internals", test))]
+use alloc::vec;
+use alloc::vec::Vec;
+
 #[cfg(feature = "internals")]
 use crate::opus::repacketizer::Fill;
 use crate::{error::Error, opus::packet::MAX_FRAMES};

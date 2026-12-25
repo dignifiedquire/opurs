@@ -983,6 +983,8 @@ pub(super) fn conv2d_3x3_avx2(
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
+
     use super::*;
     use crate::dnn::kernels::{sgemv_scalar, sparse_sgemv8x4_scalar};
 

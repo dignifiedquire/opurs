@@ -67,6 +67,7 @@
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
 //! - [`custom`]: the CELT-only Opus Custom codec.
 
+#![no_std]
 #![deny(
     clippy::alloc_instead_of_core,
     clippy::expect_used,
@@ -90,11 +91,19 @@
 #[doc = include_str!("../README.md")]
 mod readme {}
 
+#[cfg(not(any(feature = "std", feature = "libm")))]
+compile_error!("opurs needs the feature `std`, or the feature `libm` for builds without std");
+
 extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
 mod enums;
 mod error;
+#[cfg(feature = "std")]
 mod float;
+#[cfg(not(feature = "std"))]
+use libm as float;
 
 mod celt;
 pub mod custom;

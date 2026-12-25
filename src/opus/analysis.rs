@@ -6,7 +6,10 @@ mod mlp;
 mod mlp_weights;
 mod tables;
 
+use alloc::{vec, vec::Vec};
 use core::{cmp::Ordering, f64::consts::PI};
+#[cfg(feature = "ent-dump")]
+use std::eprintln;
 
 use num_complex::Complex32;
 

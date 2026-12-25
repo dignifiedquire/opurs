@@ -11,7 +11,11 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "ent-dump")]
+use alloc::{format, string::String};
 use core::mem;
+#[cfg(feature = "ent-dump")]
+use std::eprintln;
 
 use crate::celt::math::{ilog, udiv};
 

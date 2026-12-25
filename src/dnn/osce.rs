@@ -6,9 +6,11 @@
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
+#[cfg(feature = "osce-dump-debug")]
+use alloc::string::ToString;
 use alloc::sync::Arc;
 #[cfg(feature = "osce-dump-debug")]
-use std::{fs::File, io, sync::LazyLock};
+use std::{eprintln, fs::File, io, sync::LazyLock};
 
 use crate::{
     arch::Arch,

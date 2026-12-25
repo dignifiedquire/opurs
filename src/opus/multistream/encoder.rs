@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_multistream_encoder.c`
 
+use alloc::{vec, vec::Vec};
+
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
