@@ -234,6 +234,33 @@ pub(crate) fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch
     super::decoder::deemphasis_mono_scalar(x, y, coef0, m)
 }
 
+/// SIMD-accelerated de-emphasis of two channels into interleaved output.
+/// Dispatches to NEON on aarch64 without the `qext` feature, with scalar fallback.
+///
+/// Upstream C: celt/pitch.h:deemphasis_stereo_simple
+#[inline(always)]
+pub(crate) fn deemphasis_stereo(
+    ch0: &[f32],
+    ch1: &[f32],
+    pcm: &mut [f32],
+    coef0: f32,
+    mem: &mut [f32; 2],
+    arch: Arch,
+) {
+    // C built with QEXT has the scalar loop only.
+    #[cfg(all(target_arch = "aarch64", not(feature = "qext")))]
+    if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
+        return unsafe {
+            aarch64::postfilter::deemphasis_stereo_neon(ch0, ch1, pcm, coef0, mem);
+        };
+    }
+
+    let _ = arch;
+    super::decoder::deemphasis_stereo_scalar(ch0, ch1, pcm, coef0, mem);
+}
+
 /// SIMD-accelerated conversion of samples to 16 bits.
 /// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
 ///

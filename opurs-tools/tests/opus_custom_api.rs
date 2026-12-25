@@ -1,5 +1,7 @@
 //! Opus Custom API parity checks for 24-bit paths.
 
+// In the other configurations, `libopus-sys` builds C without the custom API.
+#![cfg(any(not(target_arch = "aarch64"), not(feature = "simd"), feature = "qext"))]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 mod test_common;
