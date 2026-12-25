@@ -72,7 +72,7 @@ pub(crate) fn smooth_fade(
     fs: SampleRate,
 ) {
     let channels = channels as usize;
-    let inc = (48000 / fs as u32) as usize;
+    let inc = (48000 / fs as u32).max(1) as usize;
     let frames = out
         .chunks_exact_mut(channels)
         .zip(in1.chunks_exact(channels).zip(in2.chunks_exact(channels)));

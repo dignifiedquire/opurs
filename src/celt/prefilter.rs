@@ -206,6 +206,7 @@ impl Encoder {
             gain: -gain1,
             tapset: self.tapset_decision,
         };
+        let spacing = mode.tap_spacing();
         let offset = mode.short_mdct_size - overlap;
         for c in 0..channels {
             let input = &mut in_0[c * (n + overlap)..][..n + overlap];
@@ -213,7 +214,7 @@ impl Encoder {
             let (constant, transition) = input[overlap..].split_at_mut(offset);
             let pre = &self.prefilter_mem[c * stride..][..pre_chan_len];
             if offset != 0 {
-                comb_filter(constant, pre, max_period, old, old, &[], self.arch);
+                comb_filter(constant, pre, max_period, old, old, &[], self.arch, spacing);
             }
             comb_filter(
                 transition,
@@ -223,6 +224,7 @@ impl Encoder {
                 new,
                 mode.window,
                 self.arch,
+                spacing,
             );
         }
 
@@ -265,6 +267,7 @@ impl Encoder {
                     CombTaps { gain: -0., ..new },
                     mode.window,
                     self.arch,
+                    spacing,
                 );
             }
             gain1 = 0.;

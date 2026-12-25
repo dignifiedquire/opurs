@@ -174,7 +174,7 @@ fn only_a_real_short_period_has_a_gain_as_in_c() {
 
 #[test]
 fn comb_filter_matches_c_scalar() {
-    use opurs::internals::{Arch, CombTaps, Tapset, comb_filter as rust_comb_filter};
+    use opurs::internals::{Arch, CombTaps, TapSpacing, Tapset, comb_filter as rust_comb_filter};
 
     let mut rng = TestRng::from_iseed(0x9abc_def0);
     let c_arch = 0;
@@ -221,6 +221,7 @@ fn comb_filter_matches_c_scalar() {
             },
             &window,
             Arch::Scalar,
+            TapSpacing::Single,
         );
 
         // SAFETY: C writes `n` samples of `y_c`, its length. It reads `x` from `max(t0, t1) + 2`
@@ -245,6 +246,8 @@ fn comb_filter_matches_c_scalar() {
                 },
                 overlap,
                 c_arch,
+                #[cfg(feature = "qext")]
+                1,
             );
         }
 

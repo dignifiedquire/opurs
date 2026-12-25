@@ -13,11 +13,12 @@ pub(crate) const LPC_ORDER: usize = 24;
 /// Computes the coefficients of a whitening filter for [`fir`] with the Levinson-Durbin recursion.
 ///
 /// `ac` holds the autocorrelation at the lags 0 to `lpc.len()`. The recursion
-/// stops at a prediction gain of 30 dB, and leaves the other coefficients at 0.
+/// stops when the prediction error has at most `min_error` times the energy of
+/// the signal, and leaves the other coefficients at 0.
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_lpc
 #[inline]
-pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32]) {
+pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32], min_error: f32) {
     let p = lpc.len();
     debug_assert!(ac.len() > p);
     lpc.fill(0.0);
@@ -38,7 +39,7 @@ pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32]) {
                 lpc[i - 1 - j] = tmp2 + r * tmp1;
             }
             error -= r * r * error;
-            if error <= 0.001f32 * ac[0] {
+            if error <= min_error * ac[0] {
                 break;
             }
         }

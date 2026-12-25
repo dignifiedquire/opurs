@@ -54,6 +54,16 @@ impl Tapset {
     }
 }
 
+/// Distance between neighboring taps of a comb filter.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum TapSpacing {
+    /// One sample, for a signal at 48 kHz.
+    Single,
+    /// Two samples, for a signal at 96 kHz.
+    #[cfg(feature = "qext")]
+    Double,
+}
+
 /// Period, gain and tap shape of a comb filter.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct CombTaps {
@@ -104,7 +114,15 @@ fn comb_filter_qext_inplace(
         for (i, mem) in mem_buf.iter_mut().enumerate() {
             *mem = buf[start + 2 * i + s - 2 * COMBFILTER_MAXPERIOD];
         }
-        comb_filter_inplace(mem_buf, COMBFILTER_MAXPERIOD, old, new, new_window, arch);
+        comb_filter_inplace(
+            mem_buf,
+            COMBFILTER_MAXPERIOD,
+            old,
+            new,
+            new_window,
+            arch,
+            TapSpacing::Single,
+        );
         for i in 0..n2 {
             buf[start + 2 * i + s] = mem_buf[COMBFILTER_MAXPERIOD + i];
         }
@@ -156,9 +174,12 @@ pub fn comb_filter(
     new: CombTaps,
     mut window: &[f32],
     arch: Arch,
+    spacing: TapSpacing,
 ) {
+    #[cfg(not(feature = "qext"))]
+    let _ = spacing;
     #[cfg(feature = "qext")]
-    if window.len() == 240 {
+    if spacing == TapSpacing::Double {
         comb_filter_qext(y, x, x_start, old, new, window, arch);
         return;
     }
@@ -260,9 +281,12 @@ pub(crate) fn comb_filter_inplace(
     new: CombTaps,
     mut window: &[f32],
     arch: Arch,
+    spacing: TapSpacing,
 ) {
+    #[cfg(not(feature = "qext"))]
+    let _ = spacing;
     #[cfg(feature = "qext")]
-    if window.len() == 240 {
+    if spacing == TapSpacing::Double {
         comb_filter_qext_inplace(buf, start, old, new, window, arch);
         return;
     }
@@ -358,6 +382,7 @@ fn comb_filter_qext(
             new,
             new_window,
             arch,
+            TapSpacing::Single,
         );
         for i in 0..n2 {
             y[2 * i + s] = buf[i];

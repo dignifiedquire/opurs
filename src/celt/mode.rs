@@ -120,6 +120,19 @@ impl CustomMode {
         }
     }
 
+    /// Returns the distance between the taps of the pitch prefilter and postfilter.
+    #[inline]
+    #[must_use]
+    pub(crate) fn tap_spacing(&self) -> TapSpacing {
+        #[cfg(feature = "qext")]
+        if self.qext_scale() == 2 {
+            return TapSpacing::Double;
+        }
+        #[cfg(not(feature = "qext"))]
+        let _ = self;
+        TapSpacing::Single
+    }
+
     /// Returns whether the header byte of a custom packet is an Opus TOC byte.
     #[inline]
     #[must_use]
@@ -244,7 +257,10 @@ use crate::celt::mode::tables_96000::QEXT_EBANDS_240;
 use crate::celt::mode::tables_96000::QEXT_LOGN_180;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_LOGN_240;
-use crate::{celt::mdct::Mdct, error::Error};
+use crate::{
+    celt::{comb_filter::TapSpacing, mdct::Mdct},
+    error::Error,
+};
 
 /// Limits of the 21 bands in units of 200 Hz.
 ///

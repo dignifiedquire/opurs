@@ -20,9 +20,9 @@ const MAX_SEARCH_LEN: usize = 1328;
 const MAX_SEARCH_LEN: usize = 1920;
 // QEXT doubles the encoder's comb filter periods, the longest lags.
 #[cfg(not(feature = "qext"))]
-const MAX_QEXT_SCALE: usize = 1;
+pub(crate) const MAX_QEXT_SCALE: usize = 1;
 #[cfg(feature = "qext")]
-const MAX_QEXT_SCALE: usize = 2;
+pub(crate) const MAX_QEXT_SCALE: usize = 2;
 const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD * MAX_QEXT_SCALE;
 const MAX_SEARCH_PITCH: usize = MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD * MAX_QEXT_SCALE;
 /// Scratch values [`pitch_search`] needs for the longest input and lag.
@@ -401,7 +401,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
     for (i, ac_i) in ac.iter_mut().enumerate().take(5).skip(1) {
         *ac_i -= *ac_i * (0.008f32 * i as f32) * (0.008f32 * i as f32);
     }
-    compute_lpc(&mut lpc, &ac);
+    compute_lpc(&mut lpc, &ac, 0.001f32);
     for lpc_val in lpc.iter_mut() {
         tmp *= 0.9f32;
         *lpc_val *= tmp;
