@@ -458,9 +458,9 @@ mod rust_backend {
         }
 
         fn dec_set_dnn_blob(st: &mut Box<Decoder>, data: &[u8]) -> Result<(), i32> {
-            #[cfg(feature = "deep-plc")]
+            #[cfg(any(feature = "deep-plc", feature = "osce"))]
             return st.set_dnn_blob(data).map_err(i32::from);
-            #[cfg(not(feature = "deep-plc"))]
+            #[cfg(not(any(feature = "deep-plc", feature = "osce")))]
             {
                 let _ = (st, data);
                 Err(OPUS_UNIMPLEMENTED)
@@ -742,7 +742,10 @@ mod libopus {
         opus_dred_decoder_create, opus_dred_decoder_ctl, opus_dred_decoder_destroy, opus_dred_free,
         opus_dred_parse,
     };
-    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    #[cfg(all(
+        any(feature = "deep-plc", feature = "osce"),
+        not(feature = "builtin-weights")
+    ))]
     use opurs::internals::{parse_weights, write_weights};
 
     const OPUS_SET_QEXT_REQUEST: i32 = 4056;
@@ -754,7 +757,10 @@ mod libopus {
     ///
     /// Returns `None` for a blob that C would read out of bounds: C does not notice that a blob
     /// fails to parse, and it trusts the counts and positions of a sparse index.
-    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    #[cfg(all(
+        any(feature = "deep-plc", feature = "osce"),
+        not(feature = "builtin-weights")
+    ))]
     pub(super) fn leak_weights(data: &[u8]) -> Option<&'static [u64]> {
         let arrays = parse_weights(data)?;
         for array in arrays.iter().filter(|a| a.name.ends_with("_weights_idx")) {
@@ -782,7 +788,10 @@ mod libopus {
     ///
     /// `set` gets a blob that C can read and keep, unless C rejects the request without reading it.
     fn set_weights(data: &[u8], set: impl FnOnce(*const u8, i32) -> i32) -> Result<(), i32> {
-        #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+        #[cfg(all(
+            any(feature = "deep-plc", feature = "osce"),
+            not(feature = "builtin-weights")
+        ))]
         let data = leak_weights(data).ok_or(OPUS_BAD_ARG)?;
         let ret = set(data.as_ptr().cast(), size_of_val(data) as i32);
         if ret < 0 { Err(ret) } else { Ok(()) }
@@ -1336,7 +1345,11 @@ pub enum OpusBackend {
     Upstream,
 }
 
-#[cfg(all(test, feature = "deep-plc", not(feature = "builtin-weights")))]
+#[cfg(all(
+    test,
+    any(feature = "deep-plc", feature = "osce"),
+    not(feature = "builtin-weights")
+))]
 mod tests {
     use libopus_sys::OPUS_BAD_ARG;
     use opurs::internals::{WEIGHT_TYPE_INT, WeightArray, write_weights};

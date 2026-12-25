@@ -23,14 +23,14 @@ use libopus_sys::{
     OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_QEXT_REQUEST,
     OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_QEXT_REQUEST,
 };
-#[cfg(all(feature = "osce", feature = "dnn"))]
+#[cfg(feature = "osce")]
 use libopus_sys::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
-#[cfg(any(feature = "qext", all(feature = "dnn", feature = "osce")))]
+#[cfg(any(feature = "qext", feature = "osce"))]
 use libopus_sys::{
     opus_decoder_create as c_opus_decoder_create, opus_decoder_ctl as c_opus_decoder_ctl,
     opus_decoder_destroy as c_opus_decoder_destroy,
 };
-#[cfg(all(feature = "osce", feature = "dnn"))]
+#[cfg(feature = "osce")]
 use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::internals::RangeCoder;
@@ -46,7 +46,7 @@ use opurs::{
     multistream::{self, Layout, MappingFamily},
     projection::{self, DemixingMatrix},
 };
-#[cfg(any(feature = "qext", feature = "dnn"))]
+#[cfg(any(feature = "qext", feature = "osce"))]
 use opurs::{Channels, Decoder, SampleRate};
 #[cfg(feature = "qext")]
 use opurs::{Complexity, Extensions, Qext};
@@ -1427,7 +1427,7 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
     panic!("failed to synthesize mutated QEXT packet for projection decode path");
 }
 
-#[cfg(all(feature = "osce", feature = "dnn"))]
+#[cfg(feature = "osce")]
 #[test]
 fn osce_bwe_ctl_get_path_matches_c() {
     let mut rust_dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");

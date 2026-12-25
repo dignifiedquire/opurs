@@ -68,9 +68,9 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | `qext` | no | The quality extension (Opus HD): 96 kHz audio, extra CELT bands and precision |
 | `deep-plc` | no | Neural packet loss concealment, at decoder complexity 5 and above |
 | `dred` | no | DRED encoding, and the `dred` module to decode it. Enables `deep-plc` |
-| `osce` | no | LACE and NoLACE speech enhancement at decoder complexity 6 and above, and bandwidth extension. Enables `deep-plc` |
+| `osce` | no | LACE and NoLACE speech enhancement at decoder complexity 6 and above, and bandwidth extension |
 | `dnn` | no | Enables `deep-plc`, `dred` and `osce` |
-| `builtin-weights` | no | Compiles the DNN models into the binary and loads them at creation. Without it, `set_dnn_blob` loads them |
+| `builtin-weights` | no | Compiles the models of the enabled DNN features into the binary and loads them at creation. Without it, `set_dnn_blob` loads them |
 | `assertions` | no | Upstream's internal assertions |
 | `ent-dump` | no | Prints entropy coder calls, for tracing a divergence from C |
 | `osce-dump-debug` | no | Writes OSCE intermediates to files, for debugging |

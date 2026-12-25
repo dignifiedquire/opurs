@@ -1,4 +1,4 @@
-#![cfg(feature = "dnn")]
+#![cfg(feature = "osce")]
 
 use opurs::internals::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OsceBweState};
 

@@ -316,7 +316,7 @@ struct CommonArgs {
     lossfile: Option<PathBuf>,
 
     /// DNN weights blob to use in place of the built-in weights
-    #[cfg(feature = "deep-plc")]
+    #[cfg(any(feature = "deep-plc", feature = "osce"))]
     #[arg(long)]
     weights: Option<PathBuf>,
 
@@ -337,7 +337,7 @@ enum CliError {
     TotalLoss,
     #[error("failed to open loss file {}: {source}", path.display())]
     LossFile { path: PathBuf, source: io::Error },
-    #[cfg(feature = "deep-plc")]
+    #[cfg(any(feature = "deep-plc", feature = "osce"))]
     #[error("failed to read weights file {}: {source}", path.display())]
     WeightsFile { path: PathBuf, source: io::Error },
     #[error("Could not open input file {}: {source}", path.display())]
@@ -410,7 +410,7 @@ fn program(mode: Mode) -> Result<(Program, CommonArgs), CliError> {
             })
         })
         .transpose()?;
-    #[cfg(feature = "deep-plc")]
+    #[cfg(any(feature = "deep-plc", feature = "osce"))]
     let weights = common
         .weights
         .as_ref()
@@ -421,7 +421,7 @@ fn program(mode: Mode) -> Result<(Program, CommonArgs), CliError> {
             })
         })
         .transpose()?;
-    #[cfg(not(feature = "deep-plc"))]
+    #[cfg(not(any(feature = "deep-plc", feature = "osce")))]
     let weights = None;
     let program = Program {
         sample_rate,

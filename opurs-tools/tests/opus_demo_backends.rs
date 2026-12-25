@@ -77,7 +77,10 @@ fn run_demo(backend: &str, args: &[&str], input: &Path, output: &Path) -> Vec<u8
     fs::read(output).unwrap()
 }
 
-#[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+#[cfg(all(
+    any(feature = "deep-plc", feature = "osce"),
+    not(feature = "builtin-weights")
+))]
 #[allow(unsafe_code, reason = "calls the C reference library")]
 fn read_c_weights() -> Vec<u8> {
     // SAFETY: the function takes no arguments.
@@ -288,7 +291,10 @@ fn dred_matches_between_backends() {
     );
 }
 
-#[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+#[cfg(all(
+    any(feature = "deep-plc", feature = "osce"),
+    not(feature = "builtin-weights")
+))]
 #[test]
 fn weights_file_matches_between_backends() {
     let mut workspace = setup_workspace("weights");
@@ -305,7 +311,7 @@ fn weights_file_matches_between_backends() {
         "--loss",
         "20",
         "--dec-complexity",
-        "5",
+        "6",
     ];
     let option = ["--weights", weights];
     assert_option_applies(&mut workspace, &base, &option, &input);

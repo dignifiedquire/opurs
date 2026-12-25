@@ -1761,7 +1761,8 @@ fn concealment_continues_the_output_of_osce_as_in_c() {
     };
     let [silk] = encode_runs([PacketKind::WidebandSilk], &loud);
     // From complexity 5, deep PLC replaces the concealed frame.
-    for complexity in [0, 4] {
+    let last = if cfg!(feature = "deep-plc") { 4 } else { 10 };
+    for complexity in 0..=last {
         for received in 1..=silk.len() {
             let mut ops: Vec<_> = silk[..received]
                 .iter()

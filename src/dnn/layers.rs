@@ -139,6 +139,7 @@ impl LinearLayer {
     /// Gated Linear Unit: out = input * sigmoid(W*input)
     ///
     /// Upstream C: dnn/nnet.c:compute_glu
+    #[cfg(feature = "deep-plc")]
     pub(crate) fn compute_glu(&self, output: &mut [f32], input: &[f32], arch: Arch) {
         debug_assert!(self.nb_inputs == self.nb_outputs);
         let n = self.nb_outputs;
@@ -306,6 +307,7 @@ impl LinearLayer {
 /// Used only by PitchDNN. Weights are always float32.
 ///
 /// Upstream C: dnn/nnet.h:Conv2dLayer
+#[cfg(feature = "deep-plc")]
 #[derive(Clone, Default, derive_more::Debug)]
 pub struct Conv2dLayer {
     #[debug(skip)]
@@ -318,6 +320,7 @@ pub struct Conv2dLayer {
     pub kheight: usize,
 }
 
+#[cfg(feature = "deep-plc")]
 impl Conv2dLayer {
     /// Compute Conv2D layer with temporal memory.
     ///
@@ -529,6 +532,7 @@ const MAX_RNN_NEURONS_ALL: usize = 192;
 
 // --- Conv2D ---
 
+#[cfg(feature = "deep-plc")]
 const MAX_CONV2D_INPUTS: usize = 8192;
 
 /// Convolves `input` with `weights` without padding, and writes one frame.
@@ -538,6 +542,7 @@ const MAX_CONV2D_INPUTS: usize = 8192;
 /// an output and an input channel. The output channels are `hstride` values apart.
 ///
 /// Upstream C: dnn/nnet_arch.h:conv2d_float
+#[cfg(feature = "deep-plc")]
 fn conv2d(
     out: &mut [f32],
     weights: &[f32],
@@ -573,6 +578,7 @@ fn conv2d(
 /// 3x3 specialized convolution used by upstream for common PitchDNN kernels.
 ///
 /// Upstream C: dnn/nnet_arch.h:conv2d_3x3_float
+#[cfg(feature = "deep-plc")]
 fn conv2d_3x3(
     out: &mut [f32],
     weights: &[f32],
@@ -807,6 +813,7 @@ mod tests {
         assert!(layer.is_none());
     }
 
+    #[cfg(feature = "deep-plc")]
     #[test]
     fn conv2d_init_rejects_optional_float_weight_size_mismatch() {
         let arrays = vec![WeightArray {

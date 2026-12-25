@@ -107,7 +107,7 @@ mod silk;
 mod test_rng;
 mod version;
 
-#[cfg(feature = "deep-plc")]
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
 mod dnn;
 
 mod arch;

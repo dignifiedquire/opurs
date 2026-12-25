@@ -141,9 +141,9 @@ hot-functions = ["internals"]
 # DNN features (neural audio processing)
 deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
 dred = ["deep-plc"]    # DRED: deep-plc + rdovae + extensions + dred enc/dec
-osce = ["deep-plc"]    # OSCE: deep-plc + nndsp + lace/nolace
+osce = []              # OSCE: nnet + freq + nndsp + lace/nolace/bbwenet
 dnn = ["deep-plc", "dred", "osce"]  # All DNN features
-builtin-weights = ["deep-plc"]  # Compile ~4.2MB of weight data into the binary
+builtin-weights = []   # Compile the weight data of the enabled DNN features into the binary
 osce-dump-debug = ["osce"]  # Dump OSCE intermediates for debugging
 
 # Quality Extension (Opus HD): 96 kHz support, extended bandwidth, 32-bit samples

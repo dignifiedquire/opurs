@@ -1,9 +1,12 @@
 //! Weight verification tests: compiled-in Rust weights must match the C reference 1:1.
 //!
-//! These tests require the `dnn` feature (which enables both the Rust DNN
-//! modules and the C library with DNN weight data).
+//! These tests require `builtin-weights`, and `deep-plc` or `osce`. The tests of all models
+//! require `dnn`.
 
-#![cfg(feature = "dnn")]
+#![cfg(all(
+    any(feature = "deep-plc", feature = "osce"),
+    feature = "builtin-weights"
+))]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 use opurs::internals::{builtin_weights, parse_weights, write_weights};
@@ -76,6 +79,7 @@ fn compiled_weights_roundtrip_through_blob() {
     }
 }
 
+#[cfg(feature = "dnn")]
 #[test]
 fn compiled_weights_array_count() {
     let arrays = builtin_weights();
@@ -92,6 +96,7 @@ fn compiled_weights_array_count() {
 }
 
 /// Per-model blob verification: each model's Rust data matches its C counterpart.
+#[cfg(feature = "dnn")]
 mod per_model {
     use opurs::internals::{
         WeightArray, fargan_arrays, lacelayers_arrays, nolacelayers_arrays, pitchdnn_arrays,

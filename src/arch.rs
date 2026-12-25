@@ -149,7 +149,7 @@ impl Arch {
     /// True for DOTPROD (aarch64).
     #[cfg(all(
         target_arch = "aarch64",
-        any(feature = "deep-plc", feature = "internals")
+        any(feature = "deep-plc", feature = "osce", feature = "internals")
     ))]
     #[inline]
     #[must_use]

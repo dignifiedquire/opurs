@@ -11,7 +11,7 @@
 //! spurious failures in multi-frame tests (adaconv, adacomb, GRU) due to FP
 //! divergence compounding across frames.
 
-#![cfg(feature = "dnn")]
+#![cfg(all(feature = "osce", feature = "builtin-weights"))]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 use std::{array, f64::consts::PI, ptr};
@@ -1062,6 +1062,7 @@ fn test_dense_tanh_lace_tconv() {
 }
 
 /// Test compute_conv2d on 3x3 setups against upstream C.
+#[cfg(feature = "deep-plc")]
 #[test]
 fn test_compute_conv2d_3x3() {
     // One input does not show every change in the order of the sums.
@@ -1070,6 +1071,7 @@ fn test_compute_conv2d_3x3() {
     }
 }
 
+#[cfg(feature = "deep-plc")]
 fn assert_conv2d_3x3_matches_c(seed: u32) {
     use opurs::internals::{Activation, Conv2dLayer};
 

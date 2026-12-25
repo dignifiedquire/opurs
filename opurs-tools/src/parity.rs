@@ -13,7 +13,10 @@ pub use custom::{
     CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomDecoderState, CustomEncoderControl,
     CustomEncoderOp, CustomEncoderPair, CustomEncoderState, compare_custom_creation,
 };
-#[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+#[cfg(all(
+    any(feature = "deep-plc", feature = "osce"),
+    not(feature = "builtin-weights")
+))]
 use libopus_sys::OPUS_SET_DNN_BLOB_REQUEST;
 use libopus_sys::{
     OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
@@ -384,7 +387,10 @@ pub struct DecoderPair {
     #[cfg(feature = "dred")]
     dred: DredPair,
     /// The blobs given to C, which reads the weights in place.
-    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    #[cfg(all(
+        any(feature = "deep-plc", feature = "osce"),
+        not(feature = "builtin-weights")
+    ))]
     dnn_blobs: Vec<Vec<u8>>,
 }
 
@@ -400,7 +406,10 @@ impl DecoderPair {
                 channels: if channels == Channels::Mono { 1 } else { 2 },
                 #[cfg(feature = "dred")]
                 dred: DredPair::new()?,
-                #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+                #[cfg(all(
+                    any(feature = "deep-plc", feature = "osce"),
+                    not(feature = "builtin-weights")
+                ))]
                 dnn_blobs: Vec::new(),
             }),
             (rust, c) => Err(Divergence::Creation {
@@ -411,7 +420,10 @@ impl DecoderPair {
     }
 
     /// Loads the models of `blob` on both sides and compares the results.
-    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    #[cfg(all(
+        any(feature = "deep-plc", feature = "osce"),
+        not(feature = "builtin-weights")
+    ))]
     pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
         assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
         let rust = self.rust.set_dnn_blob(&blob);
