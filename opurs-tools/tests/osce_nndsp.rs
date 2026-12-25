@@ -953,6 +953,44 @@ fn test_compute_activation_edge_inputs_tiers_match_c() {
     }
 }
 
+#[test]
+fn test_compute_activation_exp_beyond_its_limits_tiers_match_c() {
+    use std::f32::consts::LOG2_E;
+
+    use opurs::internals::compute_activation;
+
+    // The x86 kernels limit the base 2 exponent to 50, and the NEON kernel limits the input to 88.
+    let mut values: Vec<f32> = (-200..=200).map(|x| x as f32).collect();
+    for limit in [50.0 / LOG2_E, 88.0f32] {
+        for x in [limit.next_down(), limit, limit.next_up()] {
+            values.extend([x, -x]);
+        }
+    }
+    values.extend([f32::INFINITY, f32::NEG_INFINITY, f32::NAN]);
+
+    for (arch, c_arch, name) in detected_tiers() {
+        for &x in &values {
+            // Fills a vector of every width and leaves a tail.
+            let input = [x; 13];
+            let mut c_out = [0.0f32; 13];
+            // SAFETY: C reads 13 floats of `input` and writes 13 floats of `c_out`, and both hold
+            // 13.
+            unsafe {
+                libopus_sys::osce_test_compute_activation_input_arch(
+                    c_out.as_mut_ptr(),
+                    input.as_ptr(),
+                    13,
+                    Activation::Exp as i32,
+                    c_arch,
+                );
+            };
+            let mut rust_out = input;
+            compute_activation(&mut rust_out, Activation::Exp, arch);
+            compare_outputs(&format!("exp of {x}, tier {name}"), &rust_out, &c_out);
+        }
+    }
+}
+
 /// Test compute_generic_gru on LACE fnet GRU (int8 weights, 2 steps).
 #[test]
 fn test_gru_lace_fnet() {

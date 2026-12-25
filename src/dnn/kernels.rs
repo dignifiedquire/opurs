@@ -135,10 +135,11 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[must_use]
 pub(crate) fn exp2_approx(x: f32) -> f32 {
-    let integer = x.floor() as i32;
-    if integer < -50 {
+    if x <= -50.0 || x.is_nan() {
         return 0.0;
     }
+    let x = x.min(50.0);
+    let integer = x.floor() as i32;
     let frac = x - integer as f32;
     // K0 = 1, K1 = log(2), K2 = 3-4*log(2), K3 = 3*log(2) - 2
     let mut f = 0.99992522f32 + frac * (0.69583354 + frac * (0.22606716 + 0.078024523 * frac));

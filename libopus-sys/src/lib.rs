@@ -1203,6 +1203,8 @@ unsafe extern "C" {
     pub fn opus_dnn_weights_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_write_weights_blob(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
     pub fn opus_dnn_plc_state_size() -> ::std::os::raw::c_int;
+    pub fn opus_dnn_fargan_state_size() -> ::std::os::raw::c_int;
+    pub fn opus_dnn_scalar_exp(out: *mut f32, input: *const f32, n: ::std::os::raw::c_int);
     pub fn opus_dnn_compute_float_layer(
         out: *mut f32,
         weights: *const f32,

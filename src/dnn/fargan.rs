@@ -659,6 +659,8 @@ impl FarganState {
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
         let mut period = 0;
 
+        self.reset();
+
         // Pre-load features (5 frames)
         for i in 0..5 {
             let features = &features0[i * NB_FEATURES..];
@@ -736,17 +738,14 @@ impl Default for FarganState {
 
 // --- Conditioning network ---
 
-/// Returns the pitch period a feature frame selects.
+/// Returns the pitch period a feature frame selects, limited to the periods `pitch_buf` holds.
+///
+/// Upstream C: dnn/fargan.c:fargan_period
 fn pitch_period(features: &[f32]) -> usize {
     let period = (0.5
         + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0)))
-    .floor() as i32;
-    // A period below 1 would read past the end of pitch_buf.
-    if period < 1 {
-        PITCH_MIN_PERIOD
-    } else {
-        period as usize
-    }
+    .floor();
+    (period as usize).clamp(PITCH_MIN_PERIOD, PITCH_MAX_PERIOD)
 }
 
 // --- De-emphasis ---
@@ -778,15 +777,14 @@ mod tests {
     }
 
     #[test]
-    fn fargan_period_keeps_periods_from_1_to_31_and_above_256() {
-        assert_eq!(pitch_period(&setup_features(2.0)), 23);
-        assert_eq!(pitch_period(&setup_features(-2.0)), 362);
-    }
-
-    #[test]
-    fn fargan_period_raises_periods_below_one_to_the_minimum() {
-        assert_eq!(pitch_period(&setup_features(8.0)), PITCH_MIN_PERIOD);
-        assert_eq!(pitch_period(&setup_features(f32::NAN)), PITCH_MIN_PERIOD);
+    fn fargan_period_stays_within_the_pitch_buffer() {
+        assert_eq!(pitch_period(&setup_features(0.0)), 91);
+        for short in [2.0, 8.0, f32::INFINITY, f32::NAN] {
+            assert_eq!(pitch_period(&setup_features(short)), PITCH_MIN_PERIOD);
+        }
+        for long in [-2.0, -40.0, f32::NEG_INFINITY] {
+            assert_eq!(pitch_period(&setup_features(long)), PITCH_MAX_PERIOD);
+        }
     }
 
     #[test]

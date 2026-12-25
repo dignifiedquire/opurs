@@ -3,11 +3,15 @@
 
 mod test_common;
 
-use std::{array, f32::consts::TAU, ptr};
+use std::{
+    array,
+    f32::consts::{LOG2_E, TAU},
+    iter, ptr,
+};
 
 use opurs::internals::{
-    Arch, LinearLayer, PlcState, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, parse_weights,
-    select_arch, write_weights,
+    Arch, FARGAN_CONT_SAMPLES, FarganState, LinearLayer, NB_FEATURES, PlcState, SparseIndex,
+    WEIGHT_TYPE_FLOAT, WeightArray, parse_weights, select_arch, softmax_scalar, write_weights,
 };
 use test_common::TestRng;
 
@@ -15,8 +19,8 @@ mod c {
     use std::ffi::{c_int, c_void};
 
     pub(crate) use libopus_sys::{
-        opus_dnn_compute_float_layer, opus_dnn_plc_state_size, opus_dnn_weights_blob_size,
-        opus_dnn_write_weights_blob,
+        opus_dnn_compute_float_layer, opus_dnn_fargan_state_size, opus_dnn_plc_state_size,
+        opus_dnn_scalar_exp, opus_dnn_weights_blob_size, opus_dnn_write_weights_blob,
     };
 
     unsafe extern "C" {
@@ -26,8 +30,13 @@ mod c {
             data: *const c_void,
             len: c_int,
         ) -> c_int;
+        pub(crate) fn lpcnet_plc_reset(st: *mut c_void);
         pub(crate) fn lpcnet_plc_update(st: *mut c_void, pcm: *mut i16) -> c_int;
         pub(crate) fn lpcnet_plc_conceal(st: *mut c_void, pcm: *mut i16) -> c_int;
+        pub(crate) fn fargan_init(st: *mut c_void);
+        pub(crate) fn fargan_load_model(st: *mut c_void, data: *const c_void, len: c_int) -> c_int;
+        pub(crate) fn fargan_cont(st: *mut c_void, pcm0: *const f32, features0: *const f32);
+        pub(crate) fn fargan_synthesize_int(st: *mut c_void, pcm: *mut i16, features: *const f32);
     }
 }
 
@@ -35,8 +44,33 @@ mod c {
 const FRAME_SIZE: usize = 160;
 const FRAMES: usize = 60;
 
+/// An operation on a PLC. `Receive` and `Lose` take the next frame of the signal.
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Load,
+    Reset,
+    Receive,
+    Lose,
+}
+
 fn is_lost(frame: usize) -> bool {
     frame % 20 >= 14
+}
+
+/// Returns `FRAMES` frames with a loss in every 20, and a load before each frame of `loads`.
+fn steps_with_loads(loads: &[usize]) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for frame in 0..FRAMES {
+        if loads.contains(&frame) {
+            steps.push(Step::Load);
+        }
+        steps.push(if is_lost(frame) {
+            Step::Lose
+        } else {
+            Step::Receive
+        });
+    }
+    steps
 }
 
 fn generate_frame(frame: usize) -> [i16; FRAME_SIZE] {
@@ -90,32 +124,36 @@ fn add_float_copies(arrays: &mut Vec<WeightArray>) {
     arrays.extend(copies);
 }
 
-/// Conceals with opurs, loading `weights` before each frame of `loads`.
-fn conceal_with_rust(weights: Weights<'_>, loads: &[usize]) -> Vec<i16> {
+/// Runs `steps` with opurs, and returns the concealed frames.
+fn conceal_with_rust(weights: Weights<'_>, steps: &[Step]) -> Vec<i16> {
     let mut st = PlcState::new();
     let mut concealed = Vec::new();
-    for frame in 0..FRAMES {
-        if loads.contains(&frame) {
-            let loaded = match weights {
-                Weights::Blob(blob) => st.load_model(&parse_weights(blob).unwrap()),
-                #[cfg(feature = "builtin-weights")]
-                Weights::Builtin => st.load_builtin(),
-            };
-            assert!(loaded);
-        }
-        let mut pcm = generate_frame(frame);
-        if is_lost(frame) {
-            st.conceal(&mut pcm, select_arch());
-            concealed.extend(pcm);
-        } else {
-            st.update(&pcm);
+    let mut frames = 0..;
+    let mut next_frame = || generate_frame(frames.next().expect("an unbounded range"));
+    for step in steps {
+        match step {
+            Step::Load => {
+                let loaded = match weights {
+                    Weights::Blob(blob) => st.load_model(&parse_weights(blob).unwrap()),
+                    #[cfg(feature = "builtin-weights")]
+                    Weights::Builtin => st.load_builtin(),
+                };
+                assert!(loaded);
+            }
+            Step::Reset => st.reset(),
+            Step::Receive => st.update(&next_frame()),
+            Step::Lose => {
+                let mut pcm = next_frame();
+                st.conceal(&mut pcm, select_arch());
+                concealed.extend(pcm);
+            }
         }
     }
     concealed
 }
 
-/// Conceals with C, loading `blob` before each frame of `loads`.
-fn conceal_with_c(blob: &[u8], loads: &[usize]) -> Vec<i16> {
+/// Runs `steps` with C, and returns the concealed frames.
+fn conceal_with_c(blob: &[u8], steps: &[Step]) -> Vec<i16> {
     // C reads the weights in place.
     assert!(blob.as_ptr().cast::<f32>().is_aligned());
     // SAFETY: the function takes no arguments.
@@ -126,24 +164,34 @@ fn conceal_with_c(blob: &[u8], loads: &[usize]) -> Vec<i16> {
     // its pointers, and `init` sets it up before any other use.
     assert_eq!(unsafe { c::lpcnet_plc_init(st) }, 0);
     let mut concealed = Vec::new();
-    for frame in 0..FRAMES {
-        if loads.contains(&frame) {
-            // SAFETY: `st` is an initialized PLC state. `blob` holds the length passed, is aligned
-            // for the floats in it, and outlives the state that keeps pointers into it.
-            let ret =
-                unsafe { c::lpcnet_plc_load_model(st, blob.as_ptr().cast(), blob.len() as i32) };
-            assert_eq!(ret, 0);
-        }
-        let mut pcm = generate_frame(frame);
-        if is_lost(frame) {
-            // SAFETY: `st` is an initialized PLC state with its models loaded, and `pcm` has room
-            // for the `FRAME_SIZE` samples C writes.
-            unsafe { c::lpcnet_plc_conceal(st, pcm.as_mut_ptr()) };
-            concealed.extend(pcm);
-        } else {
-            // SAFETY: `st` is an initialized PLC state, and `pcm` holds the `FRAME_SIZE` samples C
-            // reads.
-            unsafe { c::lpcnet_plc_update(st, pcm.as_mut_ptr()) };
+    let mut frames = 0..;
+    let mut next_frame = || generate_frame(frames.next().expect("an unbounded range"));
+    for step in steps {
+        match step {
+            Step::Load => {
+                // SAFETY: `st` is an initialized PLC state. `blob` holds the length passed, is
+                // aligned for the floats in it, and outlives the state that keeps pointers into
+                // it.
+                let ret = unsafe {
+                    c::lpcnet_plc_load_model(st, blob.as_ptr().cast(), blob.len() as i32)
+                };
+                assert_eq!(ret, 0);
+            }
+            // SAFETY: `st` is an initialized PLC state.
+            Step::Reset => unsafe { c::lpcnet_plc_reset(st) },
+            Step::Receive => {
+                let mut pcm = next_frame();
+                // SAFETY: `st` is an initialized PLC state, and `pcm` holds the `FRAME_SIZE`
+                // samples C reads.
+                unsafe { c::lpcnet_plc_update(st, pcm.as_mut_ptr()) };
+            }
+            Step::Lose => {
+                let mut pcm = next_frame();
+                // SAFETY: `st` is an initialized PLC state with its models loaded, and `pcm` has
+                // room for the `FRAME_SIZE` samples C writes.
+                unsafe { c::lpcnet_plc_conceal(st, pcm.as_mut_ptr()) };
+                concealed.extend(pcm);
+            }
         }
     }
     concealed
@@ -152,22 +200,24 @@ fn conceal_with_c(blob: &[u8], loads: &[usize]) -> Vec<i16> {
 #[test]
 fn caller_blob_conceals_like_c() {
     let blob = write_weights(&read_c_weights());
+    let steps = steps_with_loads(&[0]);
     assert_eq!(
-        conceal_with_rust(Weights::Blob(&blob), &[0]),
-        conceal_with_c(&blob, &[0])
+        conceal_with_rust(Weights::Blob(&blob), &steps),
+        conceal_with_c(&blob, &steps)
     );
 }
 
 #[test]
 fn caller_blob_with_float_copies_conceals_like_c() {
     let mut arrays = read_c_weights();
-    let quantized = conceal_with_c(&write_weights(&arrays), &[0]);
+    let steps = steps_with_loads(&[0]);
+    let quantized = conceal_with_c(&write_weights(&arrays), &steps);
     add_float_copies(&mut arrays);
     let blob = write_weights(&arrays);
 
-    let expected = conceal_with_c(&blob, &[0]);
+    let expected = conceal_with_c(&blob, &steps);
     assert_ne!(expected, quantized, "C uses the float copies");
-    assert_eq!(conceal_with_rust(Weights::Blob(&blob), &[0]), expected);
+    assert_eq!(conceal_with_rust(Weights::Blob(&blob), &steps), expected);
 }
 
 #[test]
@@ -181,17 +231,179 @@ fn loading_weights_keeps_the_concealment_state_like_c() {
 
     let blob = write_weights(&read_c_weights());
     for loads in [[FIRST, BETWEEN_RECEIVED], [FIRST, BETWEEN_LOST]] {
-        let expected = conceal_with_c(&blob, &loads);
+        let steps = steps_with_loads(&loads);
+        let expected = conceal_with_c(&blob, &steps);
         assert_eq!(
-            conceal_with_rust(Weights::Blob(&blob), &loads),
+            conceal_with_rust(Weights::Blob(&blob), &steps),
             expected,
             "blob before frames {loads:?}"
         );
         #[cfg(feature = "builtin-weights")]
         assert_eq!(
-            conceal_with_rust(Weights::Builtin, &loads),
+            conceal_with_rust(Weights::Builtin, &steps),
             expected,
             "built-in weights before frames {loads:?}"
+        );
+    }
+}
+
+/// Returns a load, 200 ms of received audio, and `runs` of received and lost frames.
+fn steps_with_runs(runs: &[(usize, usize)]) -> Vec<Step> {
+    let mut steps = vec![Step::Load];
+    steps.extend([Step::Receive; 20]);
+    for &(received, lost) in runs {
+        steps.extend(iter::repeat_n(Step::Receive, received));
+        steps.extend(iter::repeat_n(Step::Lose, lost));
+    }
+    steps
+}
+
+// The PLC keeps 15 frames of audio, so its state depends on whether a run is longer than that.
+#[test]
+fn a_loss_after_earlier_losses_conceals_like_c() {
+    let blob = write_weights(&read_c_weights());
+    for received in [1, 2, 5, 13, 14, 15, 16, 17, 40] {
+        for lost in [1, 2, 12, 13, 14, 15, 16, 40] {
+            let steps = steps_with_runs(&[(0, 3), (received, lost), (received, 3), (1, 3)]);
+            assert_eq!(
+                conceal_with_rust(Weights::Blob(&blob), &steps),
+                conceal_with_c(&blob, &steps),
+                "{received} received and {lost} lost frames"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_loss_after_a_reset_conceals_like_c() {
+    let blob = write_weights(&read_c_weights());
+    for received in [0, 1, 2, 5, 15, 16] {
+        for before in [Step::Receive, Step::Lose] {
+            let mut steps = steps_with_runs(&[(0, 3)]);
+            steps.extend([before, Step::Reset]);
+            steps.extend(iter::repeat_n(Step::Receive, received));
+            steps.extend([Step::Lose; 3]);
+            assert_eq!(
+                conceal_with_rust(Weights::Blob(&blob), &steps),
+                conceal_with_c(&blob, &steps),
+                "{before:?}, reset and {received} received frames"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reset_keeps_the_weights_of_the_caller_like_c() {
+    let mut arrays = read_c_weights();
+    let original = write_weights(&arrays);
+    let scale = arrays
+        .iter_mut()
+        .find(|array| array.name == "dense_final_upsampler_scale")
+        .expect("a layer of PitchDNN");
+    for weight in scale.data.chunks_exact_mut(4) {
+        let value = f32::from_ne_bytes(weight.try_into().expect("4 bytes"));
+        weight.copy_from_slice(&(-value).to_ne_bytes());
+    }
+    let changed = write_weights(&arrays);
+
+    let mut steps = vec![Step::Load, Step::Reset];
+    steps.extend([Step::Receive; 10]);
+    steps.extend([Step::Lose; 5]);
+    let expected = conceal_with_c(&changed, &steps);
+    assert_ne!(expected, conceal_with_c(&original, &steps));
+    assert_eq!(conceal_with_rust(Weights::Blob(&changed), &steps), expected);
+}
+
+/// Runs the vocoder of C after a continuation with `history`, and returns a frame for each of
+/// `features`.
+fn synthesize_with_c(
+    blob: &[u8],
+    pcm: &[f32; FARGAN_CONT_SAMPLES],
+    history: &[f32; 5 * NB_FEATURES],
+    features: &[[f32; NB_FEATURES]],
+) -> Vec<i16> {
+    // C reads the weights in place.
+    assert!(blob.as_ptr().cast::<f32>().is_aligned());
+    // SAFETY: the function takes no arguments.
+    let size = unsafe { c::opus_dnn_fargan_state_size() } as usize;
+    let mut state = vec![0u64; size.div_ceil(8)];
+    let st = state.as_mut_ptr().cast();
+    // SAFETY: `st` points to a live allocation of at least the size of C's vocoder state, aligned
+    // for its pointers. `blob` holds the length passed, is aligned for the floats in it, and
+    // outlives the state. `pcm` and `history` hold the 320 samples and the 5 feature vectors that
+    // C reads.
+    unsafe {
+        c::fargan_init(st);
+        let ret = c::fargan_load_model(st, blob.as_ptr().cast(), blob.len() as i32);
+        assert_eq!(ret, 0);
+        c::fargan_cont(st, pcm.as_ptr(), history.as_ptr());
+    }
+    let mut out = Vec::new();
+    for features in features {
+        let mut frame = [0; FRAME_SIZE];
+        // SAFETY: `st` has its model loaded and its history set. `features` holds the vector C
+        // reads, and `frame` has room for the `FRAME_SIZE` samples C writes.
+        unsafe { c::fargan_synthesize_int(st, frame.as_mut_ptr(), features.as_ptr()) };
+        out.extend(frame);
+    }
+    out
+}
+
+#[test]
+fn pitch_features_beyond_the_range_of_the_vocoder_synthesize_like_c() {
+    const PITCH: usize = 18;
+    let arrays = read_c_weights();
+    let blob = write_weights(&arrays);
+    let pcm: [f32; FARGAN_CONT_SAMPLES] =
+        array::from_fn(|i| 0.3 * (TAU * 150.0 * i as f32 / 16000.0).sin());
+    // The usual features give periods from 32 to 256 samples, which are pitches from 1.5 to -1.5.
+    for pitch in (-40..=40).map(|half| half as f32 / 2.0) {
+        let mut features = [0.0; NB_FEATURES];
+        features[PITCH] = pitch;
+        let mut history = [0.0; 5 * NB_FEATURES];
+        for vector in history.chunks_exact_mut(NB_FEATURES) {
+            vector.copy_from_slice(&features);
+        }
+        let expected = synthesize_with_c(&blob, &pcm, &history, &[features; 3]);
+
+        let mut st = FarganState::new();
+        assert!(st.load_model(&arrays));
+        st.continue_from(&pcm, &history, select_arch());
+        let mut actual = vec![0; expected.len()];
+        for frame in actual.chunks_exact_mut(FRAME_SIZE) {
+            st.synthesize_i16(frame, &features, select_arch());
+        }
+        assert_eq!(actual, expected, "pitch {pitch}");
+    }
+}
+
+#[test]
+fn the_scalar_exponential_matches_c_beyond_its_limits() {
+    let limits = [-50.0f32, 50.0].map(|x| x / LOG2_E);
+    let mut input: Vec<f32> = (-2000..=2000).map(|x| x as f32 / 10.0).collect();
+    for limit in limits {
+        input.extend([limit.next_down(), limit, limit.next_up()]);
+    }
+    input.extend([
+        f32::MIN,
+        f32::MAX,
+        f32::NEG_INFINITY,
+        f32::INFINITY,
+        f32::NAN,
+    ]);
+
+    let mut expected = vec![0.0f32; input.len()];
+    // SAFETY: `input` and `expected` hold as many floats as C reads and writes.
+    unsafe {
+        c::opus_dnn_scalar_exp(expected.as_mut_ptr(), input.as_ptr(), input.len() as i32);
+    }
+    let mut actual = input.clone();
+    softmax_scalar(&mut actual);
+    for ((x, actual), expected) in input.iter().zip(&actual).zip(&expected) {
+        assert_eq!(
+            actual.to_bits(),
+            expected.to_bits(),
+            "{x}: {actual}, C has {expected}"
         );
     }
 }

@@ -348,6 +348,10 @@ fn build_opus() {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/write_weights_blob.c"),
             PathBuf::from("dnn/write_weights_blob.c"),
         ));
+        extra_sources.push((
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/scalar_exp.c"),
+            PathBuf::from("dnn/scalar_exp.c"),
+        ));
 
         if dred {
             sources.extend(get_sources(&lpcnet_sources_mk, "DRED_SOURCES"));
