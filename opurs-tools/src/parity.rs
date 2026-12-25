@@ -58,7 +58,7 @@ use opurs::{
         generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
         parse_frames,
     },
-    packet::{Packet, Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
+    packet::{Packet, Repacketizer, count_samples, pad, pad_multistream, unpad, unpad_multistream},
 };
 
 /// Bytes reserved for one encoded packet.
@@ -1445,8 +1445,10 @@ impl Drop for CEncoder {
 pub enum Query {
     /// `count_frames`.
     NbFrames,
-    /// `opus_packet_get_nb_samples` at the given sample rate.
+    /// `opus_packet_get_nb_samples` at the given sample rate, from a parsed packet.
     NbSamples(i32),
+    /// `opus_packet_get_nb_samples` at the given sample rate, from the packet bytes.
+    SampleCount(i32),
     /// `opus_packet_get_samples_per_frame` at the given sample rate.
     SamplesPerFrame(i32),
     /// `opus_packet_get_bandwidth`.
@@ -1804,11 +1806,27 @@ pub fn compare_queries(packet: &[u8]) -> Result<(), Divergence> {
             return Err(Divergence::Parse { parser, rust, c });
         }
     }
+    compare_sample_counts(packet)?;
     // Queries need a parsed packet, and the layouts above show C rejects the packets opurs does.
     if let Ok(parsed) = Packet::parse(packet) {
         compare_packet_queries(packet, &parsed)?;
     }
     compare_extensions(packet)
+}
+
+/// Compares `count_samples` on the bytes of `packet` at every sample rate.
+pub fn compare_sample_counts(packet: &[u8]) -> Result<(), Divergence> {
+    for rate in QUERY_RATES {
+        let Ok(sample_rate) = SampleRate::try_from(rate) else {
+            continue;
+        };
+        let rust = to_status(count_samples(packet, sample_rate));
+        // SAFETY: `packet` holds the `c_len(packet)` bytes C reads, and C reads none of an empty
+        // packet.
+        let c = unsafe { c::opus_packet_get_nb_samples(packet.as_ptr(), c_len(packet), rate) };
+        compare_query(Query::SampleCount(rate), rust, c)?;
+    }
+    Ok(())
 }
 
 /// Compares the queries on `parsed`, parsed from `packet`, with C's on `packet`.
