@@ -55,10 +55,10 @@ use opurs::{Complexity, Extensions, Qext};
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct COpusExtensionData {
-    id: i32,
-    frame: i32,
-    data: *const u8,
+    id: i16,
+    frame: i16,
     len: i32,
+    data: *const u8,
 }
 
 #[cfg(feature = "qext")]
@@ -198,7 +198,7 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     for ext in exts.iter().take(nb_exts as usize) {
-        if ext.id == i32::from(QEXT_EXTENSION_ID)
+        if ext.id == i16::from(QEXT_EXTENSION_ID)
             && ext.frame == 0
             && !ext.data.is_null()
             && ext.len >= 0

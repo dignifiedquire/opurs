@@ -4,6 +4,8 @@
 
 mod test_common;
 
+use std::ops::Range;
+
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
@@ -108,8 +110,11 @@ fn extensions_generate_success() {
 #[test]
 fn extensions_generate_zero() {
     let mut packet: [u8; 0] = [];
-    let len = generate_extensions(&mut packet, &[], 0, Fill::Length).expect("generate");
+    let len = generate_extensions(&mut packet, &[], 1, Fill::Length).expect("generate");
     assert_eq!(len, 0);
+
+    let result = generate_extensions(&mut packet, &[], 0, Fill::Length);
+    assert_eq!(result, Err(Error::BadArg));
 }
 
 /// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_no_padding
@@ -374,11 +379,8 @@ fn random_extensions_parse() {
                 }
 
                 let mut out = vec![0u8; MAX_EXTENSION_SIZE + 1];
-                let Ok(gen_len) =
-                    generate_extensions(&mut out, &parsed, nb_frames, Fill::Extensions)
-                else {
-                    continue;
-                };
+                let gen_len = generate_extensions(&mut out, &parsed, nb_frames, Fill::Extensions)
+                    .expect("generate");
                 out.truncate(gen_len);
 
                 let mut per_frame = vec![0; nb_frames];
@@ -463,4 +465,148 @@ fn repacketizer_out_range_impl() {
     }
     assert_eq!(id33, 2, "expected two id=33 extensions");
     assert_eq!(id100, 2, "expected two id=100 extensions");
+}
+
+/// Returns a code 3 packet of `nb_frames` empty CELT frames of 2.5 ms with `extensions` as its
+/// padding.
+///
+/// Upstream C: tests/test_opus_extensions.c:build_code3_ext_packet
+fn build_packet(nb_frames: usize, extensions: &[u8]) -> Vec<u8> {
+    let mut packet = vec![0xE3, nb_frames as u8];
+    if !extensions.is_empty() {
+        packet[1] |= 0x40;
+        packet.resize(2 + extensions.len() / 254, 255);
+        packet.push((extensions.len() % 254) as u8);
+        packet.extend_from_slice(extensions);
+    }
+    packet
+}
+
+fn repacketize(packets: &[&[u8]], frames: Range<usize>, max_len: usize) -> Result<Vec<u8>, Error> {
+    let mut repacketizer = Repacketizer::new();
+    for packet in packets {
+        repacketizer.push(packet).expect("valid packet");
+    }
+    let mut out = vec![0; max_len];
+    let len = repacketizer.emit(frames, &mut out)?;
+    out.truncate(len);
+    Ok(out)
+}
+
+fn parse_packet_extensions(packet: &[u8]) -> Vec<ExtensionData> {
+    let layout = parse_frames(packet, Framing::Standard).expect("valid packet");
+    let padding = &packet[layout.padding()];
+    let mut per_frame = vec![0; layout.count()];
+    let count = count_extensions_per_frame(padding, &mut per_frame);
+    parse_extensions_by_frame(padding, count, &per_frame).expect("valid extensions")
+}
+
+/// Upstream C: tests/test_opus_extensions.c:test_repacketizer_out_range_slice
+#[test]
+fn repacketizer_out_range_slice() {
+    let two_repeats = b"\x06\x41\x02ab\x08\x05\x02cd\x02ef\x0bX\x43\x011\x0c\x04Y\x0222Z333";
+    let packet = build_packet(3, two_repeats);
+    for begin in 0..6 {
+        for end in begin + 1..=6 {
+            let out = repacketize(&[&packet, &packet], begin..end, 128).expect("emit");
+            assert_eq!(out[1] & 0x3f, (end - begin) as u8);
+            let expected: Vec<_> = (0..end - begin)
+                .flat_map(|frame| {
+                    let source = (begin + frame) % 3;
+                    [
+                        ext(3, frame, b""),
+                        ext(32, frame, [b"ab", b"cd", b"ef"][source]),
+                        ext(4, frame, b""),
+                        ext(5, frame, [b"X", b"Y", b"Z"][source]),
+                        ext(33, frame, [&b"1"[..], b"22", b"333"][source]),
+                        ext(6, frame, b""),
+                    ]
+                })
+                .collect();
+            assert_eq!(parse_packet_extensions(&out), expected, "{begin}..{end}");
+        }
+    }
+
+    let packet = build_packet(2, &[0x06]);
+    let out = repacketize(&[&packet], 1..2, 128).expect("emit");
+    assert_eq!(out, [0xE0], "a frame without extensions");
+
+    let repeat_after_padding = b"\x01\x03\x00\x06\x41\x02ab\x09X\x08\x04\x02cdY\x02efZ\x02ghWqrsV";
+    let packet = build_packet(5, repeat_after_padding);
+    let out = repacketize(&[&packet], 2..4, 128).expect("emit");
+    let expected = [
+        ext(3, 0, b""),
+        ext(32, 0, b"ef"),
+        ext(4, 0, b"Z"),
+        ext(4, 0, b""),
+        ext(3, 1, b""),
+        ext(32, 1, b"gh"),
+        ext(4, 1, b"W"),
+        ext(4, 1, b""),
+    ];
+    assert_eq!(parse_packet_extensions(&out), expected);
+}
+
+/// Upstream C: tests/test_opus_extensions.c:test_pathological
+#[test]
+fn pathological_extensions() {
+    const EXTENSION_BYTES: usize = 16000;
+    const LARGE: usize = 65536;
+    let repeat_short = |nb_frames: usize, count: usize| {
+        let mut extensions = vec![0x07; count * (nb_frames + 1) + 1];
+        extensions[2 * count] = 0x04;
+        extensions
+    };
+
+    let mut zero_padded = vec![0; 25000];
+    zero_padded[0] = 0x06;
+    let packet = build_packet(1, &zero_padded);
+    let out = repacketize(&[&packet[..]; 48], 0..48, LARGE).expect("emit");
+    assert_eq!(out.len(), 5);
+
+    let count = (EXTENSION_BYTES - 1) / 49;
+    let mut extensions = repeat_short(48, count);
+    extensions.resize(EXTENSION_BYTES - 1, 0x07);
+    let packet = build_packet(48, &extensions);
+    assert_eq!(repacketize(&[&packet], 0..48, LARGE), Ok(packet));
+    assert!(
+        parse_extensions(&extensions, EXTENSION_BYTES, 48)
+            .expect("valid extensions")
+            .iter()
+            .all(|ext| ext.id == 3)
+    );
+
+    let half = build_packet(24, &repeat_short(24, count));
+    let merged = build_packet(48, &repeat_short(48, count));
+    assert_eq!(repacketize(&[&half, &half], 0..48, LARGE), Ok(merged));
+
+    let count = (EXTENSION_BYTES - 1) / 48;
+    let most = build_packet(47, &repeat_short(47, count));
+    let empty = build_packet(1, &[]);
+    for max_len in [4000, 30720] {
+        let result = repacketize(&[&most, &empty], 0..48, max_len);
+        assert_eq!(result, Err(Error::BufferTooSmall));
+    }
+    let out = repacketize(&[&most, &empty], 0..48, 1_500_000).expect("emit");
+    assert!(out.len() > 47 * 2 * count);
+    assert_eq!(parse_packet_extensions(&out).len(), 47 * count);
+    let out = repacketize(&[&empty, &most], 0..48, LARGE).expect("emit");
+    assert_eq!(out.len(), most.len() + 1);
+    assert_eq!(parse_packet_extensions(&out).len(), 47 * count);
+
+    let mut extensions = b"\x07X\x05".to_vec();
+    extensions.extend([b'X'; 47]);
+    extensions.extend([0x06, 0x05].repeat((EXTENSION_BYTES - 50) / 2));
+    let packet = build_packet(48, &extensions);
+    let out = repacketize(&[&packet], 0..48, LARGE).expect("emit");
+    assert!(out.len() < extensions.len());
+
+    let mut extensions = b"\x07A".to_vec();
+    extensions.extend([0x06; EXTENSION_BYTES - 205]);
+    extensions.extend(b"\x43\x01Z\x05");
+    extensions.extend(b"A\x01Z".repeat(47));
+    extensions.extend([0x03, 47, 124 << 1]);
+    let packet = build_packet(48, &extensions);
+    let out = repacketize(&[&packet], 0..48, LARGE).expect("emit");
+    assert!(out.len() <= packet.len());
 }

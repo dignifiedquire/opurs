@@ -1533,16 +1533,20 @@ impl RepacketizerPair {
         })
     }
 
-    /// Applies `op` to both repacketizers and compares results and queued frame counts.
-    pub fn apply(&mut self, op: &RepacketizerOp) -> Result<(), Divergence> {
-        match op {
+    /// Applies `op` to both repacketizers, compares results and queued frame counts, and returns
+    /// C's return code.
+    pub fn apply(&mut self, op: &RepacketizerOp) -> Result<i32, Divergence> {
+        let ret = match op {
             RepacketizerOp::Init => {
                 self.rust.clear();
                 self.c.init();
+                OPUS_OK
             }
             RepacketizerOp::Cat(packet) => {
                 let rust = to_status(self.rust.push(packet).map(|()| OPUS_OK));
-                compare_codes(rust, self.c.cat(packet))?;
+                let c = self.c.cat(packet);
+                compare_codes(rust, c)?;
+                c
             }
             RepacketizerOp::OutRange {
                 begin,
@@ -1559,6 +1563,7 @@ impl RepacketizerPair {
                 let c_ret = self.c.out_range(*begin, *end, &mut c);
                 compare_codes(rust_ret, c_ret)?;
                 compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+                c_ret
             }
             RepacketizerOp::Out { max_len } => {
                 let mut rust = vec![0u8; usize::from(*max_len)];
@@ -1567,13 +1572,15 @@ impl RepacketizerPair {
                 let c_ret = self.c.out(&mut c);
                 compare_codes(rust_ret, c_ret)?;
                 compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+                c_ret
             }
-        }
+        };
         compare_query(
             Query::QueuedFrames,
             c_count(self.rust.frame_count()),
             self.c.nb_frames(),
-        )
+        )?;
+        Ok(ret)
     }
 }
 
@@ -1657,18 +1664,18 @@ impl Drop for CRepacketizer {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct CExtension {
-    id: i32,
-    frame: i32,
-    data: *const u8,
+    id: i16,
+    frame: i16,
     len: i32,
+    data: *const u8,
 }
 
 impl CExtension {
     const EMPTY: Self = Self {
         id: 0,
         frame: 0,
-        data: ptr::null(),
         len: 0,
+        data: ptr::null(),
     };
 }
 
@@ -1676,10 +1683,10 @@ impl CExtension {
 impl From<&ExtensionData> for CExtension {
     fn from(extension: &ExtensionData) -> Self {
         Self {
-            id: i32::from(extension.id),
-            frame: c_count(extension.frame),
-            data: extension.data.as_ptr(),
+            id: i16::from(extension.id),
+            frame: i16::try_from(extension.frame).unwrap_or(i16::MAX),
             len: c_len(&extension.data),
+            data: extension.data.as_ptr(),
         }
     }
 }
@@ -1848,13 +1855,14 @@ pub fn compare_pad(packet: &[u8], new_len: i32) -> Result<(), Divergence> {
     compare_bytes(&rust, &c, written)
 }
 
-/// Compares `pad_with_extensions` growing `packet` to `new_len` bytes with `extensions`.
+/// Compares `pad_with_extensions` growing `packet` to `new_len` bytes with `extensions`, and
+/// returns C's return code.
 pub fn compare_pad_with_extensions(
     packet: &[u8],
     new_len: i32,
     mode: PadMode,
     extensions: &[ExtensionData],
-) -> Result<(), Divergence> {
+) -> Result<i32, Divergence> {
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
@@ -1893,7 +1901,8 @@ pub fn compare_pad_with_extensions(
     } else {
         usize::try_from(c_ret).unwrap_or(0)
     };
-    compare_bytes(&rust, &c, written)
+    compare_bytes(&rust, &c, written)?;
+    Ok(c_ret)
 }
 
 /// Compares `opus_packet_unpad` on `packet`.
