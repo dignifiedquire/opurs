@@ -254,9 +254,12 @@ impl Decoder {
                 self.prefilter_and_fold(n);
             }
 
-            // The energies fall by 9 dB in the first lost frame and by 3 dB in each later frame,
-            // but not below the background noise.
-            let decay: f32 = if loss_duration == 0 { 1.5f32 } else { 0.5f32 };
+            // The energies fall by 3 dB in 20 ms, but not below the background noise. The first
+            // frame of noise adds the fall since the last packet, or at least 6 dB.
+            let mut decay = (1 << lm) as f32 * 0.0625;
+            if self.last_frame_type != FrameType::PlcNoise {
+                decay += f32::max(1.0, loss_duration.min(160) as f32 * 0.0625);
+            }
             for c in 0..channels {
                 for i in start..end {
                     let idx = c * nb_ebands + i;
