@@ -4,7 +4,10 @@
 
 use alloc::{vec, vec::Vec};
 
-use crate::{arch::Arch, celt::math::limit_and_find_peaks};
+use crate::{
+    arch::Arch,
+    celt::math::{Peaks, limit_and_find_peaks},
+};
 
 /// Limits `frame_size` samples per channel of interleaved PCM smoothly to `[-1, 1]`.
 ///
@@ -27,7 +30,7 @@ pub(crate) fn soft_clip(
     // non-linearity can handle. At the point where the signal reaches +/-2,
     // the derivative will be zero anyway, so this doesn't introduce any
     // discontinuity in the derivative.
-    let has_peaks = limit_and_find_peaks(pcm, arch);
+    let peaks = limit_and_find_peaks(pcm, arch);
 
     for c in 0..channels {
         let x = &mut pcm[c..];
@@ -41,7 +44,7 @@ pub(crate) fn soft_clip(
             }
             x[i * channels] = x[i * channels] + a * x[i * channels] * x[i * channels];
         }
-        if !has_peaks {
+        if peaks == Peaks::Absent {
             softclip_mem[c] = 0.;
             continue;
         }

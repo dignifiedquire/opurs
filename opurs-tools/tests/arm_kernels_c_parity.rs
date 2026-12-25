@@ -11,7 +11,7 @@ use std::iter;
 
 use libopus_sys as _;
 use opurs::internals::{
-    Arch, dual_inner_prod, inner_prod, limit_and_find_peaks, pitch_xcorr, select_arch,
+    Arch, Peaks, dual_inner_prod, inner_prod, limit_and_find_peaks, pitch_xcorr, select_arch,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -149,7 +149,7 @@ fn inner_products_match_c_for_every_length() {
     }
 }
 
-fn assert_limit_matches_c(samples: &[f32], arch: Arch, level: usize) -> bool {
+fn assert_limit_matches_c(samples: &[f32], arch: Arch, level: usize) -> Peaks {
     let mut expected = samples.to_vec();
     // SAFETY: C defines the table as a constant array that nothing writes. The kernel reads and
     // writes the samples of `expected`.
@@ -157,14 +157,14 @@ fn assert_limit_matches_c(samples: &[f32], arch: Arch, level: usize) -> bool {
         OPUS_LIMIT2_CHECKWITHIN1_IMPL[level](expected.as_mut_ptr(), expected.len() as i32)
     };
     let mut actual = samples.to_vec();
-    let has_peaks = limit_and_find_peaks(&mut actual, arch);
+    let peaks = limit_and_find_peaks(&mut actual, arch);
     let context = format!("{arch:?}, {} samples", samples.len());
     assert_same_values(&actual, &expected, &context);
     // C's scalar kernel does not look for peaks.
     if level >= 3 {
-        assert_eq!(has_peaks, is_within_1 == 0, "{context}");
+        assert_eq!(peaks == Peaks::Absent, is_within_1 != 0, "{context}");
     }
-    has_peaks
+    peaks
 }
 
 #[test]
@@ -182,12 +182,13 @@ fn limit_matches_c_for_every_length_and_peak() {
         for (_, value) in &VALUES[..3] {
             let samples = draw(&mut rng, len, *value);
             for (arch, level) in setup_tiers() {
-                assert!(!assert_limit_matches_c(&samples, arch, level));
+                let found = assert_limit_matches_c(&samples, arch, level);
+                assert_eq!(found, Peaks::Absent);
                 for (i, peak) in peaks.iter().flat_map(|peak| [*peak, -peak]).enumerate() {
                     let mut samples = samples.clone();
                     samples[(i * 5 + len / 2) % len] = peak;
-                    let has_peaks = assert_limit_matches_c(&samples, arch, level);
-                    assert_eq!(has_peaks, peak.abs() > 1.0);
+                    let found = assert_limit_matches_c(&samples, arch, level);
+                    assert_eq!(found == Peaks::Found, peak.abs() > 1.0);
                 }
             }
         }
@@ -203,11 +204,11 @@ fn limit_finds_a_peak_beside_nan_like_the_scalar_c_kernel() {
         let mut samples = draw(&mut rng, len, audio);
         samples[len / 2] = f32::NAN;
         for (arch, _) in setup_tiers() {
-            assert!(!assert_limit_matches_c(&samples, arch, 0));
+            assert_eq!(assert_limit_matches_c(&samples, arch, 0), Peaks::Absent);
             for position in (0..len).filter(|position| *position != len / 2) {
                 let mut samples = samples.clone();
                 samples[position] = 2.5;
-                assert!(assert_limit_matches_c(&samples, arch, 0));
+                assert_eq!(assert_limit_matches_c(&samples, arch, 0), Peaks::Found);
             }
         }
     }

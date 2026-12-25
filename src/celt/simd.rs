@@ -12,7 +12,10 @@
 
 use num_complex::Complex;
 
-use crate::{arch::Arch, celt::fft::FftState};
+use crate::{
+    arch::Arch,
+    celt::{fft::FftState, math::Peaks},
+};
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) mod x86;
@@ -315,7 +318,7 @@ pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
 ///
 /// Upstream C: celt/mathops.h:opus_limit2_checkwithin1
 #[inline(always)]
-pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> bool {
+pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
     #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
     if arch.has_neon() {
         let (blocks, tail) = samples.as_chunks_mut::<16>();
@@ -323,8 +326,11 @@ pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> bool {
         // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
         // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
         // Only CPUs with ARMv7 or later have it, so `v7` holds too.
-        let has_peaks = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) };
-        return super::math::limit_and_find_peaks_scalar(tail) || has_peaks;
+        let peaks = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) };
+        return match super::math::limit_and_find_peaks_scalar(tail) {
+            Peaks::Absent => peaks,
+            Peaks::Found => Peaks::Found,
+        };
     }
 
     let _ = arch;

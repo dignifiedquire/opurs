@@ -16,6 +16,8 @@ use core::arch::arm::{vmlaq_f32 as mul_add, vmlaq_lane_f32 as mul_add_lane};
 use core::array;
 
 use crate::celt::float_cast::SIG_SCALE;
+#[cfg(target_arch = "arm")]
+use crate::celt::math::Peaks;
 
 /// Scales samples to 16 bits and rounds them to the nearest integers, ties away from zero.
 ///
@@ -228,16 +230,16 @@ pub(crate) fn float2int16_blocks_neon(input: &[[f32; 16]], output: &mut [[i16; 1
     }
 }
 
-/// Limits samples to `[-2, 2]`, and returns true if one is outside of `[-1, 1]`.
+/// Limits samples to `[-2, 2]`, and searches them for peaks first.
 ///
 /// Subnormal samples become zero if a sample is outside of `[-2, 2]`, as in C.
 ///
 /// Upstream C: celt/arm/celt_neon_intr.c:opus_limit2_checkwithin1_neon
 #[cfg(target_arch = "arm")]
 #[target_feature(enable = "neon,v7")]
-pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> bool {
+pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Peaks {
     if !has_peaks_above(blocks, 1.0) {
-        return false;
+        return Peaks::Absent;
     }
     if has_peaks_above(blocks, 2.0) {
         let (min, max) = (vdupq_n_f32(-2.0), vdupq_n_f32(2.0));
@@ -248,7 +250,7 @@ pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> bool
             }
         }
     }
-    true
+    Peaks::Found
 }
 
 /// Returns true if the magnitude of a sample is above `limit`.
