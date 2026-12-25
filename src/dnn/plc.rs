@@ -13,9 +13,10 @@ use crate::dnn::{plc_data::plcmodel_arrays, weights::shared_builtin};
 use crate::{
     arch::Arch,
     dnn::{
-        fargan::{FARGAN_CONT_SAMPLES, FarganState},
+        fargan::{FARGAN_CONT_SAMPLES, Fargan, FarganState},
         features::{FeatureExtractor, NB_TOTAL_FEATURES},
         layers::{Activation, LinearLayer, compute_gru},
+        pitchdnn::PitchDnn,
         spectrum::{FRAME_SIZE, NB_BANDS, NB_FEATURES, burg_cepstral_analysis},
         weights::WeightArray,
     },
@@ -244,18 +245,20 @@ impl PlcState {
 
     /// Replaces the PLC, FARGAN and PitchDNN models, and keeps the concealment state.
     ///
+    /// Keeps the models too if `arrays` lacks one of them.
+    ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        let Some(model) = PlcModel::from_weights(arrays) else {
+        let (Some(model), Some(pitchdnn), Some(fargan)) = (
+            PlcModel::from_weights(arrays),
+            PitchDnn::from_weights(arrays),
+            Fargan::from_weights(arrays),
+        ) else {
             return false;
         };
         self.model = Arc::new(model);
-        if !self.enc.load_model(arrays) {
-            return false;
-        }
-        if !self.fargan.load_model(arrays) {
-            return false;
-        }
+        self.enc.pitchdnn.model = Arc::new(pitchdnn);
+        self.fargan.model = Arc::new(fargan);
         self.loaded = true;
         true
     }
@@ -266,8 +269,6 @@ impl PlcState {
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
-        use crate::dnn::{fargan::Fargan, pitchdnn::PitchDnn};
-
         let (Some(model), Some(pitchdnn), Some(fargan)) =
             (PlcModel::builtin(), PitchDnn::builtin(), Fargan::builtin())
         else {

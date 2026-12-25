@@ -416,6 +416,7 @@ impl FarganState {
     /// Replaces the model and keeps the synthesis state.
     ///
     /// Upstream C: dnn/fargan.c:fargan_load_model
+    #[cfg(feature = "internals")]
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match Fargan::from_weights(arrays) {
             Some(model) => {

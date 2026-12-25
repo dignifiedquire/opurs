@@ -634,12 +634,19 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model.
+    /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model. Deep PLC
+    /// then keeps the models loaded before, and OSCE is off unless `data` holds all of its models.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
-        let arrays = parse_weights(data).ok_or(Error::BadArg)?;
+        let Some(arrays) = parse_weights(data) else {
+            #[cfg(feature = "osce")]
+            {
+                self.silk_dec.osce_model.loaded = false;
+            }
+            return Err(Error::BadArg);
+        };
         self.load_dnn_from_arrays(&arrays)
     }
 
@@ -1485,10 +1492,11 @@ mod tests {
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
     fn set_dnn_blob_without_osce_layers_unloads_osce() {
-        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
-        assert!(dec.silk_dec.osce_model.loaded);
-        let blob = write_weights(&pitchdnn_arrays());
-        assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
-        assert!(!dec.silk_dec.osce_model.loaded);
+        for blob in [write_weights(&pitchdnn_arrays()), vec![0; 64], Vec::new()] {
+            let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+            assert!(dec.silk_dec.osce_model.loaded);
+            assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
+            assert!(!dec.silk_dec.osce_model.loaded);
+        }
     }
 }

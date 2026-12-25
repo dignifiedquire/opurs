@@ -6,6 +6,8 @@ use num_complex::Complex32;
 
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::pitchdnn::PitchDnn;
+#[cfg(feature = "dred")]
+use crate::dnn::weights::WeightArray;
 use crate::{
     arch::Arch,
     celt::{
@@ -19,7 +21,6 @@ use crate::{
             FRAME_SIZE, FREQ_SIZE, LPC_ORDER, NB_BANDS, OVERLAP_SIZE, PREEMPHASIS, WINDOW_SIZE,
             apply_window, compute_band_energy, dct, forward_transform, lpc_from_cepstrum,
         },
-        weights::WeightArray,
     },
 };
 
@@ -108,6 +109,7 @@ impl FeatureExtractor {
     /// Replaces the PitchDNN model and keeps the analysis state.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_load_model
+    #[cfg(feature = "dred")]
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.pitchdnn.load_model(arrays)
     }
