@@ -8,7 +8,7 @@ use std::ops::Range;
 /// Coded bands of a frame.
 // Loops copy the fields of `mode` they read into locals, or the compiler loads them for every band.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct BandRange<'a> {
+pub struct BandRange<'a> {
     pub mode: &'a CustomMode,
     pub start: usize,
     /// First band after the coded ones.
@@ -155,7 +155,7 @@ impl CustomMode {
     /// Upstream C: celt/modes.c:compute_qext_mode
     #[cfg(feature = "qext")]
     #[must_use]
-    pub(crate) fn qext_mode(&self) -> Self {
+    pub fn qext_mode(&self) -> Self {
         let mut qext = *self;
         if self.short_mdct_size as i32 * 48000 == 120 * self.fs {
             qext.ebands = &QEXT_EBANDS_240;

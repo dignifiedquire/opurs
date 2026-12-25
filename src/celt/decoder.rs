@@ -808,7 +808,7 @@ impl Decoder {
 
         #[cfg(feature = "qext")]
         let mut extra = {
-            let qext_bits = (qext_packet_bits << BITRES) - dec.tell_frac() - 1;
+            let qext_bits = (qext_packet_bits << BITRES) - ext_dec.tell_frac() - 1;
             compute_extra_allocation(&range, qext_range.as_ref(), None, qext_bits, &mut ext_dec)
         };
         #[cfg(feature = "qext")]
@@ -873,7 +873,7 @@ impl Decoder {
             #[cfg(feature = "qext")]
             (qext_packet_bits << BITRES),
             #[cfg(feature = "qext")]
-            &cap,
+            Some(&cap),
         );
         #[cfg(feature = "qext")]
         {
@@ -887,9 +887,8 @@ impl Decoder {
                 let ext_balance = {
                     let mut bal = (qext_packet_bits << BITRES) - ext_dec.tell_frac();
                     for j in 0..qext_range.end {
-                        // The format counts the fine bits of the second band for every band.
                         bal -= extra.pulses[nb_ebands + j]
-                            + channels as i32 * (extra.fine_quant[nb_ebands + 1] << BITRES);
+                            + channels as i32 * (extra.fine_quant[nb_ebands + j] << BITRES);
                     }
                     bal
                 };
@@ -933,7 +932,7 @@ impl Decoder {
                     #[cfg(feature = "qext")]
                     0,
                     #[cfg(feature = "qext")]
-                    &[],
+                    None,
                 );
             }
         }

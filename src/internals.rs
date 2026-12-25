@@ -2,6 +2,12 @@
 
 #[cfg(feature = "simd")]
 pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
+#[cfg(feature = "qext")]
+pub use crate::celt::{
+    allocation::{DepthAnalysis, ExtraAllocation, compute_extra_allocation},
+    mode::BandRange,
+    tone::Tone,
+};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},

@@ -7,10 +7,6 @@ use std::f32::consts::FRAC_1_SQRT_2;
 #[cfg(feature = "qext")]
 use crate::celt::math::cos_norm2;
 #[cfg(feature = "qext")]
-use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
-#[cfg(feature = "qext")]
-use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
-#[cfg(feature = "qext")]
 use crate::celt::vq::cubic_quant;
 #[cfg(feature = "qext")]
 use crate::celt::vq::cubic_unquant;
@@ -105,15 +101,13 @@ struct BandCtx<'a, 'b> {
     /// The size of the quality extension.
     #[cfg(feature = "qext")]
     ext_total_bits: i32,
-    /// Set for the bands coded only by the quality extension.
-    #[cfg(feature = "qext")]
-    extra_bands: bool,
     /// The bits of the quality extension for this band.
     #[cfg(feature = "qext")]
     ext_b: i32,
-    /// The most bits of each band in the main stream, for all channels. Empty for the extra bands.
+    /// The most bits of each band in the main stream, for all channels. `None` for the bands coded
+    /// only by the quality extension.
     #[cfg(feature = "qext")]
-    cap: &'b [i32],
+    cap: Option<&'b [i32]>,
 }
 
 impl BandCtx<'_, '_> {
@@ -137,8 +131,6 @@ impl BandCtx<'_, '_> {
             #[cfg(feature = "qext")]
             ext_total_bits: self.ext_total_bits,
             #[cfg(feature = "qext")]
-            extra_bands: self.extra_bands,
-            #[cfg(feature = "qext")]
             ext_b: self.ext_b,
         }
     }
@@ -161,7 +153,6 @@ impl BandCtx<'_, '_> {
         {
             self.extra_bits = snapshot.extra_bits;
             self.ext_total_bits = snapshot.ext_total_bits;
-            self.extra_bands = snapshot.extra_bands;
             self.ext_b = snapshot.ext_b;
         }
     }
@@ -371,7 +362,7 @@ impl BandCtx<'_, '_> {
                 if self.ext_b >= (2 * n) << BITRES
                     && self.ext_total_bits - self.ext_ec.tell_frac() - 1 > 2 << BITRES
                 {
-                    let extra_bits = 12.min(2.max(sudiv(self.ext_b, (2 * n - 1) << BITRES)));
+                    let extra_bits = 14.min(2.max(sudiv(self.ext_b, (2 * n - 1) << BITRES)));
                     let ext_tell = self.ext_ec.tell_frac();
                     if encode {
                         itheta_q30 -= itheta << 16;
@@ -698,7 +689,7 @@ impl BandCtx<'_, '_> {
                     eb = ((ext_remaining_bits - (n << BITRES)) / (n - 1)) >> BITRES;
                     eb = 0.max(eb - 1);
                 }
-                extra_bits = 12.min(eb);
+                extra_bits = 14.min(eb);
             }
             let q = {
                 let mut q = bits2pulses(m, i, lm, b);
@@ -1011,7 +1002,7 @@ impl BandCtx<'_, '_> {
         let lb_ref: Option<&[f32]> = lb_work.as_deref();
         #[cfg(feature = "qext")]
         {
-            if self.extra_bands
+            if self.cap.is_none()
                 && b > ((3 * n as i32) << BITRES) + (i32::from(self.m.log_n[self.i]) + 8 + 8 * lm)
             {
                 cm = self.cubic_quant_partition(x, b, blocks, ec, lm, gain);
@@ -1234,9 +1225,9 @@ impl BandCtx<'_, '_> {
                 let qext_extra = {
                     let mut qext_extra = 0i32;
                     if saved_ext_b != 0
-                        && let Some(&cap_val) = self.cap.get(self.i)
+                        && let Some(cap) = self.cap
                     {
-                        qext_extra = 0.max((saved_ext_b / 2).min(mbits - cap_val / 2));
+                        qext_extra = 0.max((saved_ext_b / 2).min(mbits - cap[self.i] / 2));
                     }
                     qext_extra
                 };
@@ -1263,7 +1254,7 @@ impl BandCtx<'_, '_> {
                 // Cubic quantization of the mid can use more bits than planned, and the angle of
                 // the side has to fit in the rest.
                 #[cfg(feature = "qext")]
-                if self.extra_bands {
+                if self.cap.is_none() {
                     sbits = sbits.min(self.remaining_bits);
                 }
                 #[cfg(feature = "qext")]
@@ -1287,9 +1278,9 @@ impl BandCtx<'_, '_> {
                 let qext_extra = {
                     let mut qext_extra = 0i32;
                     if saved_ext_b != 0
-                        && let Some(&cap_val) = self.cap.get(self.i)
+                        && let Some(cap) = self.cap
                     {
-                        qext_extra = 0.max((saved_ext_b / 2).min(sbits - cap_val / 2));
+                        qext_extra = 0.max((saved_ext_b / 2).min(sbits - cap[self.i] / 2));
                     }
                     qext_extra
                 };
@@ -1315,7 +1306,7 @@ impl BandCtx<'_, '_> {
                 }
                 #[cfg(feature = "qext")]
                 {
-                    if self.extra_bands {
+                    if self.cap.is_none() {
                         mbits = mbits.min(self.remaining_bits);
                     }
                     self.ext_b = saved_ext_b / 2 - qext_extra;
@@ -1367,8 +1358,6 @@ struct BandCtxSnapshot {
     extra_bits: i32,
     #[cfg(feature = "qext")]
     ext_total_bits: i32,
-    #[cfg(feature = "qext")]
-    extra_bands: bool,
     #[cfg(feature = "qext")]
     ext_b: i32,
 }
@@ -1587,19 +1576,12 @@ struct ThetaRdoScratch<'a> {
     norm2: &'a mut [f32],
     #[debug(skip)]
     bytes: &'a mut [u8],
-    #[cfg(feature = "qext")]
-    #[debug(skip)]
-    ext_bytes: &'a mut [u8],
 }
 
 impl<'a> ThetaRdoScratch<'a> {
     /// The floats that hold the packet bytes, at most 1275 of them.
     const BYTES_LEN: usize = 1275usize.div_ceil(4);
-    #[cfg(feature = "qext")]
-    const EXT_BYTES_LEN: usize = (QEXT_PACKET_SIZE_CAP as usize).div_ceil(4);
-    #[cfg(not(feature = "qext"))]
-    const EXT_BYTES_LEN: usize = 0;
-    const LEN: usize = 5 * MAX_BAND + Self::BYTES_LEN + Self::EXT_BYTES_LEN;
+    const LEN: usize = 5 * MAX_BAND + Self::BYTES_LEN;
 
     fn new(scratch: &'a mut [f32]) -> Self {
         let (x, scratch) = scratch.split_at_mut(MAX_BAND);
@@ -1607,16 +1589,13 @@ impl<'a> ThetaRdoScratch<'a> {
         let (x2, scratch) = scratch.split_at_mut(MAX_BAND);
         let (y2, scratch) = scratch.split_at_mut(MAX_BAND);
         let (norm2, scratch) = scratch.split_at_mut(MAX_BAND);
-        let (bytes, _ext_bytes) = scratch.split_at_mut(Self::BYTES_LEN);
         Self {
             x,
             y,
             x2,
             y2,
             norm2,
-            bytes: bytemuck::cast_slice_mut(bytes),
-            #[cfg(feature = "qext")]
-            ext_bytes: bytemuck::cast_slice_mut(_ext_bytes),
+            bytes: bytemuck::cast_slice_mut(&mut scratch[..Self::BYTES_LEN]),
         }
     }
 }
@@ -1704,7 +1683,7 @@ pub fn quant_all_bands<'a>(
     #[cfg(feature = "qext")] ext_ec: &mut RangeCoder<'a>,
     #[cfg(feature = "qext")] extra_pulses: &[i32],
     #[cfg(feature = "qext")] ext_total_bits: i32,
-    #[cfg(feature = "qext")] cap: &[i32],
+    #[cfg(feature = "qext")] cap: Option<&[i32]>,
 ) {
     debug_assert!(
         end <= m.nb_ebands,
@@ -1726,13 +1705,10 @@ pub fn quant_all_bands<'a>(
     let mut lowband_offset = 0;
     let mut update_lowband = true;
     let norm_offset = (m.ebands[start] as usize) << lm;
-    let theta_rdo_base = encode && y_.is_some() && !dual_stereo && complexity >= 8;
+    let theta_rdo = encode && y_.is_some() && !dual_stereo && complexity >= 8;
+    // The search saves only the main coder, so it needs a frame without the quality extension.
     #[cfg(feature = "qext")]
-    let extra_bands = end == NB_QEXT_BANDS || end == 2;
-    #[cfg(feature = "qext")]
-    let theta_rdo = !extra_bands && theta_rdo_base;
-    #[cfg(not(feature = "qext"))]
-    let theta_rdo = theta_rdo_base;
+    let theta_rdo = theta_rdo && cap.is_some() && ext_total_bits == 0;
     let resynth = !encode || theta_rdo;
     // No band folds from the last one, so it needs no space.
     let norm_size = ((m.ebands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
@@ -1782,8 +1758,6 @@ pub fn quant_all_bands<'a>(
         extra_bits: 0,
         #[cfg(feature = "qext")]
         ext_total_bits,
-        #[cfg(feature = "qext")]
-        extra_bands,
         #[cfg(feature = "qext")]
         ext_b: 0,
         #[cfg(feature = "qext")]
@@ -2019,10 +1993,6 @@ pub fn quant_all_bands<'a>(
                     let cm: u32 = x_cm | y_cm;
                     let ec_save = ec.snapshot();
                     let start_bytes = ec.range_bytes();
-                    #[cfg(feature = "qext")]
-                    let ext_ec_save = ctx.ext_ec.snapshot();
-                    #[cfg(feature = "qext")]
-                    let ext_start_bytes = ctx.ext_ec.range_bytes();
                     let ctx_save = ctx.snapshot();
                     rdo.x[..n].copy_from_slice(x_band);
                     rdo.y[..n].copy_from_slice(y_band);
@@ -2045,8 +2015,6 @@ pub fn quant_all_bands<'a>(
                         + w[1] * inner_prod(&rdo.y[..n], y_band, n, arch);
                     let cm2: u32 = x_cm;
                     let ec_save2 = ec.snapshot();
-                    #[cfg(feature = "qext")]
-                    let ext_ec_save2 = ctx.ext_ec.snapshot();
                     let ctx_save2 = ctx.snapshot();
                     rdo.x2[..n].copy_from_slice(x_band);
                     rdo.y2[..n].copy_from_slice(y_band);
@@ -2056,16 +2024,8 @@ pub fn quant_all_bands<'a>(
                     let bytes = start_bytes..ec.buffer().len();
                     let bytes_save = &mut rdo.bytes[..bytes.len()];
                     bytes_save.copy_from_slice(&ec.buffer()[bytes.clone()]);
-                    #[cfg(feature = "qext")]
-                    let ext_bytes = ext_start_bytes..ctx.ext_ec.buffer().len();
-                    #[cfg(feature = "qext")]
-                    let ext_bytes_save = &mut rdo.ext_bytes[..ext_bytes.len()];
-                    #[cfg(feature = "qext")]
-                    ext_bytes_save.copy_from_slice(&ctx.ext_ec.buffer()[ext_bytes.clone()]);
                     // Restore the state to round up.
                     ec.restore(ec_save);
-                    #[cfg(feature = "qext")]
-                    ctx.ext_ec.restore(ext_ec_save);
                     ctx.restore(ctx_save);
                     x_band.copy_from_slice(&rdo.x[..n]);
                     y_band.copy_from_slice(&rdo.y[..n]);
@@ -2079,10 +2039,6 @@ pub fn quant_all_bands<'a>(
                         );
                     }
                     ctx.theta_rounding = ThetaRounding::Up;
-                    #[cfg(feature = "qext")]
-                    {
-                        ctx.ext_b = ext_b;
-                    }
                     let (lowband_x, scratch, lowband_out) =
                         split_norm(norm, lowband_scratch, lowband, out, n);
                     x_cm = ctx.quant_band_stereo(
@@ -2109,11 +2065,6 @@ pub fn quant_all_bands<'a>(
                             norm[out..out + n].copy_from_slice(&rdo.norm2[..n]);
                         }
                         ec.buffer_mut()[bytes].copy_from_slice(bytes_save);
-                        #[cfg(feature = "qext")]
-                        {
-                            ctx.ext_ec.restore(ext_ec_save2);
-                            ctx.ext_ec.buffer_mut()[ext_bytes].copy_from_slice(ext_bytes_save);
-                        }
                     }
                 } else {
                     ctx.theta_rounding = ThetaRounding::Nearest;

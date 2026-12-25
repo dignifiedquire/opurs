@@ -5,12 +5,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 repo=https://github.com/dignifiedquire/opurs-test-files
-commit=770052c212764185a52ca4d778d3be8dbc1d3f1f
+commit=f516530c6238141f80ac235dba4ec3f5ccaf0d5e
 
-files=${1:-}
-case $files in
-vectors) dest=opus_newvectors ;;
-dnn) dest=libopus-sys/opus/dnn ;;
+# A later folder replaces the files that an earlier one has too.
+case ${1:-} in
+vectors)
+  folders=(vectors vectors-qext-2026-06)
+  dest=opus_newvectors
+  ;;
+dnn)
+  folders=(dnn)
+  dest=libopus-sys/opus/dnn
+  ;;
 *)
   echo "usage: $0 vectors|dnn" >&2
   exit 2
@@ -21,6 +27,8 @@ clone=$(mktemp -d)
 trap 'rm -rf "$clone"' EXIT
 git init -q "$clone"
 git -C "$clone" fetch -q --depth 1 "$repo" "$commit"
-git -C "$clone" -c core.autocrlf=false checkout -q FETCH_HEAD -- "$files"
+git -C "$clone" -c core.autocrlf=false checkout -q FETCH_HEAD -- "${folders[@]}"
 mkdir -p "$dest"
-cp "$clone/$files"/* "$dest/"
+for folder in "${folders[@]}"; do
+  cp "$clone/$folder"/* "$dest/"
+done

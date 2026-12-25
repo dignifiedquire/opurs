@@ -1250,30 +1250,6 @@ impl Encoder {
             let offset = bitrate_to_bits(rate, mode.fs as u32, frame_size) as i32 / 8;
             qext_bytes =
                 (nb_compressed_bytes - 1275).max(0.max((nb_compressed_bytes - offset) * 4 / 5));
-            if qext_bytes > 20 {
-                let mut target: i32 = ((nb_compressed_bytes - qext_bytes / 3) * 8) << BITRES;
-                if vbr_rate == 0 {
-                    target -= (40 * c + 20) << BITRES;
-                    let tf_estimate2 = 1.0f32.min(2.0 * tf_estimate);
-                    target = self.compute_vbr(
-                        target,
-                        lm,
-                        equiv_rate,
-                        tot_boost,
-                        tf_estimate2,
-                        pitch,
-                        max_depth,
-                        surround_masking,
-                        temporal_vbr,
-                    );
-                    target += tell;
-                }
-                let scale = 1.0f32 - tone.toneishness * tone.toneishness;
-                qext_bytes = (qext_bytes as f32
-                    + scale * ((nb_compressed_bytes - target / (8 << BITRES)) - qext_bytes) as f32)
-                    as i32;
-                qext_bytes = (nb_compressed_bytes - 1275).max(21.max(qext_bytes));
-            }
             let padding_len_bytes = (qext_bytes + 253) / 254;
             qext_bytes = qext_bytes.min(nb_compressed_bytes - min_allowed - padding_len_bytes - 1);
             qext_padding_len_bytes = (qext_bytes + 253) / 254;
@@ -1311,6 +1287,8 @@ impl Encoder {
                 }
             } else {
                 qext_bytes = 0;
+                nb_compressed_bytes = nb_compressed_bytes.min(1275);
+                enc.shrink(nb_compressed_bytes as usize);
             }
         }
         #[cfg(feature = "qext")]
@@ -1433,8 +1411,7 @@ impl Encoder {
         let mut error_bak = [0.0f32; 2 * MAX_BANDS];
         #[cfg(feature = "qext")]
         let mut extra = {
-            // Upstream subtracts the main coder's position, as the decoder does.
-            let qext_bits = ((qext_bytes * 8) << BITRES) - enc.tell_frac() - 1;
+            let qext_bits = ((qext_bytes * 8) << BITRES) - ext_enc.tell_frac() - 1;
             let analysis = DepthAnalysis {
                 band_log_e: &band_log_e,
                 qext_band_log_e: &qext_band_log_e,
@@ -1514,7 +1491,7 @@ impl Encoder {
             #[cfg(feature = "qext")]
             ext_total_bits,
             #[cfg(feature = "qext")]
-            &cap,
+            Some(&cap),
         );
 
         #[cfg(feature = "qext")]
@@ -1527,7 +1504,7 @@ impl Encoder {
                 let mut ext_balance = qext_bytes * (8 << BITRES) - ext_enc.tell_frac();
                 for j in 0..qext_range.end {
                     ext_balance -= extra.pulses[nb_ebands + j]
-                        + c * (extra.fine_quant[nb_ebands + 1] << BITRES);
+                        + c * (extra.fine_quant[nb_ebands + j] << BITRES);
                 }
 
                 quant_fine_energy(
@@ -1570,7 +1547,7 @@ impl Encoder {
                     &mut dummy_enc,
                     &zeros,
                     0,
-                    &[],
+                    None,
                 );
             }
         }
