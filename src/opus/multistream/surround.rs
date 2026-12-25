@@ -13,6 +13,7 @@ use crate::{
         pitch::{inner_prod, max32},
     },
     error::Error,
+    float,
     opus::multistream::encoder::{ChannelSource, Encoder},
 };
 
@@ -69,7 +70,7 @@ fn log_sum(a: f32, b: f32) -> f32 {
         clippy::cast_sign_loss,
         reason = "`diff` is at least 0 and below 8 here"
     )]
-    let low = (2.0 * diff).floor() as usize;
+    let low = float::floorf(2.0 * diff) as usize;
     let frac = 2.0 * diff - low as f32;
     max + DIFF_TABLE[low] + frac * (DIFF_TABLE[low + 1] - DIFF_TABLE[low])
 }

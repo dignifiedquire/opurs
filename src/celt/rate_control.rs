@@ -4,16 +4,19 @@
 
 use core::f64::consts::PI;
 
-use crate::celt::{
-    band_quantizer::StereoCoding,
-    encoder::{Encoder, MAX_BANDS},
-    energy_quantizer::E_MEANS,
-    math::{EPSILON, exp2, log2, median_of_5},
-    mode::{BandRange, CustomMode},
-    pitch::{inner_prod, max32, min32},
-    range_coder::BITRES,
-    time_frequency::BlockSize,
-    tone::Tone,
+use crate::{
+    celt::{
+        band_quantizer::StereoCoding,
+        encoder::{Encoder, MAX_BANDS},
+        energy_quantizer::E_MEANS,
+        math::{EPSILON, exp2, log2, median_of_5},
+        mode::{BandRange, CustomMode},
+        pitch::{inner_prod, max32, min32},
+        range_coder::BITRES,
+        time_frequency::BlockSize,
+        tone::Tone,
+    },
+    float,
 };
 
 /// Returns the stereo coding that takes fewer bits, by the magnitudes of the low bands.
@@ -218,7 +221,7 @@ impl Encoder {
                 2.0f32 * (analysis.tonality_slope + 0.05f32)
             };
         }
-        trim_index = (0.5f32 + trim).floor() as i32;
+        trim_index = float::floorf(0.5f32 + trim) as i32;
         trim_index = if 0 > (if (10) < trim_index { 10 } else { trim_index }) {
             0
         } else if (10) < trim_index {
@@ -326,16 +329,16 @@ impl Encoder {
                     mask[i]
                 });
             let shift: i32 = if (5)
-                < (if 0 > -((0.5f32 + smr).floor() as i32) {
+                < (if 0 > -(float::floorf(0.5f32 + smr) as i32) {
                     0
                 } else {
-                    -((0.5f32 + smr).floor() as i32)
+                    -(float::floorf(0.5f32 + smr) as i32)
                 }) {
                 5
-            } else if 0 > -((0.5f32 + smr).floor() as i32) {
+            } else if 0 > -(float::floorf(0.5f32 + smr) as i32) {
                 0
             } else {
-                -((0.5f32 + smr).floor() as i32)
+                -(float::floorf(0.5f32 + smr) as i32)
             };
             spread_weight[i] = 32 >> shift;
         }
@@ -459,14 +462,15 @@ impl Encoder {
                 };
             }
             for i in start..end {
-                importance[i] = (0.5f32
-                    + 13.0
-                        * exp2(if follower[i] < 4.0f32 {
-                            follower[i]
-                        } else {
-                            4.0f32
-                        }))
-                .floor() as i32;
+                importance[i] = float::floorf(
+                    0.5f32
+                        + 13.0
+                            * exp2(if follower[i] < 4.0f32 {
+                                follower[i]
+                            } else {
+                                4.0f32
+                            }),
+                ) as i32;
             }
             if (!self.vbr || self.constrained_vbr) && !is_transient {
                 for i in start..end {
@@ -485,7 +489,8 @@ impl Encoder {
             if tone.toneishness > 0.98 {
                 // Upstream multiplies in float, and then divides by pi in double.
                 let freq_bin =
-                    (0.5 + f64::from(qext_scale as f32 * tone.freq * 120.0) / PI).floor() as i32;
+                    float::floor(0.5 + f64::from(qext_scale as f32 * tone.freq * 120.0) / PI)
+                        as i32;
                 for i in start..end {
                     if freq_bin >= i32::from(ebands[i]) && freq_bin <= i32::from(ebands[i + 1]) {
                         follower[i] += 2.0;

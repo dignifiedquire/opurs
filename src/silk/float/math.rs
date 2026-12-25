@@ -9,7 +9,7 @@ use core::{array, f64::consts::LOG2_10};
 
 #[cfg(feature = "simd")]
 use crate::silk::simd;
-use crate::{arch::Arch, celt::float_cast::float2int, silk::fixed_point::sat16};
+use crate::{arch::Arch, celt::float_cast::float2int, float, silk::fixed_point::sat16};
 
 /// Returns the inner product, with AVX2 and FMA if the CPU has them.
 ///
@@ -86,14 +86,14 @@ pub(crate) fn short2float_array(out: &mut [f32], input: &[i16]) {
 #[inline]
 #[must_use]
 pub(crate) fn log2(x: f64) -> f32 {
-    (LOG2_10 * x.log10()) as f32
+    (LOG2_10 * float::log10(x)) as f32
 }
 
 /// Upstream C: silk/float/SigProc_FLP.h:silk_sigmoid
 #[inline]
 #[must_use]
 pub(crate) fn sigmoid(x: f32) -> f32 {
-    (1.0f64 / (1.0f64 + f64::from(-x).exp())) as f32
+    (1.0f64 / (1.0f64 + float::exp(f64::from(-x)))) as f32
 }
 
 /// Computes the autocorrelation at the lags 0 to `results.len() - 1`.
@@ -126,5 +126,5 @@ pub fn vector_energy(data: &[f32]) -> f64 {
 /// Upstream C: (Rust-specific helper, no direct C equivalent)
 #[must_use]
 pub(crate) fn exp2(x: f32) -> f32 {
-    2f64.powf(f64::from(x)) as f32
+    float::pow(2.0, f64::from(x)) as f32
 }

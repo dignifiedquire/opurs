@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/burg.c`
 
+use crate::float;
+
 /// Room for 4 subframes of 5 ms at 16 kHz, each with 16 preceding samples.
 const MAX_FRAME_SIZE: usize = 384;
 const SILK_MAX_ORDER_LPC: usize = 16;
@@ -148,7 +150,7 @@ pub(crate) fn burg_analysis(
         let tmp1 = inv_gain * (1.0 - rc * rc);
         if tmp1 <= f64::from(min_inv_gain) {
             // Max prediction gain exceeded
-            rc = (1.0 - f64::from(min_inv_gain) / inv_gain).sqrt();
+            rc = float::sqrt(1.0 - f64::from(min_inv_gain) / inv_gain);
             // The root is positive, and the coefficient has the opposite sign of `num`.
             if num > 0.0 {
                 rc = -rc;

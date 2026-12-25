@@ -4,6 +4,8 @@
 
 use core::array;
 
+use crate::float;
+
 /// Number of lags in [`correlate_delays`]: 0, and the powers of 2 up to twice the longest delay.
 const TONE_LAGS: usize = if cfg!(feature = "qext") { 9 } else { 8 };
 
@@ -131,7 +133,7 @@ pub(crate) fn tone_detect(
     // C's 3.999999 constant and acos are double precision.
     if !fail && f64::from(lpc[0] * lpc[0]) + 3.999999 * f64::from(lpc[1]) < 0.0 {
         Tone {
-            freq: (f64::from(0.5 * lpc[0]).acos() / delay as f64) as f32,
+            freq: (float::acos(f64::from(0.5 * lpc[0])) / delay as f64) as f32,
             // Squared radius of the poles.
             toneishness: -lpc[1],
         }

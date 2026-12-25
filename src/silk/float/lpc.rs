@@ -11,6 +11,7 @@ use core::iter;
 
 use crate::{
     arch::Arch,
+    float,
     silk::{
         constants::MAX_NB_SUBFR,
         encoder_state::CommonEncoderState,
@@ -128,7 +129,7 @@ pub fn burg_modified(
         rc = -2.0f64 * num / (nrg_f + nrg_b);
         tmp1 = inv_gain * (1.0f64 - rc * rc);
         if tmp1 <= f64::from(min_inv_gain) {
-            rc = (1.0f64 - f64::from(min_inv_gain) / inv_gain).sqrt();
+            rc = float::sqrt(1.0f64 - f64::from(min_inv_gain) / inv_gain);
             // The root is positive, and the coefficient has the opposite sign of `num`.
             if num > f64::from(0) {
                 rc = -rc;

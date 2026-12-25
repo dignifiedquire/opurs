@@ -17,6 +17,7 @@ use crate::{
     },
     enums::SampleRate,
     error::Error,
+    float,
     opus::{
         decoder::Decoder,
         encoder::Encoder,
@@ -62,7 +63,7 @@ fn estimate_dred_bitrate(
         clippy::cast_sign_loss,
         reason = "`bits` is a sum of positive values, below 1500"
     )]
-    let bits = (0.5 + bits).floor() as u32;
+    let bits = float::floorf(0.5 + bits) as u32;
     (bits, target_chunks)
 }
 
@@ -134,7 +135,7 @@ impl Decoder {
         let needed_feature_frames = init_frames + features_per_frame;
         // Upstream adds in float, so offsets beyond 2^24 samples round.
         let dred_shift = (dred_offset as f32 + (dred.dred_offset * f10 / 4) as f32) / f10 as f32;
-        let dred_frame_shift = double_to_int(f64::from(dred_shift).floor());
+        let dred_frame_shift = double_to_int(float::floor(f64::from(dred_shift)));
 
         for i in 0..needed_feature_frames {
             // Floor matches upstream. The 5 ms overlap compensates for the 0.5 rounding.

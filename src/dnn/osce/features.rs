@@ -8,6 +8,7 @@ use num_complex::Complex32;
 
 use crate::{
     dnn::spectrum::{NB_BANDS, dct, forward_transform},
+    float,
     silk::indices::SignalType,
 };
 
@@ -350,7 +351,7 @@ impl OsceFeatureState {
 
             // Frame gain — C: log(gain / 65536 + 1e-9f) — log() is double precision
             let gain_val = f64::from(gains_q16[k] as f32 / (1u32 << 16) as f32 + 1e-9);
-            features[base + OSCE_LOG_GAIN_START] = hint::black_box(gain_val).ln() as f32;
+            features[base + OSCE_LOG_GAIN_START] = float::log(hint::black_box(gain_val)) as f32;
         }
 
         // Buffer update
@@ -440,7 +441,7 @@ impl OsceBweFeatureState {
                 let aux_r = re1 * re2 + im1 * im2;
                 let aux_i = im1 * re2 - re1 * im2;
                 // C uses double-precision sqrt
-                let aux_abs = f64::from(aux_r * aux_r + aux_i * aux_i).sqrt() as f32;
+                let aux_abs = float::sqrt(f64::from(aux_r * aux_r + aux_i * aux_i)) as f32;
                 let denom = f64::from(aux_abs) + 1e-9;
                 features[instafreq_offset + k] = (f64::from(aux_r) / denom) as f32;
                 features[instafreq_offset + k + OSCE_BWE_MAX_INSTAFREQ_BIN + 1] =
@@ -452,10 +453,9 @@ impl OsceBweFeatureState {
             for k in 0..OSCE_SPEC_NUM_FREQS {
                 // C uses double-precision sqrt
                 mag_spec[k] = (OSCE_BWE_WINDOW_SIZE as f64
-                    * f64::from(
+                    * float::sqrt(f64::from(
                         fft_buffer[k].re * fft_buffer[k].re + fft_buffer[k].im * fft_buffer[k].im,
-                    )
-                    .sqrt()) as f32;
+                    ))) as f32;
             }
 
             apply_filterbank(
@@ -469,7 +469,7 @@ impl OsceBweFeatureState {
             for k in 0..OSCE_BWE_NUM_BANDS {
                 // Upstream adds the double `1e-9` and takes the log in double.
                 let val = f64::from(features[lmspec_offset + k]) + 1e-9;
-                features[lmspec_offset + k] = val.ln() as f32;
+                features[lmspec_offset + k] = float::log(val) as f32;
             }
 
             // Update instafreq buffer
@@ -523,7 +523,7 @@ fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     for k in 0..OSCE_SPEC_NUM_FREQS {
         // C: OSCE_SPEC_WINDOW_SIZE * sqrt(re*re + im*im) — entire expression in double
         let mag_sq = buffer[k].re * buffer[k].re + buffer[k].im * buffer[k].im;
-        out[k] = (OSCE_SPEC_WINDOW_SIZE as f64 * f64::from(mag_sq).sqrt()) as f32;
+        out[k] = (OSCE_SPEC_WINDOW_SIZE as f64 * float::sqrt(f64::from(mag_sq))) as f32;
     }
 }
 
@@ -558,7 +558,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
         // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
         let val = f64::from(filtered[i] + 1e-9);
-        spec[i] = (f64::from(0.3f32) * hint::black_box(val).ln()) as f32;
+        spec[i] = (f64::from(0.3f32) * float::log(hint::black_box(val))) as f32;
     }
 }
 
@@ -588,7 +588,7 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
         // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
         let val = f64::from(*spec_n + 1e-9);
-        *spec_n = hint::black_box(val).ln() as f32;
+        *spec_n = float::log(hint::black_box(val)) as f32;
     }
 
     // DCT-II (orthonormal) — uses the same dct function from spectrum.rs
@@ -612,7 +612,7 @@ fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag:
             xy += x * y;
         }
         // C: xy / sqrt(xx * yy + 1e-9f) — xy promoted to double, entire expr in double
-        acorr[k] = (f64::from(xy) / f64::from(xx * yy + 1e-9).sqrt()) as f32;
+        acorr[k] = (f64::from(xy) / float::sqrt(f64::from(xx * yy + 1e-9))) as f32;
     }
 }
 

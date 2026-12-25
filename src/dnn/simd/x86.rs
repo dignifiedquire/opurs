@@ -597,14 +597,11 @@ pub(super) fn sparse_sgemv8x4_sse2(
 ///
 /// The fused `127*x+127` is rounded to nearest-even, out-of-range values become `i32::MIN`,
 /// and the two unsigned packs saturate through 16 bits.
+#[target_feature(enable = "avx2", enable = "fma")]
 #[inline]
 fn quantize_avx2(x: f32) -> u8 {
-    let v = x.mul_add(127.0, 127.0).round_ties_even();
-    let i = if v.is_nan() || v >= 2_147_483_648.0 || v < -2_147_483_648.0 {
-        i32::MIN
-    } else {
-        v as i32
-    };
+    let const127 = _mm_set_ss(127.0);
+    let i = _mm_cvtss_si32(_mm_fmadd_ss(_mm_set_ss(x), const127, const127));
     (i.clamp(0, 65535) as u16 as i16).clamp(0, 255) as u8
 }
 

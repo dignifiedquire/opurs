@@ -15,9 +15,9 @@ use super::{
     spectrum::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
     weights::WeightArray,
 };
-use crate::arch::Arch;
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::{fargan_data::fargan_arrays, weights::shared_builtin};
+use crate::{arch::Arch, float};
 
 // --- Constants from fargan_data.h ---
 
@@ -488,7 +488,7 @@ impl FarganState {
             .sig_net_cond_gain_dense
             .compute_dense(&mut gain, cond, Activation::Linear, arch);
         // C: gain = exp(gain) — float promoted to double, result truncated to float.
-        let gain = f64::from(gain[0]).exp() as f32;
+        let gain = float::exp(f64::from(gain[0])) as f32;
         let gain_1 = 1.0 / (1e-5 + gain);
 
         // Build pitch prediction and previous samples
@@ -742,9 +742,8 @@ impl Default for FarganState {
 ///
 /// Upstream C: dnn/fargan.c:fargan_period
 fn pitch_period(features: &[f32]) -> usize {
-    let period = (0.5
-        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0)))
-    .floor();
+    let octaves = (1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0);
+    let period = float::floor(0.5 + 256.0 / float::pow(2.0, octaves));
     (period as usize).clamp(PITCH_MIN_PERIOD, PITCH_MAX_PERIOD)
 }
 
@@ -763,7 +762,7 @@ fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
 /// Converts a sample in [-1, 1] to 16 bits.
 fn round_sample(x: f32) -> i16 {
     // C adds a double `.5`, so the sum is exact.
-    (0.5 + f64::from((32768.0 * x).clamp(-32767.0, 32767.0))).floor() as i16
+    float::floor(0.5 + f64::from((32768.0 * x).clamp(-32767.0, 32767.0))) as i16
 }
 
 #[cfg(test)]
