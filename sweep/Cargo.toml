@@ -1,0 +1,18 @@
+[package]
+name = "sweep"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+libm = "=0.2.16"
+rayon = "1.7"
+
+[[bin]]
+name = "sweep"
+path = "../opurs-tools/src/bin/libm_sweep.rs"
+
+[[bin]]
+name = "windows_without_fma"
+path = "src/windows.rs"
