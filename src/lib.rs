@@ -78,7 +78,7 @@
     feature(arm_target_feature, stdarch_arm_neon_intrinsics)
 )]
 #![cfg_attr(
-    not(target_feature = "v7"),
+    all(target_arch = "arm", not(target_feature = "v7")),
     allow(unused_features, reason = "the NEON kernels need ARMv7")
 )]
 #![deny(

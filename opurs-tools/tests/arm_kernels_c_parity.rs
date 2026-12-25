@@ -42,8 +42,9 @@ unsafe extern "C" {
     static OPUS_LIMIT2_CHECKWITHIN1_IMPL: [LimitFn; 5];
 }
 
-/// Conversions of random bits to values that NEON on 32-bit ARM treats differently.
-const VALUES: [(&str, fn(u32) -> f32); 4] = [
+type Value = fn(u32) -> f32;
+
+const VALUES: [(&str, Value); 4] = [
     ("audio", |bits| bits as f32 / u32::MAX as f32 * 2.0 - 1.0),
     ("subnormal products", |bits| {
         with_exponent(bits, 50 + bits % 24)
@@ -58,7 +59,7 @@ fn with_exponent(bits: u32, exponent: u32) -> f32 {
     f32::from_bits((bits & 0x807f_ffff) | (exponent << 23))
 }
 
-fn draw(rng: &mut TestRng, len: usize, value: fn(u32) -> f32) -> Vec<f32> {
+fn draw(rng: &mut TestRng, len: usize, value: Value) -> Vec<f32> {
     iter::repeat_with(|| value(rng.next_u32()))
         .take(len)
         .collect()

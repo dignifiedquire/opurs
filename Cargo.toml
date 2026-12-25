@@ -129,9 +129,9 @@ assertions = []
 # 32-bit ARM)
 simd = ["dep:cpufeatures"]
 
-# NEON on 32-bit ARM from ARMv7 on, with a nightly compiler. It changes nothing on other targets. A stable
-# compiler rejects it on 32-bit ARM, also as part of `--all-features`. A crate that enables it does
-# so for the whole program.
+# NEON on 32-bit ARM from ARMv7 on, with a nightly compiler. It changes nothing on other targets.
+# A stable compiler rejects it on 32-bit ARM, also as part of `--all-features`. A crate that enables
+# it does so for the whole program.
 nightly = []
 
 # dumps calls to entropy coder to console for easier upstream divergence debugging

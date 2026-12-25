@@ -19,6 +19,8 @@ use crate::celt::float_cast::SIG_SCALE;
 
 /// Scales samples to 16 bits and rounds them to the nearest integers, ties away from zero.
 ///
+/// On 32-bit ARM, the largest number below a half becomes 1, as in C.
+///
 /// Upstream C: celt/arm/mathops_arm.h:vroundf
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -36,7 +38,8 @@ fn scale_to_i32(x: float32x4_t) -> int32x4_t {
 }
 
 /// Loads `v[i..i + 4]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 pub(super) fn ld1q(v: &[f32], i: usize) -> float32x4_t {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 floats the load reads.
@@ -44,7 +47,8 @@ pub(super) fn ld1q(v: &[f32], i: usize) -> float32x4_t {
 }
 
 /// Stores `a` into `v[i..i + 4]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 pub(super) fn st1q(v: &mut [f32], i: usize, a: float32x4_t) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 4 floats the store writes.
@@ -52,7 +56,8 @@ pub(super) fn st1q(v: &mut [f32], i: usize, a: float32x4_t) {
 }
 
 /// Stores `a` into `v[i..i + 8]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
     let v = &mut v[i..i + 8];
     // SAFETY: `v` holds the 8 integers the store writes.
