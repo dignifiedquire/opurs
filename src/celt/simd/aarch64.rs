@@ -2,6 +2,8 @@
 //!
 //! Every tier but `Arch::Scalar` uses them.
 
+pub(crate) mod mdct;
+
 use core::arch::aarch64::*;
 use std::array;
 

@@ -528,7 +528,7 @@ pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
 pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
     let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
-    let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
+    let (c_mode, arch, c_arch) = (create_c_mode(), select_arch(), select_c_arch());
     for (label, n, blocks) in MDCT_SIZES {
         let shift = black_box((FRAME_SIZE / n).ilog2() as usize);
         let stride = black_box(blocks);
@@ -556,7 +556,7 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
                     let input = &input[b..][..blocks * n];
                     let out = &mut out[b * n..][..n + OVERLAP];
                     mode.mdct
-                        .backward(input, out, mode.window, OVERLAP, shift, stride);
+                        .backward(input, out, mode.window, OVERLAP, shift, stride, arch);
                 }
             },
             |input, out| {

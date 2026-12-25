@@ -303,10 +303,9 @@ impl Decoder {
                 BlockSize::Long,
                 self.downsample,
                 FrameContent::Bands,
+                self.arch,
                 #[cfg(feature = "qext")]
                 None,
-                #[cfg(feature = "qext")]
-                &[],
             );
             // Run the postfilter with the last parameters.
             for c in 0..channels {

@@ -10,7 +10,9 @@
     reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
 )]
 
-use crate::arch::Arch;
+use num_complex::Complex;
+
+use crate::{arch::Arch, celt::fft::FftState};
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) mod x86;
@@ -66,6 +68,30 @@ pub(crate) fn inner_prods<const N: usize>(
 
     let _ = arch;
     super::pitch::inner_prods_scalar(pairs, n)
+}
+
+/// Computes the rotations and the FFT of the inverse MDCT with NEON on aarch64, and with the
+/// scalar code elsewhere.
+///
+/// Upstream C: celt/mdct.h:clt_mdct_backward
+#[inline(always)]
+pub(crate) fn inverse_mdct(
+    st: &FftState<'_>,
+    input: &[f32],
+    stride: usize,
+    trig: &[f32],
+    out: &mut [Complex<f32>],
+    arch: Arch,
+) {
+    #[cfg(target_arch = "aarch64")]
+    if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
+        return unsafe { aarch64::mdct::inverse_mdct_neon(st, input, stride, trig, out) };
+    }
+
+    let _ = arch;
+    super::mdct::inverse_mdct_scalar(st, input, stride, trig, out);
 }
 
 /// SIMD-accelerated pitch cross-correlation.
