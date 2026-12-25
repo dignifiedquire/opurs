@@ -9,12 +9,15 @@
 pub(crate) mod adaptive_filter;
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 pub(crate) mod bbwenet_data;
+#[cfg(feature = "deep-plc")]
 pub(crate) mod burg;
 #[cfg(feature = "dred")]
 pub(crate) mod dred;
+#[cfg(feature = "deep-plc")]
 pub(crate) mod fargan;
-#[cfg(feature = "builtin-weights")]
+#[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
 pub(crate) mod fargan_data;
+#[cfg(feature = "deep-plc")]
 pub(crate) mod features;
 pub(crate) mod kernels;
 pub(crate) mod layers;
@@ -24,11 +27,13 @@ pub(crate) mod osce;
 pub(crate) mod osce_lace_data;
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 pub(crate) mod osce_nolace_data;
+#[cfg(feature = "deep-plc")]
 pub(crate) mod pitchdnn;
-#[cfg(feature = "builtin-weights")]
+#[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
 pub(crate) mod pitchdnn_data;
+#[cfg(feature = "deep-plc")]
 pub(crate) mod plc;
-#[cfg(feature = "builtin-weights")]
+#[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
 pub(crate) mod plc_data;
 pub(crate) mod spectrum;
 pub(crate) mod spectrum_tables;

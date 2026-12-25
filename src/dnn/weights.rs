@@ -257,9 +257,12 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 #[must_use]
 pub fn builtin_weights() -> Vec<WeightArray> {
     let mut arrays = Vec::new();
-    arrays.extend(super::pitchdnn_data::pitchdnn_arrays());
-    arrays.extend(super::fargan_data::fargan_arrays());
-    arrays.extend(super::plc_data::plcmodel_arrays());
+    #[cfg(feature = "deep-plc")]
+    {
+        arrays.extend(super::pitchdnn_data::pitchdnn_arrays());
+        arrays.extend(super::fargan_data::fargan_arrays());
+        arrays.extend(super::plc_data::plcmodel_arrays());
+    }
     #[cfg(feature = "dred")]
     {
         arrays.extend(super::dred::rdovae_enc_data::rdovaeenc_arrays());

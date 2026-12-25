@@ -53,7 +53,7 @@ fn silk_lpc_inverse_pred_gain_rejects_more_than_24_coefficients() {
     let _ = lpc_inverse_pred_gain(&[0; 32], select_arch());
 }
 
-#[cfg(feature = "deep-plc")]
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
 mod dnn {
     use opurs::internals::{
         SparseIndex, cgemv8x4, select_arch, sgemv, sparse_cgemv8x4, sparse_sgemv8x4,

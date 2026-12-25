@@ -13,6 +13,8 @@ pub(crate) mod signal;
 #[cfg(feature = "qext")]
 use std::iter;
 
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
+use opurs::internals::{WeightArray, parse_weights};
 pub(crate) use opurs_common::TestRng;
 use opurs_tools::parity::EncoderControl;
 #[cfg(feature = "qext")]
@@ -111,4 +113,18 @@ pub(crate) fn qext_packet(payload_len: usize) -> Vec<u8> {
     packet.push(QEXT_EXTENSION_ID << 1);
     packet.extend(random_bytes(payload_len));
     packet
+}
+
+/// Returns the weights of the C library.
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
+#[allow(unsafe_code, reason = "calls the C reference library")]
+pub(crate) fn read_c_weights() -> Vec<WeightArray> {
+    // SAFETY: the size function takes no arguments, and the write function fills exactly that many
+    // bytes, the length of `blob`.
+    let blob = unsafe {
+        let mut blob = vec![0u8; libopus_sys::opus_dnn_weights_blob_size() as usize];
+        libopus_sys::opus_dnn_write_weights_blob(blob.as_mut_ptr());
+        blob
+    };
+    parse_weights(&blob).expect("C's own blob")
 }

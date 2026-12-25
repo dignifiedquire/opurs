@@ -399,6 +399,7 @@ pub(crate) fn kfft() -> FftState<'static> {
 /// Length: OVERLAP_SIZE (160 samples).
 ///
 /// Upstream C: dnn/lpcnet_tables.c:half_window
+#[cfg(feature = "deep-plc")]
 pub(crate) const HALF_WINDOW: [f32; 160] = [
     3.78491532e-05,
     0.000340620492,

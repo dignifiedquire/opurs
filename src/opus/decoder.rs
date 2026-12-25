@@ -14,10 +14,8 @@ use crate::dnn::dred::decoder::{Dred, DredStage};
 use crate::dnn::osce::{OsceMethod, OsceMode};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
-#[cfg(feature = "deep-plc")]
-use crate::dnn::weights::WeightArray;
-#[cfg(feature = "deep-plc")]
-use crate::dnn::weights::parse_weights;
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
+use crate::dnn::weights::{WeightArray, parse_weights};
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
 #[cfg(feature = "qext")]
@@ -203,7 +201,10 @@ impl Decoder {
         st.celt_dec.arch = select_arch();
         // Upstream's init loads the built-in OSCE models in `silk_InitDecoder` and the PLC,
         // FARGAN and PitchDNN models in `lpcnet_plc_init`.
-        #[cfg(feature = "builtin-weights")]
+        #[cfg(all(
+            feature = "builtin-weights",
+            any(feature = "deep-plc", feature = "osce")
+        ))]
         st.load_dnn_weights()?;
 
         Ok(st)
@@ -618,8 +619,12 @@ impl Decoder {
     /// [`Decoder::new`] already loads them, as upstream's decoder init does.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
-    #[cfg(feature = "builtin-weights")]
+    #[cfg(all(
+        feature = "builtin-weights",
+        any(feature = "deep-plc", feature = "osce")
+    ))]
     pub fn load_dnn_weights(&mut self) -> Result<(), Error> {
+        #[cfg(feature = "deep-plc")]
         if !self.lpcnet.load_builtin() {
             return Err(Error::InternalError);
         }
@@ -634,11 +639,12 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model. Deep PLC
-    /// then keeps the models loaded before, and OSCE is off unless `data` holds all of its models.
+    /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model of `deep-plc` or
+    /// `osce`, where enabled. Deep PLC then keeps the models loaded before, and OSCE is off unless
+    /// `data` holds all of its models.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    #[cfg(feature = "deep-plc")]
+    #[cfg(any(feature = "deep-plc", feature = "osce"))]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
         let Some(arrays) = parse_weights(data) else {
             #[cfg(feature = "osce")]
@@ -651,9 +657,12 @@ impl Decoder {
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    #[cfg(feature = "deep-plc")]
+    #[cfg(any(feature = "deep-plc", feature = "osce"))]
     fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
+        #[cfg(feature = "deep-plc")]
         let plc_loaded = self.lpcnet.load_model(arrays);
+        #[cfg(not(feature = "deep-plc"))]
+        let plc_loaded = true;
         // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
         // disables OSCE.
         #[cfg(feature = "osce")]
@@ -1394,7 +1403,10 @@ impl Decoder {
 mod tests {
     use super::*;
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-    use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::write_weights};
+    use crate::dnn::{
+        bbwenet_data::bbwenetlayers_arrays, osce_lace_data::lacelayers_arrays,
+        osce_nolace_data::nolacelayers_arrays, weights::write_weights,
+    };
     use crate::{Application, Bitrate, Encoder, celt::math::lcg_rand};
 
     #[test]
@@ -1491,12 +1503,32 @@ mod tests {
 
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
-    fn set_dnn_blob_without_osce_layers_unloads_osce() {
-        for blob in [write_weights(&pitchdnn_arrays()), vec![0; 64], Vec::new()] {
+    fn set_dnn_blob_without_every_osce_model_unloads_osce() {
+        for blob in [write_weights(&lacelayers_arrays()), vec![0; 64], Vec::new()] {
             let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
             assert!(dec.silk_dec.osce_model.loaded);
             assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
             assert!(!dec.silk_dec.osce_model.loaded);
         }
+    }
+
+    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
+    #[test]
+    fn set_dnn_blob_needs_the_deep_plc_models_only_with_deep_plc() {
+        let arrays = [
+            lacelayers_arrays(),
+            nolacelayers_arrays(),
+            bbwenetlayers_arrays(),
+        ]
+        .concat();
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+        assert_eq!(dec.set_dnn_blob(&[]), Err(Error::BadArg));
+        let expected = if cfg!(feature = "deep-plc") {
+            Err(Error::BadArg)
+        } else {
+            Ok(())
+        };
+        assert_eq!(dec.set_dnn_blob(&write_weights(&arrays)), expected);
+        assert!(dec.silk_dec.osce_model.loaded);
     }
 }

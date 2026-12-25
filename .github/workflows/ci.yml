@@ -133,6 +133,8 @@ jobs:
             cache-key: osce
           - features: dnn
             cache-key: dnn
+          - features: "osce,builtin-weights"
+            cache-key: osce-builtin-weights
           - features: "dnn,builtin-weights"
             cache-key: dnn-builtin-weights
       fail-fast: false
@@ -204,21 +206,24 @@ jobs:
             cargo-args: -p opurs --all-targets
             features: >-
               assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
-              osce-dump-debug qext dred,builtin-weights qext,dnn
+              osce-dump-debug qext deep-plc,builtin-weights dred,builtin-weights
+              osce,builtin-weights qext,dnn
           # Test targets turn on `internals` through the crate's dev-dependency on itself, so
           # the library alone is checked without it.
           - name: opurs-lib
             cargo-args: -p opurs --lib
             features: >-
               assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
-              osce-dump-debug qext dred,builtin-weights qext,dnn
+              osce-dump-debug qext deep-plc,builtin-weights dred,builtin-weights
+              osce,builtin-weights qext,dnn
           - name: workspace
             cargo-args: --workspace --all-targets
             features: >-
               opurs-tools/qext opurs-tools/deep-plc opurs-tools/dred opurs-tools/osce
               opurs-tools/builtin-weights opurs-tools/dnn opurs-tools/ent-dump opurs-tools/assertions
-              opurs-tools/hot-functions opurs-tools/dred,opurs-tools/builtin-weights
-              opurs-tools/qext,opurs-tools/dnn
+              opurs-tools/hot-functions opurs-tools/deep-plc,opurs-tools/builtin-weights
+              opurs-tools/dred,opurs-tools/builtin-weights
+              opurs-tools/osce,opurs-tools/builtin-weights opurs-tools/qext,opurs-tools/dnn
       fail-fast: false
     env:
       RUSTFLAGS: -D warnings
@@ -556,6 +561,9 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       - name: Run weight verification and integration tests
         run: cargo nextest run --workspace --features opurs-tools/dnn --cargo-profile=release
+      # OSCE conceals losses without deep PLC here, as a build without DNN features does.
+      - name: Run the tests with OSCE alone
+        run: cargo nextest run --workspace --features opurs-tools/osce,opurs-tools/builtin-weights --cargo-profile=release
       - name: Build DNN comparison bench (Rust vs C)
         run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison --no-run
 

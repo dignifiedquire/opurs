@@ -20,7 +20,10 @@ pub use crate::dnn::dred::{rdovae_dec_data::rdovaedec_arrays, rdovae_enc_data::r
 pub use crate::dnn::osce_lace_data::lacelayers_arrays;
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 pub use crate::dnn::osce_nolace_data::nolacelayers_arrays;
-#[cfg(feature = "builtin-weights")]
+#[cfg(all(
+    feature = "builtin-weights",
+    any(feature = "deep-plc", feature = "osce")
+))]
 pub use crate::dnn::weights::builtin_weights;
 #[cfg(feature = "osce")]
 pub use crate::dnn::{
@@ -57,23 +60,27 @@ pub use crate::dnn::{
 pub use crate::dnn::{
     fargan::{FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, Fargan, FarganState},
     features::FeatureExtractor,
+    layers::Conv2dLayer,
+    pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState},
+    plc::{PlcModel, PlcState},
+    spectrum::NB_FEATURES,
+};
+#[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
+pub use crate::dnn::{
+    fargan_data::fargan_arrays, pitchdnn_data::pitchdnn_arrays, plc_data::plcmodel_arrays,
+};
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
+pub use crate::dnn::{
     kernels::{
         SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
         sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
         vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
     },
-    layers::{Activation, Conv2dLayer, LinearLayer, compute_activation, compute_gru},
-    pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState},
-    plc::{PlcModel, PlcState},
-    spectrum::NB_FEATURES,
+    layers::{Activation, LinearLayer, compute_activation, compute_gru},
     weights::{
         AlignedVec, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT,
         WeightArray, parse_weights, write_weights,
     },
-};
-#[cfg(feature = "builtin-weights")]
-pub use crate::dnn::{
-    fargan_data::fargan_arrays, pitchdnn_data::pitchdnn_arrays, plc_data::plcmodel_arrays,
 };
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::lpc_inverse_pred_gain;

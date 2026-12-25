@@ -23,7 +23,9 @@ dnn/
 ├── kernels.rs           # Matrix and activation kernels without SIMD
 ├── simd.rs              # Kernels that choose the instruction set at runtime (feature: simd)
 ├── simd/                # x86 and aarch64 kernels
-├── spectrum.rs          # FFT, band energies, DCT and LPC analysis
+├── spectrum.rs          # FFT and DCT
+├── spectrum/
+│   └── cepstrum.rs      # Band energies, LPC and cepstral analysis (feature: deep-plc)
 ├── burg.rs              # Burg's method for LPC estimation
 ├── features.rs          # Features for deep PLC and DRED (uses PitchDNN)
 ├── plc.rs               # Deep PLC model, state and concealment (uses FARGAN)
@@ -61,7 +63,7 @@ dnn/
 |------------|---------------------------------------------|------------|
 | `deep-plc` | Deep PLC (plc, features, pitchdnn, fargan) | —          |
 | `dred`     | DRED encoder/decoder + RDOVAE              | `deep-plc` |
-| `osce`     | LACE/NoLACE speech enhancement             | `deep-plc` |
+| `osce`     | LACE/NoLACE speech enhancement             | —          |
 | `dnn`      | All of the above                            | `deep-plc`, `dred`, `osce` |
 
 ## Weight Loading
@@ -70,15 +72,16 @@ Models require weight data to function. Two loading methods are available:
 
 ### Compiled-in weights (recommended)
 
-With the `builtin-weights` feature, weight data is compiled directly into the
-binary from the `*_data.rs` files (~4.2 MB total across all models). Encoders
-and decoders load it at creation, as upstream does, so no call is needed:
+With the `builtin-weights` feature, the weight data of the enabled features is
+compiled directly into the binary from the `*_data.rs` files (~4.2 MB total
+across all models). Encoders and decoders load it at creation, as upstream does,
+so no call is needed:
 
 ```rust
 // Loads the DRED encoder models (requires "dred").
 let encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)?;
 
-// Loads the deep PLC and OSCE models.
+// Loads the deep PLC and OSCE models of the enabled features.
 let decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
 ```
 
