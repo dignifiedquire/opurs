@@ -445,6 +445,41 @@ mod osce {
     }
 
     #[test]
+    fn a_blob_without_models_turns_osce_off_as_in_c() {
+        let packets = encode_wideband_silk();
+        let weights = write_weights(&read_c_weights());
+        let truncated = weights[..weights.len() - 1].to_vec();
+        for level in parity::arch_levels() {
+            parity::set_arch_cap(level);
+            for complexity in [5, 6, 7] {
+                for bwe in [OsceBwe::Disabled, OsceBwe::Enabled] {
+                    let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Mono)
+                        .expect("valid decoder");
+                    pair.apply(&DecoderOp::SetComplexity(complexity))
+                        .expect("valid complexity");
+                    pair.apply(&DecoderOp::SetOsceBwe(bwe))
+                        .expect("valid control");
+                    // C conceals with damaged models after an empty blob, so no loss follows it.
+                    for (blob, losses) in [
+                        (&weights, 1),
+                        (&truncated, 1),
+                        (&weights, 1),
+                        (&Vec::new(), 0),
+                    ] {
+                        pair.set_dnn_blob(blob.clone()).expect("same result as C");
+                        for packet in &packets {
+                            decode(&mut pair, packet).expect("matches C");
+                        }
+                        for _ in 0..losses {
+                            decode(&mut pair, &[]).expect("matches C");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn classic_concealment_continues_enhanced_speech_as_in_c() {
         let packets = encode_wideband_silk();
         for level in parity::arch_levels() {

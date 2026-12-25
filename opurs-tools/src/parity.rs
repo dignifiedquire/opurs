@@ -413,7 +413,7 @@ impl DecoderPair {
     /// Loads the models of `blob` on both sides and compares the results.
     #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
     pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
-        assert!(blob.as_ptr().cast::<f32>().is_aligned());
+        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
         let rust = self.rust.set_dnn_blob(&blob);
         // SAFETY: the decoder lives until drop. This request's handler reads a pointer and a
         // length, and `blob` holds that many bytes, is aligned for the floats in it, and stays in
