@@ -635,8 +635,7 @@ impl Decoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model. Deep PLC
-    /// then keeps the models loaded before, unless `data` holds new ones. OSCE is then off, unless
-    /// `data` holds all of its models.
+    /// then keeps the models loaded before, and OSCE is off unless `data` holds all of its models.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]

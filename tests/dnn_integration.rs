@@ -6,7 +6,7 @@
 
 use opurs::internals::{
     Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, NB_FEATURES, PitchDnn, PlcModel,
-    PlcState, WeightArray, builtin_weights, write_weights,
+    PlcState, WEIGHT_TYPE_FLOAT, WeightArray, builtin_weights, write_weights,
 };
 
 fn get_weights() -> Vec<WeightArray> {
@@ -269,43 +269,74 @@ fn decoder_load_dnn_weights() {
     );
 }
 
+/// Decodes eight packets of a tone at 16 kHz with the sixth lost.
+fn play(mut decoder: opurs::Decoder, complexity: u8) -> Vec<i16> {
+    let mut encoder = opurs::Encoder::new(
+        opurs::SampleRate::Hz16000,
+        opurs::Channels::Mono,
+        opurs::Application::Voip,
+    )
+    .unwrap();
+    decoder.set_complexity(opurs::Complexity::try_from(complexity).unwrap());
+    let mut played = Vec::new();
+    for frame in 0..8 {
+        let tone: Vec<i16> = (frame * 320..(frame + 1) * 320)
+            .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+            .collect();
+        let mut packet = vec![0; 1500];
+        let len = encoder.encode(&tone, &mut packet).unwrap();
+        let input = if frame == 5 {
+            opurs::Input::Lost
+        } else {
+            opurs::Input::Packet(&packet[..len])
+        };
+        let mut pcm = [0i16; 320];
+        decoder.decode(input, &mut pcm).unwrap();
+        played.extend(pcm);
+    }
+    played
+}
+
+/// Creates a decoder at 16 kHz that loads `blob`.
+fn decoder_with(blob: &[u8]) -> opurs::Decoder {
+    let mut decoder =
+        opurs::Decoder::new(opurs::SampleRate::Hz16000, opurs::Channels::Mono).unwrap();
+    decoder.set_dnn_blob(blob).unwrap();
+    decoder
+}
+
 #[test]
 fn decoder_conceals_the_same_with_the_built_in_weights_from_a_blob() {
-    let rate = opurs::SampleRate::Hz16000;
-    let mono = opurs::Channels::Mono;
-    let mut encoder = opurs::Encoder::new(rate, mono, opurs::Application::Voip).unwrap();
-    let packets: Vec<Vec<u8>> = (0..8)
-        .map(|frame| {
-            let tone: Vec<i16> = (frame * 320..(frame + 1) * 320)
-                .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
-                .collect();
-            let mut packet = vec![0; 1500];
-            let len = encoder.encode(&tone, &mut packet).unwrap();
-            packet.truncate(len);
-            packet
-        })
-        .collect();
-    let play = |mut decoder: opurs::Decoder| {
-        decoder.set_complexity(opurs::Complexity::try_from(7).unwrap());
-        let mut played = Vec::new();
-        for (frame, packet) in packets.iter().enumerate() {
-            let input = if frame == 5 {
-                opurs::Input::Lost
-            } else {
-                opurs::Input::Packet(packet)
-            };
-            let mut pcm = [0i16; 320];
-            decoder.decode(input, &mut pcm).unwrap();
-            played.extend(pcm);
+    let built_in = opurs::Decoder::new(opurs::SampleRate::Hz16000, opurs::Channels::Mono).unwrap();
+    let from_blob = decoder_with(&write_weights(&get_weights()));
+    assert_eq!(play(from_blob, 7), play(built_in, 7));
+}
+
+#[test]
+fn decoder_replaces_all_deep_plc_models_or_none() {
+    let mut arrays = get_weights();
+    let before = write_weights(&arrays);
+    for array in arrays.iter_mut().filter(|a| a.type_id == WEIGHT_TYPE_FLOAT) {
+        for value in array.data.as_chunks_mut().0 {
+            *value = (f32::from_ne_bytes(*value) / 2.0).to_ne_bytes();
         }
-        played
-    };
+    }
+    let expected = play(decoder_with(&before), 5);
+    let replaced = play(decoder_with(&write_weights(&arrays)), 5);
+    assert_ne!(replaced, expected);
 
-    let built_in = opurs::Decoder::new(rate, mono).unwrap();
-    let mut from_blob = opurs::Decoder::new(rate, mono).unwrap();
-    from_blob
-        .set_dnn_blob(&write_weights(&get_weights()))
-        .unwrap();
-
-    assert_eq!(play(from_blob), play(built_in));
+    for missing in [
+        "plc_dense_in_bias",
+        "sig_net_gain_dense_out_bias",
+        "dense_downsampler_bias",
+    ] {
+        let mut arrays = arrays.clone();
+        arrays.retain(|array| array.name != missing);
+        let mut decoder = decoder_with(&before);
+        assert_eq!(
+            decoder.set_dnn_blob(&write_weights(&arrays)),
+            Err(opurs::Error::BadArg)
+        );
+        assert_eq!(play(decoder, 5), expected, "without {missing}");
+    }
 }

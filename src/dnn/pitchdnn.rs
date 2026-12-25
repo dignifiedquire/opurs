@@ -197,6 +197,7 @@ impl PitchDnnState {
     /// Replaces the model and keeps the per-frame state.
     ///
     /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
+    #[cfg(feature = "dred")]
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match PitchDnn::from_weights(arrays) {
             Some(model) => {

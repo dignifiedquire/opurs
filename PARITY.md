@@ -160,6 +160,8 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 
 - aarch64 on Android, iOS and Windows. CI checks or builds these targets, and
   compares aarch64 with C on macOS and Linux.
+- Losses after a weight blob that lacks a deep PLC model. opurs then conceals
+  with the models loaded before.
 
 ## Upstream behavior kept for exactness
 
