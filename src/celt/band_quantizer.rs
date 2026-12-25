@@ -96,8 +96,6 @@ struct BandCtx<'a, 'b> {
     /// The coder of the quality extension.
     #[cfg(feature = "qext")]
     ext_ec: &'b mut RangeCoder<'a>,
-    #[cfg(feature = "qext")]
-    extra_bits: i32,
     /// The size of the quality extension.
     #[cfg(feature = "qext")]
     ext_total_bits: i32,
@@ -127,8 +125,6 @@ impl BandCtx<'_, '_> {
             disable_inv: self.disable_inv,
             avoid_split_noise: self.avoid_split_noise,
             #[cfg(feature = "qext")]
-            extra_bits: self.extra_bits,
-            #[cfg(feature = "qext")]
             ext_total_bits: self.ext_total_bits,
             #[cfg(feature = "qext")]
             ext_b: self.ext_b,
@@ -151,7 +147,6 @@ impl BandCtx<'_, '_> {
         self.avoid_split_noise = snapshot.avoid_split_noise;
         #[cfg(feature = "qext")]
         {
-            self.extra_bits = snapshot.extra_bits;
             self.ext_total_bits = snapshot.ext_total_bits;
             self.ext_b = snapshot.ext_b;
         }
@@ -1355,8 +1350,6 @@ struct BandCtxSnapshot {
     disable_inv: bool,
     avoid_split_noise: bool,
     #[cfg(feature = "qext")]
-    extra_bits: i32,
-    #[cfg(feature = "qext")]
     ext_total_bits: i32,
     #[cfg(feature = "qext")]
     ext_b: i32,
@@ -1755,8 +1748,6 @@ pub fn quant_all_bands<'a>(
         #[cfg(feature = "qext")]
         ext_ec,
         #[cfg(feature = "qext")]
-        extra_bits: 0,
-        #[cfg(feature = "qext")]
         ext_total_bits,
         #[cfg(feature = "qext")]
         ext_b: 0,
@@ -1792,7 +1783,6 @@ pub fn quant_all_bands<'a>(
                 ext_balance += extra_pulses[i - 1] + ext_tell;
             }
             ext_tell = ctx.ext_ec.tell_frac();
-            ctx.extra_bits = extra_pulses[i];
             if i != start {
                 ext_balance -= ext_tell;
             }

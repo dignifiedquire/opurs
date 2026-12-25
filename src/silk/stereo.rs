@@ -198,21 +198,7 @@ impl StereoEncoderState {
                 smulwb(fix_const!(1.0, 16) + frac_3_q16, min_mid_rate_bps),
                 14 + 2,
             );
-            width_q14 = if 0 > fix_const!(1.0, 14) {
-                if width_q14 > 0 {
-                    0
-                } else if width_q14 < fix_const!(1.0, 14) {
-                    fix_const!(1.0, 14)
-                } else {
-                    width_q14
-                }
-            } else if width_q14 > fix_const!(1.0, 14) {
-                fix_const!(1.0, 14)
-            } else if width_q14 < 0 {
-                0
-            } else {
-                width_q14
-            };
+            width_q14 = width_q14.clamp(0, fix_const!(1.0, 14));
         } else {
             mid_side_rates_bps[1] = total_rate_bps - mid_side_rates_bps[0];
             width_q14 = fix_const!(1.0, 14);
