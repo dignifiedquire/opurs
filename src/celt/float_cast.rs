@@ -20,7 +20,9 @@ pub fn float2int16(x: f32) -> i16 {
     let x = x * SIG_SCALE;
     let x = x.max(-32768.0);
     let x = x.min(32767.0);
-    float2int(x) as i16
+    // The sum lies between 2^23 and 2^24, where the step of `f32` is 1, so it rounds ties to even.
+    // The low 16 bits of 1.5 * 2^23 are 0, so those of the sum are the sample.
+    (x + 12_582_912.0).to_bits() as i16
 }
 
 /// Converts a sample to 24 bits, rounds ties to even, and limits it to twice full scale.
@@ -136,4 +138,23 @@ fn float2int_impl(x: f32) -> i32 {
 #[inline]
 fn float2int_impl(x: f32) -> i32 {
     x.round_ties_even() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn float2int16_rounds_like_float2int() {
+        let ties = (-32768..32767).map(|n| (n as f32 + 0.5) / SIG_SCALE);
+        let limits = [0.0, 1.0 / SIG_SCALE, 32767.0 / SIG_SCALE, 1.0, f32::MAX];
+        let samples = ties.chain(limits).chain(limits.map(|x| -x));
+        for x in samples.flat_map(|x| [x.next_down(), x, x.next_up()]) {
+            let clamped = (x * SIG_SCALE).clamp(-32768.0, 32767.0);
+            assert_eq!(i32::from(float2int16(x)), float2int(clamped), "{x:e}");
+        }
+        assert_eq!(float2int16(f32::INFINITY), i16::MAX);
+        assert_eq!(float2int16(f32::NEG_INFINITY), i16::MIN);
+        assert_eq!(float2int16(f32::NAN), i16::MIN);
+    }
 }
