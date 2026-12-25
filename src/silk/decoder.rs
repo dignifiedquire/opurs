@@ -150,6 +150,18 @@ impl Decoder {
         let channel_state = &mut ps_dec.channel_state;
 
         debug_assert!(dec_control.n_channels_internal == 1 || dec_control.n_channels_internal == 2);
+        // The bandwidth extension needs the OSCE models. Without them, the resampler runs alone.
+        #[cfg(feature = "osce")]
+        if !ps_dec.osce_model.loaded {
+            for mode in [
+                &mut dec_control.osce_extended_mode,
+                &mut dec_control.prev_osce_extended_mode,
+            ] {
+                if *mode == Some(OsceMode::SilkBbwe) {
+                    *mode = Some(OsceMode::SilkOnly);
+                }
+            }
+        }
         if position == FramePosition::First {
             for n in 0..dec_control.n_channels_internal {
                 channel_state[n].n_frames_decoded = 0;
