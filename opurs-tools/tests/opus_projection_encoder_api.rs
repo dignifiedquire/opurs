@@ -70,14 +70,13 @@ fn test_guard() -> MutexGuard<'static, ()> {
 #[test]
 fn projection_encoder_create_validity_parity_with_c() {
     let _guard = test_guard();
-    let cases = [
-        (4u8, MappingFamily::AmbisonicsProjection),
-        (9, MappingFamily::AmbisonicsProjection),
-        (36, MappingFamily::AmbisonicsProjection),
-        (49, MappingFamily::AmbisonicsProjection),
+    let projection = (0..=u8::MAX).map(|channels| (channels, MappingFamily::AmbisonicsProjection));
+    let other_families = [
         (4, MappingFamily::Vorbis),
+        (4, MappingFamily::Ambisonics),
+        (49, MappingFamily::Ambisonics),
     ];
-    for (channels, family) in cases {
+    for (channels, family) in projection.chain(other_families) {
         let rust =
             projection::Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio);
 
@@ -103,14 +102,12 @@ fn projection_encoder_create_validity_parity_with_c() {
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
+        assert_eq!(c_ok, c_error == OPUS_OK);
         assert_eq!(
-            rust.is_ok(),
-            c_ok,
+            rust.map_or_else(i32::from, |_| OPUS_OK),
+            c_error,
             "projection encoder create validity mismatch (channels={channels}, family={family:?})"
         );
-        if let Err(err) = rust {
-            assert_eq!(i32::from(err), c_error);
-        }
     }
 }
 
@@ -118,7 +115,7 @@ fn projection_encoder_create_validity_parity_with_c() {
 fn projection_encoder_create_and_matrix_parity_with_c() {
     let _guard = test_guard();
 
-    for channels in [4u8, 9, 16, 25, 36] {
+    for channels in [4u8, 6, 9, 11, 16, 18, 25, 27, 36, 38] {
         let rust_enc = projection::Encoder::new(
             SampleRate::Hz48000,
             channels,

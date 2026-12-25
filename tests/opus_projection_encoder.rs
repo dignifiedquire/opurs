@@ -24,9 +24,9 @@ fn projection_encoder_soa_create_smoke() {
 }
 
 #[test]
-fn projection_encoder_unsupported_order_returns_alloc_fail() {
+fn projection_encoder_unsupported_order_returns_unimplemented() {
     let err = projection_encoder(49).expect_err("order beyond available matrices should fail");
-    assert_eq!(err, Error::AllocFail);
+    assert_eq!(err, Error::Unimplemented);
 }
 
 #[test]

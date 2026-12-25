@@ -21,7 +21,7 @@ use crate::{
         },
         projection::{
             matrix::{DemixingMatrix, MappingMatrix},
-            tables::matrix_defs,
+            tables::mixing_matrix_def,
         },
     },
 };
@@ -50,13 +50,17 @@ fn streams_for_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, 
 impl Encoder {
     /// Creates an encoder for `channels` Ambisonics channels.
     ///
+    /// The encoder supports the orders 1 to 5. Order `n` has `(n + 1)^2` channels, and two
+    /// non-diegetic channels can follow them.
+    ///
     /// [`Encoder::layout`] and [`Encoder::demixing_matrix`] return what a
     /// [`Decoder`](crate::projection::Decoder) needs.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AllocFail`] unless `family` is [`MappingFamily::AmbisonicsProjection`]
-    /// and `channels` is an Ambisonics channel count of order 1 to 5.
+    /// Returns [`Error::Unimplemented`] if `channels` belongs to order 0 or to an order from 6 to
+    /// 14, and [`Error::BadArg`] if it belongs to no order or `family` is not
+    /// [`MappingFamily::AmbisonicsProjection`].
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_ambisonics_encoder_create
     pub fn new(
@@ -65,25 +69,10 @@ impl Encoder {
         family: MappingFamily,
         application: Application,
     ) -> Result<Self, Error> {
-        // Upstream's create reports a layout its size calculation rejects as an allocation
-        // failure.
-        let (streams, coupled_streams, order_plus_one) =
-            streams_for_channels(channels, family).map_err(|_| Error::AllocFail)?;
-        let Some((mixing_matrix_def, demixing_matrix_def)) = matrix_defs(order_plus_one) else {
-            return Err(Error::AllocFail);
-        };
-        let mixing_matrix = MappingMatrix::new(
-            mixing_matrix_def.rows,
-            mixing_matrix_def.cols,
-            mixing_matrix_def.gain,
-            mixing_matrix_def.data,
-        )?;
-        let demixing_matrix = MappingMatrix::new(
-            demixing_matrix_def.rows,
-            demixing_matrix_def.cols,
-            demixing_matrix_def.gain,
-            demixing_matrix_def.data,
-        )?;
+        let (streams, coupled_streams, order_plus_one) = streams_for_channels(channels, family)?;
+        let def = mixing_matrix_def(order_plus_one).ok_or(Error::Unimplemented)?;
+        let mixing_matrix = MappingMatrix::new(def.rows, def.cols, def.gain, def.data)?;
+        let demixing_matrix = mixing_matrix.transpose();
 
         let input_channels = usize::from(streams) + usize::from(coupled_streams);
         let channel_count = usize::from(channels);

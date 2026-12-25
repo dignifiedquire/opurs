@@ -77,14 +77,18 @@ mod tests {
     }
 
     #[test]
-    fn encoder_rejects_other_families_as_upstream_does() {
+    fn encoder_rejects_other_families_and_orders() {
         let create = |channels, family| {
             Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio).err()
         };
-        assert_eq!(create(4, MappingFamily::Ambisonics), Some(Error::AllocFail));
+        assert_eq!(create(4, MappingFamily::Ambisonics), Some(Error::BadArg));
         assert_eq!(
             create(5, MappingFamily::AmbisonicsProjection),
-            Some(Error::AllocFail)
+            Some(Error::BadArg)
+        );
+        assert_eq!(
+            create(49, MappingFamily::AmbisonicsProjection),
+            Some(Error::Unimplemented)
         );
     }
 }

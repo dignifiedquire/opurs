@@ -92,6 +92,23 @@ impl MappingMatrix {
         })
     }
 
+    /// Returns the matrix with its rows and columns exchanged, and with the same gain.
+    ///
+    /// Upstream C: src/mapping_matrix.c:mapping_matrix_init_transposed
+    #[must_use]
+    pub fn transpose(&self) -> Self {
+        let data = (0..self.rows)
+            .flat_map(|row| self.data.iter().skip(row).step_by(self.rows))
+            .copied()
+            .collect();
+        Self {
+            rows: self.cols,
+            cols: self.rows,
+            gain: self.gain,
+            data,
+        }
+    }
+
     /// Creates a matrix from little-endian coefficients, in the order of [`new`](Self::new).
     ///
     /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init

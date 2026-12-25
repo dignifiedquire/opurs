@@ -31,14 +31,15 @@ c_enum! {
         InternalError = -3,
         /// The operation is not supported.
         ///
-        /// Surround encoders return it for a channel count without a layout, and DRED
-        /// decoders until a model is loaded.
+        /// Surround encoders return it for a channel count without a layout, projection
+        /// encoders for an Ambisonics order without a matrix, and DRED decoders until a
+        /// model is loaded.
         #[error("request not implemented")]
         Unimplemented = -5,
         /// A codec state is invalid. No call of this crate returns it.
         #[error("invalid state")]
         InvalidState = -6,
-        /// A projection encoder has no matrix for the channel count or mapping family.
+        /// Memory allocation failed. No call of this crate returns it.
         #[error("memory allocation failed")]
         AllocFail = -7,
     }
