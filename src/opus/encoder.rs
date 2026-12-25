@@ -29,6 +29,7 @@ use crate::{
         Signal,
     },
     error::Error,
+    float,
     opus::{
         activity::{PSEUDO_SNR_THRESHOLD, compute_frame_energy, is_digital_silence},
         analysis::TonalityAnalysisState,
@@ -757,7 +758,8 @@ impl Encoder {
                 };
                 // Upstream reads a negative ratio as unknown. `prob` is a probability, so the
                 // ratio is at most 100.
-                self.voice_ratio = u8::try_from((0.5 + (100.0 * (1.0 - prob))).floor() as i32).ok();
+                self.voice_ratio =
+                    u8::try_from(float::floorf(0.5 + (100.0 * (1.0 - prob))) as i32).ok();
             }
             let analysis_bandwidth = analysis_info.bandwidth;
             if analysis_bandwidth <= 12 {

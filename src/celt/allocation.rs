@@ -19,6 +19,8 @@ use crate::celt::{
     mode::{BandRange, CustomMode, PULSE_SEARCH_LEN},
     range_coder::{BITRES, RangeCoder},
 };
+#[cfg(feature = "qext")]
+use crate::float;
 
 /// Bits subtracted from the share of the fine energy, in eighths.
 ///
@@ -731,7 +733,7 @@ pub fn compute_extra_allocation(
         let mut encode_depth = |i: usize, bits: f32| {
             if ec.tell_frac() + 80 < ec.buffer_bits() << BITRES {
                 // Upstream rounds with the double `.5`.
-                depth[i] = (0.5 + f64::from(4.0 * bits)).floor() as i32;
+                depth[i] = float::floor(0.5 + f64::from(4.0 * bits)) as i32;
                 ec.encode_depth(depth[i], 4 * MAX_DEPTH, &mut last);
             }
         };

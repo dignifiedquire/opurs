@@ -211,10 +211,7 @@ fn pre_rotate_contiguous(input: &[f32], sin: &[f32], cos: &[f32], out: &mut [Com
     let (input, sin, cos) = (&input[..2 * n], &sin[..n], &cos[..n]);
     for i in 0..n {
         let (re, im) = (input[2 * n - 1 - 2 * i], input[2 * i]);
-        out[i] = Complex::new(
-            (-im).mul_add(cos[i], re * sin[i]),
-            im.mul_add(sin[i], re * cos[i]),
-        );
+        out[i] = Complex::new(fmls(re * sin[i], im, cos[i]), fmla(re * cos[i], im, sin[i]));
     }
 }
 
@@ -232,14 +229,28 @@ fn post_rotate(z0: &mut [Complex<f32>], z1: &mut [Complex<f32>], sin: &[f32], co
         let j = half - 1 - i;
         let (x0, x1) = (z0[i], z1[j]);
         z0[i] = Complex::new(
-            (-x0.re).mul_add(sin0[i], x0.im * cos0[i]),
-            x1.re.mul_add(cos1[j], x1.im * sin1[j]),
+            fmls(x0.im * cos0[i], x0.re, sin0[i]),
+            fmla(x1.im * sin1[j], x1.re, cos1[j]),
         );
         z1[j] = Complex::new(
-            (-x1.re).mul_add(sin1[j], x1.im * cos1[j]),
-            x0.re.mul_add(cos0[i], x0.im * sin0[i]),
+            fmls(x1.im * cos1[j], x1.re, sin1[j]),
+            fmla(x0.im * sin0[i], x0.re, cos0[i]),
         );
     }
+}
+
+/// Returns `a + b * c`, rounded once.
+#[target_feature(enable = "neon")]
+#[inline]
+fn fmla(a: f32, b: f32, c: f32) -> f32 {
+    vfmas_lane_f32::<0>(a, b, vdup_n_f32(c))
+}
+
+/// Returns `a - b * c`, rounded once.
+#[target_feature(enable = "neon")]
+#[inline]
+fn fmls(a: f32, b: f32, c: f32) -> f32 {
+    vfmss_lane_f32::<0>(a, b, vdup_n_f32(c))
 }
 
 /// Loads `z[i]` and `z[i + 1]`.

@@ -94,6 +94,7 @@ extern crate alloc;
 
 mod enums;
 mod error;
+mod float;
 
 mod celt;
 pub mod custom;

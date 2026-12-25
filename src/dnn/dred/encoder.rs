@@ -19,6 +19,7 @@ use crate::{
         range_coder::{RangeCoder, RangeCoderSnapshot},
     },
     dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
+    float,
 };
 
 const RESAMPLING_ORDER: usize = 8;
@@ -199,7 +200,7 @@ impl DredEncoder {
         let frame_size16k = frame_size * 16000 / self.fs as usize;
         let curr_offset16k =
             40 + (extra_delay * 16000 / self.fs as usize) as i32 - self.input_buffer_fill as i32;
-        self.dred_offset = ((curr_offset16k as f32 + 20.0) / 40.0).floor() as i32;
+        self.dred_offset = float::floorf((curr_offset16k as f32 + 20.0) / 40.0) as i32;
         self.latent_offset = 0;
 
         let mut remaining16k = frame_size16k;
@@ -612,7 +613,7 @@ fn encode_latents(
     }
     let mut q = [0i32; MAX_DIM];
     for i in 0..dim {
-        q[i] = (0.5 + xq[i]).floor() as i32;
+        q[i] = float::floorf(0.5 + xq[i]) as i32;
     }
     for i in 0..dim {
         if r[i] == 0 || p0[i] == 255 {

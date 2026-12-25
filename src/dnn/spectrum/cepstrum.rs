@@ -10,9 +10,12 @@ use super::{
     FRAME_SIZE, FRAME_SIZE_5MS, FREQ_SIZE, NB_BANDS, OVERLAP_SIZE, OVERLAP_SIZE_5MS, WINDOW_SIZE,
     dct, forward_transform,
 };
-use crate::dnn::{
-    burg::burg_analysis,
-    spectrum_tables::{DCT_TABLE, HALF_WINDOW, kfft},
+use crate::{
+    dnn::{
+        burg::burg_analysis,
+        spectrum_tables::{DCT_TABLE, HALF_WINDOW, kfft},
+    },
+    float,
 };
 
 /// LPC order for DNN frequency analysis.
@@ -131,7 +134,7 @@ fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
 /// Upstream C: dnn/freq.c:idct
 fn idct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double
-    let scale = (2.0f64 / NB_BANDS as f64).sqrt();
+    let scale = float::sqrt(2.0f64 / NB_BANDS as f64);
     for i in 0..NB_BANDS {
         let mut sum = 0.0f32;
         for j in 0..NB_BANDS {
@@ -226,7 +229,7 @@ pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     for (ex_i, &comp) in ex.iter_mut().zip(COMPENSATION.iter()).take(NB_BANDS) {
         // C: pow(10.f, Ex[i]) — both floats promoted to double, result truncated back to float.
         // black_box prevents LLVM auto-vectorization of powf().
-        *ex_i = (hint::black_box(10.0f64).powf(f64::from(*ex_i)) * f64::from(comp)) as f32;
+        *ex_i = (float::pow(hint::black_box(10.0f64), f64::from(*ex_i)) * f64::from(comp)) as f32;
     }
     lpc_from_bands(lpc, &ex)
 }
@@ -268,7 +271,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     x[0] = 1.0;
     for i in 0..order {
         // Upstream computes the decay with libm `pow`.
-        x[i + 1] = (f64::from(-burg_lpc[i]) * 0.995f64.powf((i + 1) as f64)) as f32;
+        x[i + 1] = (f64::from(-burg_lpc[i]) * float::pow(0.995, (i + 1) as f64)) as f32;
     }
 
     // FFT of LPC impulse response
@@ -293,7 +296,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     for i in 0..NB_BANDS {
         // C: log10(1e-2+Eburg[i]) — 1e-2 is double, Eburg[i] promoted to double, result is double,
         // truncated to float on assignment.
-        ly[i] = (1e-2f64 + f64::from(eburg[i])).log10() as f32;
+        ly[i] = float::log10(1e-2f64 + f64::from(eburg[i])) as f32;
         // Upstream's `MAX16` is a ternary, so a NaN on its right side wins.
         let max16 = |a: f32, b: f32| if a > b { a } else { b };
         ly[i] = max16(log_max - 8.0, max16(follow - 2.5, ly[i]));

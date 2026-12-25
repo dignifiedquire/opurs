@@ -6,6 +6,8 @@
 
 use core::{f32::consts::PI, f64, mem};
 
+use crate::float;
+
 /// Upstream C: celt/arch.h:EPSILON
 pub(crate) const EPSILON: f32 = 1e-15;
 /// Upstream C: celt/arch.h:VERY_SMALL
@@ -133,7 +135,7 @@ pub(crate) fn maxabs16(x: &[f32]) -> f32 {
 #[inline]
 #[must_use]
 pub fn sqrt(x: f32) -> f32 {
-    f64::from(x).sqrt() as f32
+    float::sqrt(f64::from(x)) as f32
 }
 
 /// Returns the number of bits `x` needs, zero for zero.
@@ -158,7 +160,7 @@ pub(crate) fn rsqrt(x: f32) -> f32 {
 #[inline]
 #[must_use]
 pub(crate) fn cos_norm(x: f32) -> f32 {
-    (0.5 * f64::consts::PI * f64::from(x)).cos() as f32
+    float::cos(0.5 * f64::consts::PI * f64::from(x)) as f32
 }
 
 /// Approximates `cos(x * pi / 2)` with a polynomial of degree 8.
@@ -179,7 +181,7 @@ pub fn cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A8: f32 = 8.581906440667808055877685546875e-04;
 
     // Restrict x to [-1, 3]
-    let mut x = x - 4.0 * (0.25 * (x + 1.0)).floor();
+    let mut x = x - 4.0 * float::floorf(0.25 * (x + 1.0));
     // Negative sign for [1, 3]
     let output_sign: f32 = if x > 1.0 { -1.0 } else { 1.0 };
     // Restrict to [-1, 1]
@@ -214,7 +216,7 @@ pub(crate) fn log(x: f32) -> f32 {
 #[inline]
 #[must_use]
 pub(crate) fn log10(x: f32) -> f32 {
-    f64::from(x).log10() as f32
+    float::log10(f64::from(x)) as f32
 }
 
 /// Returns the base 2 logarithm, computed in double precision.
@@ -228,7 +230,7 @@ pub(crate) fn log10(x: f32) -> f32 {
 )]
 #[must_use]
 pub fn log2(x: f32) -> f32 {
-    (1.442695040888963387_f64 * f64::from(x).ln()) as f32
+    (1.442695040888963387_f64 * float::log(f64::from(x))) as f32
 }
 
 /// Returns 2 to the power of `x`, computed in double precision.
@@ -242,7 +244,7 @@ pub fn log2(x: f32) -> f32 {
 )]
 #[must_use]
 pub fn exp2(x: f32) -> f32 {
-    (0.6931471805599453094_f64 * f64::from(x)).exp() as f32
+    float::exp(0.6931471805599453094_f64 * f64::from(x)) as f32
 }
 
 /// Returns the median of the first 5 values.

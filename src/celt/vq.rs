@@ -11,6 +11,7 @@ use crate::{
         pulses::{decode_pulses, encode_pulses},
         range_coder::RangeCoder,
     },
+    float,
 };
 
 /// Values each PVQ search scratch array holds: the largest CELT band plus the SSE2 padding.
@@ -265,7 +266,7 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
         // An offset below 1 never gives more than `k` pulses.
         let rcp: f32 = (k as f32 + 0.8f32) * (1.0f32 / sum);
         for j in 0..n {
-            iy[j] = (rcp * x[j]).floor() as i32;
+            iy[j] = float::floorf(rcp * x[j]) as i32;
             y[j] = iy[j] as f32;
             yy += y[j] * y[j];
             xy += x[j] * y[j];
@@ -338,8 +339,8 @@ fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) 
         return (k as f32 * k as f32 * up as f32 * up as f32, 0);
     }
     let rcp_sum = 1.0f32 / sum;
-    iy[0] = (0.5 + k as f32 * x[0] * rcp_sum).floor() as i32;
-    up_iy[0] = (0.5 + (up * k) as f32 * x[0] * rcp_sum).floor() as i32;
+    iy[0] = float::floorf(0.5 + k as f32 * x[0] * rcp_sum) as i32;
+    up_iy[0] = float::floorf(0.5 + (up * k) as f32 * x[0] * rcp_sum) as i32;
     // The refinement is coded as one of `up` values, so its magnitude is at most `(up - 1) / 2`.
     up_iy[0] = (up * iy[0] - (up - 1) / 2).max((up * iy[0] + (up - 1) / 2).min(up_iy[0]));
     let offset = up_iy[0] - up * iy[0];
@@ -383,7 +384,7 @@ fn pvq_refine(
         // The float build's `SHL32` does not shift, so `tmp` is `k * xn[i]` in pulses, and the
         // rounding adds the double `.5`.
         let tmp = k as f32 * x_n;
-        *iy_i = (0.5 + f64::from(tmp)).floor() as i32;
+        *iy_i = float::floor(0.5 + f64::from(tmp)) as i32;
         *rounding_i = tmp - *iy_i as f32;
     }
     if let Some(iy0) = iy0 {
@@ -526,7 +527,7 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], k: i32, face: usize, face_value: f
     let sum: f32 = x.iter().map(|x| x * x).sum();
     // Match upstream float path semantics: C computes `1.f/sqrt(sum)` with `sqrt`
     // operating in double precision before rounding back to float.
-    let mag = (1.0f64 / f64::from(sum).sqrt()) as f32;
+    let mag = (1.0f64 / float::sqrt(f64::from(sum))) as f32;
     for x_i in x.iter_mut() {
         *x_i *= mag * gain;
     }
@@ -575,7 +576,7 @@ pub(crate) fn cubic_quant(
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
     let iy = &mut iy[..n];
     for (iy_i, &x_i) in iy.iter_mut().zip(x.iter()) {
-        *iy_i = (k - 1).min(((x_i + faceval) * norm).floor() as i32);
+        *iy_i = (k - 1).min(float::floorf((x_i + faceval) * norm) as i32);
     }
     for (i, &iy_i) in iy.iter().enumerate() {
         if i != face {
@@ -844,7 +845,7 @@ pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], split: Split, _arch: Arch) -> 
     }
     let mid = sqrt(emid);
     let side = sqrt(eside);
-    (0.5f32 + 65536.0 * 16384.0 * atan2p_norm(side, mid)).floor() as i32
+    float::floorf(0.5f32 + 65536.0 * 16384.0 * atan2p_norm(side, mid)) as i32
 }
 
 #[cfg(all(test, feature = "qext"))]

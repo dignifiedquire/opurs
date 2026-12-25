@@ -8,6 +8,7 @@ use crate::{
     arch::Arch,
     celt::{math::log, pitch::pitch_xcorr},
     dnn::layers::*,
+    float,
 };
 
 pub const ADACONV_MAX_KERNEL_SIZE: usize = 32;
@@ -222,8 +223,8 @@ impl AdaCombState {
         );
 
         // C uses double-precision exp() and log()
-        gain = f64::from(log_gain_limit - gain).exp() as f32;
-        global_gain = f64::from(filter_gain_a * global_gain + filter_gain_b).exp() as f32;
+        gain = float::exp(f64::from(log_gain_limit - gain)) as f32;
+        global_gain = float::exp(f64::from(filter_gain_a * global_gain + filter_gain_b)) as f32;
         scale_kernel(&mut kernel_buffer, 1, 1, kernel_size, &[gain]);
 
         let mut kernel = [0.0f32; ADACOMB_MAX_KERNEL_SIZE];
@@ -422,7 +423,7 @@ impl Default for AdaShapeState {
 pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
     for (i, win_i) in window.iter_mut().enumerate().take(overlap_size) {
         let angle = PI * (i as f64 + 0.5) / overlap_size as f64;
-        *win_i = (0.5 + 0.5 * angle.cos()) as f32;
+        *win_i = (0.5 + 0.5 * float::cos(angle)) as f32;
     }
 }
 
@@ -445,7 +446,7 @@ pub fn scale_kernel(
             }
         }
         // C adds the float `1e-6f` to a double root and divides in double precision.
-        norm = (1.0 / (f64::from(1e-6f32) + f64::from(norm).sqrt())) as f32;
+        norm = (1.0 / (f64::from(1e-6f32) + float::sqrt(f64::from(norm)))) as f32;
         for i_in in 0..in_channels {
             for i_k in 0..kernel_size {
                 let idx = kernel_index!(i_out, i_in, i_k, in_channels, kernel_size);
@@ -468,6 +469,6 @@ pub(crate) fn transform_gains(
         // C uses double-precision exp(): float promotes to double, exp in double, truncate back
         // black_box prevents LLVM auto-vectorization of exp() (see compute_overlap_window comment).
         let val = f64::from(filter_gain_a * *gain + filter_gain_b);
-        *gain = hint::black_box(val).exp() as f32;
+        *gain = float::exp(hint::black_box(val)) as f32;
     }
 }

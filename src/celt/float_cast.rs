@@ -137,7 +137,9 @@ fn float2int_impl(x: f32) -> i32 {
 )))]
 #[inline]
 fn float2int_impl(x: f32) -> i32 {
-    x.round_ties_even() as i32
+    use crate::float;
+
+    float::roundevenf(x) as i32
 }
 
 #[cfg(test)]

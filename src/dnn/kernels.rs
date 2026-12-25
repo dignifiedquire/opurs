@@ -5,7 +5,7 @@
 //!
 //! Upstream C: `dnn/vec.h` (generic/no-optimization path)
 
-use crate::arch::Arch;
+use crate::{arch::Arch, float};
 
 pub(crate) const MAX_INPUTS: usize = 2048;
 
@@ -116,7 +116,7 @@ fn x86_f64_to_i32(v: f64) -> i32 {
 /// Quantizes an input as `vec.h` does: `(int)floor(.5+127*x)`, with `127*x` in float.
 #[inline]
 fn quantize_to_i8(x: f32) -> i8 {
-    x86_f64_to_i32((0.5f64 + f64::from(127.0f32 * x)).floor()) as i8
+    x86_f64_to_i32(float::floor(0.5f64 + f64::from(127.0f32 * x))) as i8
 }
 
 /// Quantizes an input as `vec_avx.h` does without AVX2: `127+(int)floor(.5+127*x)`, with
@@ -125,7 +125,9 @@ fn quantize_to_i8(x: f32) -> i8 {
 #[inline]
 #[must_use]
 pub(super) fn quantize_to_u8(x: f32) -> u8 {
-    127i32.wrapping_add(x86_f64_to_i32((0.5f64 + f64::from(127.0f32 * x)).floor())) as u8
+    127i32.wrapping_add(x86_f64_to_i32(float::floor(
+        0.5f64 + f64::from(127.0f32 * x),
+    ))) as u8
 }
 
 // Keep float literals aligned with upstream C constants.
@@ -139,7 +141,7 @@ pub(crate) fn exp2_approx(x: f32) -> f32 {
         return 0.0;
     }
     let x = x.min(50.0);
-    let integer = x.floor() as i32;
+    let integer = float::floorf(x) as i32;
     let frac = x - integer as f32;
     // K0 = 1, K1 = log(2), K2 = 3-4*log(2), K3 = 3*log(2) - 2
     let mut f = 0.99992522f32 + frac * (0.69583354 + frac * (0.22606716 + 0.078024523 * frac));

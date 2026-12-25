@@ -8,6 +8,8 @@ use core::cmp;
 use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
+#[cfg(feature = "deep-plc")]
+use crate::float;
 #[cfg(not(feature = "simd"))]
 use crate::silk::lpc::lpc_inverse_pred_gain_scalar;
 #[cfg(feature = "simd")]
@@ -435,7 +437,7 @@ impl DecoderState {
                         let scaled =
                             f32::from(frame[_i]) * (1 << 24) as f32 / prev_gain_q10[1] as f32;
                         s_lpc_ptr[MAX_LPC_ORDER + _i] =
-                            double_to_int((0.5 + f64::from(scaled)).floor());
+                            double_to_int(float::floor(0.5 + f64::from(scaled)));
                     }
                 } else {
                     let subfr_length = self.subfr_length;

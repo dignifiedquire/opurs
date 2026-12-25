@@ -4,12 +4,15 @@
 
 use core::array;
 
-use crate::celt::{
-    encoder::MAX_BANDS,
-    math::sqrt,
-    mode::{BandRange, CustomMode},
-    pitch::max32,
-    tone::Tone,
+use crate::{
+    celt::{
+        encoder::MAX_BANDS,
+        math::sqrt,
+        mode::{BandRange, CustomMode},
+        pitch::max32,
+        tone::Tone,
+    },
+    float,
 };
 
 /// Computes the energy that masks each pair of samples in `C` channels.
@@ -91,7 +94,7 @@ fn compute_mask_metrics<const C: usize>(
     array::from_fn(|c| {
         // The frame energy is the geometric mean of the total energy and half the largest mask. C's
         // `.5` is a double, so the scaling and the root are in double precision.
-        let mean = (f64::from(total[c] * max[c]) * 0.5 * (len2 as f64)).sqrt() as f32;
+        let mean = float::sqrt(f64::from(total[c] * max[c]) * 0.5 * (len2 as f64)) as f32;
         let norm = len2 as f32 / (1e-15f32 + mean);
         // A NaN would damage the state for all later frames.
         assert!(!masking[0][c].is_nan());
@@ -193,15 +196,15 @@ pub fn transient_analysis(
     } else {
         sqrt((27 * mask_metric) as f32) - 42_f32
     };
-    let tf_estimate = (if f64::from(0)
+    let square = if f64::from(0)
         > f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64
     {
         f64::from(0)
     } else {
         f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64
-    })
+    };
     // C takes this root in double precision.
-    .sqrt() as f32;
+    let tf_estimate = float::sqrt(square) as f32;
     TransientAnalysis {
         is_transient,
         is_weak,

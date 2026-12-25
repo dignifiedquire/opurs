@@ -18,6 +18,7 @@ use crate::{
         math::{fast_atan2f, log10, sqrt},
         mode::CustomMode,
     },
+    float,
     opus::{
         activity::is_digital_silence,
         analysis::{
@@ -589,7 +590,7 @@ impl TonalityAnalysisState {
             i += 1;
         }
         e *= 1.0f32 / 32768.0 / 32768.0;
-        let mut loge0: f32 = f64::from(e + 1e-10f32).ln() as f32;
+        let mut loge0: f32 = float::log(f64::from(e + 1e-10f32)) as f32;
         band_log2[0_usize] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
         b = 0;
         while b < NB_TBANDS {
@@ -624,7 +625,7 @@ impl TonalityAnalysisState {
             self.e[self.e_count][b] = e_0;
             frame_noisiness += n_e / (1e-15f32 + e_0);
             frame_loudness += sqrt(e_0 + 1e-10f32);
-            loge0 = f64::from(e_0 + 1e-10f32).ln() as f32;
+            loge0 = float::log(f64::from(e_0 + 1e-10f32)) as f32;
             log_e[b] = loge0;
             band_log2[b + 1] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
             self.log_e[self.e_count][b] = log_e[b];
@@ -665,7 +666,7 @@ impl TonalityAnalysisState {
             }
             // Upstream adds `1e-15` as a double, so the root is a double as well.
             stationarity =
-                0.99f32.min(l1 / (1e-15 + f64::from(NB_FRAMES as f32 * l2)).sqrt() as f32);
+                0.99f32.min(l1 / float::sqrt(1e-15 + f64::from(NB_FRAMES as f32 * l2)) as f32);
             stationarity *= stationarity;
             stationarity *= stationarity;
             frame_stationarity += stationarity;
@@ -734,7 +735,7 @@ impl TonalityAnalysisState {
                 band_log2[b] - (leakage_from[b] + 2.5f32)
             });
             self.info[info_idx].leak_boost[b] =
-                u8::try_from((0.5f64 + f64::from(64.0f32 * boost)).floor() as i32)
+                u8::try_from(float::floor(0.5f64 + f64::from(64.0f32 * boost)) as i32)
                     .unwrap_or(u8::MAX);
             b += 1;
         }

@@ -7,6 +7,8 @@
 
 use core::arch::{aarch64::*, asm};
 
+use crate::float;
+
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "neon")]
 #[inline]
@@ -392,7 +394,7 @@ fn vdotprod_native(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
 /// nearest-even, then narrowed by truncation.
 #[inline]
 fn quantize_neon(x: f32) -> i8 {
-    (127.0f32 * x).round_ties_even() as i32 as i16 as i8
+    float::roundevenf(127.0f32 * x) as i32 as i16 as i8
 }
 
 const MAX_INPUTS: usize = 2048;

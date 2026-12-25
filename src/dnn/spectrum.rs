@@ -7,6 +7,7 @@
 use num_complex::Complex32;
 
 use super::spectrum_tables::{DCT_TABLE, kfft};
+use crate::float;
 
 #[cfg(feature = "deep-plc")]
 mod cepstrum;
@@ -63,7 +64,7 @@ pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
 /// Upstream C: dnn/freq.c:dct
 pub(crate) fn dct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double
-    let scale = (2.0f64 / NB_BANDS as f64).sqrt();
+    let scale = float::sqrt(2.0f64 / NB_BANDS as f64);
     for i in 0..NB_BANDS {
         let mut sum = 0.0f32;
         for j in 0..NB_BANDS {

@@ -17,6 +17,7 @@ use crate::{
         osce::lace::compute_numbits_embedding,
         weights::WeightArray,
     },
+    float,
 };
 
 // ========== NoLACE Constants (nolace_data.h) ==========
@@ -665,8 +666,8 @@ impl NoLaceState {
         let mut numbits_embedded = [0.0f32; 2 * NOLACE_NUMBITS_EMBEDDING_DIM];
 
         // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
-        let range_low_ln = f64::from(NOLACE_NUMBITS_RANGE_LOW).ln() as f32;
-        let range_high_ln = f64::from(NOLACE_NUMBITS_RANGE_HIGH).ln() as f32;
+        let range_low_ln = float::log(f64::from(NOLACE_NUMBITS_RANGE_LOW)) as f32;
+        let range_high_ln = float::log(f64::from(NOLACE_NUMBITS_RANGE_HIGH)) as f32;
         compute_numbits_embedding(
             &mut numbits_embedded[..NOLACE_NUMBITS_EMBEDDING_DIM],
             numbits[0],

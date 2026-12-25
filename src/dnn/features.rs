@@ -22,6 +22,7 @@ use crate::{
             apply_window, compute_band_energy, dct, forward_transform, lpc_from_cepstrum,
         },
     },
+    float,
 };
 
 // Keep float literals aligned with upstream C constants.
@@ -176,7 +177,7 @@ impl FeatureExtractor {
             let prod_i = x_fft_i.im * prev_if_i.re - x_fft_i.re * prev_if_i.im;
             // Upstream sums in float, then takes the root and reciprocal in double.
             let energy = 1e-15f32 + prod_r * prod_r + prod_i * prod_i;
-            let norm_1 = (1.0f64 / f64::from(energy).sqrt()) as f32;
+            let norm_1 = (1.0f64 / float::sqrt(f64::from(energy))) as f32;
             self.if_features[3 * i - 2] = prod_r * norm_1;
             self.if_features[3 * i - 1] = prod_i * norm_1;
             self.if_features[3 * i] = ((1.0 / 64.0)
@@ -280,9 +281,8 @@ impl FeatureExtractor {
             self.pitchdnn
                 .estimate_pitch(&self.if_features, &self.xcorr_features, arch);
 
-        let pitch = (0.5
-            + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(self.dnn_pitch) + 1.5) * 60.0)))
-        .floor() as usize;
+        let octaves = (1.0 / 60.0) * ((f64::from(self.dnn_pitch) + 1.5) * 60.0);
+        let pitch = float::floor(0.5 + 256.0 / float::pow(2.0, octaves)) as usize;
 
         // Frame correlation
         let xx = inner_prod(
@@ -304,9 +304,9 @@ impl FeatureExtractor {
             arch,
         );
         // Upstream computes `1+xx*yy` and `5.f*frame_corr` in float and the rest in double.
-        let frame_corr = (f64::from(xy) / f64::from(1.0f32 + xx * yy).sqrt()) as f32;
-        let frame_corr = ((1.0f64 + f64::from(5.0f32 * frame_corr).exp()).ln()
-            / (1.0f64 + 5.0f64.exp()).ln()) as f32;
+        let frame_corr = (f64::from(xy) / float::sqrt(f64::from(1.0f32 + xx * yy))) as f32;
+        let frame_corr = (float::log(1.0f64 + float::exp(f64::from(5.0f32 * frame_corr)))
+            / float::log(1.0f64 + float::exp(5.0))) as f32;
 
         self.features[NB_BANDS] = self.dnn_pitch;
         self.features[NB_BANDS + 1] = frame_corr - 0.5;

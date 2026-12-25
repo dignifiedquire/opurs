@@ -10,9 +10,9 @@ use alloc::sync::Arc;
 use std::sync::OnceLock;
 
 use super::{layers::*, weights::WeightArray};
-use crate::arch::Arch;
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::shared_builtin};
+use crate::{arch::Arch, float};
 
 // --- Constants from pitchdnn_data.h ---
 
@@ -313,7 +313,7 @@ impl PitchDnnState {
         let end = 179.min(pos + 2);
         for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
             // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
-            let p = f64::from(output_i).exp() as f32;
+            let p = float::exp(f64::from(output_i)) as f32;
             sum += p * i as f32;
             count += p;
         }

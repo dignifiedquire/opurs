@@ -4,12 +4,15 @@
 
 use core::f64::consts::PI;
 
-use crate::celt::{
-    comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, CombTaps, comb_filter},
-    encoder::{Encoder, prefilter_stride},
-    pitch::{pitch_downsample, pitch_search, remove_doubling},
-    time_frequency::sum_magnitudes,
-    tone::Tone,
+use crate::{
+    celt::{
+        comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, CombTaps, comb_filter},
+        encoder::{Encoder, prefilter_stride},
+        pitch::{pitch_downsample, pitch_search, remove_doubling},
+        time_frequency::sum_magnitudes,
+        tone::Tone,
+    },
+    float,
 };
 
 /// Whether [`Encoder::run_prefilter`] looks for a pitch.
@@ -181,7 +184,7 @@ impl Encoder {
             if ((gain1 - self.prefilter_gain).abs()) < 0.1f32 {
                 gain1 = self.prefilter_gain;
             }
-            let mut qg = (0.5f32 + gain1 * 32_f32 / 3_f32).floor() as i32 - 1;
+            let mut qg = float::floorf(0.5f32 + gain1 * 32_f32 / 3_f32) as i32 - 1;
             qg = if 0 > (if (7) < qg { 7 } else { qg }) {
                 0
             } else if (7) < qg {
