@@ -677,7 +677,7 @@ jobs:
             runner="env LD_LIBRARY_PATH=$sysroot/lib"
             { echo "NATIVE=true"; echo "PROPTEST_CASES=256"; } >> "$GITHUB_ENV"
           else
-            # QEMU takes about 25 times as long.
+            # The tests alone take about 23 times as long under QEMU.
             runner="qemu-arm -L $sysroot -cpu cortex-a15"
             echo "PROPTEST_CASES=32" >> "$GITHUB_ENV"
           fi
