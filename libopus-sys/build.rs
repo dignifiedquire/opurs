@@ -262,6 +262,25 @@ fn build_opus() {
                     ));
                 }
             }
+        } else if target_arch == "arm" {
+            // Trial: upstream's RTCD build for 32-bit ARM. Only the NEON files get `-mfpu=neon`.
+            arm_may_have_neon_intr = true;
+            sources.extend(get_sources(&celt_sources_mk, "CELT_SOURCES_ARM_RTCD"));
+            sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES_ARM_RTCD"));
+            for (mk, group) in [
+                (&celt_sources_mk, "CELT_SOURCES_ARM_NEON_INTR"),
+                (&silk_sources_mk, "SILK_SOURCES_ARM_NEON_INTR"),
+            ] {
+                simd_groups.push((get_sources(mk, group), "-mfpu=neon"));
+            }
+            if let Some(ref lpcnet_mk) = lpcnet_sources_mk {
+                sources.extend(get_sources(lpcnet_mk, "DNN_SOURCES_ARM_RTCD"));
+                simd_groups.push((get_sources(lpcnet_mk, "DNN_SOURCES_NEON"), "-mfpu=neon"));
+                extra_sources.push((
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/arm_dnn_linear.c"),
+                    PathBuf::from("dnn/arm_dnn_linear.c"),
+                ));
+            }
         } else if target_arch == "aarch64" {
             // cl cannot assemble the `.S` files. C would fall back to its scalar kernels, and its
             // output would differ from opurs, which always has NEON here.
@@ -475,6 +494,12 @@ fn build_opus() {
                 // GCC/Clang: use __get_cpuid from <cpuid.h>
                 config.push_str("#define CPU_INFO_BY_C 1\n");
             }
+        } else if target_arch == "arm" {
+            config.push_str("#define OPUS_ARM_MAY_HAVE_NEON_INTR 1\n");
+            config.push_str("#define OPUS_ARM_MAY_HAVE_NEON 1\n");
+            config.push_str("#define OPUS_ARM_MAY_HAVE_MEDIA 1\n");
+            config.push_str("#define OPUS_ARM_MAY_HAVE_EDSP 1\n");
+            config.push_str("#define OPUS_HAVE_RTCD 1\n");
         } else if target_arch == "aarch64" {
             // aarch64 RTCD setup (upstream-style):
             // - NEON is always available.

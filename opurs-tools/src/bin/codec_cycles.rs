@@ -605,6 +605,31 @@ fn main() -> ExitCode {
     }
 }
 
+#[repr(C)]
+struct Timespec {
+    seconds: std::ffi::c_long,
+    nanoseconds: std::ffi::c_long,
+}
+
+unsafe extern "C" {
+    fn clock_gettime(clock: c_int, time: *mut Timespec) -> c_int;
+}
+
+/// Returns the CPU time of this thread in nanoseconds.
+fn cpu_time() -> u64 {
+    let mut time = Timespec { seconds: 0, nanoseconds: 0 };
+    // SAFETY: `time` is writable, and 3 is `CLOCK_THREAD_CPUTIME_ID` on Linux.
+    unsafe { clock_gettime(3, &raw mut time) };
+    time.seconds as u64 * 1_000_000_000 + time.nanoseconds as u64
+}
+
+fn print_times(mut times: Vec<u64>) {
+    times.sort_unstable();
+    if let Some(min) = times.first() {
+        println!("time {min} {}", times[times.len() / 2]);
+    }
+}
+
 fn run(implementation: Implementation) -> Result<(), Error> {
     let (run, libopus) = match implementation {
         Implementation::Opurs(run) => (run, None),
@@ -637,12 +662,16 @@ fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64
     };
     let mut packet = vec![0; MAX_PACKET];
     let mut hash = FNV_OFFSET;
+    let mut times = Vec::new();
     for _ in 0..run.passes {
+        let start = cpu_time();
         for frame in pcm.chunks_exact(FRAME_SIZE * run.signal.channels()) {
             let len = encode(frame, &mut packet)?;
             hash = add_to_hash(hash, packet.iter().take(len));
         }
+        times.push(cpu_time() - start);
     }
+    print_times(times);
     Ok(hash)
 }
 
@@ -664,7 +693,9 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64
     };
     let mut decoded = vec![0; frame_len];
     let mut hash = FNV_OFFSET;
+    let mut times = Vec::new();
     for _ in 0..run.passes {
+        let start = cpu_time();
         for (i, packet) in packets.iter().enumerate() {
             let lost = run.operation == Operation::DecodeLossy && i % 5 == 4;
             decode((!lost).then_some(packet), &mut decoded)?;
@@ -672,7 +703,9 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64
                 hash = add_to_hash(hash, &sample.to_le_bytes());
             }
         }
+        times.push(cpu_time() - start);
     }
+    print_times(times);
     Ok(hash)
 }
 

@@ -1,0 +1,136 @@
+name: 32-bit ARM speed
+
+on:
+  push:
+    branches: [trial/arm32-speed]
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  TARGET: armv7-unknown-linux-gnueabihf
+  CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+  AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
+  CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+
+jobs:
+  speed:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Describe the machine
+        run: |
+          uname -a; lscpu; cat /proc/sys/kernel/perf_event_paranoid
+          ls /usr/bin/clang* /usr/bin/*gcc* /usr/bin/perf 2>/dev/null || true
+          which autoconf automake libtoolize valgrind qemu-arm || true
+      - name: Install the cross toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gcc-14-arm-linux-gnueabihf gcc-arm-linux-gnueabihf libc6-dev-armhf-cross autoconf automake libtool make
+          sudo apt-get install -yq --no-install-recommends clang-20 || sudo apt-get install -yq --no-install-recommends clang-19 || sudo apt-get install -yq --no-install-recommends clang
+          sudo apt-get install -yq --no-install-recommends linux-tools-$(uname -r) || sudo apt-get install -yq --no-install-recommends linux-tools-azure || true
+          sudo ln -s /usr/arm-linux-gnueabihf/lib/ld-linux-armhf.so.3 /lib/ld-linux-armhf.so.3
+          arm-linux-gnueabihf-gcc-14 --version | head -1
+          ls /usr/bin/clang*
+      - name: Look for counters
+        run: |
+          sudo sysctl kernel.perf_event_paranoid=-1 || true
+          perf=$(ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf 2>/dev/null | head -1 || true)
+          echo "PERF=$perf" >> "$GITHUB_ENV"
+          [ -z "$perf" ] || "$perf" stat -e cycles:u,instructions:u,cpu-clock:u /bin/ls || true
+          [ -z "$perf" ] || "$perf" list hw sw 2>&1 | head -40 || true
+          ls /sys/bus/event_source/devices || true
+          sudo dmesg | grep -i -e pmu -e 'perf' | head || true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+      - name: Fetch the test files
+        run: |
+          ./scripts/fetch_test_files.sh vectors
+          ./scripts/fetch_test_files.sh dnn
+      - name: Build libopus
+        run: |
+          clang=$(ls /usr/bin/clang-[0-9]* | grep -E 'clang-[0-9]+$' | sort -V | tail -1)
+          "$clang" --version | head -1
+          bash trial/build_c.sh "$PWD/../c" arm-linux-gnueabihf-gcc-14 "$clang"
+      - name: Build opurs
+        run: |
+          cp -r . ../safe
+          (cd ../safe && git apply trial/safe-kernels.patch)
+          for tree in . ../safe; do
+            (
+              cd "$tree"
+              cargo build -q --release -p opurs-tools --target $TARGET --bin codec_cycles
+              cp target/$TARGET/release/codec_cycles codec_cycles_plain
+              cargo build -q --release -p opurs-tools --target $TARGET --bin codec_cycles --features opurs-tools/dnn
+              cp target/$TARGET/release/codec_cycles codec_cycles_dnn
+            )
+          done
+      - name: Time the codec
+        run: python3 -B trial/speed.py plain 8 ../c ./codec_cycles_plain ../safe/codec_cycles_plain
+      - name: Time the DNN features with every CPU feature
+        if: ${{ !cancelled() }}
+        run: python3 -B trial/speed.py dnn 5 ../c ./codec_cycles_dnn ../safe/codec_cycles_dnn
+      - name: Time the DNN features without DOTPROD
+        if: ${{ !cancelled() }}
+        run: |
+          sed 's/ asimddp//' /proc/cpuinfo > cpuinfo
+          sudo mount --bind cpuinfo /proc/cpuinfo
+          grep -m1 Features /proc/cpuinfo
+          TAG=neon python3 -B trial/speed.py dnn 5 ../c ./codec_cycles_dnn ../safe/codec_cycles_dnn
+      - name: Profile
+        if: ${{ !cancelled() }}
+        run: |
+          [ -n "$PERF" ] || exit 0
+          export LD_LIBRARY_PATH=/usr/arm-linux-gnueabihf/lib
+          profile() { # KIND LABEL COMMAND
+            echo "===== $1: ${*:2}"
+            "$PERF" record -q -e cpu-clock:u -F 4999 -o p.data "${@:2}" > /dev/null 2>&1 || true
+            "$PERF" report -i p.data --stdio --no-children -g none --percent-limit 1.5 2>/dev/null | grep -v '^#' | grep . | head -22 || true
+          }
+          for case in "encode voice12k 5" "encode voice32k 10" "encode music64k 5" "encode music64k 10" "decode voice12k 0" "decode music64k 0"; do
+            set -- $case
+            for command in "./codec_cycles_plain opurs" "../safe/codec_cycles_plain opurs" "./codec_cycles_plain libopus --library ../c/plain-clang-O3.so" "./codec_cycles_plain libopus --library ../c/plain-gcc-debian.so"; do
+              profile "$case" $command $case --passes 20
+            done
+          done
+          for case in "decode-lossy voice12k 5" "decode voice12k 6" "decode voice12k 7" "decode-bwe voice12k 4" "encode-dred voice32k 10"; do
+            for command in "./codec_cycles_dnn opurs" "./codec_cycles_dnn libopus --library ../c/dnn-clang-O3.so"; do
+              profile "$case" $command $case --passes 6
+            done
+          done
+      - name: Try valgrind for 32-bit programs
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          sudo rm /lib/ld-linux-armhf.so.3
+          sudo dpkg --add-architecture armhf
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends valgrind:armhf libc6-dbg:armhf
+          for i in 1 2; do
+            for command in "opurs" "libopus --library ../c/plain-clang-O3.so" "libopus --library ../c/plain-gcc-debian.so"; do
+              for n in 0 1; do
+                echo "== $command, passes $n"
+                valgrind --tool=none true 2>/dev/null || true
+                valgrind --tool=callgrind --callgrind-out-file=/dev/null ./codec_cycles_plain $command encode music64k 5 --passes $n 2>&1 | grep -E 'refs|Unrecog|output' || true
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: speed
+          path: |
+            *.json
+      - name: Show the configuration of failed builds
+        if: failure()
+        run: tail -30 ../c/logs/* || true
