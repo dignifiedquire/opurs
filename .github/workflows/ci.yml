@@ -256,9 +256,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo check ${{ matrix.cargo-args }} --no-default-features --features opurs/std
+          cargo check ${{ matrix.cargo-args }} --no-default-features --features std
           for features in ${{ matrix.features }}; do
-            cargo check ${{ matrix.cargo-args }} --no-default-features --features "opurs/std,$features"
+            cargo check ${{ matrix.cargo-args }} --no-default-features --features "std,$features"
             cargo check ${{ matrix.cargo-args }} --features "$features"
           done
 
