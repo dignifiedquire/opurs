@@ -14,41 +14,34 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   TARGET: armv7-unknown-linux-gnueabihf
-  CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
-  AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
-  CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
-  CARGO_PROFILE_RELEASE_LTO: "false"
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
 
 jobs:
-  speed:
+  machines:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 75
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - run: lscpu | grep -E 'op-mode|Model name'
+
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+      AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
     steps:
       - uses: actions/checkout@v4
-      - name: Describe the machine
-        run: |
-          uname -a; lscpu; cat /proc/sys/kernel/perf_event_paranoid
-          ls /usr/bin/clang* /usr/bin/*gcc* /usr/bin/perf 2>/dev/null || true
-          which autoconf automake libtoolize valgrind qemu-arm || true
       - name: Install the cross toolchain
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends gcc-14-arm-linux-gnueabihf gcc-arm-linux-gnueabihf libc6-dev-armhf-cross autoconf automake libtool make
-          sudo apt-get install -yq --no-install-recommends clang-20 || sudo apt-get install -yq --no-install-recommends clang-19 || sudo apt-get install -yq --no-install-recommends clang
-          sudo apt-get install -yq --no-install-recommends linux-tools-$(uname -r) || sudo apt-get install -yq --no-install-recommends linux-tools-azure || true
-          sudo ln -s /usr/arm-linux-gnueabihf/lib/ld-linux-armhf.so.3 /lib/ld-linux-armhf.so.3
-          arm-linux-gnueabihf-gcc-14 --version | head -1
-          ls /usr/bin/clang*
-      - name: Look for counters
-        run: |
-          sudo sysctl kernel.perf_event_paranoid=-1 || true
-          perf=$(ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf 2>/dev/null | head -1 || true)
-          echo "PERF=$perf" >> "$GITHUB_ENV"
-          [ -z "$perf" ] || "$perf" stat -e cycles:u,instructions:u,cpu-clock:u /bin/ls || true
-          [ -z "$perf" ] || "$perf" list hw sw 2>&1 | head -40 || true
-          ls /sys/bus/event_source/devices || true
-          sudo dmesg | grep -i -e pmu -e 'perf' | head || true
+          sudo apt-get install -yq --no-install-recommends gcc-14-arm-linux-gnueabihf gcc-arm-linux-gnueabihf libc6-dev-armhf-cross autoconf automake libtool make clang-20
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-unknown-linux-gnueabihf
@@ -57,62 +50,76 @@ jobs:
           ./scripts/fetch_test_files.sh vectors
           ./scripts/fetch_test_files.sh dnn
       - name: Build libopus
-        run: |
-          clang=$(ls /usr/bin/clang-[0-9]* | grep -E 'clang-[0-9]+$' | sort -V | tail -1)
-          "$clang" --version | head -1
-          bash trial/build_c.sh "$PWD/../c" arm-linux-gnueabihf-gcc-14 "$clang"
+        run: bash trial/build_c.sh "$PWD/../c" arm-linux-gnueabihf-gcc-14 clang-20
       - name: Build opurs
         run: |
-          cp -r . ../safe
-          (cd ../safe && git apply trial/safe-kernels.patch)
-          for tree in . ../safe; do
+          mkdir -p ../tree && git archive HEAD | tar x -C ../tree
+          cp -n libopus-sys/opus/dnn/*_data.[ch] ../tree/libopus-sys/opus/dnn/ || true
+          (cd ../tree && git init -q && git apply trial/safe-kernels.patch)
+          mkdir -p ../out/c ../out/opus_newvectors ../out/lib
+          for tree in now safe; do
+            dir=$PWD; [ $tree = now ] || dir=$PWD/../tree
             (
-              cd "$tree"
+              cd "$dir"
               cargo build -q --release -p opurs-tools --target $TARGET --bin codec_cycles
-              cp target/$TARGET/release/codec_cycles codec_cycles_plain
+              cp target/$TARGET/release/codec_cycles "$GITHUB_WORKSPACE/../out/$tree-plain"
               cargo build -q --release -p opurs-tools --target $TARGET --bin codec_cycles --features opurs-tools/dnn
-              cp target/$TARGET/release/codec_cycles codec_cycles_dnn
+              cp target/$TARGET/release/codec_cycles "$GITHUB_WORKSPACE/../out/$tree-dnn"
             )
           done
+          cp ../c/*.so ../out/c/
+          cp opus_newvectors/testvector0[16].dec ../out/opus_newvectors/
+          cp trial/speed.py trial/profile.sh ../out/
+          cp -L /usr/arm-linux-gnueabihf/lib/{ld-linux-armhf.so.3,libc.so.6,libm.so.6,libgcc_s.so.1} ../out/lib/
+          cp -L /usr/arm-linux-gnueabihf/lib/{libdl.so.2,libpthread.so.0,librt.so.1} ../out/lib/ || true
+          tar czf arm32.tar.gz -C ../out .
+          ls -l arm32.tar.gz ../out ../out/c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm32
+          path: arm32.tar.gz
+
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [plain-1, plain-2, dnn, profile]
+    steps:
+      - name: Stop on a CPU without 32-bit programs
+        run: |
+          lscpu
+          lscpu | grep op-mode | grep -q 32-bit
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm32
+      - name: Unpack
+        run: |
+          tar xzf arm32.tar.gz
+          sudo ln -s "$PWD/lib/ld-linux-armhf.so.3" /lib/ld-linux-armhf.so.3
+          sudo sysctl kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
       - name: Time the codec
-        run: python3 -B trial/speed.py plain 8 ../c ./codec_cycles_plain ../safe/codec_cycles_plain
+        if: startsWith(matrix.part, 'plain')
+        run: python3 -B speed.py plain 9 c ./now-plain ./safe-plain
       - name: Time the DNN features with every CPU feature
-        if: ${{ !cancelled() }}
-        run: python3 -B trial/speed.py dnn 5 ../c ./codec_cycles_dnn ../safe/codec_cycles_dnn
+        if: matrix.part == 'dnn'
+        run: python3 -B speed.py dnn 5 c ./now-dnn ./safe-dnn
       - name: Time the DNN features without DOTPROD
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'dnn'
         run: |
           sed 's/ asimddp//' /proc/cpuinfo > cpuinfo
           sudo mount --bind cpuinfo /proc/cpuinfo
-          grep -m1 Features /proc/cpuinfo
-          TAG=neon python3 -B trial/speed.py dnn 5 ../c ./codec_cycles_dnn ../safe/codec_cycles_dnn
+          TAG=neon python3 -B speed.py dnn 5 c ./now-dnn ./safe-dnn
       - name: Profile
-        if: ${{ !cancelled() }}
-        run: |
-          [ -n "$PERF" ] || exit 0
-          export LD_LIBRARY_PATH=/usr/arm-linux-gnueabihf/lib
-          profile() { # KIND LABEL COMMAND
-            echo "===== $1: ${*:2}"
-            "$PERF" record -q -e cycles:u -F 4999 -o p.data "${@:2}" > /dev/null 2>&1 || true
-            "$PERF" report -i p.data --stdio --no-children -g none --percent-limit 1.5 2>/dev/null | grep -v '^#' | grep . | head -22 || true
-          }
-          for case in "encode voice12k 5" "encode voice32k 10" "encode music64k 5" "encode music64k 10" "decode voice12k 0" "decode music64k 0"; do
-            set -- $case
-            for command in "./codec_cycles_plain opurs" "../safe/codec_cycles_plain opurs" "./codec_cycles_plain libopus --library ../c/plain-clang-O3.so" "./codec_cycles_plain libopus --library ../c/plain-gcc-debian.so"; do
-              profile "$case" $command $case --passes 20
-            done
-          done
-          for case in "decode-lossy voice12k 5" "decode voice12k 6" "decode voice12k 7" "decode-bwe voice12k 4" "encode-dred voice32k 10"; do
-            for command in "./codec_cycles_dnn opurs" "./codec_cycles_dnn libopus --library ../c/dnn-clang-O3.so"; do
-              profile "$case" $command $case --passes 6
-            done
-          done
+        if: matrix.part == 'profile'
+        run: bash profile.sh "$(ls /usr/lib/linux-tools/*/perf | head -1)"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: speed
+          name: result-${{ matrix.part }}
           path: |
             *.json
-      - name: Show the configuration of failed builds
-        if: failure()
-        run: tail -30 ../c/logs/* || true
+            profile
+          if-no-files-found: ignore

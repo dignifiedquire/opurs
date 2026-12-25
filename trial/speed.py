@@ -33,7 +33,7 @@ for lib in sorted(glob.glob(f"{libs}/{kind}-*.so")):
     builds[name] = [now, "libopus", "--library", lib]
 control = "gcc-debian"
 builds["control"] = builds[control]
-prefix = ["taskset", "-c", "2", "env", "LD_LIBRARY_PATH=/usr/arm-linux-gnueabihf/lib"]
+prefix = ["taskset", "-c", "2", "env", "LD_LIBRARY_PATH=" + os.getcwd() + "/lib"]
 
 
 def run(build, case, passes):
