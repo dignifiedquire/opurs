@@ -36,7 +36,7 @@ use core::{arch::aarch64::*, array, f32::consts::FRAC_1_SQRT_2};
 
 use num_complex::Complex;
 
-use super::{ld1q, st1q};
+use crate::celt::simd::neon::{ld1q, st1q};
 use crate::celt::{fft::FftState, mdct::inverse_mdct_scalar};
 
 const NEGATE_RE: [f32; 4] = [-1.0, 1.0, -1.0, 1.0];

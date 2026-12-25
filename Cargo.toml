@@ -128,6 +128,9 @@ assertions = []
 # SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64)
 simd = ["dep:cpufeatures"]
 
+# NEON on 32-bit ARM. It needs a nightly compiler there, and changes nothing on other targets.
+nightly = []
+
 # dumps calls to entropy coder to console for easier upstream divergence debugging
 # (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)
 ent-dump = []

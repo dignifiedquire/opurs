@@ -146,6 +146,14 @@ impl Arch {
         matches!(self, Self::Neon | Self::DotProd)
     }
 
+    /// True for NEON (32-bit ARM).
+    #[cfg(all(target_arch = "arm", feature = "nightly"))]
+    #[inline]
+    #[must_use]
+    pub fn has_neon(self) -> bool {
+        self == Self::Neon
+    }
+
     /// True for DOTPROD (aarch64).
     #[cfg(all(
         target_arch = "aarch64",

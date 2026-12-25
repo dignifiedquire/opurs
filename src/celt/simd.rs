@@ -20,6 +20,9 @@ pub(crate) mod x86;
 #[cfg(target_arch = "aarch64")]
 pub(crate) mod aarch64;
 
+#[cfg(any(target_arch = "aarch64", all(target_arch = "arm", feature = "nightly")))]
+pub(crate) mod neon;
+
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
 // once at encoder/decoder init via `select_arch()`.
@@ -52,11 +55,11 @@ pub(crate) fn inner_prods<const N: usize>(
     n: usize,
     arch: Arch,
 ) -> [f32; N] {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", all(target_arch = "arm", feature = "nightly")))]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        return unsafe { aarch64::inner_prods_neon(pairs, n) };
+        return unsafe { neon::inner_prods_neon(pairs, n) };
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -102,11 +105,11 @@ pub(crate) fn inverse_mdct(
 /// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[inline(always)]
 pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", all(target_arch = "arm", feature = "nightly")))]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        unsafe { aarch64::pitch_xcorr_neon(x, y, xcorr, len) };
+        unsafe { neon::pitch_xcorr_neon(x, y, xcorr, len) };
         return;
     }
 
@@ -267,11 +270,15 @@ pub(crate) fn deemphasis_stereo(
 /// Upstream C: celt/mathops.h:celt_float2int16
 #[inline(always)]
 pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", all(target_arch = "arm", feature = "nightly")))]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        return unsafe { aarch64::float2int16_slice_neon(input, output) };
+        let done = unsafe { neon::float2int16_blocks_neon(input, output) };
+        // The tail stays outside of the NEON function. LLVM uses NEON for scalar minima there, and
+        // on 32-bit ARM that flushes subnormal numbers.
+        super::float_cast::float2int16_slice_scalar(&input[done..], &mut output[done..]);
+        return;
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]

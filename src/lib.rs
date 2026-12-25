@@ -67,6 +67,10 @@
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
 //! - [`custom`]: the CELT-only Opus Custom codec.
 
+#![cfg_attr(
+    all(feature = "nightly", target_arch = "arm"),
+    feature(arm_target_feature, stdarch_arm_neon_intrinsics)
+)]
 #![deny(
     clippy::alloc_instead_of_core,
     clippy::expect_used,
