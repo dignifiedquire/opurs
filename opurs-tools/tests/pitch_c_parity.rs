@@ -245,6 +245,8 @@ fn comb_filter_matches_c_scalar() {
                 },
                 overlap,
                 c_arch,
+                #[cfg(feature = "qext")]
+                1,
             );
         }
 

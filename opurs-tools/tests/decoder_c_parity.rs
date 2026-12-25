@@ -1,5 +1,6 @@
 mod test_common;
 
+use std::ops::Range;
 #[cfg(feature = "dnn")]
 use std::{sync::mpsc, thread, time::Duration};
 
@@ -771,6 +772,295 @@ fn hybrid_packets_too_short_for_their_redundancy_decode_as_in_c() {
             };
             pair.apply(&op).expect("matches C");
         }
+    }
+}
+
+/// A signal and the number of frames it lasts.
+type Part = (Signal, usize);
+
+/// Returns stereo CELT packets with `parts` one after the other.
+fn celt_packets(sample_rate: i32, frame_units: i32, parts: &[Part]) -> Vec<Vec<u8>> {
+    encode(&Stream {
+        sample_rate,
+        channels: 2,
+        application: OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+        segments: parts
+            .iter()
+            .map(|(signal, frames)| Segment {
+                controls: Vec::new(),
+                signal: signal.clone(),
+                frame_units,
+                frames: *frames,
+            })
+            .collect(),
+    })
+}
+
+/// Returns operations that decode `packets` at `sample_rate` and conceal those in `lost`.
+fn ops_with_losses(
+    packets: &[Vec<u8>],
+    sample_rate: SampleRate,
+    lost: &[Range<usize>],
+) -> Vec<DecoderOp> {
+    packets
+        .iter()
+        .enumerate()
+        .map(|(index, packet)| {
+            let samples = packet_samples(packet, sample_rate.into()).expect("valid packet");
+            let is_lost = lost.iter().any(|range| range.contains(&index));
+            DecoderOp::Decode {
+                packet: if is_lost { Vec::new() } else { packet.clone() },
+                part: PacketPart::Audio,
+                format: SampleFormat::F32,
+                frame_size: u16::try_from(samples).expect("at most 120 ms"),
+            }
+        })
+        .collect()
+}
+
+/// Applies `ops` to a stereo decoder at each SIMD tier and fails on the first difference from C.
+fn compare_at_every_tier(context: &str, sample_rate: SampleRate, ops: &[DecoderOp]) {
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair = DecoderPair::new(sample_rate, Channels::Stereo).expect("valid decoder");
+        for (index, op) in ops.iter().enumerate() {
+            if let Err(divergence) = pair.apply(op) {
+                panic!(
+                    "{context}, tier {level}, op {index} {}: {divergence:?}",
+                    format_op(op)
+                );
+            }
+        }
+    }
+}
+
+/// Returns signals with pitch periods near both limits of the concealment, 100 and 720 samples at
+/// 48 kHz.
+fn signals_near_the_pitch_limits(sample_rate: i32) -> Vec<Signal> {
+    let scale = u16::try_from(sample_rate / 48_000).expect("1 or 2");
+    let mut signals = Vec::new();
+    for period in [100, 357, 720] {
+        signals.push(Signal::Impulses {
+            period: period * scale,
+            amplitude: 20_000,
+        });
+    }
+    for hz in [67, 480] {
+        signals.push(Signal::Square {
+            hz,
+            amplitude: 9_000,
+        });
+        signals.push(Signal::Sine {
+            hz,
+            amplitude: 9_000,
+        });
+    }
+    signals
+}
+
+#[test]
+fn losses_near_the_pitch_limits_match_c() {
+    for signal in signals_near_the_pitch_limits(48_000) {
+        for frame_units in [1, 2, 4, 8] {
+            // The noise takes over after 100 ms.
+            let long_loss = 60 / frame_units as usize;
+            let frames = 40 / frame_units as usize + 4;
+            let packets = celt_packets(
+                48_000,
+                frame_units,
+                &[(signal.clone(), 2 * frames + long_loss)],
+            );
+            for (first, gap, second) in [(1, 1, 1), (3, 2, 2), (long_loss, 3, 2)] {
+                let end = frames + first;
+                let lost = [frames..end, end + gap..end + gap + second];
+                compare_at_every_tier(
+                    &format!("{signal:?}, {frame_units} * 2.5 ms, {lost:?}"),
+                    SampleRate::Hz48000,
+                    &ops_with_losses(&packets, SampleRate::Hz48000, &lost),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn losses_after_level_changes_match_c() {
+    for hz in [70, 150, 300, 480] {
+        for (before, after) in [(12_000, 1_500), (1_500, 12_000), (12_000, 7_000)] {
+            for frames in 1..10 {
+                let [before, after] =
+                    [before, after].map(|amplitude| Signal::Square { hz, amplitude });
+                let packets = celt_packets(
+                    48_000,
+                    1,
+                    &[(before.clone(), 30), (after.clone(), frames + 10)],
+                );
+                let lost = 30 + frames..30 + frames + 8;
+                compare_at_every_tier(
+                    &format!("{before:?} to {after:?}, {lost:?}"),
+                    SampleRate::Hz48000,
+                    &ops_with_losses(&packets, SampleRate::Hz48000, &[lost]),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn losses_after_a_reset_match_c() {
+    let signal = Signal::Square {
+        hz: 200,
+        amplitude: 9_000,
+    };
+    let packets = celt_packets(48_000, 4, &[(signal, 24)]);
+    let lost = [10..13, 14..17, 20..22];
+    let mut ops = ops_with_losses(&packets, SampleRate::Hz48000, &lost);
+    for reset in [13, 12, 11, 10] {
+        ops.insert(reset, DecoderOp::Reset);
+        compare_at_every_tier(&format!("reset at {reset}"), SampleRate::Hz48000, &ops);
+        ops.remove(reset);
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn losses_at_96_khz_match_c() {
+    for signal in signals_near_the_pitch_limits(96_000) {
+        for frame_units in [1, 4, 8] {
+            let packets = celt_packets(96_000, frame_units, &[(signal.clone(), 60)]);
+            for lost in [[30..31, 33..34], [30..33, 36..40], [30..55, 57..59]] {
+                compare_at_every_tier(
+                    &format!("{signal:?}, {frame_units} * 2.5 ms, {lost:?}"),
+                    SampleRate::Hz96000,
+                    &ops_with_losses(&packets, SampleRate::Hz96000, &lost),
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn mode_changes_at_96_khz_match_c() {
+    let modes = [
+        MODE_SILK_ONLY,
+        MODE_CELT_ONLY,
+        MODE_HYBRID,
+        MODE_CELT_ONLY,
+        MODE_SILK_ONLY,
+        MODE_HYBRID,
+    ];
+    const FRAMES: usize = 6;
+    let packets = encode(&Stream {
+        sample_rate: 48_000,
+        channels: 2,
+        application: OPUS_APPLICATION_AUDIO,
+        segments: modes
+            .map(|mode| Segment {
+                controls: vec![
+                    (OPUS_SET_BITRATE_REQUEST, 64_000),
+                    (OPUS_SET_FORCE_MODE_REQUEST, mode),
+                ],
+                signal: Signal::Square {
+                    hz: 200,
+                    amplitude: 9_000,
+                },
+                frame_units: 8,
+                frames: FRAMES,
+            })
+            .to_vec(),
+    });
+    // The packet before a mode change carries the redundant frame of a clean transition.
+    let changes: Vec<_> = (1..modes.len())
+        .map(|index| index * FRAMES - 1..index * FRAMES)
+        .collect();
+    for lost in [&[][..], &changes] {
+        compare_at_every_tier(
+            &format!("{lost:?}"),
+            SampleRate::Hz96000,
+            &ops_with_losses(&packets, SampleRate::Hz96000, lost),
+        );
+    }
+}
+
+/// Returns operations that conceal `frames` lost packets of 20 ms at 48 kHz.
+#[cfg(feature = "dnn")]
+fn lost_frames(frames: usize) -> Vec<DecoderOp> {
+    let op = DecoderOp::Decode {
+        packet: Vec::new(),
+        part: PacketPart::Audio,
+        format: SampleFormat::F32,
+        frame_size: 960,
+    };
+    vec![op; frames]
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn changes_of_the_concealment_within_a_loss_match_c() {
+    let square = |amplitude| Signal::Square { hz: 150, amplitude };
+    let signal = square(9_000);
+    // The noise decays no further than to the background energy, which the quiet start lowers.
+    let received = ops_with_losses(
+        &celt_packets(48_000, 8, &[(square(3), 5), (signal.clone(), 10)]),
+        SampleRate::Hz48000,
+        &[],
+    );
+    let packet = dred_encoder_packet(&mut dred_encoder(&signal), 8, 15);
+    let [dred, long_dred] = [2, 25].map(|frames| {
+        let mut ops = vec![DecoderOp::DredParse {
+            packet: packet.clone(),
+            max_dred_samples: 48_000,
+            sampling_rate: SampleRate::Hz48000,
+            processing: Processing::Now,
+        }];
+        ops.extend((1..=frames).rev().map(|frames| DecoderOp::DredDecode {
+            dred_offset: frames * 960,
+            format: SampleFormat::F32,
+            frame_size: 960,
+        }));
+        ops
+    });
+    let neural = [DecoderOp::SetComplexity(5)];
+    let no_neural = [DecoderOp::SetComplexity(0)];
+    let lost = lost_frames(2);
+    // The noise takes over after 100 ms, or after 200 ms of the neural concealment.
+    let long_loss = lost_frames(12);
+    for (context, steps) in [
+        (
+            "neural to periodic",
+            vec![&neural[..], &lost, &no_neural, &lost],
+        ),
+        (
+            "periodic to neural",
+            vec![&no_neural, &lost, &neural, &lost],
+        ),
+        ("DRED to periodic", vec![&no_neural, &dred, &lost]),
+        (
+            "periodic to DRED to periodic",
+            vec![&no_neural, &lost, &dred, &lost],
+        ),
+        (
+            "noise to DRED to periodic",
+            vec![&no_neural, &long_loss, &dred, &lost],
+        ),
+        (
+            "long DRED to periodic to noise",
+            vec![&no_neural, &long_dred, &long_loss],
+        ),
+        (
+            "noise to DRED to neural",
+            vec![&neural, &long_loss, &dred, &lost],
+        ),
+    ] {
+        let ops: Vec<_> = [&received[..]]
+            .into_iter()
+            .chain(steps)
+            .chain([&received[..]])
+            .flatten()
+            .cloned()
+            .collect();
+        compare_at_every_tier(context, SampleRate::Hz48000, &ops);
     }
 }
 

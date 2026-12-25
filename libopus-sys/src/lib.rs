@@ -1725,6 +1725,7 @@ unsafe extern "C" {
         window: *const f32,
         overlap: ::std::os::raw::c_int,
         arch: ::std::os::raw::c_int,
+        #[cfg(feature = "qext")] qext_scale: ::std::os::raw::c_int,
     );
     pub fn celt_pitch_xcorr_c(
         _x: *const f32,
