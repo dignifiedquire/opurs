@@ -211,7 +211,8 @@ fn pre_rotate_contiguous(input: &[f32], sin: &[f32], cos: &[f32], out: &mut [Com
     let (input, sin, cos) = (&input[..2 * n], &sin[..n], &cos[..n]);
     for i in 0..n {
         let (re, im) = (input[2 * n - 1 - 2 * i], input[2 * i]);
-        out[i] = Complex::new(fmls(re * sin[i], im, cos[i]), fmla(re * cos[i], im, sin[i]));
+        let (cos, sin) = (cos[i], sin[i]);
+        out[i] = Complex::new(fmls(re * sin, im, cos), fmla(re * cos, im, sin));
     }
 }
 
