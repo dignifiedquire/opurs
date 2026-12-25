@@ -472,10 +472,15 @@ pub fn compute_gru(
 
     let n = recurrent_weights.nb_inputs;
     debug_assert!(n <= MAX_RNN_NEURONS_ALL);
-    let mut zrh = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
-    let zrh = &mut zrh[..3 * n];
-    let mut recur = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
-    let recur = &mut recur[..3 * n];
+    let (mut small, mut large);
+    let buffer: &mut [f32] = if n <= 128 {
+        small = [0.0; 6 * 128];
+        &mut small[..6 * n]
+    } else {
+        large = [0.0; 6 * MAX_RNN_NEURONS_ALL];
+        &mut large[..6 * n]
+    };
+    let (zrh, recur) = buffer.split_at_mut(3 * n);
 
     input_weights.compute(zrh, input, arch);
     recurrent_weights.compute(recur, state, arch);
