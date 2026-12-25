@@ -2,7 +2,7 @@ mod test_common;
 
 use std::ops::Range;
 #[cfg(feature = "dnn")]
-use std::{sync::mpsc, thread, time::Duration};
+use std::{iter, sync::mpsc, thread, time::Duration};
 
 #[cfg(feature = "dnn")]
 use libopus_sys::OPUS_SET_DRED_DURATION_REQUEST;
@@ -1335,6 +1335,139 @@ fn dred_concealment_past_the_end_of_the_features_matches_c() {
         frame_size: 960,
     });
     compare_with_c("60 ms from 20 ms of features", &ops);
+}
+
+#[cfg(feature = "dnn")]
+const SQUARE_WAVE: Signal = Signal::Square {
+    hz: 150,
+    amplitude: 9_000,
+};
+
+/// Returns 400 ms of [`SQUARE_WAVE`] at 16 kHz in packets of 20 ms, coded with SILK and with CELT.
+#[cfg(feature = "dnn")]
+fn silk_and_celt_packets() -> [(&'static str, Vec<Vec<u8>>); 2] {
+    [
+        ("SILK", MODE_SILK_ONLY, OPUS_APPLICATION_VOIP),
+        ("CELT", MODE_CELT_ONLY, OPUS_APPLICATION_AUDIO),
+    ]
+    .map(|(context, mode, application)| {
+        let packets = encode(&Stream {
+            sample_rate: 16_000,
+            channels: 1,
+            application,
+            segments: vec![Segment {
+                controls: vec![(OPUS_SET_FORCE_MODE_REQUEST, mode)],
+                signal: SQUARE_WAVE,
+                frame_units: 8,
+                frames: 20,
+            }],
+        });
+        (context, packets)
+    })
+}
+
+/// Returns operations that decode the first `received` of `packets`, and conceal `lost` more.
+#[cfg(feature = "dnn")]
+fn run_ops(packets: &[Vec<u8>], received: usize, lost: usize) -> Vec<DecoderOp> {
+    packets[..received]
+        .iter()
+        .map(Vec::as_slice)
+        .chain(iter::repeat_n(&[][..], lost))
+        .map(|packet| decode_20_ms_op(packet, SampleFormat::F32))
+        .collect()
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn a_neural_concealment_after_earlier_losses_matches_c() {
+    for (context, packets) in silk_and_celt_packets() {
+        // The neural PLC keeps 150 ms of audio.
+        for received in [1, 2, 7, 8, 9] {
+            for lost in [1, 2, 7, 8, 9] {
+                let runs = [(10, 2), (received, lost), (received, 2), (1, 2)];
+                let mut ops = vec![DecoderOp::SetComplexity(5)];
+                ops.extend(
+                    runs.iter()
+                        .flat_map(|&(received, lost)| run_ops(&packets, received, lost)),
+                );
+                compare_with_c(&format!("{context}, {runs:?}"), &ops);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn a_neural_concealment_after_a_reset_matches_c() {
+    for (context, packets) in silk_and_celt_packets() {
+        for lost_before in [0, 2] {
+            for received in [0, 1, 2, 8] {
+                let mut ops = vec![DecoderOp::SetComplexity(5)];
+                ops.extend(run_ops(&packets, 10, 2));
+                ops.extend(run_ops(&packets, 3, lost_before));
+                ops.push(DecoderOp::Reset);
+                ops.extend(run_ops(&packets, received, 3));
+                ops.extend(run_ops(&packets, 1, 2));
+                compare_with_c(
+                    &format!("{context}, {lost_before} lost before and {received} received after"),
+                    &ops,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn complexity_changes_within_a_loss_match_c() {
+    for (context, packets) in silk_and_celt_packets() {
+        for complexities in [[5, 0, 5], [0, 5, 0], [5, 4, 10]] {
+            for frames in [1, 2] {
+                let mut ops = run_ops(&packets, 10, 0);
+                for _ in 0..2 {
+                    for complexity in complexities {
+                        ops.push(DecoderOp::SetComplexity(complexity));
+                        ops.extend(run_ops(&packets, 0, frames));
+                    }
+                    ops.extend(run_ops(&packets, 2, 0));
+                }
+                compare_with_c(
+                    &format!("{context}, {complexities:?}, {frames} frames"),
+                    &ops,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn changes_between_dred_and_the_neural_concealment_match_c() {
+    let packet = dred_encoder_packet(&mut dred_encoder(&SQUARE_WAVE), 8, 15);
+    let dred = dred_concealment_ops(packet, SampleFormat::F32);
+    let (parse, dred) = dred.split_first().expect("the parse of the packet");
+    assert!(dred.len() >= 8);
+    for (context, packets) in silk_and_celt_packets() {
+        for complexity in [0, 5] {
+            let lost = |frames| run_ops(&packets, 0, frames);
+            let ops: Vec<_> = [
+                vec![DecoderOp::SetComplexity(complexity), parse.clone()],
+                run_ops(&packets, 10, 2),
+                dred[..2].to_vec(),
+                lost(2),
+                dred[2..3].to_vec(),
+                run_ops(&packets, 1, 0),
+                dred[3..5].to_vec(),
+                lost(1),
+                run_ops(&packets, 9, 0),
+                dred[5..7].to_vec(),
+                run_ops(&packets, 2, 1),
+                dred[7..8].to_vec(),
+            ]
+            .concat();
+            compare_with_c(&format!("{context}, complexity {complexity}"), &ops);
+        }
+    }
 }
 
 #[cfg(feature = "dnn")]

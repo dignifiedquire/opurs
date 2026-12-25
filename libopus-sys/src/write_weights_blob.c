@@ -145,6 +145,9 @@ int opus_dnn_write_weights_blob(unsigned char *buf)
 /* Returns the size of a PLC state. */
 int opus_dnn_plc_state_size(void) { return sizeof(LPCNetPLCState); }
 
+/* Returns the size of a vocoder state. */
+int opus_dnn_fargan_state_size(void) { return sizeof(FARGANState); }
+
 #ifdef ENABLE_DRED
 /* Returns the size of a DRED encoder. */
 int opus_dnn_dred_encoder_size(void) { return sizeof(DREDEnc); }

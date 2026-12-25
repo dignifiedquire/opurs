@@ -39,20 +39,24 @@
 #define M_PI 3.141592653
 #endif
 
-/* Comment this out to have LPCNet update its state on every good packet (slow). */
-#define PLC_SKIP_UPDATES
-
-void lpcnet_plc_reset(LPCNetPLCState *st) {
-  OPUS_CLEAR((char*)&st->LPCNET_PLC_RESET_START,
+void lpcnet_plc_reset_state(LPCNetPLCState *st) {
+  OPUS_CLEAR((char*)&st->LPCNET_PLC_RESET_STATE_START,
           sizeof(LPCNetPLCState)-
-          ((char*)&st->LPCNET_PLC_RESET_START - (char*)st));
-  lpcnet_encoder_init(&st->enc);
-  OPUS_CLEAR(st->pcm, PLC_BUF_SIZE);
+          ((char*)&st->LPCNET_PLC_RESET_STATE_START - (char*)st));
+  lpcnet_encoder_reset(&st->enc);
+  fargan_reset(&st->fargan);
   st->blend = 0;
   st->loss_count = 0;
   st->analysis_gap = 1;
   st->analysis_pos = PLC_BUF_SIZE;
   st->predict_pos = PLC_BUF_SIZE;
+}
+
+void lpcnet_plc_reset(LPCNetPLCState *st) {
+  OPUS_CLEAR((char*)&st->LPCNET_PLC_RESET_START,
+          (char*)&st->LPCNET_PLC_RESET_STATE_START -
+          (char*)&st->LPCNET_PLC_RESET_START);
+  lpcnet_plc_reset_state(st);
 }
 
 int lpcnet_plc_init(LPCNetPLCState *st) {
@@ -159,7 +163,9 @@ int lpcnet_plc_conceal(LPCNetPLCState *st, opus_int16 *pcm) {
   celt_assert(st->loaded);
   if (st->blend == 0) {
     int count = 0;
-    st->plc_net = st->plc_bak[0];
+    if (st->analysis_gap) lpcnet_encoder_reset(&st->enc);
+    if (st->predict_pos == 0) OPUS_CLEAR(&st->plc_net, 1);
+    else st->plc_net = st->plc_bak[0];
     while (st->analysis_pos + FRAME_SIZE <= PLC_BUF_SIZE) {
       float x[FRAME_SIZE];
       float plc_features[2*NB_BANDS+NB_FEATURES+1];

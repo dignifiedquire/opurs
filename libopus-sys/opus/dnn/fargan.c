@@ -40,6 +40,14 @@
 
 #define FARGAN_FEATURES (NB_FEATURES)
 
+static int fargan_period(const float *features)
+{
+  int period;
+  period = (int)floor(.5+256./pow(2.f,((1./60.)*((features[NB_BANDS]+1.5)*60))));
+  /* Keep the period within the range the pitch buffer supports. */
+  return IMAX(PITCH_MIN_PERIOD, IMIN(PITCH_MAX_PERIOD, period));
+}
+
 static void compute_fargan_cond(FARGANState *st, float *cond, const float *features, int period)
 {
   FARGAN *model;
@@ -139,6 +147,13 @@ static void run_fargan_subframe(FARGANState *st, float *pcm, const float *cond, 
   fargan_deemphasis(pcm, &st->deemph_mem);
 }
 
+void fargan_reset(FARGANState *st)
+{
+  OPUS_CLEAR((char*)&st->FARGAN_RESET_START,
+          sizeof(FARGANState)-
+          ((char*)&st->FARGAN_RESET_START - (char*)st));
+}
+
 void fargan_cont(FARGANState *st, const float *pcm0, const float *features0)
 {
   int i;
@@ -147,11 +162,13 @@ void fargan_cont(FARGANState *st, const float *pcm0, const float *features0)
   float dummy[FARGAN_SUBFRAME_SIZE];
   int period=0;
 
+  fargan_reset(st);
+
   /* Pre-load features. */
   for (i=0;i<5;i++) {
     const float *features = &features0[i*NB_FEATURES];
     st->last_period = period;
-    period = (int)floor(.5+256./pow(2.f,((1./60.)*((features[NB_BANDS]+1.5)*60))));
+    period = fargan_period(features);
     compute_fargan_cond(st, cond, features, period);
   }
 
@@ -201,7 +218,7 @@ static void fargan_synthesize_impl(FARGANState *st, float *pcm, const float *fea
   int period;
   celt_assert(st->cont_initialized);
 
-  period = (int)floor(.5+256./pow(2.f,((1./60.)*((features[NB_BANDS]+1.5)*60))));
+  period = fargan_period(features);
   compute_fargan_cond(st, cond, features, period);
   for (subframe=0;subframe<FARGAN_NB_SUBFRAMES;subframe++) {
     float *sub_cond;
