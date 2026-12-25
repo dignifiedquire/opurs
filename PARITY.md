@@ -143,9 +143,12 @@ in CI.
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`), on aarch64 only with `qext`
   - [x] `custom::Encoder::encode_float` returns `Error::BadArg` for a frame with
     a NaN, where C built with hardening, its default, aborts. **unit**
-  - [ ] Custom controls without an opurs setter: start and end band,
-    prediction, stream channels, phase inversion, input clipping, LFE, and the
-    getters
+  - [x] `custom::EndBand` holds 13 to 21 bands, and a header needs all 21,
+    where C also takes fewer. A mono encoder rejects two stream channels, which
+    C accepts. **unit**
+  - [ ] Custom controls that stay out: start band, input clipping, LFE, energy
+    mask, mode, error flag and decoder complexity. They are internal in C too,
+    except the complexity, which has no effect here.
   - [ ] `CUSTOM_MODES` (arbitrary sample rates and frame sizes); the C
     reference is built without it
 - [ ] Fixed-point build (`FIXED_POINT`)

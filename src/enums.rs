@@ -359,18 +359,19 @@ macro_rules! bounded_u8 {
         }
 
         impl TryFrom<u8> for $name {
-            type Error = Error;
+            type Error = $crate::Error;
 
-            fn try_from(value: u8) -> Result<Self, Self::Error> {
+            fn try_from(value: u8) -> ::core::result::Result<Self, Self::Error> {
                 if ($min..=$max).contains(&value) {
                     Ok(Self(value))
                 } else {
-                    Err(Error::BadArg)
+                    Err($crate::Error::BadArg)
                 }
             }
         }
     };
 }
+pub(crate) use bounded_u8;
 
 bounded_u8!(
     /// A complexity from 0 to 10, trading CPU time for quality.
