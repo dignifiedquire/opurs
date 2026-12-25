@@ -209,7 +209,7 @@ jobs:
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
       # `unreachable_pub` applies to the library only with `hot-functions`, which exports the most.
-      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn,opurs-tools/hot-functions -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn,opurs-tools/hot-functions,opurs-tools/libm -- -D warnings
 
   check-features:
     name: Check Features (${{ matrix.name }})
@@ -286,6 +286,8 @@ jobs:
           check aarch64-unknown-none libm,simd,dnn,qext
           check riscv32imac-unknown-none-elf libm,dnn,qext
           check x86_64-unknown-linux-gnu libm,simd,dnn,qext
+      - name: Check that libm_sweep covers the float functions of std
+        run: ./scripts/check_float_symbols.sh
 
   bench-smoke:
     name: Bench smoke (linux-x86_64)
@@ -660,10 +662,11 @@ jobs:
       - name: Run the C parity harnesses of the decoders without QEXT
         if: matrix.name == 'macos-arm64'
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --test celt_neon_c_parity --test decoder_c_parity --test multistream_c_parity
-      # Neither side has a model here before a weights file is loaded.
-      - name: Run the C parity harnesses and the demo without built-in weights
-        if: matrix.name == 'linux-x86_64'
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
+      # opurs takes its float functions from the libm crate here, and C from the platform. Neither
+      # side has a model before a weights file is loaded, because built-in weights need std.
+      - name: Run the C parity harnesses and the demo without std and built-in weights
+        if: matrix.name == 'linux-x86_64' || matrix.name == 'windows-x86_64' || (matrix.name == 'macos-arm64' && github.event_name != 'pull_request')
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --no-default-features --features libm,simd,dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
       # The release profile wraps on overflow, so a wrong index can go unnoticed without the checks.
       - name: Run the C parity harnesses with overflow checks
         if: matrix.name == 'linux-x86_64'
