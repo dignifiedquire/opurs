@@ -182,6 +182,7 @@ impl Decoder {
                 new,
                 &[],
                 self.arch,
+                mode.tap_spacing(),
             );
 
             // Simulate TDAC on the concealed audio so that it blends with the
@@ -315,6 +316,7 @@ impl Decoder {
                     current,
                     &mode.window[..overlap],
                     self.arch,
+                    mode.tap_spacing(),
                 );
                 if lm != 0 {
                     comb_filter_inplace(
@@ -324,6 +326,7 @@ impl Decoder {
                         current,
                         &mode.window[..overlap],
                         self.arch,
+                        mode.tap_spacing(),
                     );
                 }
             }

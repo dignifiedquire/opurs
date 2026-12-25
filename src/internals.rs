@@ -86,7 +86,7 @@ pub use crate::{
         allocation::get_pulses,
         band_quantizer::{bitexact_cos, bitexact_log2tan},
         bands::Spread,
-        comb_filter::{CombTaps, Tapset, comb_filter, comb_filter_const_scalar},
+        comb_filter::{CombTaps, TapSpacing, Tapset, comb_filter, comb_filter_const_scalar},
         energy_quantizer::E_PROB_MODEL,
         fft::FftState,
         float_cast::{float2int16, float2int16_slice},

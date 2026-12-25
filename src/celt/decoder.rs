@@ -1013,6 +1013,7 @@ impl Decoder {
             #[cfg(feature = "qext")]
             &self.qext_old_band_e,
         );
+        let spacing = mode.tap_spacing();
         for c in 0..coded_channels {
             // The output lags the input of the encoder by the overlap, so the settings of a frame
             // apply after its first 2.5 ms.
@@ -1027,6 +1028,7 @@ impl Decoder {
                 current,
                 &mode.window[..overlap],
                 self.arch,
+                spacing,
             );
             if lm != 0 {
                 comb_filter_inplace(
@@ -1040,6 +1042,7 @@ impl Decoder {
                     },
                     &mode.window[..overlap],
                     self.arch,
+                    spacing,
                 );
             }
         }
