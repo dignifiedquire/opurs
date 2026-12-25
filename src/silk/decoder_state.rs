@@ -147,6 +147,7 @@ impl DecoderState {
         #[cfg(feature = "osce")]
         {
             self.osce.reset(OsceMethod::DEFAULT);
+            self.osce_bwe.reset();
         }
 
         self.reset_comfort_noise();
@@ -198,11 +199,10 @@ impl DecoderState {
     ///
     /// Upstream C: silk/init_decoder.c:silk_init_decoder
     pub(crate) fn reset_all(&mut self) {
-        // The reset sets every other field, so clearing the OSCE states in place zeroes the whole state.
+        // The reset sets every other field, so clearing this one in place zeroes the whole state.
         #[cfg(feature = "osce")]
         {
             *self.osce = OsceState::ZERO;
-            *self.osce_bwe = OsceBweState::ZERO;
         }
         self.reset();
     }
@@ -349,6 +349,9 @@ impl DecoderState {
                     osce_scratch,
                     arch,
                 );
+                self.plc
+                    .prev_osce_out
+                    .copy_from_slice(&p_out_slice[l - MAX_LPC_ORDER..]);
             }
 
             self.conceal_or_update(

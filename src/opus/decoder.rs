@@ -676,6 +676,11 @@ impl Decoder {
         self.mode = None;
         self.prev_mode = None;
         self.frame_size = self.fs as usize / 400;
+        // The bandwidth extension starts anew, as after a CELT frame.
+        #[cfg(feature = "osce")]
+        {
+            self.dec_control.prev_osce_extended_mode = Some(OsceMode::CeltOnly);
+        }
         self.prev_redundancy = false;
         self.last_packet_duration = 0;
         self.softclip_mem = [0.0; 2];
@@ -954,6 +959,11 @@ impl Decoder {
             if let Some(pcm_silk) = &pcm_silk {
                 pcm[..frame_size * channels].copy_from_slice(&pcm_silk[..frame_size * channels]);
             }
+        }
+        // The mode of an earlier SILK frame would skip the CELT decode below.
+        #[cfg(feature = "osce")]
+        if mode == Some(Mode::CeltOnly) {
+            self.dec_control.osce_extended_mode = Some(OsceMode::CeltOnly);
         }
         start_band = 0;
         if part == PacketPart::Audio

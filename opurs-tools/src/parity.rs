@@ -13,6 +13,8 @@ pub use custom::{
     CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomDecoderState, CustomEncoderControl,
     CustomEncoderOp, CustomEncoderPair, CustomEncoderState, compare_custom_creation,
 };
+#[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+use libopus_sys::OPUS_SET_DNN_BLOB_REQUEST;
 use libopus_sys::{
     OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
     OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
@@ -32,13 +34,13 @@ use libopus_sys::{
     OPUS_SET_PREDICTION_DISABLED_REQUEST, OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST,
     OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST,
 };
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 use libopus_sys::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 pub use multistream::{
     CMultistreamEncoder, ChannelMap, EncoderLayout, MultistreamDecoderPair,
     MultistreamDecoderState, MultistreamEncoderPair, MultistreamEncoderState, StreamLayout,
 };
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::Qext;
@@ -129,7 +131,7 @@ pub enum DecoderOp {
     /// Sets whether packet extensions are decoded.
     SetExtensions(Extensions),
     /// Sets whether the OSCE bandwidth extension is enabled.
-    #[cfg(feature = "dnn")]
+    #[cfg(feature = "osce")]
     SetOsceBwe(OsceBwe),
     /// Resets the decoder state.
     Reset,
@@ -210,7 +212,7 @@ pub struct DecoderState {
     /// 1 if packet extensions are ignored.
     pub ignore_extensions: i32,
     /// 1 if the OSCE bandwidth extension is enabled.
-    #[cfg(feature = "dnn")]
+    #[cfg(feature = "osce")]
     pub osce_bwe: i32,
 }
 
@@ -226,7 +228,7 @@ impl DecoderState {
             complexity: i32::from(decoder.complexity().get()),
             phase_inversion_disabled: i32::from(decoder.phase_inversion()),
             ignore_extensions: i32::from(decoder.extensions()),
-            #[cfg(feature = "dnn")]
+            #[cfg(feature = "osce")]
             osce_bwe: i32::from(decoder.osce_bwe()),
         }
     }
@@ -242,7 +244,7 @@ impl DecoderState {
             complexity: decoder.get(OPUS_GET_COMPLEXITY_REQUEST),
             phase_inversion_disabled: decoder.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
             ignore_extensions: decoder.get(OPUS_GET_IGNORE_EXTENSIONS_REQUEST),
-            #[cfg(feature = "dnn")]
+            #[cfg(feature = "osce")]
             osce_bwe: decoder.get(OPUS_GET_OSCE_BWE_REQUEST),
         }
     }
@@ -381,6 +383,9 @@ pub struct DecoderPair {
     channels: usize,
     #[cfg(feature = "dred")]
     dred: DredPair,
+    /// The blobs given to C, which reads the weights in place.
+    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    dnn_blobs: Vec<Vec<u8>>,
 }
 
 impl DecoderPair {
@@ -395,12 +400,34 @@ impl DecoderPair {
                 channels: if channels == Channels::Mono { 1 } else { 2 },
                 #[cfg(feature = "dred")]
                 dred: DredPair::new()?,
+                #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+                dnn_blobs: Vec::new(),
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(i32::from, |_| OPUS_OK),
                 c: c.map_or_else(|code| code, |_| OPUS_OK),
             }),
         }
+    }
+
+    /// Loads the models of `blob` on both sides and compares the results.
+    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        assert!(blob.as_ptr().cast::<f32>().is_aligned());
+        let rust = self.rust.set_dnn_blob(&blob);
+        // SAFETY: the decoder lives until drop. This request's handler reads a pointer and a
+        // length, and `blob` holds that many bytes, is aligned for the floats in it, and stays in
+        // `self.dnn_blobs` as long as the decoder keeps pointers into it.
+        let c = unsafe {
+            c::opus_decoder_ctl(
+                self.c.0.as_ptr(),
+                OPUS_SET_DNN_BLOB_REQUEST,
+                blob.as_ptr(),
+                saturate(blob.len()),
+            )
+        };
+        self.dnn_blobs.push(blob);
+        compare_codes(rust.map_or_else(i32::from, |()| OPUS_OK), c)
     }
 
     /// Applies `op` to both decoders and compares results and state.
@@ -439,7 +466,7 @@ impl DecoderPair {
                     .set(OPUS_SET_IGNORE_EXTENSIONS_REQUEST, i32::from(*extensions));
                 compare_codes(OPUS_OK, c)?;
             }
-            #[cfg(feature = "dnn")]
+            #[cfg(feature = "osce")]
             DecoderOp::SetOsceBwe(bwe) => {
                 self.rust.set_osce_bwe(*bwe);
                 let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, i32::from(*bwe));

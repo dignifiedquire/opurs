@@ -79,6 +79,10 @@ pub(crate) struct ConcealmentState {
     pub subfr_length: usize,
     /// Whether Deep PLC is enabled (complexity >= 5)
     pub enable_deep_plc: bool,
+    /// The last samples of the last received frame, as OSCE left them.
+    #[cfg(feature = "osce")]
+    #[debug(skip)]
+    pub prev_osce_out: [i16; MAX_LPC_ORDER],
 }
 
 impl DecoderState {
@@ -356,35 +360,55 @@ impl DecoderState {
         /***************************/
         let s_lpc_off = self.ltp_mem_length - MAX_LPC_ORDER;
 
+        // The state holds the frame before OSCE, so this adds what OSCE changed.
+        #[cfg(feature = "osce")]
+        if self.loss_cnt == 0 {
+            let decoded = &self.out_buf[s_lpc_off..self.ltp_mem_length];
+            for ((state, &enhanced), &decoded) in self
+                .s_lpc_q14_buf
+                .iter_mut()
+                .zip(&self.plc.prev_osce_out)
+                .zip(decoded)
+            {
+                let change = i32::from(enhanced) - i32::from(decoded);
+                *state = state.saturating_add(smulww(inv_gain_q30, change));
+            }
+        }
+
         /* Copy LPC state */
         s_ltp_q14[s_lpc_off..s_lpc_off + MAX_LPC_ORDER]
             .copy_from_slice(&self.s_lpc_q14_buf[..MAX_LPC_ORDER]);
 
         debug_assert!(self.lpc_order >= 10); /* check that unrolling works */
         for (_i, frame_i) in frame.iter_mut().take(self.frame_length).enumerate() {
-            let s = s_lpc_off + MAX_LPC_ORDER + _i;
+            let window = &mut s_ltp_q14[s_lpc_off + _i..][..=MAX_LPC_ORDER];
             // Half the order offsets the rounding of the products toward negative infinity.
             let mut lpc_pred_q10 = (self.lpc_order as i32) >> 1;
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 1], i32::from(a_q12[0]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 2], i32::from(a_q12[1]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 3], i32::from(a_q12[2]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 4], i32::from(a_q12[3]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 5], i32::from(a_q12[4]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 6], i32::from(a_q12[5]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 7], i32::from(a_q12[6]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 8], i32::from(a_q12[7]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 9], i32::from(a_q12[8]));
-            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 10], i32::from(a_q12[9]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[15], i32::from(a_q12[0]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[14], i32::from(a_q12[1]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[13], i32::from(a_q12[2]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[12], i32::from(a_q12[3]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[11], i32::from(a_q12[4]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[10], i32::from(a_q12[5]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[9], i32::from(a_q12[6]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[8], i32::from(a_q12[7]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[7], i32::from(a_q12[8]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, window[6], i32::from(a_q12[9]));
             for j in 10..self.lpc_order {
-                lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - j - 1], i32::from(a_q12[j]));
+                lpc_pred_q10 = smlawb(
+                    lpc_pred_q10,
+                    window[MAX_LPC_ORDER - 1 - j],
+                    i32::from(a_q12[j]),
+                );
             }
 
             /* Add prediction to LPC excitation: silk_ADD_SAT32(x, lshift_sat32(lpc_pred_q10, 4)) */
-            s_ltp_q14[s] = s_ltp_q14[s].saturating_add(lshift_sat32(lpc_pred_q10, 4));
+            window[MAX_LPC_ORDER] =
+                window[MAX_LPC_ORDER].saturating_add(lshift_sat32(lpc_pred_q10, 4));
 
             /* Scale with Gain */
             *frame_i = sat16(sat16(rshift_round(
-                smulww(s_ltp_q14[s], prev_gain_q10[1]),
+                smulww(window[MAX_LPC_ORDER], prev_gain_q10[1]),
                 8,
             ))) as i16;
         }

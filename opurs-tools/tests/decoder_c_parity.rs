@@ -18,7 +18,7 @@ use libopus_sys::{
     OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
     OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 use opurs::OsceBwe;
 use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
@@ -309,24 +309,24 @@ fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     ]
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 fn osce_bwe_weight() -> u32 {
     1
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(feature = "osce"))]
 fn osce_bwe_weight() -> u32 {
     0
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 fn osce_bwe_control() -> BoxedStrategy<DecoderOp> {
     prop_oneof![Just(OsceBwe::Disabled), Just(OsceBwe::Enabled)]
         .prop_map(DecoderOp::SetOsceBwe)
         .boxed()
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(feature = "osce"))]
 fn osce_bwe_control() -> BoxedStrategy<DecoderOp> {
     Just(DecoderOp::Reset).boxed()
 }
@@ -341,7 +341,7 @@ struct OsceBweSetup {
 
 /// Returns a setup enabling the OSCE bandwidth extension in a third of the scenarios, two
 /// thirds of them with the encoder capped at wideband.
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
     let wideband_cap = prop_oneof![
         2 => Just(vec![(OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_BANDWIDTH_WIDEBAND)]),
@@ -358,7 +358,7 @@ fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
     prop_oneof![2 => Just(OsceBweSetup::default()), 1 => enabled]
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(feature = "osce"))]
 fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
     Just(OsceBweSetup::default())
 }
@@ -545,7 +545,7 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
         }
         #[cfg(feature = "dred")]
         DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => true,
-        #[cfg(feature = "dnn")]
+        #[cfg(feature = "osce")]
         DecoderOp::SetOsceBwe(_) => false,
         DecoderOp::SetGain(_)
         | DecoderOp::SetComplexity(_)
@@ -1148,6 +1148,204 @@ fn output_above_twice_full_scale_matches_c_in_24_bits() {
             frame_size: 960,
         };
         pair.apply(&op).expect("matches C");
+    }
+}
+
+/// The packets of a run.
+#[cfg(feature = "osce")]
+#[derive(Clone, Copy)]
+enum PacketKind {
+    /// SILK at 16 kHz, the only packets that OSCE extends.
+    WidebandSilk,
+    StereoWidebandSilk,
+    NarrowbandSilk,
+    Hybrid,
+    Celt,
+}
+
+#[cfg(feature = "osce")]
+const VOICE: Signal = Signal::Square {
+    hz: 170,
+    amplitude: 8000,
+};
+
+/// Returns five packets of 20 ms for each of `kinds`, encoded as one stream.
+#[cfg(feature = "osce")]
+fn encode_runs<const N: usize>(kinds: [PacketKind; N], signal: &Signal) -> [Vec<Vec<u8>>; N] {
+    let segments = kinds
+        .iter()
+        .map(|kind| {
+            let (mode, bandwidth, channels) = match kind {
+                PacketKind::WidebandSilk => (MODE_SILK_ONLY, OPUS_BANDWIDTH_WIDEBAND, 1),
+                PacketKind::StereoWidebandSilk => (MODE_SILK_ONLY, OPUS_BANDWIDTH_WIDEBAND, 2),
+                PacketKind::NarrowbandSilk => (MODE_SILK_ONLY, OPUS_BANDWIDTH_NARROWBAND, 1),
+                PacketKind::Hybrid => (MODE_HYBRID, OPUS_BANDWIDTH_SUPERWIDEBAND, 1),
+                PacketKind::Celt => (MODE_CELT_ONLY, OPUS_BANDWIDTH_FULLBAND, 1),
+            };
+            Segment {
+                controls: vec![
+                    (OPUS_SET_BITRATE_REQUEST, 32_000),
+                    (OPUS_SET_FORCE_MODE_REQUEST, mode),
+                    (OPUS_SET_BANDWIDTH_REQUEST, bandwidth),
+                    (OPUS_SET_FORCE_CHANNELS_REQUEST, channels),
+                ],
+                signal: signal.clone(),
+                frame_units: 8,
+                frames: 5,
+            }
+        })
+        .collect();
+    let packets = encode(&Stream {
+        sample_rate: 48_000,
+        channels: 2,
+        application: OPUS_APPLICATION_VOIP,
+        segments,
+    });
+    let mut packets = packets.into_iter();
+    kinds.map(|_| packets.by_ref().take(5).collect())
+}
+
+/// Returns an operation that decodes a 20 ms `packet` at 48 kHz, or conceals it if it is empty.
+#[cfg(feature = "osce")]
+fn decode_fullband_op(packet: &[u8]) -> DecoderOp {
+    DecoderOp::Decode {
+        packet: packet.to_vec(),
+        part: PacketPart::Audio,
+        format: SampleFormat::F32,
+        frame_size: 960,
+    }
+}
+
+/// Applies `ops` at every SIMD tier to a stereo decoder at 48 kHz that extends the bandwidth.
+#[cfg(feature = "osce")]
+fn compare_bandwidth_extension_with_c(context: &str, complexity: i32, ops: &[DecoderOp]) {
+    let setup = [
+        DecoderOp::SetComplexity(complexity),
+        DecoderOp::SetOsceBwe(OsceBwe::Enabled),
+    ];
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair =
+            DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+        for (index, op) in setup.iter().chain(ops).enumerate() {
+            if let Err(divergence) = pair.apply(op) {
+                panic!(
+                    "{context}, level {level}, op {index} {}: {divergence:?}",
+                    format_op(op)
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "osce")]
+#[test]
+fn bandwidth_extension_matches_c_across_mode_changes() {
+    let runs = encode_runs(
+        [
+            PacketKind::WidebandSilk,
+            PacketKind::Celt,
+            PacketKind::WidebandSilk,
+            PacketKind::Hybrid,
+            PacketKind::WidebandSilk,
+            PacketKind::NarrowbandSilk,
+            PacketKind::Celt,
+        ],
+        &VOICE,
+    );
+    let received: Vec<_> = runs
+        .concat()
+        .iter()
+        .map(|p| decode_fullband_op(p))
+        .collect();
+    compare_bandwidth_extension_with_c("all received", 10, &received);
+
+    for lost in 0..5 {
+        let mut ops = received.clone();
+        for op in ops.iter_mut().skip(lost).step_by(5) {
+            *op = decode_fullband_op(&[]);
+        }
+        compare_bandwidth_extension_with_c(&format!("packet {lost} of 5 lost"), 10, &ops);
+    }
+}
+
+#[cfg(feature = "osce")]
+#[test]
+fn bandwidth_extension_matches_c_across_complexities() {
+    let [silk] = encode_runs([PacketKind::WidebandSilk], &VOICE);
+    let mut ops = Vec::new();
+    // The extension runs from complexity 4, LACE at 6, and NoLACE from 7.
+    for complexity in [3, 4, 6, 7, 3, 10, 5, 0] {
+        ops.push(DecoderOp::SetComplexity(complexity));
+        ops.extend(silk.iter().map(|p| decode_fullband_op(p)));
+        ops.push(decode_fullband_op(&[]));
+    }
+    compare_bandwidth_extension_with_c("complexity changes", 10, &ops);
+}
+
+#[cfg(feature = "osce")]
+#[test]
+fn reset_ends_the_bandwidth_extension_as_in_c() {
+    let [silk, hybrid, celt] = encode_runs(
+        [
+            PacketKind::WidebandSilk,
+            PacketKind::Hybrid,
+            PacketKind::Celt,
+        ],
+        &VOICE,
+    );
+    for (context, after) in [
+        ("SILK after the reset", &silk),
+        ("hybrid after the reset", &hybrid),
+        ("CELT after the reset", &celt),
+    ] {
+        let mut ops: Vec<_> = silk.iter().map(|p| decode_fullband_op(p)).collect();
+        ops.push(DecoderOp::Reset);
+        ops.extend(after.iter().map(|p| decode_fullband_op(p)));
+        compare_bandwidth_extension_with_c(context, 10, &ops);
+    }
+}
+
+#[cfg(feature = "osce")]
+#[test]
+fn bandwidth_extension_of_a_new_second_channel_matches_c() {
+    let runs = encode_runs(
+        [
+            PacketKind::WidebandSilk,
+            PacketKind::StereoWidebandSilk,
+            PacketKind::WidebandSilk,
+            PacketKind::StereoWidebandSilk,
+        ],
+        &VOICE,
+    );
+    let ops: Vec<_> = runs
+        .concat()
+        .iter()
+        .map(|p| decode_fullband_op(p))
+        .collect();
+    compare_bandwidth_extension_with_c("mono to stereo", 10, &ops);
+}
+
+#[cfg(feature = "osce")]
+#[test]
+fn concealment_continues_the_output_of_osce_as_in_c() {
+    // OSCE raises samples of -32768 to -32767 even at complexities without enhancement.
+    let loud = Signal::Square {
+        hz: 982,
+        amplitude: i16::MAX,
+    };
+    let [silk] = encode_runs([PacketKind::WidebandSilk], &loud);
+    // From complexity 5, deep PLC replaces the concealed frame.
+    for complexity in [0, 4] {
+        for received in 1..=silk.len() {
+            let mut ops: Vec<_> = silk[..received]
+                .iter()
+                .map(|p| decode_fullband_op(p))
+                .collect();
+            ops.extend([decode_fullband_op(&[]), decode_fullband_op(&[])]);
+            let context = format!("loss after {received} packets, complexity {complexity}");
+            compare_bandwidth_extension_with_c(&context, complexity, &ops);
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use std::{
 };
 
 use libopus_sys as c;
-#[cfg(feature = "dnn")]
+#[cfg(feature = "osce")]
 use libopus_sys::OPUS_SET_OSCE_BWE_REQUEST;
 use libopus_sys::{
     OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_BANDWIDTH_REQUEST,
@@ -351,7 +351,7 @@ impl MultistreamDecoderPair {
                 )?;
             }
             // C's multistream decoders do not implement this request, so only C sees it.
-            #[cfg(feature = "dnn")]
+            #[cfg(feature = "osce")]
             DecoderOp::SetOsceBwe(bwe) => {
                 let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, i32::from(*bwe));
                 compare_codes(OPUS_UNIMPLEMENTED, c)?;
