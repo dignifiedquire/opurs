@@ -401,7 +401,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
     for (i, ac_i) in ac.iter_mut().enumerate().take(5).skip(1) {
         *ac_i -= *ac_i * (0.008f32 * i as f32) * (0.008f32 * i as f32);
     }
-    compute_lpc(&mut lpc, &ac);
+    compute_lpc(&mut lpc, &ac, 0.001f32);
     for lpc_val in lpc.iter_mut() {
         tmp *= 0.9f32;
         *lpc_val *= tmp;
