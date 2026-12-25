@@ -18,6 +18,8 @@
 //!
 //! Upstream C: `celt/cwrs.c`
 
+use alloc::vec;
+
 use crate::celt::range_coder::RangeCoder;
 
 /// The values `U(n, k)` for `n <= k`, at `[n][k]`.
@@ -452,6 +454,7 @@ pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> f32 {
 
 #[cfg(test)]
 mod test {
+    use alloc::{string::String, vec};
     use core::fmt::Write;
 
     use super::{PVQ_U_COLUMNS, PVQ_U_DATA2, cwrsi, icwrs, pvq_v};

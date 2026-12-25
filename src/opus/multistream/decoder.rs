@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_multistream_decoder.c`
 
+use alloc::{vec, vec::Vec};
+
 use crate::{
     celt::float_cast::{float2int16, float2int24},
     enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},

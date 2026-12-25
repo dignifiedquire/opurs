@@ -470,6 +470,8 @@ impl Toc {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     // The coded length is 2^32 + 238, so a 32-bit sum compared only at its end would accept it.

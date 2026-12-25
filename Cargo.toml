@@ -68,17 +68,20 @@ debug = true
 
 [dependencies]
 # for complex numbers impl
-num-complex = { version = "0.4.6", features = ["bytemuck"] }
+num-complex = { version = "0.4.6", default-features = false, features = ["bytemuck"] }
 
 # for casting slices between different types
 bytemuck = "1.16.1"
 
 
 # idiomatic error types
-thiserror = "2"
+thiserror = { version = "2", default-features = false }
 
 # Debug output without audio, packets and weights
 derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
+
+# float functions without std
+libm = { version = "0.2.16", optional = true }
 
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 # runtime CPU feature detection for the simd feature
@@ -89,8 +92,9 @@ workspace = true
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
-# The crate's own tests and benchmarks use `opurs::internals` in every feature configuration.
-opurs = { path = ".", default-features = false, features = ["internals"] }
+# The crate's own tests and benchmarks use std and `opurs::internals` in every feature
+# configuration.
+opurs = { path = ".", default-features = false, features = ["internals", "std"] }
 rand_core = "0.10.1"
 
 [[bench]]
@@ -120,7 +124,13 @@ harness = false
 required-features = ["dnn", "builtin-weights"]
 
 [features]
-default = ["simd"]
+default = ["simd", "std"]
+
+# Use std. Without this feature, `libm` is required.
+std = []
+
+# Float functions from the libm crate, for builds without std. `std` takes precedence.
+libm = ["dep:libm"]
 
 # Enable upstream-style assertion mode.
 assertions = []
@@ -130,7 +140,7 @@ simd = ["dep:cpufeatures"]
 
 # dumps calls to entropy coder to console for easier upstream divergence debugging
 # (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)
-ent-dump = []
+ent-dump = ["std"]
 
 # The hidden `opurs::internals` module and test hooks for tests, benchmarks and the parity tools.
 internals = []
@@ -143,8 +153,8 @@ deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcn
 dred = ["deep-plc"]    # DRED: deep-plc + rdovae + extensions + dred enc/dec
 osce = []              # OSCE: nnet + freq + nndsp + lace/nolace/bbwenet
 dnn = ["deep-plc", "dred", "osce"]  # All DNN features
-builtin-weights = []   # Compile the weight data of the enabled DNN features into the binary
-osce-dump-debug = ["osce"]  # Dump OSCE intermediates for debugging
+builtin-weights = ["std"]  # Compile the weight data of the enabled DNN features into the binary
+osce-dump-debug = ["osce", "std"]  # Dump OSCE intermediates for debugging
 
 # Quality Extension (Opus HD): 96 kHz support, extended bandwidth, 32-bit samples
 qext = []

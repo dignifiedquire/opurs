@@ -502,6 +502,8 @@ pub(crate) fn apply_sine_window(px_win: &mut [f32], px: &[f32], slope: Slope, le
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
+
     use super::*;
 
     fn autocorrelate_by_sample(window: &[f32], warping: f32, order: usize) -> Vec<f32> {

@@ -2,6 +2,7 @@
 //!
 //! Upstream C: `src/repacketizer.c`
 
+use alloc::vec::Vec;
 use core::{array, ops::Range};
 
 use crate::{

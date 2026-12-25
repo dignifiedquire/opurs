@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/mapping_matrix.c`
 
+use alloc::vec::Vec;
+
 use crate::{
     celt::float_cast::{float2int16, float2int24},
     error::Error,

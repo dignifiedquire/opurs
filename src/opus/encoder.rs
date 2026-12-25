@@ -4,6 +4,7 @@
 
 mod controls;
 
+use alloc::{vec, vec::Vec};
 use core::mem;
 #[cfg(feature = "dred")]
 use core::slice;

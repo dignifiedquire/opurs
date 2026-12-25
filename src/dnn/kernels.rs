@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/vec.h` (generic/no-optimization path)
 
+use alloc::vec::Vec;
+
 use crate::{arch::Arch, float};
 
 pub(crate) const MAX_INPUTS: usize = 2048;
@@ -678,6 +680,8 @@ pub(crate) fn sparse_cgemv8x4_scalar_su(
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use rand_core::Rng;
 
     use super::*;

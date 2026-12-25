@@ -1,5 +1,6 @@
 //! The Opus Custom codec: CELT frames without the Opus layer.
 
+use alloc::{vec, vec::Vec};
 #[cfg(feature = "internals")]
 use core::mem;
 

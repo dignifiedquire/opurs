@@ -5,7 +5,7 @@
 //!
 //! Upstream C: `dnn/fargan.c`, `dnn/fargan.h`, `dnn/fargan_data.h`
 
-use alloc::sync::Arc;
+use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 

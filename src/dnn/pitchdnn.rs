@@ -5,7 +5,7 @@
 //!
 //! Upstream C: `dnn/pitchdnn.c`, `dnn/pitchdnn.h`, `dnn/pitchdnn_data.h`
 
-use alloc::sync::Arc;
+use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 

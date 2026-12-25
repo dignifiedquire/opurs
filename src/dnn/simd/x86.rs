@@ -952,6 +952,8 @@ pub(super) fn sparse_cgemv8x4_sse4_1(
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
+
     use super::*;
     use crate::dnn::kernels::{sgemv_scalar, sparse_sgemv8x4_scalar};
 

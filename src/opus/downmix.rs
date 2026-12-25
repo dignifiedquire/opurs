@@ -228,6 +228,8 @@ fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32]) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     #[test]

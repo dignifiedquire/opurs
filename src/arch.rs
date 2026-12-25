@@ -8,7 +8,12 @@
 
 #[cfg(feature = "internals")]
 use core::sync::atomic::{AtomicI32, Ordering};
-#[cfg(all(feature = "simd", target_arch = "arm", target_os = "linux"))]
+#[cfg(all(
+    feature = "simd",
+    feature = "std",
+    target_arch = "arm",
+    target_os = "linux"
+))]
 use std::fs;
 
 /// The highest C arch level [`select_arch`] returns, or -1 for no cap.
@@ -265,6 +270,10 @@ pub fn set_arch_cap(level: i32) {
 }
 
 #[cfg(feature = "simd")]
+#[cfg_attr(
+    not(all(feature = "std", target_os = "linux")),
+    allow(unused_mut, reason = "32-bit ARM reads its CPU features from a file")
+)]
 #[doc(hidden)]
 #[must_use]
 pub fn detect_arch() -> Arch {
@@ -323,7 +332,7 @@ pub fn detect_arch() -> Arch {
         let mut has_media = false;
         let mut has_neon = false;
 
-        #[cfg(target_os = "linux")]
+        #[cfg(all(feature = "std", target_os = "linux"))]
         {
             if let Ok(cpuinfo) = fs::read_to_string("/proc/cpuinfo") {
                 for line in cpuinfo.lines() {

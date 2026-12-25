@@ -3,6 +3,8 @@
 //! Upstream C: `src/opus_multistream.c`
 //! Upstream C: `src/opus_multistream_encoder.c`
 
+use alloc::vec::Vec;
+
 use crate::{enums::c_enum, error::Error};
 
 /// The layout of each channel count, where the index is channels - 1.
