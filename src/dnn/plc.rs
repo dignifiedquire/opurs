@@ -173,13 +173,15 @@ pub struct PlcState {
     pub enc: FeatureExtractor,
     pub loaded: bool,
 
-    // Fields that get reset (LPCNET_PLC_RESET_START)
+    // Fields that `reset` clears (LPCNET_PLC_RESET_START)
     #[debug(skip)]
     pub fec: Vec<Vec<f32>>,
-    pub analysis_gap: bool,
     pub fec_read_pos: usize,
     pub fec_fill_pos: usize,
     pub fec_skip: usize,
+
+    // Fields that `reset_state` also clears (LPCNET_PLC_RESET_STATE_START)
+    pub analysis_gap: bool,
     pub analysis_pos: usize,
     pub predict_pos: usize,
     #[debug(skip)]
@@ -203,10 +205,10 @@ impl PlcState {
             enc: FeatureExtractor::new(),
             loaded: false,
             fec: vec![vec![0.0; NB_FEATURES]; PLC_MAX_FEC],
-            analysis_gap: true,
             fec_read_pos: 0,
             fec_fill_pos: 0,
             fec_skip: 0,
+            analysis_gap: true,
             analysis_pos: PLC_BUF_SIZE,
             predict_pos: PLC_BUF_SIZE,
             pcm: vec![0.0; PLC_BUF_SIZE],
@@ -219,17 +221,24 @@ impl PlcState {
         }
     }
 
-    /// Reset PLC state (preserves model weights and FARGAN state).
+    /// Clears the queued FEC features and the concealment state, and keeps the models.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
     pub fn reset(&mut self) {
         for row in &mut self.fec {
             row.fill(0.0);
         }
-        self.analysis_gap = true;
         self.fec_read_pos = 0;
         self.fec_fill_pos = 0;
         self.fec_skip = 0;
+        self.reset_state();
+    }
+
+    /// Clears the concealment state, and keeps the models and the queued FEC features.
+    ///
+    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset_state
+    pub(crate) fn reset_state(&mut self) {
+        self.analysis_gap = true;
         self.analysis_pos = PLC_BUF_SIZE;
         self.predict_pos = PLC_BUF_SIZE;
         self.pcm.fill(0.0);
@@ -239,7 +248,8 @@ impl PlcState {
         self.loss_count = 0;
         self.plc_net = PlcModelState::new();
         self.plc_bak = [PlcModelState::new(), PlcModelState::new()];
-        self.enc.reset_and_load_builtin();
+        self.enc.reset();
+        self.fargan.reset();
     }
 
     /// Replaces the PLC, FARGAN and PitchDNN models, and keeps the concealment state.
@@ -400,7 +410,15 @@ impl PlcState {
 
         if !self.blend {
             let mut count = 0;
-            self.plc_net = self.plc_bak[0].clone();
+            if self.analysis_gap {
+                self.enc.reset();
+            }
+            // At 0 the whole history is received audio, so the prediction starts anew.
+            self.plc_net = if self.predict_pos == 0 {
+                PlcModelState::new()
+            } else {
+                self.plc_bak[0].clone()
+            };
 
             while self.analysis_pos + FRAME_SIZE <= PLC_BUF_SIZE {
                 let mut x = [0.0f32; FRAME_SIZE];

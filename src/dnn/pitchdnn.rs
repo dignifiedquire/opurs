@@ -194,6 +194,15 @@ impl PitchDnnState {
         }
     }
 
+    /// Clears the per-frame state and keeps the model.
+    ///
+    /// Upstream C: dnn/pitchdnn.c:pitchdnn_reset
+    pub(crate) fn reset(&mut self) {
+        self.gru_state.fill(0.0);
+        self.xcorr_mem1.fill(0.0);
+        self.xcorr_mem2.fill(0.0);
+    }
+
     /// Replaces the model and keeps the per-frame state.
     ///
     /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model

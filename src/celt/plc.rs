@@ -683,11 +683,8 @@ fn update_plc_state(
         let clamped = if 32767.0 < low { 32767.0 } else { low };
         *out = float2int(clamped) as i16;
     }
-    let fec_read_pos = lpcnet.fec_read_pos;
-    let fec_skip = lpcnet.fec_skip;
+    lpcnet.reset_state();
     for frame in buf16k.chunks_exact(FRAME_SIZE) {
         lpcnet.update(frame);
     }
-    lpcnet.fec_read_pos = fec_read_pos;
-    lpcnet.fec_skip = fec_skip;
 }

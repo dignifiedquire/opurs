@@ -90,19 +90,39 @@ impl FeatureExtractor {
         }
     }
 
+    /// Clears the analysis state and keeps the PitchDNN model.
+    ///
+    /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_reset
+    pub(crate) fn reset(&mut self) {
+        self.analysis_mem.fill(0.0);
+        self.mem_preemph = 0.0;
+        self.prev_if.fill(Complex32::ZERO);
+        self.if_features.fill(0.0);
+        self.xcorr_features.fill(0.0);
+        self.dnn_pitch = 0.0;
+        self.pitch_mem.fill(0.0);
+        self.pitch_filt = 0.0;
+        self.exc_buf.fill(0.0);
+        self.lp_buf.fill(0.0);
+        self.lp_mem = [0.0; 2];
+        self.lpc.fill(0.0);
+        self.features.fill(0.0);
+        self.pitchdnn.reset();
+    }
+
     /// Clears the encoder state and installs the built-in PitchDNN model.
     ///
     /// Without `builtin-weights` it keeps the loaded model. Upstream's
     /// `USE_WEIGHTS_FILE` build clears it.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
+    #[cfg(feature = "dred")]
     pub fn reset_and_load_builtin(&mut self) {
+        self.reset();
         #[cfg(feature = "builtin-weights")]
-        let model = PitchDnn::builtin().unwrap_or_else(|| self.pitchdnn.model.clone());
-        #[cfg(not(feature = "builtin-weights"))]
-        let model = self.pitchdnn.model.clone();
-        *self = Self::new();
-        self.pitchdnn.model = model;
+        if let Some(model) = PitchDnn::builtin() {
+            self.pitchdnn.model = model;
+        }
     }
 
     /// Replaces the PitchDNN model and keeps the analysis state.

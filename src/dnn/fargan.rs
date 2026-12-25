@@ -658,6 +658,8 @@ impl FarganState {
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
         let mut period = 0;
 
+        self.reset();
+
         // Pre-load features (5 frames)
         for i in 0..5 {
             let features = &features0[i * NB_FEATURES..];
