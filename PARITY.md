@@ -195,6 +195,7 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
   reference has no custom API there.
 - Losses after a weight blob that lacks a deep PLC model. opurs then conceals
   with the models loaded before.
+- 32-bit x86 without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness
 
