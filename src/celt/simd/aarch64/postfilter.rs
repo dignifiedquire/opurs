@@ -33,16 +33,27 @@ use core::arch::aarch64::*;
 use super::{ld1q, st1q};
 use crate::celt::{comb_filter::COMBFILTER_MINPERIOD, float_cast::SIG_SCALE};
 
-/// Adds up the weighted taps of 4 samples.
+/// Returns the 5 taps of 4 samples.
 ///
-/// `taps0` holds the first tap of each sample, and `taps4` the last one, 4 samples later. The order
-/// of the additions decides the rounding.
+/// `taps0` holds the first tap of each sample, and `taps4` the last one, 4 samples later.
 #[target_feature(enable = "neon")]
 #[inline]
-fn sum_taps(taps0: float32x4_t, taps4: float32x4_t, [g10, g11, g12]: [f32; 3]) -> float32x4_t {
+fn extract_taps(taps0: float32x4_t, taps4: float32x4_t) -> [float32x4_t; 5] {
     let taps1 = vextq_f32::<1>(taps0, taps4);
     let taps2 = vextq_f32::<2>(taps0, taps4);
     let taps3 = vextq_f32::<3>(taps0, taps4);
+    [taps0, taps1, taps2, taps3, taps4]
+}
+
+/// Adds up the weighted taps of 4 samples.
+///
+/// The order of the additions decides the rounding.
+#[target_feature(enable = "neon")]
+#[inline]
+fn sum_taps(
+    [taps0, taps1, taps2, taps3, taps4]: [float32x4_t; 5],
+    [g10, g11, g12]: [f32; 3],
+) -> float32x4_t {
     let sum = vfmaq_n_f32(vmulq_n_f32(taps0, g12), taps4, g12);
     let sum = vfmaq_n_f32(sum, taps2, g10);
     vfmaq_n_f32(sum, vaddq_f32(taps3, taps1), g11)
@@ -68,13 +79,14 @@ pub(crate) fn comb_filter_const_neon(
     let mut taps0 = ld1q(x, first_tap);
     for ((y, x), taps4) in y_blocks.iter_mut().zip(x_blocks).zip(tap_blocks) {
         let taps4 = ld1q(taps4, 0);
-        st1q(y, 0, vaddq_f32(ld1q(x, 0), sum_taps(taps0, taps4, gains)));
+        let sum = sum_taps(extract_taps(taps0, taps4), gains);
+        st1q(y, 0, vaddq_f32(ld1q(x, 0), sum));
         taps0 = taps4;
     }
     if !y_rest.is_empty() {
         let mut sums = [0.0; 4];
-        let taps4 = ld1q(&tap_blocks[filled], 0);
-        st1q(&mut sums, 0, sum_taps(taps0, taps4, gains));
+        let taps = extract_taps(taps0, ld1q(&tap_blocks[filled], 0));
+        st1q(&mut sums, 0, sum_taps(taps, gains));
         for ((y, x), sum) in y_rest.iter_mut().zip(x_rest).zip(sums) {
             *y = x + sum;
         }
@@ -97,22 +109,30 @@ pub(crate) fn comb_filter_const_inplace_neon(
     while i < buf.len() {
         // The taps of the next `t - 2` samples are final, so a loop over them has no bounds checks.
         let (past, current) = buf.split_at_mut(i);
-        let (tap_blocks, _) = past[i - t + 2..].as_chunks::<4>();
+        let past = &past[i - t - 2..];
+        let (blocks1, _) = past[1..].as_chunks::<4>();
+        let (blocks2, _) = past[2..].as_chunks::<4>();
+        let (blocks3, _) = past[3..].as_chunks::<4>();
+        let (blocks4, _) = past[4..].as_chunks::<4>();
         let (blocks, rest) = current.as_chunks_mut::<4>();
         if blocks.is_empty() {
             let mut sums = [0.0; 4];
-            let taps4 = ld1q(&tap_blocks[0], 0);
-            st1q(&mut sums, 0, sum_taps(taps0, taps4, gains));
+            let taps = extract_taps(taps0, ld1q(&blocks4[0], 0));
+            st1q(&mut sums, 0, sum_taps(taps, gains));
             for (x, sum) in rest.iter_mut().zip(sums) {
                 *x += sum;
             }
             return;
         }
-        i += 4 * blocks.len().min(tap_blocks.len());
-        for (y, taps4) in blocks.iter_mut().zip(tap_blocks) {
-            let taps4 = ld1q(taps4, 0);
+        i += 4 * blocks.len().min(blocks4.len());
+        let tap_blocks = blocks1.iter().zip(blocks2).zip(blocks3).zip(blocks4);
+        for (y, (((taps1, taps2), taps3), taps4)) in blocks.iter_mut().zip(tap_blocks) {
+            // For periods around 100, `extract_taps` takes 3 times as long on an Apple M4.
+            let (taps1, taps2) = (ld1q(taps1, 0), ld1q(taps2, 0));
+            let (taps3, taps4) = (ld1q(taps3, 0), ld1q(taps4, 0));
+            let sum = sum_taps([taps0, taps1, taps2, taps3, taps4], gains);
             let x = ld1q(y, 0);
-            st1q(y, 0, vaddq_f32(x, sum_taps(taps0, taps4, gains)));
+            st1q(y, 0, vaddq_f32(x, sum));
             taps0 = taps4;
         }
     }
