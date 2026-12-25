@@ -3,7 +3,7 @@
 //! The input is a sequence of records as opus_demo writes them:
 //!   bytes 0..3: packet length (big-endian), 0 for a lost packet
 //!   bytes 4..7: encoder final range, reused as below
-//!   bytes 8+  : Opus packet including ToC
+//!   bytes 8+  : Opus packet including ToC, up to 4000 bytes (1500 upstream)
 //!
 //! Byte 4 holds the FEC flag in bit 0, as upstream, the sample format in bits 1-2 and the frame
 //! size in bits 3-7. Bytes 5..7 of the first record select the arch level, decoder rate and
@@ -20,7 +20,7 @@ use opurs::OsceBwe;
 use opurs::{Bandwidth, Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
-const MAX_PACKET: usize = 1500;
+const MAX_PACKET: usize = 4000;
 /// 4 bytes packet length + 4 bytes encoder final range
 const SETUP_BYTE_COUNT: usize = 8;
 const MAX_DECODES: usize = 12;
