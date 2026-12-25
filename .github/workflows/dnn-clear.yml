@@ -1,0 +1,33 @@
+name: DNN buffers
+
+on:
+  push:
+    branches: [trial/dnn-clear]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          ./scripts/fetch_test_files.sh dnn
+          ./scripts/fetch_test_files.sh vectors
+      - run: |
+          build() { git checkout -q "$2" -- src && cargo build -q --release -p opurs-tools --bin codec_cycles --features dnn && cp target/release/codec_cycles "$1"; }
+          build main HEAD~3
+          build dense HEAD~2
+          build gru HEAD~1
+      - run: |
+          lscpu | grep Model
+          sudo sysctl kernel.perf_event_paranoid=-1
+          python3 -B trial/speed.py 8 main dense gru
