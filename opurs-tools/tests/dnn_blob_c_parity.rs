@@ -372,6 +372,101 @@ mod dred {
     }
 }
 
+// The decoder of a C build with weights compiled in takes no blob.
+#[cfg(all(feature = "osce", not(feature = "builtin-weights")))]
+mod osce {
+    use libopus_sys::{
+        MODE_SILK_ONLY, OPUS_APPLICATION_VOIP, OPUS_BANDWIDTH_WIDEBAND, OPUS_SET_BANDWIDTH_REQUEST,
+        OPUS_SET_FORCE_MODE_REQUEST,
+    };
+    use opurs::{Channels, OsceBwe, SampleRate};
+    use opurs_tools::parity::{
+        self, CEncoder, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat,
+    };
+
+    use super::*;
+
+    /// Returns 100 ms of speech in SILK packets of 20 ms at 16 kHz.
+    fn encode_wideband_silk() -> Vec<Vec<u8>> {
+        let mut encoder = CEncoder::new(16_000, 1, OPUS_APPLICATION_VOIP).expect("valid encoder");
+        encoder.set(OPUS_SET_FORCE_MODE_REQUEST, MODE_SILK_ONLY);
+        encoder.set(OPUS_SET_BANDWIDTH_REQUEST, OPUS_BANDWIDTH_WIDEBAND);
+        (0..5)
+            .map(|frame| {
+                let pcm = [generate_frame(2 * frame), generate_frame(2 * frame + 1)].concat();
+                encoder.encode(&pcm, 320).expect("packet")
+            })
+            .collect()
+    }
+
+    /// Returns a blob with C's weights except those of the layers that start with `prefix`.
+    fn blob_without(prefix: &str) -> Vec<u8> {
+        let mut arrays = read_c_weights();
+        let all = arrays.len();
+        arrays.retain(|array| !array.name.starts_with(prefix));
+        assert_ne!(arrays.len(), all);
+        write_weights(&arrays)
+    }
+
+    fn decode(pair: &mut DecoderPair, packet: &[u8]) -> Result<(), Divergence> {
+        pair.apply(&DecoderOp::Decode {
+            packet: packet.to_vec(),
+            part: PacketPart::Audio,
+            format: SampleFormat::F32,
+            frame_size: 960,
+        })
+    }
+
+    #[test]
+    fn bandwidth_extension_runs_only_while_models_are_loaded_as_in_c() {
+        let packets = encode_wideband_silk();
+        for level in parity::arch_levels() {
+            parity::set_arch_cap(level);
+            let mut pair =
+                DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
+            pair.apply(&DecoderOp::SetOsceBwe(OsceBwe::Enabled))
+                .expect("valid control");
+            pair.apply(&DecoderOp::SetComplexity(4))
+                .expect("valid complexity");
+            for blob in [
+                None,
+                Some(write_weights(&read_c_weights())),
+                Some(blob_without("bbwenet")),
+                Some(write_weights(&read_c_weights())),
+            ] {
+                if let Some(blob) = blob {
+                    pair.set_dnn_blob(blob).expect("same result as C");
+                }
+                for packet in &packets {
+                    decode(&mut pair, packet).expect("matches C");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn classic_concealment_continues_enhanced_speech_as_in_c() {
+        let packets = encode_wideband_silk();
+        for level in parity::arch_levels() {
+            parity::set_arch_cap(level);
+            for complexity in [6, 7] {
+                let mut pair =
+                    DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
+                pair.apply(&DecoderOp::SetComplexity(complexity))
+                    .expect("valid complexity");
+                // Without these layers, deep PLC does not replace the concealed frame.
+                pair.set_dnn_blob(blob_without("plc_"))
+                    .expect("same result as C");
+                // Enhancement fades in after the first packet.
+                for packet in &packets {
+                    decode(&mut pair, packet).expect("matches C");
+                }
+                decode(&mut pair, &[]).expect("matches C");
+            }
+        }
+    }
+}
+
 fn detect_tiers() -> Vec<Arch> {
     let detected = select_arch();
     (0..=detected.level())
