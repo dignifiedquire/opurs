@@ -262,30 +262,28 @@ impl LinearLayer {
             let data = find_array_check(arrays, subias_name, nb_outputs * 4)?;
             layer.subias = bytes_as_f32(data);
         }
-        if !weights_idx_name.is_empty() {
-            let idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
-            let total_blocks = idx.blocks();
-            layer.weights_idx = idx;
-
-            if !weights_name.is_empty() {
-                let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
-                layer.weights = bytes_as_i8(data).as_slice().into();
-            }
-            if !float_weights_name.is_empty()
-                && let Some(data) =
-                    opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
-            {
-                layer.float_weights = bytes_as_f32(data).as_slice().into();
-            }
+        let nb_weights = if weights_idx_name.is_empty() {
+            nb_inputs * nb_outputs
         } else {
-            if !weights_name.is_empty() {
-                let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
-                layer.weights = bytes_as_i8(data).as_slice().into();
-            }
-            if !float_weights_name.is_empty()
-                && let Some(data) =
-                    opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
-            {
+            layer.weights_idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
+            32 * layer.weights_idx.blocks()
+        };
+        if !weights_name.is_empty() {
+            let data = find_array_check(arrays, weights_name, nb_weights)?;
+            layer.weights = bytes_as_i8(data).as_slice().into();
+        }
+        if !float_weights_name.is_empty() {
+            // A layer with quantized weights runs without the float ones.
+            let data = if weights_name.is_empty() {
+                Some(find_array_check(
+                    arrays,
+                    float_weights_name,
+                    nb_weights * 4,
+                )?)
+            } else {
+                opt_array_check(arrays, float_weights_name, nb_weights * 4)?
+            };
+            if let Some(data) = data {
                 layer.float_weights = bytes_as_f32(data).as_slice().into();
             }
         }
@@ -414,9 +412,8 @@ impl Conv2dLayer {
         }
         if !float_weights_name.is_empty() {
             let size = in_channels * out_channels * ktime * kheight * 4;
-            if let Some(data) = opt_array_check(arrays, float_weights_name, size)? {
-                layer.float_weights = bytes_as_f32(data);
-            }
+            let data = find_array_check(arrays, float_weights_name, size)?;
+            layer.float_weights = bytes_as_f32(data);
         }
 
         Some(layer)
@@ -815,7 +812,7 @@ mod tests {
 
     #[cfg(feature = "deep-plc")]
     #[test]
-    fn conv2d_init_rejects_optional_float_weight_size_mismatch() {
+    fn conv2d_init_rejects_float_weight_size_mismatch() {
         let arrays = vec![WeightArray {
             name: "fw".into(),
             type_id: WEIGHT_TYPE_FLOAT,

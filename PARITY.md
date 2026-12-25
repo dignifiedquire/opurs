@@ -119,6 +119,9 @@ in CI.
     weights. **lockstep**, **unit** (`opurs-tools/tests/dnn_weights.rs`,
     `opurs-tools/tests/dnn_blob_c_parity.rs`, `opurs-tools/tests/osce_blob_c_parity.rs`,
     `opurs-tools/tests/opus_demo_backends.rs`)
+  - Deviation in `set_dnn_blob`: opurs returns `Error::BadArg` for a blob that
+    lacks the float weights of a layer without quantized ones. **unit**
+    (`tests/dnn_integration.rs`)
 - [x] Encoder (`opurs::Encoder`): all five applications, every control, 8 to
   48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
