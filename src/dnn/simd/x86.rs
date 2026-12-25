@@ -7,7 +7,9 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
-use crate::dnn::kernels::quantize_to_u8;
+#[cfg(feature = "deep-plc")]
+use crate::dnn::kernels::conv2d_3x3_scalar;
+use crate::dnn::kernels::{add_assign_scalar, quantize_to_u8};
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
@@ -948,6 +950,35 @@ pub(super) fn sparse_cgemv8x4_sse4_1(
         storeu_ps(out8, 0, vout0);
         storeu_ps(out8, 4, vout4);
     }
+}
+
+/// Runs the scalar addition, compiled for AVX2.
+#[target_feature(enable = "avx2", enable = "fma")]
+pub(super) fn add_assign_avx2(out: &mut [f32], x: &[f32]) {
+    add_assign_scalar(out, x);
+}
+
+/// Runs the scalar convolution with 3x3 kernels, compiled for AVX2.
+#[cfg(feature = "deep-plc")]
+#[target_feature(enable = "avx2", enable = "fma")]
+pub(super) fn conv2d_3x3_avx2(
+    out: &mut [f32],
+    weights: &[f32],
+    in_channels: usize,
+    out_channels: usize,
+    input: &[f32],
+    height: usize,
+    hstride: usize,
+) {
+    conv2d_3x3_scalar(
+        out,
+        weights,
+        in_channels,
+        out_channels,
+        input,
+        height,
+        hstride,
+    );
 }
 
 #[cfg(test)]

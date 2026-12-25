@@ -725,7 +725,8 @@ int osce_test_dense_tanh_lace_tconv(
  * Exercises upstream conv2d_3x3_float specialization path. */
 int osce_test_compute_conv2d_3x3(
     float *out,
-    unsigned int seed
+    unsigned int seed,
+    int arch
 )
 {
     const int in_channels = 3;
@@ -765,7 +766,7 @@ int osce_test_compute_conv2d_3x3(
         in[i] = prng_float(&seed) * 0.5f;
     }
 
-    compute_conv2d(&conv, out, mem, in, height, hstride, ACTIVATION_TANH, opus_select_arch());
+    compute_conv2d(&conv, out, mem, in, height, hstride, ACTIVATION_TANH, arch);
     return out_channels * hstride;
 }
 

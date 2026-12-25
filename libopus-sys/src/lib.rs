@@ -1343,6 +1343,7 @@ unsafe extern "C" {
     pub fn osce_test_compute_conv2d_3x3(
         out: *mut f32,
         seed: ::std::os::raw::c_uint,
+        arch: ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;
     pub fn osce_test_adacomb_intermediates(
         out: *mut f32,
