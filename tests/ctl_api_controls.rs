@@ -40,6 +40,25 @@ fn mono_pcm_20ms_48k(seed: u32) -> Vec<i16> {
 }
 
 #[cfg(feature = "osce")]
+fn encode_silk_packet(pcm: &[i16]) -> Vec<u8> {
+    let mut enc = Encoder::new(
+        SampleRate::Hz48000,
+        Channels::Mono,
+        Application::RestrictedSilk,
+    )
+    .expect("encoder create");
+    enc.set_bitrate(Bitrate::try_from(20_000).unwrap());
+    enc.set_complexity(Complexity::try_from(10).unwrap());
+    let mut packet = vec![0u8; 2000];
+    let len = enc
+        .encode(pcm, &mut packet)
+        .expect("single-stream encode failed");
+    assert!(len > 0, "single-stream encode returned zero");
+    packet.truncate(len);
+    packet
+}
+
+#[cfg(feature = "osce")]
 fn decode_single_osce(packet: &[u8], bwe: OsceBwe) -> (usize, Vec<i16>, u32) {
     let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     dec.set_complexity(Complexity::try_from(10).unwrap());
@@ -102,26 +121,28 @@ fn osce_bwe_controls_roundtrip_on_all_decoder_types() {
     assert_eq!(proj_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Disabled);
 }
 
-#[cfg(feature = "osce")]
+#[cfg(all(feature = "osce", not(feature = "builtin-weights")))]
+#[test]
+fn osce_bwe_without_models_keeps_the_output() {
+    let packet = encode_silk_packet(&mono_pcm_20ms_48k(1));
+    for decode in [decode_single_osce, decode_ms_osce] {
+        let (len, pcm, final_range) = decode(&packet, OsceBwe::Enabled);
+        assert!(pcm.iter().any(|&sample| sample != 0), "silent output");
+        assert_eq!(
+            (len, pcm, final_range),
+            decode(&packet, OsceBwe::Disabled),
+            "the extension changed the output"
+        );
+    }
+}
+
+#[cfg(all(feature = "osce", feature = "builtin-weights"))]
 #[test]
 fn osce_bwe_runtime_decode_path_changes_output_for_silk_only_packets() {
     for seed in 1..=80u32 {
         let pcm = mono_pcm_20ms_48k(seed);
 
-        let mut enc = Encoder::new(
-            SampleRate::Hz48000,
-            Channels::Mono,
-            Application::RestrictedSilk,
-        )
-        .expect("encoder create");
-        enc.set_bitrate(Bitrate::try_from(20_000).unwrap());
-        enc.set_complexity(Complexity::try_from(10).unwrap());
-        let mut packet = vec![0u8; 2000];
-        let len = enc
-            .encode(&pcm, &mut packet)
-            .expect("single-stream encode failed");
-        assert!(len > 0, "single-stream encode returned zero");
-        packet.truncate(len);
+        let packet = encode_silk_packet(&pcm);
 
         let (ret_off_a, pcm_off_a, rng_off_a) = decode_single_osce(&packet, OsceBwe::Disabled);
         let (ret_off_b, pcm_off_b, rng_off_b) = decode_single_osce(&packet, OsceBwe::Disabled);
