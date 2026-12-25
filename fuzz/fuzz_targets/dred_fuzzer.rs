@@ -4,6 +4,8 @@
 //! first, then a packet carrying the DRED payload in its padding, then up to `MAX_OPS` decoder
 //! operations on that packet.
 //!
+//! `scripts/make_fuzz_seeds.py` writes seeds in this format.
+//!
 //! Run with: cargo +nightly fuzz run --features dnn dred_fuzzer
 #![no_main]
 

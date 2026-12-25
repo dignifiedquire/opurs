@@ -2,6 +2,8 @@
 //!
 //! The input feeds an `arbitrary::Unstructured`: the arch level, rate, channels and application
 //! come first, then up to `MAX_OPS` controls, resets and encodes.
+//!
+//! `scripts/make_fuzz_seeds.py` writes seeds in this format.
 #![no_main]
 
 use std::f64::consts::TAU;

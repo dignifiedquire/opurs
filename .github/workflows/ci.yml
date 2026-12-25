@@ -35,6 +35,12 @@ jobs:
       - name: Fetch DNN weight data
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
+      # Without seeds, libFuzzer stays below 25 bytes for the whole 60 seconds.
+      - name: Make seeds from the test vectors
+        shell: bash
+        run: |
+          ./scripts/fetch_test_files.sh vectors
+          ./scripts/make_fuzz_seeds.py
       # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
       - name: Build fuzzers
         working-directory: fuzz
@@ -43,8 +49,7 @@ jobs:
         working-directory: fuzz
         run: |
           cargo fuzz run --features dnn decode_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS} \
-            -max_len=1000000
+            -max_total_time=${FUZZ_SECONDS}
       - name: Run encode_fuzzer
         working-directory: fuzz
         run: |
@@ -60,6 +65,14 @@ jobs:
         run: |
           cargo fuzz run --features dnn extensions_fuzzer --target x86_64-unknown-linux-gnu -- \
             -max_total_time=${FUZZ_SECONDS}
+      # The log shows a failing input only if it has at most 256 bytes.
+      - name: Upload the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
 
   msrv:
     name: MSRV (1.89.0)

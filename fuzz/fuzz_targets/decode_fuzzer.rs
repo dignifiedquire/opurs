@@ -9,6 +9,8 @@
 //! size in bits 3-7. Bytes 5..7 of the first record select the arch level, decoder rate and
 //! channels. Those of later records select a control applied before the decode.
 //!
+//! `scripts/make_fuzz_seeds.py` writes seeds in this format.
+//!
 //! Run with: cargo +nightly fuzz run decode_fuzzer
 #![no_main]
 

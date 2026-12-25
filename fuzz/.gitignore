@@ -2,6 +2,7 @@ target
 corpus/*
 !corpus/extensions_fuzzer/
 !corpus/extensions_fuzzer/*
+corpus/extensions_fuzzer/seed-*
 artifacts
 coverage
 Cargo.lock
