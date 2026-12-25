@@ -20,9 +20,9 @@ const MAX_SEARCH_LEN: usize = 1328;
 const MAX_SEARCH_LEN: usize = 1920;
 // QEXT doubles the encoder's comb filter periods, the longest lags.
 #[cfg(not(feature = "qext"))]
-const MAX_QEXT_SCALE: usize = 1;
+pub(crate) const MAX_QEXT_SCALE: usize = 1;
 #[cfg(feature = "qext")]
-const MAX_QEXT_SCALE: usize = 2;
+pub(crate) const MAX_QEXT_SCALE: usize = 2;
 const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD * MAX_QEXT_SCALE;
 const MAX_SEARCH_PITCH: usize = MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD * MAX_QEXT_SCALE;
 /// Scratch values [`pitch_search`] needs for the longest input and lag.

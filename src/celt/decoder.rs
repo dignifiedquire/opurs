@@ -31,7 +31,7 @@ use crate::{
         math::VERY_SMALL,
         mode::{BandRange, CustomMode, MAX_PERIOD, resampling_factor},
         pitch,
-        plc::{PLC_PITCH_LAG_MAX, PLC_PITCH_LAG_MIN},
+        plc::{MAX_EXC_LENGTH, PLC_PITCH_LAG_MAX, PLC_PITCH_LAG_MIN},
         range_coder::{BITRES, Direction, RangeCoder},
         time_frequency::{BlockSize, tf_decode},
     },
@@ -44,19 +44,11 @@ use crate::{
 /// Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 
-/// Scratch values the concealment's excitation filters need. The windowed autocorrelation and the
-/// IIR filter use it too, the filter for up to N + overlap + LPC_ORDER values.
-#[cfg(not(feature = "qext"))]
-pub(crate) const PLC_FILTER_SCRATCH_SIZE: usize = 2048 + LPC_ORDER;
-
-#[cfg(feature = "qext")]
-pub(crate) const PLC_FILTER_SCRATCH_SIZE: usize = 1920 + 240 + LPC_ORDER;
-
-/// The concealment's filters and its pitch search take turns with one buffer.
-const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER_SCRATCH_SIZE {
+/// The concealment's excitation and its pitch search take turns with one buffer.
+const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > MAX_EXC_LENGTH {
     pitch::PITCH_SEARCH_SCRATCH_SIZE
 } else {
-    PLC_FILTER_SCRATCH_SIZE
+    MAX_EXC_LENGTH
 };
 
 /// Custom header of each CELT configuration in an Opus TOC byte, without the lower 3 bits.
@@ -150,6 +142,9 @@ pub(crate) struct Decoder {
     pub(crate) error: bool,
     /// Pitch lag of the concealment in samples.
     pub(crate) last_pitch_index: usize,
+    /// Gain of the concealment from one pitch period to the next in each channel.
+    #[debug(skip)]
+    pub(crate) plc_decay: [f32; 2],
     /// Time since the last packet in units of 2.5 ms, at most 10000.
     pub(crate) loss_duration: usize,
     /// Time since the last packet or DRED frame, in the same unit.
@@ -263,6 +258,7 @@ impl Decoder {
             rng: 0,
             error: false,
             last_pitch_index: 0,
+            plc_decay: [0.0; 2],
             loss_duration: 0,
             plc_duration: 0,
             last_frame_type: FrameType::None,
@@ -380,6 +376,7 @@ impl Decoder {
         self.rng = 0;
         self.error = false;
         self.last_pitch_index = 0;
+        self.plc_decay = [0.0; 2];
         self.loss_duration = 0;
         self.plc_duration = 0;
         self.last_frame_type = FrameType::None;
