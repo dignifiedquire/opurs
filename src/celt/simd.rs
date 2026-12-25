@@ -2,7 +2,7 @@
 //!
 //! This module provides SIMD dispatch for performance-critical CELT functions.
 //! On x86/x86_64, the `Arch` enum selects SSE/SSE2/SSE4.1/AVX2 paths.
-//! On aarch64, NEON is selected when arch indicates it.
+//! On aarch64, and on 32-bit ARM with the `nightly` feature, NEON is selected when arch indicates it.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 
 #![allow(
@@ -19,6 +19,12 @@ pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
 pub(crate) mod aarch64;
+
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+))]
+pub(crate) mod neon;
 
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
@@ -52,11 +58,16 @@ pub(crate) fn inner_prods<const N: usize>(
     n: usize,
     arch: Arch,
 ) -> [f32; N] {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
     if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
-        return unsafe { aarch64::inner_prods_neon(pairs, n) };
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
+        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        return unsafe { neon::inner_prods_neon(pairs, n) };
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -102,11 +113,16 @@ pub(crate) fn inverse_mdct(
 /// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[inline(always)]
 pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
     if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
-        unsafe { aarch64::pitch_xcorr_neon(x, y, xcorr, len) };
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
+        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::pitch_xcorr_neon(x, y, xcorr, len) };
         return;
     }
 
@@ -267,11 +283,20 @@ pub(crate) fn deemphasis_stereo(
 /// Upstream C: celt/mathops.h:celt_float2int16
 #[inline(always)]
 pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
     if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
-        return unsafe { aarch64::float2int16_slice_neon(input, output) };
+        let (blocks, tail) = input.as_chunks::<16>();
+        let (out_blocks, out_tail) = output.as_chunks_mut::<16>();
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
+        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::float2int16_blocks_neon(blocks, out_blocks) };
+        super::float_cast::float2int16_slice_scalar(tail, out_tail);
+        return;
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -283,6 +308,27 @@ pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
 
     let _ = arch;
     super::float_cast::float2int16_slice_scalar(input, output);
+}
+
+/// SIMD-accelerated limit and search for peaks.
+/// Dispatches to NEON on 32-bit ARM, with scalar fallback.
+///
+/// Upstream C: celt/mathops.h:opus_limit2_checkwithin1
+#[inline(always)]
+pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> bool {
+    #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+    if arch.has_neon() {
+        let (blocks, tail) = samples.as_chunks_mut::<16>();
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        let has_peaks = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) };
+        return super::math::limit_and_find_peaks_scalar(tail) || has_peaks;
+    }
+
+    let _ = arch;
+    super::math::limit_and_find_peaks_scalar(samples)
 }
 
 /// Runs the PVQ search in caller-provided scratch.

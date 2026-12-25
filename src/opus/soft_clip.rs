@@ -4,7 +4,7 @@
 
 use alloc::{vec, vec::Vec};
 
-use crate::arch::Arch;
+use crate::{arch::Arch, celt::math::limit_and_find_peaks};
 
 /// Limits `frame_size` samples per channel of interleaved PCM smoothly to `[-1, 1]`.
 ///
@@ -18,29 +18,16 @@ pub(crate) fn soft_clip(
     softclip_mem: &mut [f32],
     arch: Arch,
 ) {
-    let _ = arch;
-
     if channels < 1 || frame_size < 1 {
         return;
     }
 
     let pcm = &mut pcm[..frame_size * channels];
-    // The maximum of the samples would let a NaN sample hide a peak.
-    let has_peaks = pcm
-        .chunks(64)
-        .any(|chunk| chunk.iter().fold(false, |found, x| found | (x.abs() > 1.)));
-    if has_peaks {
-        // First thing: saturate everything to +/- 2 which is the highest level our
-        // non-linearity can handle. At the point where the signal reaches +/-2,
-        // the derivative will be zero anyway, so this doesn't introduce any
-        // discontinuity in the derivative.
-        // Upstream's FMAX and FMIN are comparisons that keep a NaN sample. `f32::max` and
-        // `f32::min` would replace it with a bound.
-        for sample in pcm.iter_mut() {
-            let floored = if -2.0f32 > *sample { -2.0 } else { *sample };
-            *sample = if 2.0f32 < floored { 2.0 } else { floored };
-        }
-    }
+    // First thing: saturate everything to +/- 2 which is the highest level our
+    // non-linearity can handle. At the point where the signal reaches +/-2,
+    // the derivative will be zero anyway, so this doesn't introduce any
+    // discontinuity in the derivative.
+    let has_peaks = limit_and_find_peaks(pcm, arch);
 
     for c in 0..channels {
         let x = &mut pcm[c..];

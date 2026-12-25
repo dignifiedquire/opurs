@@ -65,6 +65,7 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | Feature | Default | Effect |
 |---|---|---|
 | `simd` | yes | SIMD kernels: SSE to AVX2 on x86 and x86_64, NEON and DOTPROD on aarch64 |
+| `nightly` | no | NEON kernels on 32-bit ARM from ARMv7 on, for nightly compilers. Has no effect on other targets |
 | `std` | yes | Uses std. Without it, opurs needs an allocator and the feature `libm` |
 | `libm` | no | Uses the float functions of the `libm` crate, unless `std` is on |
 | `qext` | no | The quality extension (Opus HD): 96 kHz audio, extra CELT bands and precision |
