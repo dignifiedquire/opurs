@@ -173,12 +173,18 @@ for aarch64 without `qext` has no custom API.
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
+## Builds without std
+
+Without std, opurs takes `exp`, `log`, `pow`, `sin` and similar functions from the `libm` crate, and C takes them from the platform. The last digits of the `f64` results can differ. opurs rounds each result to `f32`, or to an integer for the pitch period of the DNN code, and this hides the difference.
+
+The `libm_sweep` tool compares the rounded results for every `f32` argument. It finds no difference on macOS, Windows and Linux with glibc and musl. The lockstep harnesses also compare such a build with C.
+
 ## Where the comparisons run
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
-| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors) and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each and the fuzzers 10 min each |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
@@ -189,6 +195,7 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
   reference has no custom API there.
 - Losses after a weight blob that lacks a deep PLC model. opurs then conceals
   with the models loaded before.
+- 32-bit x86 without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness
 

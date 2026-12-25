@@ -76,6 +76,21 @@ cargo llvm-cov nextest --workspace --features opurs-tools/dnn,opurs-tools/qext -
 
 Do not add `--release`: an optimized build reports small functions as never run when only the tests call them.
 
+### Builds without std
+
+```bash
+# Check the library for a bare-metal target
+cargo check -p opurs --lib --no-default-features --features libm,simd --target aarch64-unknown-none
+
+# Compare opurs, with the float functions of the libm crate, with C
+cargo nextest run --cargo-profile=release -p opurs-tools --no-default-features --features libm,simd,dred,osce
+
+# Compare the libm crate with std, for every f32 argument. This takes about 6 minutes on 16 cores
+cargo run --release -p opurs-tools --features libm --bin libm_sweep
+```
+
+`scripts/check_float_symbols.sh` fails in CI when opurs calls a float function that `libm_sweep` does not compare. Then add the expression to the tool, and the function to the script.
+
 ### Entropy coder debugging
 
 ```bash

@@ -1,5 +1,8 @@
 //! Codec internals and test hooks for the parity harness, tests and benchmarks.
 
+/// Whether the float functions are those of std.
+pub const HAS_STD: bool = cfg!(feature = "std");
+
 #[cfg(feature = "simd")]
 pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 #[cfg(feature = "qext")]
