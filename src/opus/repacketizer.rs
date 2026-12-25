@@ -7,13 +7,10 @@ use std::{array, ops::Range};
 use crate::{
     error::{Error, Result},
     opus::{
-        extensions::ExtensionData,
+        extensions::{ExtensionData, ExtensionIterator, ExtensionRange, write_extensions},
         packet::{Framing, MAX_FRAMES, Toc, count_frames, encode_size, parse_frames},
     },
 };
-
-/// The most extensions a packet's output collects on the stack before it uses the heap.
-const STACK_EXTENSIONS: usize = 64;
 
 /// The bytes padding adds to a packet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -164,7 +161,7 @@ impl Repacketizer {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `frames` is empty or ends past the queue,
-    /// [`Error::BufferTooSmall`] if the packet does not fit in `out`, and [`Error::InternalError`]
+    /// [`Error::BufferTooSmall`] if the packet does not fit in `out`, and [`Error::InvalidPacket`]
     /// if the padding of a queued packet holds invalid extensions.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range
@@ -236,7 +233,7 @@ impl Repacketizer {
     /// Like `emit_framed` but also embeds extension data into the packet padding.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
-    pub(crate) fn emit_with_extensions<D: AsRef<[u8]>>(
+    pub(crate) fn emit_with_extensions<D: AsRef<[u8]> + Clone>(
         &mut self,
         range: Range<usize>,
         data: &mut [u8],
@@ -244,8 +241,6 @@ impl Repacketizer {
         fill: Fill,
         extensions: &[ExtensionData<D>],
     ) -> Result<usize> {
-        use crate::opus::extensions::{ExtensionIterator, write_extensions};
-
         if range.is_empty() || range.end > self.nb_frames {
             return Err(Error::BadArg);
         }
@@ -255,59 +250,30 @@ impl Repacketizer {
         let len = &self.len[range.clone()];
         let frames = &self.frames[range.clone()];
 
-        // C borrows every payload in a stack array. The first extensions stay on the stack here,
-        // and a packet with more moves them all to the heap. Most packets have no extension, so
-        // only the first one fills the array.
-        let mut stack = None;
-        let mut heap = Vec::new();
-        let mut ext_count = 0;
-        let mut push = |ext| {
-            if ext_count < STACK_EXTENSIONS {
-                stack.get_or_insert([ext; STACK_EXTENSIONS])[ext_count] = ext;
-            } else {
-                if ext_count == STACK_EXTENSIONS {
-                    heap.extend(stack.iter().flatten().copied());
+        // A packet that starts before the range can hold extensions of frames in the range.
+        let mut ext_ranges = (0..range.end)
+            .filter_map(|slot| {
+                let nb_frames = usize::from(self.padding_nb_frames[slot]);
+                let padding = self.paddings[slot].clone()?;
+                if slot + nb_frames <= range.start {
+                    return None;
                 }
-                heap.push(ext);
-            }
-            ext_count += 1;
-        };
-        for ext in extensions {
-            push(ExtensionData {
-                id: ext.id,
-                frame: ext.frame,
-                data: ext.data.as_ref(),
-            });
-        }
-        for (frame, slot) in range.enumerate() {
-            if let Some(padding) = self.paddings[slot].clone() {
-                if self.padding_nb_frames[slot] == 0 {
-                    continue;
-                }
-                let padding = &self.data[padding];
-                let mut iter =
-                    ExtensionIterator::new(padding, usize::from(self.padding_nb_frames[slot]));
-                loop {
-                    match iter.next() {
-                        Ok(Some(ext)) => push(ExtensionData {
-                            frame: frame + ext.frame,
-                            ..ext
-                        }),
-                        Ok(None) => break,
-                        Err(_) => return Err(Error::InternalError),
-                    }
-                }
-            }
-        }
-        let all_extensions = match &stack {
-            Some(stack) if ext_count <= STACK_EXTENSIONS => &stack[..ext_count],
-            _ => &heap[..],
-        };
+                let mut iter = ExtensionIterator::new(&self.data[padding], nb_frames);
+                iter.set_frame_max(range.end - slot);
+                Some(ExtensionRange {
+                    iter,
+                    begin: range.start.saturating_sub(slot),
+                    output: slot.saturating_sub(range.start),
+                })
+            })
+            .peekable();
 
-        let mut tot_size = 0;
-        if framing == Framing::SelfDelimited {
-            tot_size = 1 + usize::from(len[count - 1] >= 252);
-        }
+        let delimiter_size = if framing == Framing::SelfDelimited {
+            1 + usize::from(len[count - 1] >= 252)
+        } else {
+            0
+        };
+        let mut tot_size = delimiter_size;
 
         let mut ptr = 0;
         if count == 1 {
@@ -339,133 +305,87 @@ impl Repacketizer {
                 ptr += encode_size(usize::from(len[0]), &mut data[ptr..]);
             }
         }
-        if count > 2 || (fill == Fill::Length && tot_size < maxlen) || ext_count > 0 {
-            // Code 3
-            let mut pad_amount: usize;
-            let mut ext_len: usize = 0;
-            let mut ext_begin: usize = 0;
-            let mut ones_begin: usize = 0;
-            let mut ones_end: usize = 0;
 
-            // Restart the header sizing process for the Code 3 / padding path.
-            ptr = 0;
-            if framing == Framing::SelfDelimited {
-                tot_size = 1 + usize::from(len[count - 1] >= 252);
-            } else {
-                tot_size = 0;
-            }
+        let needs_padding = fill == Fill::Length && tot_size < maxlen;
+        let has_ext_source = !extensions.is_empty() || ext_ranges.peek().is_some();
+        let mut ext_len = 0;
+        let mut ones = 0..0;
+        if count > 2 || needs_padding || has_ext_source {
+            // Code 3
             let is_vbr = len.iter().any(|&frame_len| frame_len != len[0]);
+            let mut code3_size = delimiter_size + 2;
             if is_vbr {
-                tot_size += 2;
                 for &frame_len in &len[..count - 1] {
-                    tot_size += 1 + usize::from(frame_len >= 252) + usize::from(frame_len);
+                    code3_size += 1 + usize::from(frame_len >= 252) + usize::from(frame_len);
                 }
-                tot_size += usize::from(len[count - 1]);
-                if tot_size > maxlen {
-                    return Err(Error::BufferTooSmall);
-                }
-                data[ptr] = self.toc & 0xfc | 0x3;
-                ptr += 1;
-                data[ptr] = (count | 0x80) as u8;
-                ptr += 1;
+                code3_size += usize::from(len[count - 1]);
             } else {
-                tot_size += count * usize::from(len[0]) + 2;
-                if tot_size > maxlen {
-                    return Err(Error::BufferTooSmall);
-                }
-                data[ptr] = self.toc & 0xfc | 0x3;
-                ptr += 1;
-                data[ptr] = count as u8;
-                ptr += 1;
+                code3_size += count * usize::from(len[0]);
             }
-            pad_amount = if fill == Fill::Length {
-                maxlen - tot_size
+            let mut pad_amount = if fill == Fill::Length {
+                maxlen.saturating_sub(code3_size)
             } else {
                 0
             };
-            if ext_count > 0 {
-                // Figure out how much space we need for the extensions
-                let max_len = maxlen - tot_size;
-                ext_len = write_extensions(None, max_len, all_extensions, count, Fill::Extensions)?;
-                if fill == Fill::Extensions {
-                    pad_amount = ext_len
-                        + if ext_len > 0 {
-                            ext_len.div_ceil(254)
-                        } else {
-                            1
-                        };
+            if has_ext_source {
+                // Without an extension in the range, a code 0, 1 or 2 packet can still fit, so a
+                // code 3 size above `maxlen` is no error yet. The extensions move to their place
+                // once their size is known.
+                let pad_begin = code3_size.min(maxlen);
+                ext_len = write_extensions(&mut data[pad_begin..], extensions, ext_ranges, count)?;
+                if ext_len > 0 && fill == Fill::Extensions {
+                    pad_amount = ext_len + ext_len.div_ceil(254);
                 }
             }
-            if pad_amount != 0 {
-                let nb_255s = (pad_amount - 1) / 255;
-                data[1] |= 0x40;
-                if tot_size + ext_len + nb_255s + 1 > maxlen {
+            if count > 2 || needs_padding || ext_len > 0 {
+                if code3_size > maxlen {
                     return Err(Error::BufferTooSmall);
                 }
-                ext_begin = tot_size + pad_amount - ext_len;
-                // Prepend 0x01 padding
-                ones_begin = tot_size + nb_255s + 1;
-                ones_end = tot_size + pad_amount - ext_len;
-                for _i in 0..nb_255s {
-                    data[ptr] = 255;
-                    ptr += 1;
-                }
-                data[ptr] = (pad_amount - 255 * nb_255s - 1) as u8;
+                ptr = 0;
+                data[ptr] = self.toc & 0xfc | 0x3;
                 ptr += 1;
-                tot_size += pad_amount;
-            }
-            if is_vbr {
-                for &frame_len in &len[..count - 1] {
-                    ptr += encode_size(usize::from(frame_len), &mut data[ptr..]);
-                }
-            }
-
-            // Copy payload frames.
-            if framing == Framing::SelfDelimited {
-                let sdlen = encode_size(usize::from(len[count - 1]), &mut data[ptr..]);
-                ptr += sdlen;
-            }
-            for (&len, &frame) in len.iter().zip(frames) {
-                let len = usize::from(len);
-                data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
-                ptr += len;
-            }
-
-            // Write extensions into the padding area
-            if ext_len > 0 {
-                let written = write_extensions(
-                    Some(&mut data[ext_begin..ext_begin + ext_len]),
-                    ext_len,
-                    all_extensions,
-                    count,
-                    Fill::Extensions,
-                );
-                debug_assert_eq!(written, Ok(ext_len));
-            }
-            // Fill 0x01 padding bytes between header and extensions
-            data[ones_begin..ones_end].fill(0x01);
-            // Fill remaining padding with zeros (only without extensions).
-            if fill == Fill::Length && ext_count == 0 {
-                while ptr < data.len() {
-                    data[ptr] = 0;
+                data[ptr] = count as u8 | if is_vbr { 0x80 } else { 0 };
+                ptr += 1;
+                if pad_amount != 0 {
+                    let nb_255s = (pad_amount - 1) / 255;
+                    data[1] |= 0x40;
+                    if code3_size + ext_len + nb_255s + 1 > maxlen {
+                        return Err(Error::BufferTooSmall);
+                    }
+                    let ext_begin = code3_size + pad_amount - ext_len;
+                    data.copy_within(code3_size..code3_size + ext_len, ext_begin);
+                    // Prepend 0x01 padding
+                    ones = code3_size + nb_255s + 1..ext_begin;
+                    for _i in 0..nb_255s {
+                        data[ptr] = 255;
+                        ptr += 1;
+                    }
+                    data[ptr] = (pad_amount - 255 * nb_255s - 1) as u8;
                     ptr += 1;
                 }
+                if is_vbr {
+                    for &frame_len in &len[..count - 1] {
+                        ptr += encode_size(usize::from(frame_len), &mut data[ptr..]);
+                    }
+                }
+                tot_size = code3_size + pad_amount;
             }
-
-            return Ok(tot_size);
         }
+
         if framing == Framing::SelfDelimited {
             let sdlen = encode_size(usize::from(len[count - 1]), &mut data[ptr..]);
             ptr += sdlen;
         }
 
-        // Copy payload frames (non-Code 3 path).
+        // Copy payload frames.
         for (&len, &frame) in len.iter().zip(frames) {
             let len = usize::from(len);
             data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
             ptr += len;
         }
-        if fill == Fill::Length {
+        // Fill 0x01 padding bytes between header and extensions
+        data[ones].fill(0x01);
+        if fill == Fill::Length && ext_len == 0 {
             // Fill padding with zeros.
             data[ptr..].fill(0);
         }
@@ -479,7 +399,7 @@ impl Repacketizer {
     /// This repacketizer drops its queued frames, and then holds the packet.
     ///
     /// Upstream C: src/repacketizer.c:opus_packet_pad_impl
-    pub(crate) fn pad_packet<D: AsRef<[u8]>>(
+    pub(crate) fn pad_packet<D: AsRef<[u8]> + Clone>(
         &mut self,
         data: &mut [u8],
         len: usize,
@@ -534,8 +454,9 @@ pub fn pad_with_extensions(
 /// # Errors
 ///
 /// Returns [`Error::BadArg`] if `len` is zero or exceeds `buf.len()`, [`Error::InvalidPacket`] if
-/// `buf[..len]` is not a valid packet, and [`Error::InternalError`] if its padding holds invalid
-/// extensions.
+/// `buf[..len]` is not a valid packet or its padding holds invalid extensions, and
+/// [`Error::BufferTooSmall`] in the rare case that the extensions grow and do not fit. The
+/// contents of `buf` are unspecified after an error.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_pad
 pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
@@ -573,8 +494,10 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `len` is zero or exceeds `buf.len()`, and
-/// [`Error::InvalidPacket`] if `buf[..len]` is not a valid multistream packet.
+/// Returns [`Error::BadArg`] if `len` is zero or exceeds `buf.len()`, [`Error::InvalidPacket`] if
+/// `buf[..len]` is not a valid multistream packet or the padding of its last stream holds invalid
+/// extensions, and [`Error::BufferTooSmall`] as for [`pad`]. The contents of `buf` are unspecified
+/// after an error.
 ///
 /// Upstream C: src/repacketizer.c:opus_multistream_packet_pad
 pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()> {

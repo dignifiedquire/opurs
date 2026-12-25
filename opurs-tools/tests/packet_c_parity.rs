@@ -1,10 +1,18 @@
+use std::cell::Cell;
+
+use libopus_sys::{OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET, OPUS_OK};
 use opurs::{
     Error,
     internals::ExtensionData,
     packet::{Packet, SoftClip},
 };
 use opurs_tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair};
-use proptest::{collection::vec, prelude::*, sample::Index, test_runner::TestCaseError};
+use proptest::{
+    collection::vec,
+    prelude::*,
+    sample::{Index, select},
+    test_runner::{TestCaseError, TestRunner},
+};
 
 /// The end of a generated packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,14 +44,186 @@ enum Damage {
     Flip(Index, u8),
 }
 
+impl Damage {
+    fn apply(self, bytes: &mut Vec<u8>) {
+        match self {
+            Self::None => {}
+            Self::Truncate(at) => bytes.truncate(at.index(bytes.len() + 1)),
+            Self::Flip(at, mask) => {
+                if !bytes.is_empty() {
+                    let at = at.index(bytes.len());
+                    bytes[at] ^= mask;
+                }
+            }
+        }
+    }
+}
+
+/// An element of a generated extension list.
+#[derive(Clone, Debug)]
+enum ListElement {
+    /// A single byte of padding.
+    Padding,
+    /// A frame separator with its increment. The list omits it if it leaves the packet.
+    Separator(usize),
+    Short {
+        id: u8,
+        payload: Option<u8>,
+    },
+    /// An extension of at least 32 with a coded length.
+    Long {
+        id: u8,
+        payload: Vec<u8>,
+    },
+    /// A repeat of the extensions since the last separator or repeat in every later frame.
+    Repeat {
+        /// The L bit. Without it, the last long payload has no length.
+        l: bool,
+        /// The source of the repeated payloads and their lengths, read in a circle.
+        payloads: Vec<u8>,
+    },
+}
+
+/// The end of a generated extension list.
+#[derive(Clone, Debug)]
+enum ListEnd {
+    Nothing,
+    /// An extension of at least 32 without a length.
+    Long {
+        id: u8,
+        payload: Vec<u8>,
+    },
+    Zeros(usize),
+}
+
+/// A list of extensions that is valid for the frame count of its packet, unless it is damaged.
+#[derive(Clone, Debug)]
+struct ExtensionList {
+    elements: Vec<ListElement>,
+    end: ListEnd,
+    damage: Damage,
+}
+
+impl ExtensionList {
+    fn encode(&self, nb_frames: usize) -> Vec<u8> {
+        let mut list = Vec::new();
+        let mut frame = 0;
+        // The ID bytes of the extensions that a repeat copies.
+        let mut repeated = Vec::new();
+        for element in &self.elements {
+            match element {
+                ListElement::Padding => list.push(0x01),
+                ListElement::Separator(0) => list.extend([0x03, 0]),
+                ListElement::Separator(increment) => {
+                    if frame + increment >= nb_frames {
+                        continue;
+                    }
+                    if *increment == 1 {
+                        list.push(0x02);
+                    } else {
+                        list.extend([0x03, *increment as u8]);
+                    }
+                    frame += increment;
+                    repeated.clear();
+                }
+                ListElement::Short { id, payload } => {
+                    let id_byte = id << 1 | u8::from(payload.is_some());
+                    list.push(id_byte);
+                    list.extend(payload);
+                    repeated.push(id_byte);
+                }
+                ListElement::Long { id, payload } => {
+                    let id_byte = id << 1 | 1;
+                    list.push(id_byte);
+                    encode_lacing_length(payload.len(), 255, &mut list);
+                    list.extend(payload);
+                    repeated.push(id_byte);
+                }
+                ListElement::Repeat { l, payloads } => {
+                    list.push(0x04 | u8::from(*l));
+                    let mut source = payloads.iter().copied().cycle();
+                    let mut next = || source.next().unwrap_or(0);
+                    let last_long = repeated.iter().rposition(|&id_byte| id_byte >= 64);
+                    for target in frame + 1..nb_frames {
+                        for (index, &id_byte) in repeated.iter().enumerate() {
+                            if id_byte >= 64 {
+                                let len = match next() {
+                                    250.. => 254 + usize::from(next()),
+                                    small => usize::from(small % 6),
+                                };
+                                let implied =
+                                    !l && target + 1 == nb_frames && last_long == Some(index);
+                                if !implied {
+                                    encode_lacing_length(len, 255, &mut list);
+                                }
+                                list.extend((0..len).map(|_| next()));
+                            } else if id_byte & 1 == 1 {
+                                list.push(next());
+                            }
+                        }
+                    }
+                    repeated.clear();
+                    if !l {
+                        frame += 1;
+                    }
+                }
+            }
+        }
+        match &self.end {
+            ListEnd::Nothing => {}
+            ListEnd::Long { id, payload } => {
+                list.push(id << 1);
+                list.extend(payload);
+            }
+            ListEnd::Zeros(count) => list.resize(list.len() + count, 0),
+        }
+        self.damage.apply(&mut list);
+        list
+    }
+
+    fn has_repeat(&self) -> bool {
+        self.elements.windows(2).any(|pair| {
+            matches!(
+                pair,
+                [
+                    ListElement::Short { .. } | ListElement::Long { .. },
+                    ListElement::Repeat { .. }
+                ]
+            )
+        })
+    }
+
+    fn has_separator(&self) -> bool {
+        self.elements
+            .iter()
+            .any(|element| matches!(element, ListElement::Separator(1..)))
+    }
+
+    fn has_empty_payload(&self) -> bool {
+        self.elements.iter().any(|element| match element {
+            ListElement::Short { payload, .. } => payload.is_none(),
+            ListElement::Long { payload, .. } => payload.is_empty(),
+            _ => false,
+        })
+    }
+}
+
+/// The padding of a generated packet.
+#[derive(Clone, Debug)]
+enum Padding {
+    None,
+    Bytes(Vec<u8>),
+    Extensions(ExtensionList),
+}
+
 #[derive(Clone, Debug)]
 struct PacketSpec {
     /// The configuration and stereo bits of the TOC byte.
     config: u8,
     code: Code,
     frames: Vec<Vec<u8>>,
-    /// The padding of a code 3 packet, if it signals padding.
-    padding: Option<Vec<u8>>,
+    /// The padding of a code 3 packet.
+    padding: Padding,
     damage: Damage,
 }
 
@@ -88,6 +268,11 @@ fn build(spec: &PacketSpec, delimiter: Delimiter) -> Vec<u8> {
         Code::Equal | Code::Varied => 3,
     };
     let mut packet = vec![spec.config << 2 | code_bits];
+    let bytes = match &spec.padding {
+        Padding::None => None,
+        Padding::Bytes(bytes) => Some(bytes.clone()),
+        Padding::Extensions(list) => Some(list.encode(count)),
+    };
     let mut padding = None;
     match spec.code {
         Code::Single | Code::EqualPair => {}
@@ -98,11 +283,11 @@ fn build(spec: &PacketSpec, delimiter: Delimiter) -> Vec<u8> {
             if varied {
                 count_byte |= 0x80;
             }
-            if spec.padding.is_some() {
+            if bytes.is_some() {
                 count_byte |= 0x40;
             }
             packet.push(count_byte);
-            if let Some(bytes) = &spec.padding {
+            if let Some(bytes) = &bytes {
                 encode_lacing_length(bytes.len(), 254, &mut packet);
                 padding = Some(bytes);
             }
@@ -122,14 +307,7 @@ fn build(spec: &PacketSpec, delimiter: Delimiter) -> Vec<u8> {
     if let Some(bytes) = padding {
         packet.extend_from_slice(bytes);
     }
-    match spec.damage {
-        Damage::None => {}
-        Damage::Truncate(at) => packet.truncate(at.index(packet.len() + 1)),
-        Damage::Flip(at, mask) => {
-            let at = at.index(packet.len());
-            packet[at] ^= mask;
-        }
-    }
+    spec.damage.apply(&mut packet);
     packet
 }
 
@@ -171,12 +349,54 @@ fn extension_element() -> impl Strategy<Value = Vec<u8>> {
     ]
 }
 
-fn padding_contents() -> impl Strategy<Value = Option<Vec<u8>>> {
+/// Generates an element of an extension list. Few IDs occur, so that later frames and other
+/// packets often hold the same ones.
+fn list_element() -> impl Strategy<Value = ListElement> {
+    let short_id = prop_oneof![5 => Just(3u8), 1 => Just(4), 1 => Just(31)];
+    let long_id = prop_oneof![5 => Just(32u8), 1 => Just(33), 1 => Just(127)];
+    let long_payload = prop_oneof![
+        1 => Just(Vec::new()),
+        4 => vec(any::<u8>(), 1..=5),
+        1 => vec(any::<u8>(), 253..=257),
+    ];
     prop_oneof![
-        3 => Just(None),
-        2 => vec(any::<u8>(), 0..=32).prop_map(Some),
-        3 => vec(extension_element(), 0..=8).prop_map(|elements| Some(elements.concat())),
-        1 => vec(any::<u8>(), 250..=520).prop_map(Some),
+        1 => Just(ListElement::Padding),
+        2 => (0usize..=3).prop_map(ListElement::Separator),
+        4 => (short_id, any::<Option<u8>>())
+            .prop_map(|(id, payload)| ListElement::Short { id, payload }),
+        3 => (long_id, long_payload).prop_map(|(id, payload)| ListElement::Long { id, payload }),
+        3 => (any::<bool>(), vec(any::<u8>(), 1..=9))
+            .prop_map(|(l, payloads)| ListElement::Repeat { l, payloads }),
+    ]
+}
+
+fn extension_list() -> impl Strategy<Value = ExtensionList> {
+    let end = prop_oneof![
+        3 => Just(ListEnd::Nothing),
+        2 => (select(vec![32u8, 33, 127]), vec(any::<u8>(), 0..=5))
+            .prop_map(|(id, payload)| ListEnd::Long { id, payload }),
+        1 => (1usize..=300).prop_map(ListEnd::Zeros),
+    ];
+    let damage = prop_oneof![
+        6 => Just(Damage::None),
+        2 => any::<Index>().prop_map(Damage::Truncate),
+        1 => (any::<Index>(), 1u8..=255).prop_map(|(at, mask)| Damage::Flip(at, mask)),
+    ];
+    (vec(list_element(), 0..=8), end, damage).prop_map(|(elements, end, damage)| ExtensionList {
+        elements,
+        end,
+        damage,
+    })
+}
+
+fn padding() -> impl Strategy<Value = Padding> {
+    prop_oneof![
+        3 => Just(Padding::None),
+        2 => vec(any::<u8>(), 0..=32).prop_map(Padding::Bytes),
+        2 => vec(extension_element(), 0..=8)
+            .prop_map(|elements| Padding::Bytes(elements.concat())),
+        3 => extension_list().prop_map(Padding::Extensions),
+        1 => vec(any::<u8>(), 250..=520).prop_map(Padding::Bytes),
     ]
 }
 
@@ -199,7 +419,7 @@ fn damage() -> impl Strategy<Value = Damage> {
 }
 
 fn packet_spec(config: impl Strategy<Value = u8>) -> impl Strategy<Value = PacketSpec> {
-    (config, code(), frames(), padding_contents(), damage()).prop_map(
+    (config, code(), frames(), padding(), damage()).prop_map(
         |(config, code, frames, padding, damage)| PacketSpec {
             config,
             code,
@@ -285,6 +505,188 @@ fn repacketizer_ops() -> impl Strategy<Value = Vec<RepacketizerOp>> {
     (0u8..64).prop_flat_map(|config| vec(repacketizer_op(config), 1..=20))
 }
 
+/// A step of a test that merges and splits packets with extension lists.
+#[derive(Clone, Copy, Debug)]
+enum MergeStep {
+    Clear,
+    Push(Index),
+    /// Writes a range of the queued frames.
+    Emit(Index, Index),
+}
+
+/// Generates packets of the same configuration with extension lists, and steps that use them.
+fn merge_scenario() -> impl Strategy<Value = (Vec<PacketSpec>, Vec<MergeStep>)> {
+    // CELT frames of 2.5 ms and 20 ms, in mono.
+    let config = select(vec![32u8, 40, 48, 56, 56, 56, 62]);
+    let frame = prop_oneof![
+        8 => vec(any::<u8>(), 0..=2),
+        1 => vec(any::<u8>(), 250..=254),
+    ];
+    let frames = prop_oneof![6 => vec(frame.clone(), 1..=3), 1 => vec(frame, 4..=48)];
+    let code = prop_oneof![Just(Code::Equal), Just(Code::Varied)];
+    let packet = (code, frames, extension_list());
+    let step = prop_oneof![
+        1 => Just(MergeStep::Clear),
+        4 => any::<Index>().prop_map(MergeStep::Push),
+        5 => any::<(Index, Index)>().prop_map(|(begin, len)| MergeStep::Emit(begin, len)),
+    ];
+    (config, vec(packet, 1..=3), vec(step, 2..=16)).prop_map(|(config, packets, steps)| {
+        let packets = packets.into_iter().map(|(code, frames, list)| PacketSpec {
+            config,
+            code,
+            frames,
+            padding: Padding::Extensions(list),
+            damage: Damage::None,
+        });
+        (packets.collect(), steps)
+    })
+}
+
+/// The number of times a test reached each case.
+#[derive(Default)]
+struct CaseCounts {
+    repeats: Cell<u32>,
+    separators: Cell<u32>,
+    empty_payloads: Cell<u32>,
+    malformed_lists: Cell<u32>,
+    truncated_lists: Cell<u32>,
+    ranges_inside_a_packet: Cell<u32>,
+    merges: Cell<u32>,
+    one_byte_too_small: Cell<u32>,
+    malformed_and_too_small: Cell<u32>,
+    too_small_and_malformed: Cell<u32>,
+}
+
+impl CaseCounts {
+    fn entries(&self) -> [(&'static str, u32); 10] {
+        let Self {
+            repeats,
+            separators,
+            empty_payloads,
+            malformed_lists,
+            truncated_lists,
+            ranges_inside_a_packet,
+            merges,
+            one_byte_too_small,
+            malformed_and_too_small,
+            too_small_and_malformed,
+        } = self;
+        [
+            ("repeats", repeats.get()),
+            ("separators", separators.get()),
+            ("empty payloads", empty_payloads.get()),
+            ("malformed lists", malformed_lists.get()),
+            ("truncated lists", truncated_lists.get()),
+            ("ranges inside a packet", ranges_inside_a_packet.get()),
+            ("merges", merges.get()),
+            ("one byte too small", one_byte_too_small.get()),
+            ("malformed and too small", malformed_and_too_small.get()),
+            ("too small and malformed", too_small_and_malformed.get()),
+        ]
+    }
+}
+
+fn count_if(counter: &Cell<u32>, condition: bool) {
+    counter.set(counter.get() + u32::from(condition));
+}
+
+/// Pushes and emits `steps` in both implementations and counts the cases in `counts`.
+fn run_merge(
+    packets: &[PacketSpec],
+    steps: &[MergeStep],
+    counts: &CaseCounts,
+) -> Result<(), TestCaseError> {
+    let mut pair = RepacketizerPair::new().map_err(|d| failure("create", d))?;
+    // The packet of each queued frame with the frame's position in it and its length.
+    let mut queue: Vec<(&PacketSpec, usize, usize)> = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        let fail = |d| failure(&format!("step {index} {step:?}"), d);
+        match step {
+            MergeStep::Clear => {
+                pair.apply(&RepacketizerOp::Init).map_err(fail)?;
+                queue.clear();
+            }
+            MergeStep::Push(packet) => {
+                let spec = packet.get(packets);
+                let packet = build(spec, Delimiter::BufferEnd);
+                let ret = pair
+                    .apply(&RepacketizerOp::Cat(packet.clone()))
+                    .map_err(fail)?;
+                if ret == OPUS_OK {
+                    let packet = Packet::parse(&packet).expect("C takes the packet");
+                    let frames = packet.frames().map(<[u8]>::len).enumerate();
+                    queue.extend(frames.map(|(position, len)| (spec, position, len)));
+                }
+            }
+            MergeStep::Emit(begin, len) => {
+                if queue.is_empty() {
+                    continue;
+                }
+                let begin = begin.index(queue.len());
+                let end = begin + 1 + len.index(queue.len() - begin);
+                let mut emit = |max_len| {
+                    pair.apply(&RepacketizerOp::OutRange {
+                        begin: begin as i32,
+                        end: end as i32,
+                        max_len,
+                    })
+                    .map_err(fail)
+                };
+                let ret = emit(u16::MAX)?;
+                let frames = &queue[begin..end];
+                let lists = || {
+                    frames
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, (spec, position, _))| match &spec.padding {
+                            Padding::Extensions(list) if index == 0 || *position == 0 => Some(list),
+                            _ => None,
+                        })
+                };
+                if ret == OPUS_INVALID_PACKET {
+                    let is_damaged = lists().any(|list| !matches!(list.damage, Damage::None));
+                    prop_assert!(is_damaged, "C rejects a valid list");
+                    counts.malformed_lists.set(counts.malformed_lists.get() + 1);
+                    count_if(
+                        &counts.truncated_lists,
+                        lists().any(|list| matches!(list.damage, Damage::Truncate(_))),
+                    );
+                    // A code 0, 1 or 2 packet of these frames is up to two bytes longer.
+                    let payload: usize = frames.iter().map(|(_, _, len)| len).sum();
+                    for max_len in 0..payload.min(600) as u16 {
+                        let ret = emit(max_len)?;
+                        count_if(&counts.malformed_and_too_small, ret == OPUS_INVALID_PACKET);
+                        count_if(
+                            &counts.too_small_and_malformed,
+                            ret == OPUS_BUFFER_TOO_SMALL,
+                        );
+                    }
+                    continue;
+                }
+                let len = u16::try_from(ret).expect("a valid list fits");
+                prop_assert_eq!(emit(len)?, ret);
+                let too_small = emit(len - 1)?;
+                count_if(
+                    &counts.one_byte_too_small,
+                    too_small == OPUS_BUFFER_TOO_SMALL,
+                );
+                count_if(&counts.repeats, lists().any(ExtensionList::has_repeat));
+                count_if(
+                    &counts.separators,
+                    lists().any(ExtensionList::has_separator),
+                );
+                count_if(
+                    &counts.empty_payloads,
+                    lists().any(ExtensionList::has_empty_payload),
+                );
+                count_if(&counts.ranges_inside_a_packet, frames[0].1 > 0);
+                count_if(&counts.merges, lists().count() > 1);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn grown(packet: &[u8], growth: i32) -> i32 {
     packet.len() as i32 + growth
 }
@@ -314,8 +716,14 @@ proptest! {
         extensions in extensions(),
     ) {
         let new_len = grown(&packet, growth);
-        parity::compare_pad_with_extensions(&packet, new_len, mode, &extensions)
+        let ret = parity::compare_pad_with_extensions(&packet, new_len, mode, &extensions)
             .map_err(|d| failure("pad with extensions", d))?;
+        if ret > 0 {
+            for new_len in [ret, ret - 1] {
+                parity::compare_pad_with_extensions(&packet, new_len, mode, &extensions)
+                    .map_err(|d| failure(&format!("pad with extensions to {new_len}"), d))?;
+            }
+        }
     }
 
     #[test]
@@ -337,6 +745,59 @@ proptest! {
             pair.apply(op).map_err(|d| failure(&format!("op {index}"), d))?;
         }
     }
+}
+
+#[test]
+fn packets_with_extension_lists_merge_and_split_as_in_c() {
+    let counts = CaseCounts::default();
+    let mut config = ProptestConfig::with_source_file(file!());
+    // With 256 cases, some of the counted cases are close to missing.
+    config.cases = config.cases.max(1024);
+    TestRunner::new(config)
+        .run(&merge_scenario(), |(packets, steps)| {
+            run_merge(&packets, &steps, &counts)
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+    println!("{:?}", counts.entries());
+    for (case, count) in counts.entries() {
+        assert!(count > 0, "no {case}");
+    }
+}
+
+#[test]
+fn repeated_empty_short_extensions_match_c() {
+    let paddings: [&[u8]; 3] = [
+        &[0x06, 0x06, 0x05, 0x06, 0x05],
+        &[0x06, 0x05, 0x02, 0x06, 0x05],
+        &[0x02, 0x06, 0x02, 0x06, 0x06],
+    ];
+    for padding in paddings {
+        let packet = [&[0xE3, 0x43, padding.len() as u8], padding].concat();
+        assert_eq!(parity::compare_queries(&packet), Ok(()), "{padding:x?}");
+    }
+}
+
+#[test]
+fn padding_with_extensions_that_grow_matches_c() {
+    // The new packet repeats extension 32 in the second frame, so its last payload needs a length.
+    let mut extensions = vec![0x41, 0, 0x43, 1, b'z', 0x02, 0x40];
+    extensions.extend([b'x'; 765]);
+    let mut packet = vec![
+        0xE3,
+        0x42,
+        255,
+        255,
+        255,
+        (extensions.len() - 3 * 254) as u8,
+    ];
+    packet.extend(extensions);
+    let len = packet.len() as i32;
+    let pad = |new_len| {
+        parity::compare_pad_with_extensions(&packet, new_len, PadMode::Fill, &[])
+            .expect("same result")
+    };
+    assert_eq!(pad(len + 1), OPUS_BUFFER_TOO_SMALL);
+    assert_eq!(pad(len + 2), len + 2);
 }
 
 #[test]
