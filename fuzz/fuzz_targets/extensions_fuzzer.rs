@@ -3,6 +3,8 @@
 //! Input layout:
 //! - byte 0: frame count (byte % 48 + 1) and arch level (byte / 48)
 //! - byte 1..: extension payload, also decoded as a packet
+//!
+//! `scripts/make_fuzz_seeds.py` writes seeds in this format.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

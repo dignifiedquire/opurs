@@ -64,7 +64,7 @@ CI coverage notes:
 - Major platforms (`linux-x86_64`, `macos-arm64`, `windows-x86_64`) run full-matrix suites for `classic`, `multistream`, `projection`, `qext`, `qext-fuzz`, and `dred-opus`; missing suite assets fail CI.
 - `linux-x86_64` also checks the 48 kHz output of the classic vectors against their reference audio.
 - Non-major platforms run quick classic vectors.
-- libFuzzer jobs run `decode_fuzzer` and `extensions_fuzzer` for 60s on push/PR and 600s on daily scheduled CI.
+- libFuzzer jobs run the four targets of `fuzz/` for 60s each on push/PR and 600s on daily scheduled CI, with seeds that `scripts/make_fuzz_seeds.py` cuts from the test vectors.
 
 ### Test coverage
 
