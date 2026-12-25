@@ -138,37 +138,70 @@ pub(crate) fn comb_filter_const_inplace_neon(
     }
 }
 
+/// Returns the weights of a sample in the output after it.
+///
+/// Vector `i` of the first three holds the weights of sample `i` of a block of 4 in that block, and
+/// the last vector holds the weights of a sample in the 4 samples after it.
+#[target_feature(enable = "neon")]
+#[inline]
+fn decay_weights(coef0: f32) -> [float32x4_t; 4] {
+    let coef2 = coef0 * coef0;
+    let zero = vdupq_n_f32(0.0);
+    let decay = ld1q(&[coef0, coef2, coef0 * coef2, coef2 * coef2], 0);
+    [
+        vextq_f32::<3>(zero, decay),
+        vextq_f32::<2>(zero, decay),
+        vextq_f32::<1>(zero, decay),
+        decay,
+    ]
+}
+
+/// Returns what the filter state `m` adds to each of the next 4 samples.
+#[target_feature(enable = "neon")]
+#[inline]
+fn spread_state(m: f32, [decay0, ..]: [float32x4_t; 4]) -> float32x4_t {
+    vsetq_lane_f32::<0>(m, vmulq_n_f32(decay0, m))
+}
+
+/// Filters and scales 8 samples of one channel, and returns them with what they add to the next 4.
+///
+/// The order of the operations decides the rounding.
+#[target_feature(enable = "neon")]
+#[inline]
+fn deemphasize_block(
+    x: &[f32; 8],
+    state: float32x4_t,
+    [decay0, decay1, decay2, decay]: [float32x4_t; 4],
+) -> ([float32x4_t; 2], float32x4_t) {
+    let (x0, x4) = (ld1q(x, 0), ld1q(x, 4));
+    let sum0 = vfmaq_laneq_f32::<0>(state, decay0, x0);
+    let sum0 = vfmaq_laneq_f32::<1>(sum0, decay1, x0);
+    let sum0 = vfmaq_laneq_f32::<2>(sum0, decay2, x0);
+    let sum4 = vmulq_laneq_f32::<2>(decay2, x4);
+    let sum4 = vfmaq_laneq_f32::<1>(sum4, decay1, x4);
+    let sum4 = vfmaq_laneq_f32::<0>(sum4, decay0, x4);
+    let y0 = vaddq_f32(x0, sum0);
+    let y4 = vfmaq_laneq_f32::<3>(vaddq_f32(x4, sum4), decay, y0);
+    let state = vmulq_laneq_f32::<3>(decay, y4);
+    let scale = 1.0 / SIG_SCALE;
+    ([vmulq_n_f32(y0, scale), vmulq_n_f32(y4, scale)], state)
+}
+
 /// NEON implementation of `deemphasis_mono`.
 ///
 /// Upstream C: celt/arm/pitch_arm.h:celt_deemphasis_neon
 #[target_feature(enable = "neon")]
 #[must_use]
 pub(crate) fn deemphasis_mono_neon(x: &[f32], y: &mut [f32], coef0: f32, m: f32) -> f32 {
-    // `decay` holds the weights of a sample in the 4 samples after it. `decay0`, `decay1` and
-    // `decay2` hold the weights of the first three of 4 samples in these 4 samples.
-    let coef2 = coef0 * coef0;
-    let zero = vdupq_n_f32(0.0);
-    let decay = ld1q(&[coef0, coef2, coef0 * coef2, coef2 * coef2], 0);
-    let decay0 = vextq_f32::<3>(zero, decay);
-    let decay1 = vextq_f32::<2>(zero, decay);
-    let decay2 = vextq_f32::<1>(zero, decay);
-
+    let weights = decay_weights(coef0);
     let (x_blocks, x_tail) = x.as_chunks::<8>();
     let (y_blocks, y_tail) = y.as_chunks_mut::<8>();
-    let mut state = vsetq_lane_f32::<0>(m, vmulq_n_f32(decay0, m));
+    let mut state = spread_state(m, weights);
     for (x, y) in x_blocks.iter().zip(y_blocks) {
-        let (x0, x4) = (ld1q(x, 0), ld1q(x, 4));
-        let sum0 = vfmaq_laneq_f32::<0>(state, decay0, x0);
-        let sum0 = vfmaq_laneq_f32::<1>(sum0, decay1, x0);
-        let sum0 = vfmaq_laneq_f32::<2>(sum0, decay2, x0);
-        let sum4 = vmulq_laneq_f32::<2>(decay2, x4);
-        let sum4 = vfmaq_laneq_f32::<1>(sum4, decay1, x4);
-        let sum4 = vfmaq_laneq_f32::<0>(sum4, decay0, x4);
-        let y0 = vaddq_f32(x0, sum0);
-        let y4 = vfmaq_laneq_f32::<3>(vaddq_f32(x4, sum4), decay, y0);
-        state = vmulq_laneq_f32::<3>(decay, y4);
-        st1q(y, 0, vmulq_n_f32(y0, 1.0 / SIG_SCALE));
-        st1q(y, 4, vmulq_n_f32(y4, 1.0 / SIG_SCALE));
+        let ([y0, y4], next) = deemphasize_block(x, state, weights);
+        state = next;
+        st1q(y, 0, y0);
+        st1q(y, 4, y4);
     }
     let mut m = vgetq_lane_f32::<0>(state);
     for (x, y) in x_tail.iter().zip(y_tail) {
@@ -177,4 +210,43 @@ pub(crate) fn deemphasis_mono_neon(x: &[f32], y: &mut [f32], coef0: f32, m: f32)
         *y = sum * (1.0 / SIG_SCALE);
     }
     m
+}
+
+/// NEON implementation of `deemphasis_stereo`.
+///
+/// Upstream C: celt/arm/pitch_arm.h:deemphasis_stereo_simple_neon
+#[cfg(not(feature = "qext"))]
+#[target_feature(enable = "neon")]
+pub(crate) fn deemphasis_stereo_neon(
+    ch0: &[f32],
+    ch1: &[f32],
+    pcm: &mut [f32],
+    coef0: f32,
+    mem: &mut [f32; 2],
+) {
+    let weights = decay_weights(coef0);
+    let (blocks0, tail0) = ch0.as_chunks::<8>();
+    let (blocks1, tail1) = ch1.as_chunks::<8>();
+    let (pcm_blocks, pcm_tail) = pcm.as_chunks_mut::<16>();
+    let mut state0 = spread_state(mem[0], weights);
+    let mut state1 = spread_state(mem[1], weights);
+    for ((x0, x1), pcm) in blocks0.iter().zip(blocks1).zip(pcm_blocks) {
+        let ([left0, left4], next0) = deemphasize_block(x0, state0, weights);
+        let ([right0, right4], next1) = deemphasize_block(x1, state1, weights);
+        (state0, state1) = (next0, next1);
+        st1q(pcm, 0, vzip1q_f32(left0, right0));
+        st1q(pcm, 4, vzip2q_f32(left0, right0));
+        st1q(pcm, 8, vzip1q_f32(left4, right4));
+        st1q(pcm, 12, vzip2q_f32(left4, right4));
+    }
+    let mut m0 = vgetq_lane_f32::<0>(state0);
+    let mut m1 = vgetq_lane_f32::<0>(state1);
+    let (pcm_tail, _) = pcm_tail.as_chunks_mut::<2>();
+    for ((x0, x1), pcm) in tail0.iter().zip(tail1).zip(pcm_tail) {
+        let (sum0, sum1) = (x0 + m0, x1 + m1);
+        m0 = coef0 * sum0;
+        m1 = coef0 * sum1;
+        *pcm = [sum0 * (1.0 / SIG_SCALE), sum1 * (1.0 / SIG_SCALE)];
+    }
+    *mem = [m0, m1];
 }

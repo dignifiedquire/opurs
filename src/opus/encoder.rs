@@ -1880,7 +1880,6 @@ impl Encoder {
             redundancy_copy_off = 1 + nb_compr_bytes;
         }
         let enc_tell = enc.used_bits();
-        let _ = enc;
         // `enc` borrows `data` up to here, so the redundant frame is copied only now.
         if redundancy_copy_off > 0 {
             data[redundancy_copy_off..redundancy_copy_off + redundancy_bytes]

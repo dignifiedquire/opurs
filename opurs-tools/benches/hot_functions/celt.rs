@@ -884,12 +884,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
 
 pub(crate) fn bench_deemphasis(c: &mut Criterion) {
     let (arch, c_arch) = (select_arch(), select_c_arch());
-    let mut signals = vec![Signal::read_speech()];
-    // C's NEON version for stereo returns other output than the scalar loop of opurs.
-    if cfg!(not(target_arch = "aarch64")) {
-        signals.push(Signal::read_music());
-    }
-    for signal in signals {
+    for signal in [Signal::read_speech(), Signal::read_music()] {
         let inputs: Vec<Vec<f32>> = interleave_windows(&signal.preemphasize());
         let stride = FRAME_SIZE + OVERLAP;
         let [n, channels] = black_box([FRAME_SIZE, signal.channels]);

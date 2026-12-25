@@ -169,45 +169,17 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
             delta_freq_q7 *= 3;
         }
         // The limit reduces the impact of outliers of the pitch analysis.
-        delta_freq_q7 = if -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
-            > fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
-        {
-            if delta_freq_q7 > -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
-                -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
-            } else if delta_freq_q7 < fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
-                fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
-            } else {
-                delta_freq_q7
-            }
-        } else if delta_freq_q7 > fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
-            fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
-        } else if delta_freq_q7 < -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
-            -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
-        } else {
-            delta_freq_q7
-        };
+        let max_delta_q7 = fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7);
+        delta_freq_q7 = delta_freq_q7.clamp(-max_delta_q7, max_delta_q7);
         ps_enc_c1.variable_hp_smth1_q15 = smlawb(
             ps_enc_c1.variable_hp_smth1_q15,
             smulbb(ps_enc_c1.speech_activity_q8, delta_freq_q7),
             fix_const!(f64::from(VARIABLE_HP_SMTH_COEF1), 16),
         );
-        ps_enc_c1.variable_hp_smth1_q15 = if (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8)
-            > (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8)
-        {
-            if ps_enc_c1.variable_hp_smth1_q15 > (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8) {
-                lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8
-            } else if ps_enc_c1.variable_hp_smth1_q15 < (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8) {
-                lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8
-            } else {
-                ps_enc_c1.variable_hp_smth1_q15
-            }
-        } else if ps_enc_c1.variable_hp_smth1_q15 > (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8) {
-            lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8
-        } else if ps_enc_c1.variable_hp_smth1_q15 < (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8) {
-            lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8
-        } else {
-            ps_enc_c1.variable_hp_smth1_q15
-        };
+        ps_enc_c1.variable_hp_smth1_q15 = ps_enc_c1.variable_hp_smth1_q15.clamp(
+            lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8,
+            lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8,
+        );
     }
 }
 

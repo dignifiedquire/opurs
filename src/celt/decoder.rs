@@ -138,6 +138,8 @@ pub(crate) struct Decoder {
     /// A loaded model conceals losses at 5 or more.
     pub(crate) complexity: u8,
     pub(crate) arch: Arch,
+    /// SIMD level of the de-emphasis.
+    pub(crate) deemphasis_arch: Arch,
     /// Final range of the last frame, and the seed of the noise in the next one.
     pub(crate) rng: u32,
     /// The range coder reported an error in a frame.
@@ -244,6 +246,7 @@ impl Decoder {
         #[cfg(not(feature = "qext"))]
         let qext_scale = 1;
 
+        let arch = select_arch();
         let mut st = Self {
             mode,
             overlap: mode.overlap,
@@ -255,7 +258,8 @@ impl Decoder {
             signalling: true,
             disable_inv: channels == 1,
             complexity: 0,
-            arch: select_arch(),
+            arch,
+            deemphasis_arch: arch,
 
             rng: 0,
             error: false,
@@ -515,7 +519,7 @@ impl Decoder {
                 &mut self.preemph_mem_d,
                 output_mode,
                 &mut self.scratch,
-                self.arch,
+                self.deemphasis_arch,
             );
             return Ok(samples);
         };
@@ -1106,7 +1110,7 @@ impl Decoder {
             &mut self.preemph_mem_d,
             output_mode,
             &mut self.scratch,
-            self.arch,
+            self.deemphasis_arch,
         );
         self.loss_duration = 0;
         self.plc_duration = 0;
@@ -1174,11 +1178,32 @@ pub(crate) fn deemphasis_mono_scalar(x: &[f32], y: &mut [f32], coef0: f32, mut m
     m
 }
 
-/// Runs [`deemphasis`] on two channels in one loop, because each sample waits for the last one.
+/// Runs [`deemphasis`] on two channels.
 ///
-/// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple
+/// Upstream C: celt/pitch.h:deemphasis_stereo_simple
+#[inline]
+pub fn deemphasis_stereo(
+    ch0: &[f32],
+    ch1: &[f32],
+    pcm: &mut [f32],
+    coef0: f32,
+    mem: &mut [f32; 2],
+    arch: Arch,
+) {
+    #[cfg(feature = "simd")]
+    super::simd::deemphasis_stereo(ch0, ch1, pcm, coef0, mem, arch);
+    #[cfg(not(feature = "simd"))]
+    {
+        let _ = arch;
+        deemphasis_stereo_scalar(ch0, ch1, pcm, coef0, mem);
+    }
+}
+
+/// Runs [`deemphasis_stereo`] in one loop, because each sample waits for the last one.
+///
+/// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple_c
 #[inline(never)] // Inlined, the loop computes the address of the second channel for every sample.
-fn deemphasis_stereo_simple(
+pub(crate) fn deemphasis_stereo_scalar(
     ch0: &[f32],
     ch1: &[f32],
     pcm: &mut [f32],
@@ -1231,7 +1256,7 @@ pub fn deemphasis(
         let ch0 = &decode_mem[..n];
         if channels == 2 {
             let ch1 = &decode_mem[chan_stride..chan_stride + n];
-            deemphasis_stereo_simple(ch0, ch1, pcm, coef[0], mem);
+            deemphasis_stereo(ch0, ch1, pcm, coef[0], mem, arch);
         } else {
             mem[0] = deemphasis_mono(ch0, pcm, coef[0], mem[0], arch);
         }

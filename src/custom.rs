@@ -7,7 +7,7 @@ use core::mem;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
-    arch::select_arch,
+    arch::{Arch, select_arch},
     celt,
     celt::{
         decoder::OutputMode,
@@ -228,7 +228,11 @@ impl Decoder {
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
+        let mut celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
+        // A libopus with custom decoders has no SIMD kernel for stereo.
+        if channels == Channels::Stereo {
+            celt.deemphasis_arch = Arch::Scalar;
+        }
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -388,6 +392,7 @@ fn frame_size(len: usize, channels: usize) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::celt::decoder::deemphasis_stereo_scalar;
 
     #[test]
     fn new_rejects_a_rate_without_a_static_mode() {
@@ -405,6 +410,38 @@ mod tests {
                 Decoder::new(rate, Channels::Mono).err(),
                 Some(Error::BadArg)
             );
+        }
+    }
+
+    #[test]
+    fn stereo_output_comes_from_the_scalar_deemphasis() {
+        let pcm: Vec<f32> = (0..2 * 960)
+            .map(|i| 0.5 * (0.05 * i as f32).sin())
+            .collect();
+        let mut packet = [0; 1275];
+        let len = Encoder::new(SampleRate::Hz48000, Channels::Stereo)
+            .and_then(|mut encoder| encoder.encode_float(&pcm, &mut packet))
+            .expect("valid frame");
+        let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("48 kHz");
+        let mut mem = [0.0; 2];
+        for packet in [&packet[..len], &[]] {
+            let mut decoded = vec![0.0; pcm.len()];
+            decoder
+                .decode_float(packet, &mut decoded)
+                .expect("valid packet");
+
+            let celt = &decoder.celt;
+            let end = celt.buffer_size();
+            let (ch0, ch1) = celt.decode_mem.split_at(end + celt.overlap);
+            let mut expected = vec![0.0; pcm.len()];
+            deemphasis_stereo_scalar(
+                &ch0[end - 960..end],
+                &ch1[end - 960..end],
+                &mut expected,
+                celt.mode.preemph[0],
+                &mut mem,
+            );
+            assert_eq!(decoded, expected, "packet of {} bytes", packet.len());
         }
     }
 

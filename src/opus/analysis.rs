@@ -394,6 +394,7 @@ impl TonalityAnalysisState {
     }
 
     /// Upstream C: src/analysis.c:tonality_analysis
+    #[inline(never)] // Inlined, its loops can run out of registers for their constants.
     fn analyze(
         &mut self,
         celt_mode: &CustomMode,

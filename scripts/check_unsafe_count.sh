@@ -2,7 +2,7 @@
 # Fails when src/ uses the `unsafe` keyword more or less often than the committed number.
 set -euo pipefail
 
-EXPECTED=96
+EXPECTED=97
 
 cd "$(dirname "$0")/.."
 
