@@ -1,0 +1,76 @@
+name: 32-bit ARM nightly
+
+on:
+  push:
+    branches: [trial/arm32-celt]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_BUILD_TARGET: armv7-unknown-linux-gnueabihf
+  CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+  AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
+  CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+  NIGHTLY: nightly-2026-12-18
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Stop on a CPU without 32-bit programs
+        run: lscpu | tee /dev/stderr | grep op-mode | grep -q 32-bit
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-18
+          targets: armv7-unknown-linux-gnueabihf
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+      - uses: taiki-e/install-action@nextest
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+          sudo ln -s /usr/arm-linux-gnueabihf/lib/ld-linux-armhf.so.3 /lib/ld-linux-armhf.so.3
+          echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=env LD_LIBRARY_PATH=/usr/arm-linux-gnueabihf/lib" >> "$GITHUB_ENV"
+      - name: Fetch the test files
+        run: ./scripts/fetch_test_files.sh vectors
+      - name: Compare the kernels with C
+        run: cargo +$NIGHTLY nextest run -p opurs-tools --cargo-profile=release --features nightly,qext --test arm_kernels_c_parity --test float2int16_c_parity --test arm_detection --no-fail-fast
+      - name: Compare everything without DNN, with NEON on both sides
+        if: ${{ !cancelled() }}
+        run: cargo +$NIGHTLY nextest run -p opurs-tools --cargo-profile=release --features nightly,qext --test "*c_parity*" --no-fail-fast
+      - name: Compare the vectors, with NEON on both sides
+        if: ${{ !cancelled() }}
+        run: cargo +$NIGHTLY run --release -p opurs-tools --features nightly,qext --bin run_vectors2 -- opus_newvectors
+      - name: Build on stable with and without the feature
+        if: ${{ !cancelled() }}
+        run: |
+          rustc +stable -V
+          cargo +stable build -q --release -p opurs-tools --bin codec_cycles
+          cp target/$CARGO_BUILD_TARGET/release/codec_cycles stable-plain
+          if cargo +stable check -p opurs --features nightly 2> error.txt; then echo "stable accepts the feature"; exit 1; fi
+          grep -A4 '^error' error.txt | head -20
+      - name: Build on nightly
+        if: ${{ !cancelled() }}
+        run: |
+          cargo +$NIGHTLY build -q --release -p opurs-tools --bin codec_cycles --features nightly
+          cp target/$CARGO_BUILD_TARGET/release/codec_cycles nightly-plain
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: arm32
+          run-id: 51766245080
+          github-token: ${{ github.token }}
+      - name: Time the codec
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p run && tar xzf arm32.tar.gz -C run
+          cp trial/speed.py nightly-plain stable-plain run/
+          sudo sysctl kernel.perf_event_paranoid=-1
+          cd run && python3 -B speed.py plain 5 c ./nightly-plain ./stable-plain
