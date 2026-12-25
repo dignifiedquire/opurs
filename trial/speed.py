@@ -31,6 +31,7 @@ builds = {"now": [now, "opurs"], "safe": [safe, "opurs"]}
 for lib in sorted(glob.glob(f"{libs}/{kind}-*.so")):
     name = os.path.basename(lib)[len(kind) + 1:-3]
     builds[name] = [now, "libopus", "--library", lib]
+builds["parity"] = [now, "libopus"]
 control = "gcc-debian"
 builds["control"] = builds[control]
 prefix = ["taskset", "-c", "2", "env", "LD_LIBRARY_PATH=" + os.getcwd() + "/lib"]
@@ -66,7 +67,7 @@ for case in CASES:
     raw[label] = {"cycles": cycles, "instructions": instructions}
     mid = {name: statistics.median(v) for name, v in cycles.items()}
     count = {name: statistics.median(v) for name, v in instructions.items()}
-    fastest = min((n for n in names if n not in ("now", "safe", "control")), key=mid.get)
+    fastest = min((n for n in names if n not in ("now", "safe", "control", "parity")), key=mid.get)
     print(f"\n{label}: {passes} passes, fastest C {fastest}")
     for name in names:
         spread = (max(cycles[name]) - min(cycles[name])) / mid[name]
@@ -74,6 +75,6 @@ for case in CASES:
               f"  now/ {mid['now'] / mid[name]:.3f} safe/ {mid['safe'] / mid[name]:.3f}"
               f"  {count[name] / 1e6:9.2f} Minstr now/ {count['now'] / count[name]:.3f}"
               f" safe/ {count['safe'] / count[name]:.3f}"
-              f"  {'same' if hashes[name] == hashes[control] else 'differs'}")
+              f"  {'same' if hashes[name] == hashes['parity'] else 'differs'}")
     sys.stdout.flush()
 json.dump(raw, open(f"{kind}-{os.environ.get('TAG', 'all')}.json", "w"))

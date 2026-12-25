@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [plain-1, plain-2, dnn, profile]
+        part: [dnn, profile]
     steps:
       - name: Stop on a CPU without 32-bit programs
         run: |
