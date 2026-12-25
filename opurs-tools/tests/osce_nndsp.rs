@@ -1061,18 +1061,20 @@ fn test_dense_tanh_lace_tconv() {
     compare_outputs("dense_tanh_lace_tconv", &rust_out, &c_out);
 }
 
-/// Test compute_conv2d on 3x3 setups against upstream C.
+/// Test compute_conv2d on 3x3 setups at every arch tier against upstream C.
 #[cfg(feature = "deep-plc")]
 #[test]
-fn test_compute_conv2d_3x3() {
-    // One input does not show every change in the order of the sums.
-    for seed in SEED..SEED + 100 {
-        assert_conv2d_3x3_matches_c(seed);
+fn test_compute_conv2d_3x3_arch_tiers_match_c() {
+    for (arch, c_arch, name) in detected_tiers() {
+        // One input does not show every change in the order of the sums.
+        for seed in SEED..SEED + 100 {
+            assert_conv2d_3x3_matches_c(seed, arch, c_arch, name);
+        }
     }
 }
 
 #[cfg(feature = "deep-plc")]
-fn assert_conv2d_3x3_matches_c(seed: u32) {
+fn assert_conv2d_3x3_matches_c(seed: u32, arch: Arch, c_arch: i32, tier: &str) {
     use opurs::internals::{Activation, Conv2dLayer};
 
     const IN_CHANNELS: usize = 3;
@@ -1082,7 +1084,6 @@ fn assert_conv2d_3x3_matches_c(seed: u32) {
     const HEIGHT: usize = 17;
     const HSTRIDE: usize = 17;
 
-    let arch = select_arch();
     let time_stride = IN_CHANNELS * (HEIGHT + KHEIGHT - 1);
     let hist_size = (KTIME - 1) * time_stride;
     let w_size = OUT_CHANNELS * IN_CHANNELS * KTIME * KHEIGHT;
@@ -1098,8 +1099,6 @@ fn assert_conv2d_3x3_matches_c(seed: u32) {
         float_weights: weights,
         in_channels: IN_CHANNELS,
         out_channels: OUT_CHANNELS,
-        ktime: KTIME,
-        kheight: KHEIGHT,
     };
 
     let mut rust_mem = mem_init;
@@ -1117,13 +1116,15 @@ fn assert_conv2d_3x3_matches_c(seed: u32) {
     );
 
     let mut c_out = vec![0.0f32; OUT_CHANNELS * HSTRIDE];
+    // SAFETY: C writes 17 floats for each of 2 output channels, which is the length of `c_out`, and
+    // `detected_tiers` only returns a `c_arch` this CPU supports.
     let c_len =
-        // SAFETY: C writes 17 floats for each of 2 output channels, which is the length of `c_out`.
-        unsafe { libopus_sys::osce_test_compute_conv2d_3x3(c_out.as_mut_ptr(), seed) } as usize;
+        unsafe { libopus_sys::osce_test_compute_conv2d_3x3(c_out.as_mut_ptr(), seed, c_arch) }
+            as usize;
     c_out.truncate(c_len);
 
     compare_outputs(
-        &format!("compute_conv2d_3x3, seed {seed}"),
+        &format!("compute_conv2d_3x3 at {tier}, seed {seed}"),
         &rust_out,
         &c_out,
     );

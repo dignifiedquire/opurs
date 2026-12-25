@@ -374,3 +374,59 @@ pub(crate) fn softmax(x: &mut [f32], _arch: Arch) {
         super::kernels::softmax_scalar(x);
     }
 }
+
+/// Adds `x` to `out`.
+#[inline]
+pub(crate) fn add_assign(out: &mut [f32], x: &[f32], _arch: Arch) {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if _arch.has_avx2() {
+        // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
+        // other crates cannot construct a SIMD tier of `Arch`.
+        unsafe { x86::add_assign_avx2(out, x) };
+        return;
+    }
+
+    super::kernels::add_assign_scalar(out, x);
+}
+
+/// Convolves `input` with 3x3 kernels.
+#[cfg(feature = "deep-plc")]
+#[inline]
+pub(crate) fn conv2d_3x3(
+    out: &mut [f32],
+    weights: &[f32],
+    in_channels: usize,
+    out_channels: usize,
+    input: &[f32],
+    height: usize,
+    hstride: usize,
+    _arch: Arch,
+) {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if _arch.has_avx2() {
+        // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
+        // other crates cannot construct a SIMD tier of `Arch`.
+        unsafe {
+            x86::conv2d_3x3_avx2(
+                out,
+                weights,
+                in_channels,
+                out_channels,
+                input,
+                height,
+                hstride,
+            );
+        }
+        return;
+    }
+
+    super::kernels::conv2d_3x3_scalar(
+        out,
+        weights,
+        in_channels,
+        out_channels,
+        input,
+        height,
+        hstride,
+    );
+}

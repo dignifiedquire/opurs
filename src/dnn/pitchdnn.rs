@@ -106,8 +106,6 @@ impl PitchDnn {
                 "conv2d_1_weight_float",
                 1,
                 4,
-                3,
-                3,
             )?,
             conv2d_2: Conv2dLayer::from_weights(
                 arrays,
@@ -115,8 +113,6 @@ impl PitchDnn {
                 "conv2d_2_weight_float",
                 4,
                 1,
-                3,
-                3,
             )?,
             gru_1_input: LinearLayer::from_weights(
                 arrays,
