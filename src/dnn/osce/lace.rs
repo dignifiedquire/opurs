@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/lace_data.h`
 
-use std::hint;
 #[cfg(feature = "builtin-weights")]
-use std::sync::{Arc, OnceLock};
+use alloc::sync::Arc;
+use core::hint;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::{osce_lace_data::lacelayers_arrays, weights::shared_builtin};

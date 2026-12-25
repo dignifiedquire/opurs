@@ -3,7 +3,9 @@
 //! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/nolace_data.h`
 
 #[cfg(feature = "builtin-weights")]
-use std::sync::{Arc, OnceLock};
+use alloc::sync::Arc;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::{osce_nolace_data::nolacelayers_arrays, weights::shared_builtin};

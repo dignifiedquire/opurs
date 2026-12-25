@@ -1,6 +1,6 @@
 //! Error types for the Opus codec.
 
-use std::result;
+use core::result;
 
 use crate::enums::c_enum;
 
@@ -50,7 +50,7 @@ pub type Result<T> = result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests {
-    use std::error;
+    use core::error;
 
     use super::*;
 

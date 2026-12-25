@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/quant_bands.c`
 
-use std::ops::Range;
+use core::ops::Range;
 
 use crate::{
     celt::{

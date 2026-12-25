@@ -4,7 +4,7 @@
 //!
 //! Upstream C: `dnn/lpcnet_plc.c`, `dnn/lpcnet_private.h`
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 

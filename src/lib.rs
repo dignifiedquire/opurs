@@ -68,8 +68,11 @@
 //! - [`custom`]: the CELT-only Opus Custom codec.
 
 #![deny(
+    clippy::alloc_instead_of_core,
     clippy::expect_used,
     clippy::panic,
+    clippy::std_instead_of_alloc,
+    clippy::std_instead_of_core,
     clippy::todo,
     clippy::unimplemented,
     clippy::unreachable,
@@ -86,6 +89,8 @@
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 mod readme {}
+
+extern crate alloc;
 
 mod enums;
 mod error;

@@ -6,7 +6,7 @@
 //! Upstream C: `silk/bwexpander.c`
 //! Upstream C: `silk/bwexpander_32.c`
 
-use std::cmp;
+use core::cmp;
 
 use crate::silk::{
     constants::MAX_PREDICTION_POWER_GAIN,

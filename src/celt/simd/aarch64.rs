@@ -4,8 +4,7 @@
 
 pub(crate) mod mdct;
 
-use core::arch::aarch64::*;
-use std::array;
+use core::{arch::aarch64::*, array};
 
 use crate::celt::float_cast::{SIG_SCALE, float2int16_slice_scalar};
 

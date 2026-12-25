@@ -452,7 +452,7 @@ pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> f32 {
 
 #[cfg(test)]
 mod test {
-    use std::fmt::Write;
+    use core::fmt::Write;
 
     use super::{PVQ_U_COLUMNS, PVQ_U_DATA2, cwrsi, icwrs, pvq_v};
 

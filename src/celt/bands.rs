@@ -3,7 +3,7 @@
 //! Upstream C: `celt/bands.c`
 //! Upstream C: `celt/celt.h`
 
-use std::{f32::consts::SQRT_2, ops::Range};
+use core::{f32::consts::SQRT_2, ops::Range};
 
 use crate::{
     arch::Arch,

@@ -7,7 +7,7 @@
 //! Upstream C: `silk/stereo_encode_pred.c`
 //! Upstream C: `silk/stereo_decode_pred.c`
 
-use std::iter;
+use core::iter;
 
 use crate::{
     celt::range_coder::RangeCoder,

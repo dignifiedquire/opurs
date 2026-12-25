@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use std::mem;
+use core::mem;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::float2int16;

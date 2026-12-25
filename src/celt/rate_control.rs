@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::f64::consts::PI;
+use core::f64::consts::PI;
 
 use crate::celt::{
     band_quantizer::StereoCoding,

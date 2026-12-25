@@ -7,7 +7,7 @@
 //! Upstream C: `silk/float/k2a_FLP.c`
 //! Upstream C: `silk/float/bwexpander_FLP.c`
 
-use std::iter;
+use core::iter;
 
 use crate::{
     arch::Arch,

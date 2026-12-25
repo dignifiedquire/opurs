@@ -7,7 +7,7 @@
 use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
-use std::array;
+use core::array;
 
 use crate::celt::float_cast::{SIG_SCALE, float2int16_slice_scalar};
 

@@ -174,7 +174,7 @@ pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch) -> f32 {
 // therefore have a feature of their own.
 #[cfg(feature = "hot-functions")]
 pub mod hot_functions {
-    use std::mem;
+    use core::mem;
 
     pub use num_complex::Complex32;
 

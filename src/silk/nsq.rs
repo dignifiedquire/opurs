@@ -723,7 +723,7 @@ pub fn nsq_noise_shape_feedback_loop(
     any(target_arch = "x86", target_arch = "x86_64")
 ))]
 mod tests {
-    use std::array;
+    use core::array;
 
     use super::*;
     use crate::{arch::select_arch, silk::simd::nsq_scale_states_sse4_1};

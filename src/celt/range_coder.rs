@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::mem;
+use core::mem;
 
 use crate::celt::math::{ilog, udiv};
 

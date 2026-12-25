@@ -817,7 +817,7 @@ impl<'a> ExtensionIterator<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::{array, ops::Range};
+    use core::{array, ops::Range};
 
     use rand_core::Rng;
 

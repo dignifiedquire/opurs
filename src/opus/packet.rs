@@ -3,7 +3,7 @@
 //! Upstream C: `src/opus.c`
 //! Upstream C: `src/opus_decoder.c`
 
-use std::ops::Range;
+use core::ops::Range;
 
 use crate::{
     enums::{Bandwidth, Channels, Mode, SampleRate},

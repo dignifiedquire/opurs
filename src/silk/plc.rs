@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `silk/PLC.c`
 
-use std::cmp;
+use core::cmp;
 
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;

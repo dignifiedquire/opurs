@@ -5,7 +5,7 @@
 //! Upstream C: `celt/bands.c`
 //! Upstream C: `celt/celt.c`
 
-use std::{array, f32::consts::FRAC_1_SQRT_2};
+use core::{array, f32::consts::FRAC_1_SQRT_2};
 
 use crate::celt::{
     band_quantizer::MAX_BAND,

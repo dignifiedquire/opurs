@@ -11,7 +11,7 @@
     unused_assignments
 )]
 
-use std::array;
+use core::array;
 
 use num_complex::Complex;
 

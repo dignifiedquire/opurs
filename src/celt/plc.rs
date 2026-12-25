@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/celt_decoder.c`
 
-use std::cmp::Ordering;
+use core::cmp::Ordering;
 
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::float2int;

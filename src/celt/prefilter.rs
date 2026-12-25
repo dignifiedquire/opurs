@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::f64::consts::PI;
+use core::f64::consts::PI;
 
 use crate::celt::{
     comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, CombTaps, comb_filter},

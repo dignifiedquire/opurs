@@ -6,10 +6,10 @@
 //!
 //! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
+#[cfg(feature = "internals")]
+use core::sync::atomic::{AtomicI32, Ordering};
 #[cfg(all(feature = "simd", target_arch = "arm", target_os = "linux"))]
 use std::fs;
-#[cfg(feature = "internals")]
-use std::sync::atomic::{AtomicI32, Ordering};
 
 /// The highest C arch level [`select_arch`] returns, or -1 for no cap.
 #[cfg(feature = "internals")]

@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `dnn/nnet.h`, `dnn/parse_lpcnet_weights.c`
 
-use std::ops::Deref;
 #[cfg(feature = "builtin-weights")]
-use std::sync::{Arc, OnceLock};
+use alloc::sync::Arc;
+use core::ops::Deref;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
 use crate::dnn::kernels::SparseIndex;
 
@@ -292,7 +294,7 @@ pub(super) fn shared_builtin<M>(
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "builtin-weights")]
-    use std::slice;
+    use core::slice;
 
     use super::*;
     #[cfg(feature = "builtin-weights")]
