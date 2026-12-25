@@ -427,11 +427,11 @@ pub(super) fn cgemv8x4_neon(
     scale: &[f32],
     rows: usize,
     cols: usize,
-    _x: &[f32],
+    x: &[f32],
+    quantized: &mut [i8],
 ) {
-    let mut x = [0i8; MAX_INPUTS];
-    quantize_inputs(&mut x, &_x[..cols]);
-    let xq = &x[..cols];
+    let xq = &mut quantized[..cols];
+    quantize_inputs(xq, &x[..cols]);
 
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
@@ -478,11 +478,11 @@ pub(super) fn cgemv8x4_dotprod(
     scale: &[f32],
     rows: usize,
     cols: usize,
-    _x: &[f32],
+    x: &[f32],
+    quantized: &mut [i8],
 ) {
-    let mut x = [0i8; MAX_INPUTS];
-    quantize_inputs(&mut x, &_x[..cols]);
-    let xq = &x[..cols];
+    let xq = &mut quantized[..cols];
+    quantize_inputs(xq, &x[..cols]);
 
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
@@ -650,7 +650,7 @@ mod tests {
         kernels::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
         // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
-            cgemv8x4_dotprod(&mut out_dotprod, &w, &scale, rows, cols, &x);
+            cgemv8x4_dotprod(&mut out_dotprod, &w, &scale, rows, cols, &x, &mut [0; 24]);
         }
 
         for i in 0..rows {

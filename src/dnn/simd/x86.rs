@@ -687,13 +687,12 @@ pub(super) fn cgemv8x4_avx2(
     scale: &[f32],
     rows: usize,
     cols: usize,
-    _x: &[f32],
+    x: &[f32],
+    quantized: &mut [u8],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0u8; MAX_INPUTS];
-    vector_ps_to_u8(&mut x, _x, cols);
+    vector_ps_to_u8(quantized, x, cols);
 
-    let xq = &x[..cols];
+    let xq = &quantized[..cols];
     let mut w = w;
     let mut outs = out[..rows].chunks_exact_mut(16);
     let mut scales = scale[..rows].chunks_exact(16);
@@ -753,15 +752,14 @@ pub(super) fn cgemv8x4_sse2(
     scale: &[f32],
     rows: usize,
     cols: usize,
-    _x: &[f32],
+    x: &[f32],
+    quantized: &mut [u8],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0u8; MAX_INPUTS];
-    for (xi, &v) in x.iter_mut().zip(&_x[..cols]) {
+    let xq = &mut quantized[..cols];
+    for (xi, &v) in xq.iter_mut().zip(&x[..cols]) {
         *xi = quantize_to_u8(v);
     }
 
-    let xq = &x[..cols];
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
         let (wrow, rest) = w.split_at(8 * cols);
@@ -789,15 +787,14 @@ pub(super) fn cgemv8x4_sse4_1(
     scale: &[f32],
     rows: usize,
     cols: usize,
-    _x: &[f32],
+    x: &[f32],
+    quantized: &mut [u8],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0u8; MAX_INPUTS];
-    for (xi, &v) in x.iter_mut().zip(&_x[..cols]) {
+    let xq = &mut quantized[..cols];
+    for (xi, &v) in xq.iter_mut().zip(&x[..cols]) {
         *xi = quantize_to_u8(v);
     }
 
-    let xq = &x[..cols];
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
         let (wrow, rest) = w.split_at(8 * cols);

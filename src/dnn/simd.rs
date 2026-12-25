@@ -15,7 +15,7 @@
 
 use crate::{
     arch::Arch,
-    dnn::kernels::{MAX_INT8_COLS, SparseIndex},
+    dnn::kernels::{MAX_INPUTS, MAX_INT8_COLS, SparseIndex},
 };
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -149,15 +149,34 @@ pub(crate) fn cgemv8x4(
     assert!(rows.is_multiple_of(8) && cols.is_multiple_of(4) && cols <= MAX_INT8_COLS);
     assert!(x.len() >= cols && out.len() >= rows && scale.len() >= rows);
     assert!(rows.checked_mul(cols).is_some_and(|n| n <= w.len()));
+    // Few layers have more than 256 inputs, and clearing the large buffer takes time.
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        target_arch = "x86",
+        target_arch = "x86_64"
+    ))]
+    let (mut small, mut large);
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        target_arch = "x86",
+        target_arch = "x86_64"
+    ))]
+    let quantized: &mut [_] = if cols <= 256 {
+        small = [0; 256 + 24];
+        &mut small
+    } else {
+        large = [0; MAX_INPUTS];
+        &mut large
+    };
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         if _arch.has_dotprod() {
             // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
             // other crates cannot construct a SIMD tier of `Arch`.
-            unsafe { aarch64::cgemv8x4_dotprod(out, w, scale, rows, cols, x) };
+            unsafe { aarch64::cgemv8x4_dotprod(out, w, scale, rows, cols, x, quantized) };
         } else {
             // SAFETY: this code compiles only for targets that enable NEON.
-            unsafe { aarch64::cgemv8x4_neon(out, w, scale, rows, cols, x) };
+            unsafe { aarch64::cgemv8x4_neon(out, w, scale, rows, cols, x, quantized) };
         }
     }
 
@@ -168,19 +187,19 @@ pub(crate) fn cgemv8x4(
             if _arch.has_avx2() {
                 // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
                 // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
+                unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x, quantized) };
                 return;
             }
             if has_sse4_1_kernels(_arch) {
                 // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
                 // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::cgemv8x4_sse4_1(out, w, scale, rows, cols, x) };
+                unsafe { x86::cgemv8x4_sse4_1(out, w, scale, rows, cols, x, quantized) };
                 return;
             }
             if has_sse2_kernels(_arch) {
                 // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
                 // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::cgemv8x4_sse2(out, w, scale, rows, cols, x) };
+                unsafe { x86::cgemv8x4_sse2(out, w, scale, rows, cols, x, quantized) };
                 return;
             }
             // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
