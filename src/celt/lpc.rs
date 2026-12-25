@@ -98,8 +98,9 @@ fn xcorr_kernel_of_len<const LEN: usize>(
 
 /// Adds the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
 // This stays a function of its own per length, because the compiler vectorizes it badly inside
-// `iir`.
-#[inline(never)]
+// `iir`. On 32-bit ARM it vectorizes nothing, and keeps `x` in registers if it inlines the call.
+#[cfg_attr(not(target_arch = "arm"), inline(never))]
+#[cfg_attr(target_arch = "arm", inline)]
 fn xcorr_kernel_of_len_scalar<const LEN: usize>(x: &[f32; LEN], y: &[f32], sum: &mut [f32; 4]) {
     xcorr_kernel_scalar(x, y, sum, LEN);
 }

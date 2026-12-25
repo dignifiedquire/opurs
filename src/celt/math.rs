@@ -308,26 +308,87 @@ pub(crate) fn lcg_rand(seed: u32) -> u32 {
     (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
 }
 
+/// Divides `n` by `d`, which is not 0.
+///
 /// Upstream C: celt/entcode.h:celt_udiv
 #[inline]
 #[must_use]
 pub(crate) fn udiv(n: u32, d: u32) -> u32 {
-    n.wrapping_div(d)
+    // Most 32-bit ARM targets have no division instruction.
+    if cfg!(target_arch = "arm") {
+        udiv_by_reciprocal(n, d)
+    } else {
+        n.wrapping_div(d)
+    }
 }
 
+/// Divides `n` by a positive `d`.
+///
 /// Upstream C: celt/entcode.h:celt_sudiv
 #[inline]
 #[must_use]
 pub(crate) fn sudiv(n: i32, d: i32) -> i32 {
-    n / d
+    if cfg!(target_arch = "arm") {
+        debug_assert!(d > 0);
+        let q = udiv_by_reciprocal(n.unsigned_abs(), d as u32) as i32;
+        if n < 0 { -q } else { q }
+    } else {
+        n / d
+    }
 }
+
+/// Divides `n` by `d`, with a multiplication if `d` is at most 256.
+#[inline]
+fn udiv_by_reciprocal(n: u32, d: u32) -> u32 {
+    if !(1..=256).contains(&d) {
+        return n / d;
+    }
+    let shift = d.trailing_zeros();
+    let reciprocal = RECIPROCALS[(d >> shift >> 1) as usize];
+    // This is the quotient or 1 less.
+    let q = ((u64::from(reciprocal) * u64::from(n >> shift)) >> 32) as u32;
+    q + u32::from(n - q * d >= d)
+}
+
+/// The rounded down values of 2^32 / (2 * i + 1), and `u32::MAX` for 2^32.
+///
+/// Upstream C: celt/entcode.c:SMALL_DIV_TABLE
+static RECIPROCALS: [u32; 129] = {
+    let mut table = [u32::MAX; 129];
+    let mut i = 1;
+    while i < table.len() {
+        table[i] = ((1 << 32) / (2 * i as u64 + 1)) as u32;
+        i += 1;
+    }
+    table
+};
 
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
-    use super::maxabs16;
+    use super::{maxabs16, udiv_by_reciprocal};
+
+    #[test]
+    fn division_by_reciprocal_is_exact() {
+        for d in 1..=600 {
+            let max = u32::MAX / d;
+            let quotients = (0..=max.min(1000))
+                .chain(max.saturating_sub(1000)..=max)
+                .chain((0..32).map(|bit| 1 << bit).filter(|&q| q <= max));
+            for q in quotients {
+                // The quotient changes at the multiples of the divisor.
+                let first = q * d;
+                let last = first.saturating_add(d - 1);
+                assert_eq!(udiv_by_reciprocal(first, d), q, "{first} / {d}");
+                assert_eq!(udiv_by_reciprocal(last, d), q, "{last} / {d}");
+            }
+        }
+        for d in [1 << 31, u32::MAX] {
+            assert_eq!(udiv_by_reciprocal(u32::MAX, d), 1);
+        }
+    }
 
     #[test]
     fn maxabs16_matches_upstream_macros_on_special_values() {
