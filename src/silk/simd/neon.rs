@@ -1,8 +1,10 @@
-//! aarch64 NEON SIMD implementations for SILK functions.
-//!
-//! NEON is always available on aarch64, so these are selected at compile time.
+//! NEON SIMD implementations for SILK functions on aarch64 and 32-bit ARM.
 
-use core::{arch::aarch64::*, array};
+#[cfg(target_arch = "aarch64")]
+use core::arch::aarch64::*;
+#[cfg(target_arch = "arm")]
+use core::arch::arm::*;
+use core::array;
 
 use crate::silk::{
     constants::{
@@ -19,8 +21,34 @@ use crate::silk::{
     nsq::{NsqConfig, NsqState, nsq_noise_shape_feedback_loop_scalar},
 };
 
+/// Stands in for the intrinsic of aarch64.
+#[cfg(target_arch = "arm")]
+#[inline]
+#[target_feature(enable = "neon,v7")]
+fn vaddvq_s32(a: int32x4_t) -> i32 {
+    let sums = vpadd_s32(vget_low_s32(a), vget_high_s32(a));
+    vget_lane_s32::<0>(vpadd_s32(sums, sums))
+}
+
+/// Stands in for the intrinsic of aarch64.
+#[cfg(target_arch = "arm")]
+#[inline]
+#[target_feature(enable = "neon,v7")]
+fn vadd_s64(a: int64x1_t, b: int64x1_t) -> int64x1_t {
+    vget_low_s64(vaddq_s64(vcombine_s64(a, a), vcombine_s64(b, b)))
+}
+
+/// Stands in for the intrinsic of aarch64.
+#[cfg(target_arch = "arm")]
+#[inline]
+#[target_feature(enable = "neon,v7")]
+fn vqdmulhq_lane_s32<const LANE: i32>(a: int32x4_t, b: int32x2_t) -> int32x4_t {
+    vqdmulhq_s32(a, vdupq_lane_s32::<LANE>(b))
+}
+
 /// Loads `v[i..i + 4]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn ld1q_s32(v: &[i32], i: usize) -> int32x4_t {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 values the load reads.
@@ -28,7 +56,8 @@ fn ld1q_s32(v: &[i32], i: usize) -> int32x4_t {
 }
 
 /// Loads `v[i..i + 2]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn ld1_s32(v: &[i32], i: usize) -> int32x2_t {
     let v = &v[i..i + 2];
     // SAFETY: `v` holds the 2 values the load reads.
@@ -36,7 +65,8 @@ fn ld1_s32(v: &[i32], i: usize) -> int32x2_t {
 }
 
 /// Stores `a` into `v[i..i + 4]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn st1q_s32(v: &mut [i32], i: usize, a: int32x4_t) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 4 values the store writes.
@@ -44,7 +74,8 @@ fn st1q_s32(v: &mut [i32], i: usize, a: int32x4_t) {
 }
 
 /// Loads `v[i..i + 8]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn ld1q_s16(v: &[i16], i: usize) -> int16x8_t {
     let v = &v[i..i + 8];
     // SAFETY: `v` holds the 8 values the load reads.
@@ -52,7 +83,8 @@ fn ld1q_s16(v: &[i16], i: usize) -> int16x8_t {
 }
 
 /// Stores `a` into `v[i..i + 4]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn st1_s16(v: &mut [i16], i: usize, a: int16x4_t) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 4 values the store writes.
@@ -60,7 +92,8 @@ fn st1_s16(v: &mut [i16], i: usize, a: int16x4_t) {
 }
 
 /// Stores `a` into `v[i..i + 8]`.
-#[inline(always)]
+#[cfg_attr(target_arch = "aarch64", inline(always))]
+#[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
 fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
     let v = &mut v[i..i + 8];
     // SAFETY: `v` holds the 8 values the store writes.
@@ -86,6 +119,7 @@ pub(crate) fn reverse_prediction_coefs(a_q12: &[i16]) -> [i32; MAX_LPC_ORDER] {
 ///
 /// Upstream C: silk/arm/NSQ_neon.c:silk_noise_shape_quantizer_short_prediction_neon
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 #[must_use]
 pub(crate) fn noise_shape_quantizer_short_prediction_neon(
@@ -110,6 +144,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction_neon(
 ///
 /// Upstream C: silk/arm/NSQ_neon.c:silk_NSQ_noise_shape_feedback_loop_neon
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 pub(crate) fn nsq_noise_shape_feedback_loop_neon(
     data0: i32,
     data1: &mut [i32],
@@ -170,6 +205,7 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
 ///
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usize) -> i32 {
     let mut max_s32x4 = vdupq_n_s32(i32::MIN);
     let mut min_s32x4 = vdupq_n_s32(i32::MAX);
@@ -333,6 +369,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usiz
 ///
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_LPC_inverse_pred_gain_neon
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[must_use]
 pub(crate) fn lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
@@ -473,6 +510,7 @@ fn neon_rshift_round_sat16(val: i32, shift: i32) -> i16 {
 
 /// SMLAWB on NEON vectors: out + vqdmulhq_lane_s32(in, coef, 0)
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smlawb_lane0(
     out_s32x4: int32x4_t,
@@ -483,6 +521,7 @@ fn neon_smlawb_lane0(
 }
 
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smlawb_lane1(
     out_s32x4: int32x4_t,
@@ -494,6 +533,7 @@ fn neon_smlawb_lane1(
 
 /// NEON short-term prediction for the SoA del_dec quantizer.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_short_prediction_local(
     buf32: &[[i32; NEON_MAX_DEL_DEC_STATES]],
@@ -530,6 +570,7 @@ fn neon_short_prediction_local(
 
 /// SMULWB for 8 i16 elements producing 8 i32 results.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smulwb_8(a: &[i16], b: int32x2_t, o: &mut [i32]) {
     let a_s16x8 = ld1q_s16(a, 0);
@@ -541,6 +582,7 @@ fn neon_smulwb_8(a: &[i16], b: int32x2_t, o: &mut [i32]) {
 
 /// SMULWW with small b (|b| < 65536) applied to 4 elements in-place.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smulww_small_4(a: &mut [i32; 4], b: int32x2_t) {
     let v = ld1q_s32(a, 0);
@@ -551,6 +593,7 @@ fn neon_smulww_small_4(a: &mut [i32; 4], b: int32x2_t) {
 ///
 /// Lane 0 holds `b << 15`, so this only works for `-65536 <= b < 65536`.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smulww_small_8(a: &mut [i32], b: int32x2_t) {
     let v0 = ld1q_s32(a, 0);
@@ -562,6 +605,7 @@ fn neon_smulww_small_8(a: &mut [i32], b: int32x2_t) {
 /// Full SMULWW applied to 4 elements in-place (for large b values).
 /// b lane 0 = (gain & 0xFFFF) << 15, lane 1 = gain >> 16
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smulww_4(a: &mut [i32; 4], b: int32x2_t) {
     let v = ld1q_s32(a, 0);
@@ -572,6 +616,7 @@ fn neon_smulww_4(a: &mut [i32; 4], b: int32x2_t) {
 
 /// Full SMULWW applied to 8 elements in-place.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
 fn neon_smulww_8(a: &mut [i32], b: int32x2_t) {
     let v0 = ld1q_s32(a, 0);
@@ -586,6 +631,7 @@ fn neon_smulww_8(a: &mut [i32], b: int32x2_t) {
 
 /// Writes `smulww(a, b)` for each value of `a` to `o`.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
     let b_v = vdup_n_s32(b);
     let mut a8 = a.chunks_exact(8);
@@ -600,6 +646,7 @@ fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
 
 /// Copy winner state data to output buffers (8 samples at a time).
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_copy_winner_kernel(
     dd: &NeonDelDecStates,
@@ -687,6 +734,7 @@ fn neon_copy_winner_kernel(
 
 /// Copy winner state outputs using the vectorized kernel plus scalar tail.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 fn neon_copy_winner_state(
     dd: &NeonDelDecStates,
     decision_delay: usize,
@@ -798,6 +846,7 @@ fn neon_copy_winner_state(
 /// NEON noise shape quantizer for one subframe (del_dec variant).
 /// `xq_off` is the offset into `nsq.xq` for output.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_noise_shape_quantizer_del_dec(
     nsq: &mut NsqState,
@@ -883,9 +932,16 @@ fn neon_noise_shape_quantizer_del_dec(
         let n_ltp;
         if lag > 0 {
             // Upstream's NEON quantizer adds these with `silk_ADD32`, where its other quantizers
-            // saturate, and optimizing compilers evaluate the overflowing sum in 64 bits.
-            let sum = i64::from(nsq.s_ltp_shp_q14[shp_lag_idx])
-                + i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 2]);
+            // saturate. Optimizing compilers evaluate an overflowing sum in 64 bits on aarch64, and
+            // it wraps on 32-bit ARM.
+            let (newer, older) = (
+                nsq.s_ltp_shp_q14[shp_lag_idx],
+                nsq.s_ltp_shp_q14[shp_lag_idx - 2],
+            );
+            #[cfg(target_arch = "aarch64")]
+            let sum = i64::from(newer) + i64::from(older);
+            #[cfg(target_arch = "arm")]
+            let sum = i64::from(newer.wrapping_add(older));
             let mut v = ((sum * i64::from(harm_shape_packed as i16)) >> 16) as i32;
             v = smlawt(v, nsq.s_ltp_shp_q14[shp_lag_idx - 1], harm_shape_packed);
             n_ltp = ltp_pred - (v << 2);
@@ -1226,6 +1282,7 @@ fn neon_noise_shape_quantizer_del_dec(
 
 /// NEON scale_states for del_dec quantizer.
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_scale_states(
     cfg: &NsqConfig,
@@ -1360,10 +1417,11 @@ fn neon_scale_states(
 }
 
 /// NEON nsq del_dec: complete outer function replacing `nsq_del_dec_scalar`
-/// when 2 < n_states_delayed_decision <= 4 on aarch64.
+/// when 2 < n_states_delayed_decision <= 4.
 ///
 /// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:silk_NSQ_del_dec_neon
 #[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
@@ -1627,7 +1685,10 @@ pub(crate) fn nsq_del_dec_neon(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silk::fixed_point::{rshift_round, sat16};
+    use crate::{
+        arch::detect_arch,
+        silk::fixed_point::{rshift_round, sat16},
+    };
 
     const WINNER: usize = 2;
     const GAIN_Q10: i32 = 1536;
@@ -1653,7 +1714,11 @@ mod tests {
             ..Default::default()
         };
         let mut pulses = [0; DECISION_DELAY];
-        // SAFETY: NEON, the only feature this function enables, is part of every aarch64 target.
+        if !detect_arch().has_neon() {
+            return;
+        }
+        // SAFETY: the function needs NEON, and `has_neon()` holds only if the target includes NEON or
+        // detection found it. Only 32-bit ARM CPUs with ARMv7 or later have it, so `v7` holds too.
         unsafe {
             neon_copy_winner_state(
                 dd,

@@ -11,7 +11,8 @@ use std::iter;
 
 use libopus_sys as _;
 use opurs::internals::{
-    Arch, Peaks, dual_inner_prod, inner_prod, limit_and_find_peaks, pitch_xcorr, select_arch,
+    Arch, MAX_FILTER_ORDER, Peaks, dual_inner_prod, inner_prod, limit_and_find_peaks,
+    lpc_inverse_pred_gain, nsq_noise_shape_feedback_loop, pitch_xcorr, select_arch,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -34,12 +35,17 @@ type DualInnerProdFn = unsafe extern "C" fn(
     xy2: *mut f32,
 );
 type LimitFn = unsafe extern "C" fn(samples: *mut f32, cnt: i32) -> i32;
+type InversePredGainFn = unsafe extern "C" fn(a_q12: *const i16, order: i32) -> i32;
+type FeedbackLoopFn =
+    unsafe extern "C" fn(data0: *const i32, data1: *mut i32, coef: *const i16, order: i32) -> i32;
 
 unsafe extern "C" {
     static CELT_PITCH_XCORR_IMPL: [PitchXcorrFn; 5];
     static CELT_INNER_PROD_IMPL: [InnerProdFn; 5];
     static DUAL_INNER_PROD_IMPL: [DualInnerProdFn; 5];
     static OPUS_LIMIT2_CHECKWITHIN1_IMPL: [LimitFn; 5];
+    static SILK_LPC_INVERSE_PRED_GAIN_IMPL: [InversePredGainFn; 5];
+    static SILK_NSQ_NOISE_SHAPE_FEEDBACK_LOOP_IMPL: [FeedbackLoopFn; 5];
 }
 
 type Value = fn(u32) -> f32;
@@ -209,6 +215,67 @@ fn limit_finds_a_peak_beside_nan_like_the_scalar_c_kernel() {
                 let mut samples = samples.clone();
                 samples[position] = 2.5;
                 assert_eq!(assert_limit_matches_c(&samples, arch, 0), Peaks::Found);
+            }
+        }
+    }
+}
+
+#[test]
+fn inverse_prediction_gains_match_c_for_every_order() {
+    let mut rng = TestRng::from_iseed(0xc0_44e5);
+    let mut stable = 0;
+    for order in (2..=MAX_FILTER_ORDER).step_by(2) {
+        for i in 0..4000 {
+            let a_q12: Vec<i16> = iter::repeat_with(|| rng.next_u32() as i16 >> (i % 8))
+                .take(order)
+                .collect();
+            for (arch, level) in setup_tiers() {
+                // SAFETY: C defines the table as a constant array that nothing writes. The kernel
+                // reads the `order` coefficients of `a_q12`.
+                let expected =
+                    unsafe { SILK_LPC_INVERSE_PRED_GAIN_IMPL[level](a_q12.as_ptr(), order as i32) };
+                assert_eq!(
+                    lpc_inverse_pred_gain(&a_q12, arch),
+                    expected,
+                    "{arch:?}, {a_q12:?}"
+                );
+                stable += i32::from(expected != 0);
+            }
+        }
+    }
+    assert!(stable > 1000);
+}
+
+#[test]
+fn noise_shape_feedback_matches_c_for_every_order() {
+    let mut rng = TestRng::from_iseed(0xc0_44e6);
+    for order in (2..=24).step_by(2) {
+        for (arch, level) in setup_tiers() {
+            // Only the NEON kernel for order 8 adds the products in 64 bits.
+            let shift = if order == 8 && level >= 3 { 0 } else { 5 };
+            for _ in 0..1000 {
+                let data0 = rng.next_u32() as i32 >> shift;
+                let mut actual: Vec<i32> = iter::repeat_with(|| rng.next_u32() as i32 >> shift)
+                    .take(order)
+                    .collect();
+                let coef: Vec<i16> = iter::repeat_with(|| rng.next_u32() as i16)
+                    .take(order)
+                    .collect();
+                let mut expected = actual.clone();
+                // SAFETY: C defines the table as a constant array that nothing writes. The kernel
+                // reads `data0` and the `order` values of `coef`, and it reads and writes the
+                // `order` values of `expected`.
+                let expected_sum = unsafe {
+                    SILK_NSQ_NOISE_SHAPE_FEEDBACK_LOOP_IMPL[level](
+                        &raw const data0,
+                        expected.as_mut_ptr(),
+                        coef.as_ptr(),
+                        order as i32,
+                    )
+                };
+                let sum = nsq_noise_shape_feedback_loop(data0, &mut actual, &coef, order, arch);
+                assert_eq!(sum, expected_sum, "{arch:?}, order {order}");
+                assert_eq!(actual, expected, "{arch:?}, order {order}");
             }
         }
     }

@@ -557,7 +557,13 @@ impl Default for NsqState {
 #[derive(Copy, Clone, Debug)]
 pub struct PredictionCoefs<'a> {
     pub(crate) a_q12: &'a [i16],
-    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
+    #[cfg(all(
+        feature = "simd",
+        any(
+            target_arch = "aarch64",
+            all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+        )
+    ))]
     pub(crate) reversed_q27: [i32; MAX_LPC_ORDER],
 }
 
@@ -572,8 +578,14 @@ impl<'a> PredictionCoefs<'a> {
     pub fn new(a_q12: &'a [i16]) -> Self {
         Self {
             a_q12,
-            #[cfg(all(feature = "simd", target_arch = "aarch64"))]
-            reversed_q27: super::simd::aarch64::reverse_prediction_coefs(a_q12),
+            #[cfg(all(
+                feature = "simd",
+                any(
+                    target_arch = "aarch64",
+                    all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+                )
+            ))]
+            reversed_q27: super::simd::neon::reverse_prediction_coefs(a_q12),
         }
     }
 }
