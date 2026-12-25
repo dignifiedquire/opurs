@@ -43,8 +43,9 @@ https://datatracker.ietf.org/ipr/1914/
 Broadcom Corporation:
 https://datatracker.ietf.org/ipr/1526/
 
-The NEON kernels in src/celt/simd/aarch64/postfilter.rs are ported from libopus,
-which took them from FFmpeg. They have a license of their own:
+The NEON kernels in src/celt/simd/aarch64/postfilter.rs and
+src/celt/simd/aarch64/mdct.rs are ported from libopus, which took them from
+FFmpeg. They have a license of their own:
 
 Copyright (c) 2026 Lynne
 

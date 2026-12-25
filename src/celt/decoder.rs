@@ -1004,10 +1004,11 @@ impl Decoder {
             } else {
                 FrameContent::Bands
             },
+            self.arch,
             #[cfg(feature = "qext")]
-            qext_range.as_ref(),
-            #[cfg(feature = "qext")]
-            &self.qext_old_band_e,
+            qext_range
+                .as_ref()
+                .map(|range| (range, &self.qext_old_band_e)),
         );
         let spacing = mode.tap_spacing();
         for c in 0..coded_channels {
@@ -1281,7 +1282,7 @@ pub fn deemphasis(
 /// Synthesizes a frame from the spectrum in `x`, and overwrites that spectrum.
 ///
 /// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values. The output has a
-/// second channel if `out_syn_ch1` is present.
+/// second channel if `out_syn_ch1` is present. `qext` holds the QEXT bands and their log energies.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_synthesis
 pub(crate) fn synthesize(
@@ -1293,8 +1294,8 @@ pub(crate) fn synthesize(
     block_size: BlockSize,
     downsample: usize,
     content: FrameContent,
-    #[cfg(feature = "qext")] qext_range: Option<&BandRange<'_>>,
-    #[cfg(feature = "qext")] qext_band_log_e: &[f32],
+    arch: Arch,
+    #[cfg(feature = "qext")] qext: Option<(&BandRange<'_>, &[f32; 2 * NB_QEXT_BANDS])>,
 ) {
     let &BandRange {
         mode,
@@ -1320,7 +1321,7 @@ pub(crate) fn synthesize(
             continue;
         }
         #[cfg(feature = "qext")]
-        let freq = if let Some(qext_range) = qext_range {
+        let freq = if let Some((qext_range, qext_band_log_e)) = qext {
             let qext_mode = qext_range.mode;
             let qext_end = if mode.fs == 96000 { qext_range.end } else { 2 };
             denormalise_bands(
@@ -1354,6 +1355,7 @@ pub(crate) fn synthesize(
                 overlap,
                 shift,
                 blocks,
+                arch,
             );
         }
     };

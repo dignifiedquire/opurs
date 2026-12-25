@@ -11,7 +11,7 @@ mod test_common;
 
 use std::f64::consts::PI;
 
-use opurs::internals::CustomMode;
+use opurs::internals::{CustomMode, select_arch};
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -117,8 +117,15 @@ fn test_mdct_inverse(nfft: usize) {
     let mut output = vec![0.0f32; nfft];
     let window = vec![1.0f32; overlap];
 
-    mode.mdct
-        .backward(&input[..n2], &mut output, &window, overlap, shift, 1);
+    mode.mdct.backward(
+        &input[..n2],
+        &mut output,
+        &window,
+        overlap,
+        shift,
+        1,
+        select_arch(),
+    );
     // Apply TDAC (time-domain aliasing cancellation)
     for k in 0..nfft / 4 {
         output[nfft - k - 1] = output[nfft / 2 + k];

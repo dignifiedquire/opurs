@@ -277,7 +277,7 @@ that size.
 - **AVX2+FMA**: silk_inner_product_FLP (4-wide f64 with fused multiply-add)
 
 ### aarch64
-- **NEON**: celt_inner_prod, dual_inner_prod, celt_pitch_xcorr, comb_filter_const, celt_deemphasis (mono), celt_float2int16, silk_noise_shape_quantizer_short_prediction, silk_NSQ_noise_shape_feedback_loop, silk_LPC_inverse_pred_gain, silk_NSQ_del_dec (full quantizer, 4-state parallel, for 3 or 4 states)
+- **NEON**: celt_inner_prod, dual_inner_prod, celt_pitch_xcorr, comb_filter_const, celt_deemphasis (mono), clt_mdct_backward, celt_float2int16, silk_noise_shape_quantizer_short_prediction, silk_NSQ_noise_shape_feedback_loop, silk_LPC_inverse_pred_gain, silk_NSQ_del_dec (full quantizer, 4-state parallel, for 3 or 4 states)
 
 ### Dispatch Hierarchy (x86/x86_64)
 
@@ -305,6 +305,7 @@ celt_inner_prod:           NEON > scalar
 dual_inner_prod:           NEON > scalar
 comb_filter_const:         NEON > scalar
 celt_deemphasis (mono):    NEON > scalar
+clt_mdct_backward:         NEON > scalar
 celt_float2int16:          NEON > scalar
 silk_short_pred:           NEON > scalar
 silk_feedback_loop:        NEON > scalar

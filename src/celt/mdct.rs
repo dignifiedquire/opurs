@@ -15,7 +15,9 @@ use std::array;
 
 use num_complex::Complex;
 
-use crate::celt::fft::FftState;
+#[cfg(feature = "simd")]
+use crate::celt::simd;
+use crate::{arch::Arch, celt::fft::FftState};
 
 /// Tables of the MDCT in several lengths, indexed by how often they halve the longest one.
 ///
@@ -183,6 +185,7 @@ impl Mdct<'_> {
         overlap: usize,
         shift: usize,
         input_stride: usize,
+        arch: Arch,
     ) {
         let trig = self.trig[shift];
         let n = self.n >> shift;
@@ -205,33 +208,16 @@ impl Mdct<'_> {
         debug_assert_eq!(out.len(), n2 + o);
         let out = &mut out[..n2 + o];
 
-        let trig_real = &trig[..n4];
-        let trig_imag = &trig[n4..][..n4];
-
-        let outmid_scalar = &mut out[o2..][..n2];
-
         // use the output space temporarily to compute fft there
-        let outmid: &mut [Complex<f32>] = bytemuck::cast_slice_mut(outmid_scalar);
+        let outmid: &mut [Complex<f32>] = bytemuck::cast_slice_mut(&mut out[o2..][..n2]);
 
-        /* Pre-rotate */
+        #[cfg(feature = "simd")]
+        simd::inverse_mdct(st, input, input_stride, trig, outmid, arch);
+        #[cfg(not(feature = "simd"))]
         {
-            let bitrev = &st.bitrev[..n4];
-            let xf = input.chunks_exact(2 * input_stride); /* even indices */
-            let xb = input.rchunks_exact(2 * input_stride); /* odd indices reversed */
-            for (i, (xf, xb)) in (0..n4).zip(xf.zip(xb)) {
-                let x = Complex::new(xf[0], xb[input_stride]);
-                let t = Complex::new(trig_real[i], trig_imag[i]);
-                outmid[bitrev[i] as usize] = x * t;
-            }
+            let _ = arch;
+            inverse_mdct_scalar(st, input, input_stride, trig, outmid);
         }
-        // The rotation above swaps real and imaginary parts, so that a forward FFT acts as an
-        // inverse one.
-        st.transform_in_place(outmid);
-
-        /* Post-rotate and de-shuffle from both ends of the buffer at once to make
-        it in-place. */
-        let (yp0, yp1) = outmid.split_at_mut(n4 / 2);
-        post_rotate(yp0, yp1, trig, 1.0);
 
         /* Mirror on both sides for TDAC */
         {
@@ -256,6 +242,44 @@ impl Mdct<'_> {
 const MAX_N4: usize = if cfg!(feature = "qext") { 960 } else { 480 };
 /// Largest FFT size of the short blocks in a transient frame.
 const SHORT_N4: usize = 120;
+
+/// Rotates the coefficients, transforms them and rotates the result.
+///
+/// `input` holds two coefficients for each value of `out`, `stride` apart. `trig` holds the
+/// cosines of the rotations and then the negated sines.
+///
+/// Upstream C: celt/mdct.c:clt_mdct_backward_c
+#[inline(never)] // Inlined, every caller would contain a copy of the FFT.
+pub(crate) fn inverse_mdct_scalar(
+    st: &FftState<'_>,
+    input: &[f32],
+    stride: usize,
+    trig: &[f32],
+    out: &mut [Complex<f32>],
+) {
+    let n4 = out.len();
+    /* Pre-rotate */
+    {
+        let bitrev = &st.bitrev[..n4];
+        let trig_real = &trig[..n4];
+        let trig_imag = &trig[n4..][..n4];
+        let xf = input.chunks_exact(2 * stride); /* even indices */
+        let xb = input.rchunks_exact(2 * stride); /* odd indices reversed */
+        for (i, (xf, xb)) in (0..n4).zip(xf.zip(xb)) {
+            let x = Complex::new(xf[0], xb[stride]);
+            let t = Complex::new(trig_real[i], trig_imag[i]);
+            out[bitrev[i] as usize] = x * t;
+        }
+    }
+    // The rotation above swaps real and imaginary parts, so that a forward FFT acts as an inverse
+    // one.
+    st.transform_in_place(out);
+
+    /* Post-rotate and de-shuffle from both ends of the buffer at once to make
+    it in-place. */
+    let (yp0, yp1) = out.split_at_mut(n4 / 2);
+    post_rotate(yp0, yp1, trig, 1.0);
+}
 
 /// Rotates the FFT output from both ends at once, its first half in `yp0` and its second in `yp1`.
 // Two arguments tell LLVM that the halves do not alias, and it vectorizes the loop only then.
