@@ -6,7 +6,7 @@ use std::{f32::consts::TAU, ptr};
 
 use opurs::internals::{
     Arch, pitch_downsample as rust_pitch_downsample, pitch_search as rust_pitch_search,
-    remove_doubling as rust_remove_doubling,
+    pitch_xcorr_scalar, remove_doubling as rust_remove_doubling,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -169,6 +169,57 @@ fn only_a_real_short_period_has_a_gain_as_in_c() {
             })
             .collect();
         assert_eq!(remove_doubling_like_c(&noise, 8 * period, 0, 0.0), 0.0);
+    }
+}
+
+#[test]
+fn pitch_xcorr_matches_c_scalar_at_every_length() {
+    let mut rng = TestRng::from_iseed(0x5ca1_ab1e);
+    // The products of the second signal are subnormal, and sums of the third overflow.
+    let signals = [
+        (1.0, None),
+        (1e-20, None),
+        (1e19, None),
+        (1.0, Some(f32::NAN)),
+        (1.0, Some(f32::INFINITY)),
+    ];
+    for len in 3..=512 {
+        for (scale, special) in signals {
+            let mut draw = |n: usize| -> Vec<f32> {
+                let mut signal: Vec<f32> = (0..n).map(|_| scale * rng.next_f32()).collect();
+                if let Some(special) = special {
+                    signal[rng.next_u32() as usize % n] = special;
+                }
+                signal
+            };
+            let x = draw(len + 3);
+            let y = draw(len + 3 + 8);
+            for offsets in 0..16 {
+                let x = &x[offsets % 4..][..len];
+                let y = &y[offsets / 4..][..len + 8];
+                let mut xcorr = [0.0; 7];
+                let mut xcorr_c = [0.0; 7];
+                pitch_xcorr_scalar(x, y, &mut xcorr, len);
+                // SAFETY: C reads `len` samples of `x` and `len + 6` of `y`, which holds `len + 8`,
+                // and writes the 7 values of `xcorr_c`. Arch 0 is the scalar tier.
+                unsafe {
+                    libopus_sys::celt_pitch_xcorr_c(
+                        x.as_ptr(),
+                        y.as_ptr(),
+                        xcorr_c.as_mut_ptr(),
+                        len as i32,
+                        xcorr_c.len() as i32,
+                        0,
+                    );
+                }
+                for (lag, (rust, c)) in xcorr.iter().zip(&xcorr_c).enumerate() {
+                    assert!(
+                        rust.to_bits() == c.to_bits() || rust.is_nan() && c.is_nan(),
+                        "len {len}, scale {scale}, offsets {offsets}, lag {lag}: {rust}, C {c}"
+                    );
+                }
+            }
+        }
     }
 }
 

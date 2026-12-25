@@ -220,11 +220,10 @@ impl FeatureExtractor {
         self.pitch_mem
             .copy_from_slice(&aligned_in[FRAME_SIZE - LPC_ORDER..FRAME_SIZE]);
 
-        fir(
+        fir::<LPC_ORDER>(
             &x,
             &self.lpc,
             &mut self.lp_buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE],
-            LPC_ORDER,
             arch,
         );
 
