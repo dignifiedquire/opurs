@@ -7,7 +7,7 @@ compared yet.
 
 ## Reference
 
-The C reference is libopus 1.6.1 with the 73 upstream commits listed below. It is
+The C reference is libopus 1.6.1 with the 76 upstream commits listed below. It is
 vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
@@ -35,7 +35,7 @@ decoded sample that 1.6.1 defines:
 | c42ef851, 788cc89c, c2043238 | Comments, a compiler warning and dead code. |
 | 70a4886c, a8193003, a949ea00, 084bb732 | The fixed-point and MIPS builds. |
 | 3704fb81, 475cbc5d, 2d862ea1, fed7c79c, 4e56a2e2, 2afd6616 | Upstream's build files, the MSVC build for ARM64 and a checksum. |
-| 2f289b57, 6dcfcbe9, 3a9d586a, 0d716545 | Upstream's tests. |
+| 2f289b57, 6dcfcbe9, 3a9d586a, 0d716545, ba1d664c | Upstream's tests. |
 | fdc1e89b, 779f1c4c, f18e26e6, 88759a22, 5481f9d2, 92f45ba8, 8f39f972, 328079cf, a8b2545e | Demos and tools for training and evaluation. |
 | a262b501, a6128f40, 31b4b362 | Upstream's CI and scripts, which are not vendored. |
 
@@ -66,6 +66,8 @@ These change packets or decoded samples, so the output differs from that of 1.6.
 | 564b7243 | CELT restarts after hybrid frames that the DTX of SILK dropped. |
 | 70f1c41d, b587a66d | The encoder keeps its mode and the bandwidth of SILK while DTX is active. |
 | 20d68ddd | The encoder switches to CELT without a last SILK frame where that frame has no space for the redundant CELT part. |
+| 423b2ec8 | The projection encoder mixes with new matrices for the orders 1 to 5. The demixing matrix is the transposed mixing matrix, and its gain is always 0. In 1.6.1, order 2 has a gain of 11.9 dB. |
+| 9bac46c8 | Creating a projection encoder returns `OPUS_UNIMPLEMENTED` for an Ambisonics order without a matrix, and `OPUS_BAD_ARG` for a channel count of no order or for another mapping family. 1.6.1 returns `OPUS_ALLOC_FAIL` in all these cases. |
 
 The vendored tree leaves out upstream's `.github`, `doc`, `scripts` and `training`
 folders and the files `.gitignore`, `.gitmodules` and `update_version`.
@@ -116,6 +118,8 @@ folders and the files `.gitignore`, `.gitmodules` and `update_version`.
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
   family 3). **lockstep**, **vectors**
   - [x] Decoding to fewer channels than the streams carry. **lockstep**
+  - [ ] Encoding of the orders 6 to 12, a build option of C that is off by
+    default and in the reference
 - [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
   (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
