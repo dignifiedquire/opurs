@@ -11,7 +11,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VECTORS = ROOT / "opus_newvectors"
 # The limits of decode_fuzzer.
-MAX_PACKET = 1500
+MAX_PACKET = 4000
 MAX_DECODES = 12
 # The most DRED data that dred_fuzzer reads.
 MAX_DRED_BYTES = 600
@@ -73,6 +73,8 @@ def decode_seeds(streams):
         windows = [records[i : i + MAX_DECODES] for i in range(0, len(records), MAX_DECODES)]
         windows = [w for w in windows if max(map(len, w)) <= 8 + MAX_PACKET]
         yield from map(b"".join, spread(windows, 4))
+        # The QEXT streams have their largest packets near the end.
+        yield b"".join(max(windows, key=lambda w: sum(map(len, w))))
 
 
 def encode_seeds(recordings):
