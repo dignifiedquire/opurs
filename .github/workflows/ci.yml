@@ -647,6 +647,65 @@ jobs:
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*"
 
+  parity-harness-arm32:
+    # Some of these runners have a CPU that also runs 32-bit programs. The others need QEMU.
+    name: Parity harness (linux-armv7)
+    runs-on: ubuntu-24.04-arm
+    env:
+      CARGO_BUILD_TARGET: armv7-unknown-linux-gnueabihf
+      CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+      AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: parity-harness-linux-armv7
+      - uses: taiki-e/install-action@nextest
+      - name: Install the cross compiler and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user
+      - name: Select the CPU or QEMU
+        run: |
+          sysroot=/usr/arm-linux-gnueabihf
+          if lscpu | grep op-mode | grep -q 32-bit; then
+            sudo ln -s "$sysroot/lib/ld-linux-armhf.so.3" /lib/ld-linux-armhf.so.3
+            runner="env LD_LIBRARY_PATH=$sysroot/lib"
+            { echo "NATIVE=true"; echo "PROPTEST_CASES=256"; } >> "$GITHUB_ENV"
+          else
+            # QEMU takes about 25 times as long.
+            runner="qemu-arm -L $sysroot -cpu cortex-a15"
+            echo "PROPTEST_CASES=32" >> "$GITHUB_ENV"
+          fi
+          echo "Runner: $runner" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
+      - name: Fetch DNN weight data
+        run: ./scripts/fetch_test_files.sh dnn
+      - name: Check that opurs and C detect NEON
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
+      # opurs has no NEON kernels for 32-bit ARM, so C must not use its own.
+      - name: Hide NEON
+        run: |
+          printf 'Features : half thumb fastmult vfp edsp vfpv3 tls\nCPU architecture: 7\n' > "$RUNNER_TEMP/cpuinfo"
+          if [ "$NATIVE" = true ]; then
+            sudo mount --bind "$RUNNER_TEMP/cpuinfo" /proc/cpuinfo
+          else
+            runner="$CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER,neon=off,vfp-d32=off"
+            echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
+          fi
+      - name: Run the C parity harnesses with DNN and QEXT
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+      # QEMU is too slow for the vectors.
+      - name: Run the quick vectors
+        if: env.NATIVE == 'true'
+        run: |
+          ./scripts/fetch_test_files.sh vectors
+          cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors
+
   parity-harness-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
     if: github.event_name != 'pull_request'
