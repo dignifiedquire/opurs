@@ -7,8 +7,10 @@
 use opurs::{
     dred::{Dred, DredDecoder, Processing},
     internals::{
-        Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, NB_FEATURES, PitchDnn, PlcModel,
-        PlcState, WEIGHT_TYPE_FLOAT, WeightArray, builtin_weights, write_weights,
+        Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, Lace, NB_FEATURES, NoLace,
+        OsceModel, PitchDnn, PlcModel, PlcState, RdovaeDec, RdovaeEnc, WEIGHT_TYPE_FLOAT,
+        WeightArray, builtin_weights, fargan_arrays, lacelayers_arrays, nolacelayers_arrays,
+        pitchdnn_arrays, plcmodel_arrays, rdovaedec_arrays, rdovaeenc_arrays, write_weights,
     },
 };
 
@@ -407,29 +409,53 @@ fn run_all_models(
     (packets, played)
 }
 
+/// Drops the arrays that `load` does not require, and checks that it rejects the others at half
+/// their length.
+fn retain_required(
+    mut arrays: Vec<WeightArray>,
+    load: impl Fn(&[WeightArray]) -> bool,
+) -> Vec<WeightArray> {
+    let mut i = 0;
+    while i < arrays.len() {
+        let array = arrays.remove(i);
+        if load(&arrays) {
+            continue;
+        }
+        let mut short = array.clone();
+        short.size /= 2;
+        short.data.truncate(short.size);
+        arrays.insert(i, short);
+        assert!(!load(&arrays), "half of {}", array.name);
+        arrays[i] = array;
+        i += 1;
+    }
+    arrays
+}
+
 #[test]
 fn arrays_that_loading_does_not_require_have_no_effect() {
-    fn write_required_weights(load: impl Fn(&[u8]) -> bool) -> Vec<u8> {
-        let mut arrays = get_weights();
-        let mut i = 0;
-        while i < arrays.len() {
-            let array = arrays.remove(i);
-            if load(&write_weights(&arrays)) {
-                continue;
-            }
-            let mut short = array.clone();
-            short.size /= 2;
-            arrays.insert(i, short);
-            assert!(!load(&write_weights(&arrays)), "half of {}", array.name);
-            arrays[i] = array;
-            i += 1;
-        }
-        // As in C, loading ignores the type.
-        for array in &mut arrays {
-            array.type_id = -1;
-        }
-        write_weights(&arrays)
+    let mut bbwenet_arrays = get_weights();
+    bbwenet_arrays.retain(|array| array.name.starts_with("bbwenet_"));
+    let mut required = [
+        retain_required(pitchdnn_arrays(), |a| PitchDnn::from_weights(a).is_some()),
+        retain_required(fargan_arrays(), |a| FarganState::new().load_model(a)),
+        retain_required(plcmodel_arrays(), |a| PlcModel::from_weights(a).is_some()),
+        retain_required(rdovaeenc_arrays(), |a| RdovaeEnc::from_weights(a).is_some()),
+        retain_required(rdovaedec_arrays(), |a| RdovaeDec::from_weights(a).is_some()),
+        retain_required(lacelayers_arrays(), |a| Lace::from_weights(a).is_some()),
+        retain_required(nolacelayers_arrays(), |a| NoLace::from_weights(a).is_some()),
+        retain_required(bbwenet_arrays, |a| {
+            let mut model = OsceModel::default();
+            model.load_model(a);
+            model.bbwenet.is_some()
+        }),
+    ]
+    .concat();
+    // As in C, loading ignores the type.
+    for array in &mut required {
+        array.type_id = -1;
     }
+    let blob = write_weights(&required);
 
     let expected = run_all_models(
         &mut new_encoder(),
@@ -437,14 +463,10 @@ fn arrays_that_loading_does_not_require_have_no_effect() {
         &DredDecoder::new().unwrap(),
     );
     let mut encoder = new_encoder();
-    let blob = write_required_weights(|blob| new_encoder().set_dnn_blob(blob).is_ok());
     encoder.set_dnn_blob(&blob).unwrap();
     let mut decoder = new_decoder();
-    let blob = write_required_weights(|blob| new_decoder().set_dnn_blob(blob).is_ok());
     decoder.set_dnn_blob(&blob).unwrap();
     let mut dred_decoder = DredDecoder::new().unwrap();
-    let blob =
-        write_required_weights(|blob| DredDecoder::new().unwrap().set_dnn_blob(blob).is_ok());
     dred_decoder.set_dnn_blob(&blob).unwrap();
     assert_eq!(
         run_all_models(&mut encoder, &mut decoder, &dred_decoder),
