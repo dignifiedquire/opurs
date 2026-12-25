@@ -601,6 +601,8 @@ c_enum! {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::*;
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_FRAMES;

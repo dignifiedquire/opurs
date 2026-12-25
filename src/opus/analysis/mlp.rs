@@ -222,6 +222,8 @@ pub(crate) fn run_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 
 
 #[cfg(test)]
 mod tests {
+    use alloc::{boxed::Box, vec};
+
     use super::*;
 
     #[test]

@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus.c`
 
+use alloc::{vec, vec::Vec};
+
 use crate::arch::Arch;
 
 /// Limits `frame_size` samples per channel of interleaved PCM smoothly to `[-1, 1]`.

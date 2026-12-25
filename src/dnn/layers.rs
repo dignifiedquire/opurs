@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/nnet.h`, `dnn/nnet.c`, `dnn/nnet_arch.h`, `dnn/parse_lpcnet_weights.c`
 
+use alloc::vec::Vec;
+
 use super::kernels::*;
 use crate::{
     arch::Arch,
@@ -106,9 +108,7 @@ impl LinearLayer {
             &self.bias
         };
         if !bias.is_empty() {
-            for (out, &bias) in out[..n].iter_mut().zip(&bias[..n]) {
-                *out += bias;
-            }
+            add_assign(&mut out[..n], &bias[..n], arch);
         }
 
         if !self.diag.is_empty() {
@@ -300,7 +300,7 @@ impl LinearLayer {
     }
 }
 
-/// 2D convolution layer.
+/// 2D convolution layer with 3x3 kernels.
 ///
 /// Used only by PitchDNN. Weights are always float32.
 ///
@@ -314,16 +314,14 @@ pub struct Conv2dLayer {
     pub float_weights: Vec<f32>,
     pub in_channels: usize,
     pub out_channels: usize,
-    pub ktime: usize,
-    pub kheight: usize,
 }
 
 #[cfg(feature = "deep-plc")]
 impl Conv2dLayer {
     /// Compute Conv2D layer with temporal memory.
     ///
-    /// `in_buf` holds the layer's input history while it runs, `ktime` frames of
-    /// `in_channels * (height + kheight - 1)` values.
+    /// `in_buf` holds the layer's input history while it runs, three frames of
+    /// `in_channels * (height + 2)` values.
     ///
     /// Upstream C: dnn/nnet_arch.h:compute_conv2d_
     pub fn compute(
@@ -337,40 +335,27 @@ impl Conv2dLayer {
         in_buf: &mut [f32],
         arch: Arch,
     ) {
-        let time_stride = self.in_channels * (height + self.kheight - 1);
-        debug_assert!(self.ktime * time_stride <= MAX_CONV2D_INPUTS);
-        debug_assert!(self.ktime * time_stride <= in_buf.len());
+        let time_stride = self.in_channels * (height + 2);
+        debug_assert!(3 * time_stride <= MAX_CONV2D_INPUTS);
+        debug_assert!(3 * time_stride <= in_buf.len());
 
         // Copy history from mem, then current input
-        let hist_size = self.ktime.saturating_sub(1) * time_stride;
+        let hist_size = 2 * time_stride;
         in_buf[..hist_size].copy_from_slice(&mem[..hist_size]);
         in_buf[hist_size..hist_size + time_stride].copy_from_slice(&input[..time_stride]);
         // Shift memory
         mem[..hist_size].copy_from_slice(&in_buf[time_stride..time_stride + hist_size]);
 
-        if self.kheight == 3 && self.ktime == 3 {
-            conv2d_3x3(
-                out,
-                &self.float_weights,
-                self.in_channels,
-                self.out_channels,
-                in_buf,
-                height,
-                hstride,
-            );
-        } else {
-            conv2d(
-                out,
-                &self.float_weights,
-                self.in_channels,
-                self.out_channels,
-                self.ktime,
-                self.kheight,
-                in_buf,
-                height,
-                hstride,
-            );
-        }
+        conv2d_3x3(
+            out,
+            &self.float_weights,
+            self.in_channels,
+            self.out_channels,
+            in_buf,
+            height,
+            hstride,
+            arch,
+        );
 
         if !self.bias.is_empty() {
             for i in 0..self.out_channels {
@@ -395,14 +380,10 @@ impl Conv2dLayer {
         float_weights_name: &str,
         in_channels: usize,
         out_channels: usize,
-        ktime: usize,
-        kheight: usize,
     ) -> Option<Self> {
         let mut layer = Self {
             in_channels,
             out_channels,
-            ktime,
-            kheight,
             ..Default::default()
         };
 
@@ -411,7 +392,7 @@ impl Conv2dLayer {
             layer.bias = bytes_as_f32(data);
         }
         if !float_weights_name.is_empty() {
-            let size = in_channels * out_channels * ktime * kheight * 4;
+            let size = in_channels * out_channels * 9 * 4;
             let data = find_array_check(arrays, float_weights_name, size)?;
             layer.float_weights = bytes_as_f32(data);
         }
@@ -532,86 +513,10 @@ const MAX_RNN_NEURONS_ALL: usize = 192;
 #[cfg(feature = "deep-plc")]
 const MAX_CONV2D_INPUTS: usize = 8192;
 
-/// Convolves `input` with `weights` without padding, and writes one frame.
-///
-/// `input` holds `ktime` frames with `height + kheight - 1` values for each input
-/// channel. `weights` holds a kernel of `ktime * kheight` values for each pair of
-/// an output and an input channel. The output channels are `hstride` values apart.
-///
-/// Upstream C: dnn/nnet_arch.h:conv2d_float
-#[cfg(feature = "deep-plc")]
-fn conv2d(
-    out: &mut [f32],
-    weights: &[f32],
-    in_channels: usize,
-    out_channels: usize,
-    ktime: usize,
-    kheight: usize,
-    input: &[f32],
-    height: usize,
-    hstride: usize,
-) {
-    let in_stride = height + kheight - 1;
-    for i in 0..out_channels {
-        for j in 0..height {
-            out[i * hstride + j] = 0.0;
-        }
-        for m in 0..in_channels {
-            for t in 0..ktime {
-                for h in 0..kheight {
-                    for j in 0..height {
-                        out[i * hstride + j] += weights[i * in_channels * ktime * kheight
-                            + m * ktime * kheight
-                            + t * kheight
-                            + h]
-                            * input[t * in_channels * in_stride + m * in_stride + j + h];
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// 3x3 specialized convolution used by upstream for common PitchDNN kernels.
-///
-/// Upstream C: dnn/nnet_arch.h:conv2d_3x3_float
-#[cfg(feature = "deep-plc")]
-fn conv2d_3x3(
-    out: &mut [f32],
-    weights: &[f32],
-    in_channels: usize,
-    out_channels: usize,
-    input: &[f32],
-    height: usize,
-    hstride: usize,
-) {
-    let in_stride = height + 2;
-    let time_stride = in_channels * in_stride;
-    for i in 0..out_channels {
-        let out = &mut out[i * hstride..][..height];
-        out.fill(0.0);
-        for m in 0..in_channels {
-            let w = &weights[(i * in_channels + m) * 9..][..9];
-            let triples =
-                |t: usize| input[t * time_stride + m * in_stride..][..in_stride].windows(3);
-            let frames = triples(0).zip(triples(1)).zip(triples(2));
-            for (out, ((x0, x1), x2)) in out.iter_mut().zip(frames) {
-                *out += w[0] * x0[0]
-                    + w[1] * x0[1]
-                    + w[2] * x0[2]
-                    + w[3] * x1[0]
-                    + w[4] * x1[1]
-                    + w[5] * x1[2]
-                    + w[6] * x2[0]
-                    + w[7] * x2[1]
-                    + w[8] * x2[2];
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
     use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8};
 
@@ -819,7 +724,7 @@ mod tests {
             size: 4,
             data: vec![0; 4],
         }];
-        let layer = Conv2dLayer::from_weights(&arrays, "", "fw", 2, 3, 3, 3);
+        let layer = Conv2dLayer::from_weights(&arrays, "", "fw", 2, 3);
         assert!(layer.is_none());
     }
 }

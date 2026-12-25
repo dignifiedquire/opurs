@@ -4,6 +4,10 @@
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
 use core::ops::Deref;
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
@@ -293,6 +297,7 @@ pub(super) fn shared_builtin<M>(
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
     #[cfg(feature = "builtin-weights")]
     use core::slice;
 

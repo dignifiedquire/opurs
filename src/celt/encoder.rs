@@ -2,6 +2,7 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
+use alloc::{vec, vec::Vec};
 use core::mem;
 
 #[cfg(feature = "qext")]

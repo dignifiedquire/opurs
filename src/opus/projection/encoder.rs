@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_projection_encoder.c`
 
+use alloc::vec::Vec;
+
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{

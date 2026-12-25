@@ -132,7 +132,7 @@ fn emit_rust_file(
         .collect::<Result<_, _>>()?;
     writeln!(
         src,
-        "use crate::dnn::weights::{{{types}, WeightArray}};",
+        "use alloc::{{vec, vec::Vec}};\n\nuse crate::dnn::weights::{{{types}, WeightArray}};",
         types = types.into_iter().collect::<Vec<_>>().join(", ")
     )?;
     writeln!(src)?;

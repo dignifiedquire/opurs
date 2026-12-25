@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/vec.h` (generic/no-optimization path)
 
+use alloc::vec::Vec;
+
 use crate::{arch::Arch, float};
 
 pub(crate) const MAX_INPUTS: usize = 2048;
@@ -676,8 +678,122 @@ pub(crate) fn sparse_cgemv8x4_scalar_su(
     }
 }
 
+/// Adds `x` to `out`.
+#[cfg(feature = "simd")]
+#[inline]
+pub(crate) fn add_assign(out: &mut [f32], x: &[f32], arch: Arch) {
+    super::simd::add_assign(out, x, arch);
+}
+
+/// Adds `x` to `out`.
+#[cfg(not(feature = "simd"))]
+#[inline]
+pub(crate) fn add_assign(out: &mut [f32], x: &[f32], _arch: Arch) {
+    add_assign_scalar(out, x);
+}
+
+/// Adds `x` to `out`.
+#[inline(always)]
+pub(crate) fn add_assign_scalar(out: &mut [f32], x: &[f32]) {
+    for (out, &x) in out.iter_mut().zip(x) {
+        *out += x;
+    }
+}
+
+#[cfg(all(feature = "simd", feature = "deep-plc"))]
+#[inline]
+pub(crate) fn conv2d_3x3(
+    out: &mut [f32],
+    weights: &[f32],
+    in_channels: usize,
+    out_channels: usize,
+    input: &[f32],
+    height: usize,
+    hstride: usize,
+    arch: Arch,
+) {
+    super::simd::conv2d_3x3(
+        out,
+        weights,
+        in_channels,
+        out_channels,
+        input,
+        height,
+        hstride,
+        arch,
+    );
+}
+
+#[cfg(all(not(feature = "simd"), feature = "deep-plc"))]
+#[inline]
+pub(crate) fn conv2d_3x3(
+    out: &mut [f32],
+    weights: &[f32],
+    in_channels: usize,
+    out_channels: usize,
+    input: &[f32],
+    height: usize,
+    hstride: usize,
+    _arch: Arch,
+) {
+    conv2d_3x3_scalar(
+        out,
+        weights,
+        in_channels,
+        out_channels,
+        input,
+        height,
+        hstride,
+    );
+}
+
+/// Convolves `input` with the 3x3 kernels `weights` without padding, and writes one frame.
+///
+/// `input` holds three frames with `height + 2` values for each input channel. `weights` holds a
+/// kernel for each pair of an output and an input channel. The output channels are `hstride` values
+/// apart.
+///
+/// Upstream C: dnn/nnet_arch.h:conv2d_3x3_float
+#[cfg(feature = "deep-plc")]
+#[inline(always)]
+pub(crate) fn conv2d_3x3_scalar(
+    out: &mut [f32],
+    weights: &[f32],
+    in_channels: usize,
+    out_channels: usize,
+    input: &[f32],
+    height: usize,
+    hstride: usize,
+) {
+    let in_stride = height + 2;
+    let time_stride = in_channels * in_stride;
+    for i in 0..out_channels {
+        let out = &mut out[i * hstride..][..height];
+        out.fill(0.0);
+        for m in 0..in_channels {
+            let w = &weights[(i * in_channels + m) * 9..][..9];
+            let triples =
+                |t: usize| input[t * time_stride + m * in_stride..][..in_stride].windows(3);
+            let frames = triples(0).zip(triples(1)).zip(triples(2));
+            for (out, ((x0, x1), x2)) in out.iter_mut().zip(frames) {
+                *out += w[0] * x0[0]
+                    + w[1] * x0[1]
+                    + w[2] * x0[2]
+                    + w[3] * x1[0]
+                    + w[4] * x1[1]
+                    + w[5] * x1[2]
+                    + w[6] * x2[0]
+                    + w[7] * x2[1]
+                    + w[8] * x2[2];
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use rand_core::Rng;
 
     use super::*;

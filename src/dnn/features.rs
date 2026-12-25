@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `dnn/lpcnet_enc.c`, `dnn/lpcnet_private.h`
 
+use alloc::{vec, vec::Vec};
+
 use num_complex::Complex32;
 
 #[cfg(all(feature = "builtin-weights", feature = "dred"))]

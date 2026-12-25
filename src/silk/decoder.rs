@@ -3,6 +3,9 @@
 //! Upstream C: `silk/dec_API.c`
 
 #[cfg(feature = "osce")]
+use alloc::{vec, vec::Vec};
+
+#[cfg(feature = "osce")]
 use crate::dnn::osce::{OsceMethod, OsceMode, OsceModel};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;

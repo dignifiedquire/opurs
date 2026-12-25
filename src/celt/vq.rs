@@ -850,6 +850,8 @@ pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], split: Split, _arch: Arch) -> 
 
 #[cfg(all(test, feature = "qext"))]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

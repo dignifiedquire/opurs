@@ -6,7 +6,7 @@ rust-version = "1.89"
 publish = false
 
 [dependencies]
-opurs = { path = "..", default-features = false, features = ["internals"] }
+opurs = { path = "..", default-features = false, features = ["internals", "std"] }
 libopus-sys = { path = "../libopus-sys" }
 clap = { version = "4", features = ["derive"] }
 rayon = "1.7"

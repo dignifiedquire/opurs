@@ -606,6 +606,8 @@ pub(super) fn sparse_cgemv8x4_dotprod(
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
+
     use rand_core::Rng;
 
     use super::*;

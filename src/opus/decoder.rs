@@ -2,6 +2,7 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
+use alloc::vec::Vec;
 use core::mem;
 
 #[cfg(feature = "dred")]
@@ -1401,6 +1402,8 @@ impl Decoder {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     use crate::dnn::{

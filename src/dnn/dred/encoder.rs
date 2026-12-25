@@ -3,7 +3,7 @@
 //!
 //! Upstream C: `dnn/dred_encoder.c`, `dnn/dred_encoder.h`
 
-use alloc::sync::Arc;
+use alloc::{sync::Arc, vec, vec::Vec};
 
 use super::{
     config::*,
@@ -633,6 +633,9 @@ fn is_voice_active(activity_mem: &[u8], offset: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "qext")]
+    use alloc::vec;
+
     #[cfg(feature = "qext")]
     use super::{RESAMPLING_ORDER, convert_to_16k};
 
