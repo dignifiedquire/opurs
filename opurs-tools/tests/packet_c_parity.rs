@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::{cell::Cell, fmt::Debug};
 
 use libopus_sys::{OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET, OPUS_OK};
 use opurs::{
@@ -809,15 +809,15 @@ fn packets_without_a_frame_count_are_rejected_as_in_c() {
 }
 
 #[allow(unsafe_code, reason = "calls the C reference library")]
-fn assert_soft_clip_matches_c<const N: usize>(channels: usize, frames: &[[f32; N]]) {
+fn assert_soft_clip_matches_c(channels: usize, frames: &[impl AsRef<[f32]> + Debug]) {
     let mut clip = SoftClip::new(channels);
     let mut c_mem = vec![0.0f32; channels];
-    let frame_size = i32::try_from(N / channels).unwrap();
     let bits = |samples: &[f32]| samples.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
     for (index, input) in frames.iter().enumerate() {
-        let mut rust = *input;
+        let mut rust = input.as_ref().to_vec();
         clip.apply(&mut rust);
-        let mut c = *input;
+        let mut c = input.as_ref().to_vec();
+        let frame_size = i32::try_from(c.len() / channels).unwrap();
         // SAFETY: C reads and writes `frame_size` frames of `channels` channels in `c` and one
         // float per channel in `c_mem`, and both buffers hold exactly that.
         unsafe {
@@ -828,19 +828,26 @@ fn assert_soft_clip_matches_c<const N: usize>(channels: usize, frames: &[[f32; N
                 c_mem.as_mut_ptr(),
             );
         };
-        assert_eq!(bits(&rust), bits(&c), "frame {index}");
+        assert_eq!(bits(&rust), bits(&c), "frame {index} of {frames:?}");
     }
 }
 
 #[test]
-fn soft_clip_keeps_nan_samples_as_c_does() {
-    assert_soft_clip_matches_c(
-        2,
-        &[
-            [0.5, 3.0, f32::NAN, -2.5, 0.25, f32::NAN, 1.5, -0.5],
-            [0.9, -0.9, 0.4, -0.4, 0.0, 0.0, -0.3, 0.3],
-        ],
-    );
+fn soft_clip_treats_nan_and_infinite_samples_as_c_does() {
+    for (len, channels) in [(64, 1), (64, 2), (77, 1), (78, 2), (80, 1), (80, 2)] {
+        let quiet: Vec<f32> = (0..len).map(|i| 0.4 * (0.7 * i as f32).sin()).collect();
+        // One block of 16 samples, and all samples after the last block of 64.
+        for position in (16..32).chain(64..len) {
+            for peak in (0..len).filter(|&peak| peak != position) {
+                for special in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                    let mut frame = quiet.clone();
+                    frame[peak] = if peak % 2 == 0 { 1.5 } else { -3.0 };
+                    frame[position] = special;
+                    assert_soft_clip_matches_c(channels, &[&frame, &quiet]);
+                }
+            }
+        }
+    }
 }
 
 #[test]
