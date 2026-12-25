@@ -235,7 +235,7 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            match count_samples(data, self.fs as u32) {
+            match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
                 _ => return Err(Error::InvalidPacket),
             }
@@ -297,7 +297,7 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            match count_samples(data, self.fs as u32) {
+            match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
                 _ => return Err(Error::InvalidPacket),
             }
