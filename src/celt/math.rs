@@ -6,7 +6,7 @@
 
 use core::{f32::consts::PI, f64, mem};
 
-use crate::float;
+use crate::{arch::Arch, float};
 
 /// Upstream C: celt/arch.h:EPSILON
 pub(crate) const EPSILON: f32 = 1e-15;
@@ -100,6 +100,42 @@ pub fn atan2p_norm(y: f32, x: f32) -> f32 {
     } else {
         1.0f32 - atan_norm(x / y)
     }
+}
+
+/// Limits samples to `[-2, 2]`, and returns true if one was outside of `[-1, 1]`.
+///
+/// A NaN sample stays NaN.
+///
+/// Upstream C: celt/mathops.h:opus_limit2_checkwithin1
+#[inline]
+pub fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> bool {
+    #[cfg(feature = "simd")]
+    return super::simd::limit_and_find_peaks(samples, arch);
+    #[cfg(not(feature = "simd"))]
+    {
+        let _ = arch;
+        limit_and_find_peaks_scalar(samples)
+    }
+}
+
+/// Limits samples to `[-2, 2]`, and returns true if one was outside of `[-1, 1]`.
+///
+/// Upstream C: celt/mathops.c:opus_limit2_checkwithin1_c
+#[inline]
+pub(crate) fn limit_and_find_peaks_scalar(samples: &mut [f32]) -> bool {
+    // The maximum of the samples would let a NaN sample hide a peak.
+    let has_peaks = samples
+        .chunks(64)
+        .any(|chunk| chunk.iter().fold(false, |found, x| found | (x.abs() > 1.)));
+    if has_peaks {
+        // Upstream's FMAX and FMIN are comparisons that keep a NaN sample. `f32::max` and
+        // `f32::min` would replace it with a bound.
+        for sample in samples {
+            let floored = if -2.0f32 > *sample { -2.0 } else { *sample };
+            *sample = if 2.0f32 < floored { 2.0 } else { floored };
+        }
+    }
+    has_peaks
 }
 
 /// Returns the largest magnitude in `x`, or 0 if `x` is empty.

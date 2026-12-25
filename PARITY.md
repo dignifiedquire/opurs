@@ -161,7 +161,7 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
-| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. opurs has no NEON kernels here, so its output differs from C at level 3 |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. With a stable compiler opurs has only that code, so its output is that of C with NEON hidden, at level 3 too. With the feature `nightly`, the kernels of CELT and of the output run with NEON and match C at level 3 one by one, and the kernels of SILK and of the DNN features stay scalar |
 
 On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` and `opurs-tools/tests/mdct_c_parity.rs`
 also compare the kernels of the pitch filter, the de-emphasis and the inverse MDCT with C one by

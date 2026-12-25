@@ -8,7 +8,11 @@
 
 #[cfg(feature = "internals")]
 use core::sync::atomic::{AtomicI32, Ordering};
-#[cfg(all(feature = "simd", target_arch = "arm", target_os = "linux"))]
+#[cfg(all(
+    feature = "simd",
+    target_arch = "arm",
+    any(target_os = "linux", target_os = "android")
+))]
 use std::fs;
 
 /// The highest C arch level [`select_arch`] returns, or -1 for no cap.
@@ -144,6 +148,14 @@ impl Arch {
     #[must_use]
     pub fn has_neon(self) -> bool {
         matches!(self, Self::Neon | Self::DotProd)
+    }
+
+    /// True for NEON (32-bit ARM).
+    #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+    #[inline]
+    #[must_use]
+    pub fn has_neon(self) -> bool {
+        self == Self::Neon
     }
 
     /// True for DOTPROD (aarch64).
@@ -323,23 +335,23 @@ pub fn detect_arch() -> Arch {
         let mut has_media = false;
         let mut has_neon = false;
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             if let Ok(cpuinfo) = fs::read_to_string("/proc/cpuinfo") {
                 for line in cpuinfo.lines() {
                     if let Some(features) = line.strip_prefix("Features") {
-                        let f = features;
-                        if f.contains(" edsp") {
-                            has_edsp = true;
-                        }
-                        if f.contains(" neon") {
-                            has_neon = true;
-                        }
-                        // Keep parity with upstream's aarch64 token handling.
-                        if f.contains(" asimd") {
-                            has_edsp = true;
-                            has_media = true;
-                            has_neon = true;
+                        for feature in features.split_whitespace() {
+                            match feature {
+                                "edsp" => has_edsp = true,
+                                "neon" => has_neon = true,
+                                // Keep parity with upstream's aarch64 token handling.
+                                "asimd" => {
+                                    has_edsp = true;
+                                    has_media = true;
+                                    has_neon = true;
+                                }
+                                _ => {}
+                            }
                         }
                     } else if let Some(v) = line.strip_prefix("CPU architecture:") {
                         if v.trim().parse::<i32>().map(|x| x >= 6).unwrap_or(false) {

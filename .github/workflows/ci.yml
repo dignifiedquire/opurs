@@ -656,8 +656,15 @@ jobs:
       CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
       AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
       CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+      # The NEON intrinsics can change with any nightly compiler.
+      NIGHTLY: nightly-2026-12-18
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+          targets: armv7-unknown-linux-gnueabihf
+      # The last toolchain becomes the default one.
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-unknown-linux-gnueabihf
@@ -687,7 +694,9 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       - name: Check that opurs and C detect NEON
         run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
-      # opurs has no NEON kernels for 32-bit ARM, so C must not use its own.
+      - name: Compare the NEON kernels with C
+        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly --test arm_kernels_c_parity --test float2int16_c_parity
+      # With a stable compiler opurs has no NEON kernels, so C must not use its own.
       - name: Hide NEON
         run: |
           printf 'Features : half thumb fastmult vfp edsp vfpv3 tls\nCPU architecture: 7\n' > "$RUNNER_TEMP/cpuinfo"

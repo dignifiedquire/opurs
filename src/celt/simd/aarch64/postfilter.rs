@@ -30,8 +30,11 @@
 
 use core::arch::aarch64::*;
 
-use super::{ld1q, st1q};
-use crate::celt::{comb_filter::COMBFILTER_MINPERIOD, float_cast::SIG_SCALE};
+use crate::celt::{
+    comb_filter::COMBFILTER_MINPERIOD,
+    float_cast::SIG_SCALE,
+    simd::neon::{ld1q, st1q},
+};
 
 /// Returns the 5 taps of 4 samples.
 ///

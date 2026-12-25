@@ -65,6 +65,7 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | Feature | Default | Effect |
 |---|---|---|
 | `simd` | yes | SIMD kernels: SSE to AVX2 on x86 and x86_64, NEON and DOTPROD on aarch64 |
+| `nightly` | no | NEON kernels on 32-bit ARM from ARMv7 on, for nightly compilers. Has no effect on other targets |
 | `qext` | no | The quality extension (Opus HD): 96 kHz audio, extra CELT bands and precision |
 | `deep-plc` | no | Neural packet loss concealment, at decoder complexity 5 and above |
 | `dred` | no | DRED encoding, and the `dred` module to decode it. Enables `deep-plc` |
