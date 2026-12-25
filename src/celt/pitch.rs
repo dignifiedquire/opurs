@@ -160,93 +160,22 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
 /// least 3.
 ///
 /// Upstream C: celt/pitch.c:xcorr_kernel_c
-#[inline]
+#[inline(always)]
 pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
-    // Pre-slice to hoist bounds checks out of the hot loop.
-    let x = &x[..len];
     let y = &y[..len + 3];
-    let mut y_0: f32;
-    let mut y_1: f32;
-    let mut y_2: f32;
-    let mut y_3: f32 = 0.0;
-    let mut xi = 0usize;
-    let mut yi = 0usize;
-    y_0 = y[yi];
-    yi += 1;
-    y_1 = y[yi];
-    yi += 1;
-    y_2 = y[yi];
-    yi += 1;
-    let mut j = 0usize;
-    while j < len - 3 {
-        let tmp = x[xi];
-        xi += 1;
-        y_3 = y[yi];
-        yi += 1;
-        sum[0] += tmp * y_0;
-        sum[1] += tmp * y_1;
-        sum[2] += tmp * y_2;
-        sum[3] += tmp * y_3;
-
-        let tmp = x[xi];
-        xi += 1;
-        y_0 = y[yi];
-        yi += 1;
-        sum[0] += tmp * y_1;
-        sum[1] += tmp * y_2;
-        sum[2] += tmp * y_3;
-        sum[3] += tmp * y_0;
-
-        let tmp = x[xi];
-        xi += 1;
-        y_1 = y[yi];
-        yi += 1;
-        sum[0] += tmp * y_2;
-        sum[1] += tmp * y_3;
-        sum[2] += tmp * y_0;
-        sum[3] += tmp * y_1;
-
-        let tmp = x[xi];
-        xi += 1;
-        y_2 = y[yi];
-        yi += 1;
-        sum[0] += tmp * y_3;
-        sum[1] += tmp * y_0;
-        sum[2] += tmp * y_1;
-        sum[3] += tmp * y_2;
-
-        j += 4;
+    let (x4, rest) = x[..len].as_chunks::<4>();
+    for (x4, y7) in x4.iter().zip(y.windows(7).step_by(4)) {
+        for (x, y) in x4.iter().zip(y7.windows(4)) {
+            for (sum, y) in sum.iter_mut().zip(y) {
+                *sum += x * y;
+            }
+        }
     }
-    if j < len {
-        let tmp = x[xi];
-        xi += 1;
-        y_3 = y[yi];
-        yi += 1;
-        sum[0] += tmp * y_0;
-        sum[1] += tmp * y_1;
-        sum[2] += tmp * y_2;
-        sum[3] += tmp * y_3;
-        j += 1;
-    }
-    if j < len {
-        let tmp = x[xi];
-        xi += 1;
-        y_0 = y[yi];
-        yi += 1;
-        sum[0] += tmp * y_1;
-        sum[1] += tmp * y_2;
-        sum[2] += tmp * y_3;
-        sum[3] += tmp * y_0;
-        j += 1;
-    }
-    if j < len {
-        let tmp = x[xi];
-        y_1 = y[yi];
-        sum[0] += tmp * y_2;
-        sum[1] += tmp * y_3;
-        sum[2] += tmp * y_0;
-        sum[3] += tmp * y_1;
+    for (x, y) in rest.iter().zip(y[len - rest.len()..].windows(4)) {
+        for (sum, y) in sum.iter_mut().zip(y) {
+            *sum += x * y;
+        }
     }
 }
 

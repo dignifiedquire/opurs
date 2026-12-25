@@ -437,7 +437,7 @@ impl Decoder {
                     compute_lpc(lpc, &ac, min_error);
                 }
                 let exc = &mut scratch[..exc_length];
-                fir(sig_buf, lpc, exc, LPC_ORDER, self.arch);
+                fir::<LPC_ORDER>(sig_buf, lpc, exc, self.arch);
                 // Energy of the `k`th last period.
                 let energy = |k: usize| {
                     let mut sum: f32 = 1.0;
@@ -496,11 +496,10 @@ impl Decoder {
                 }
                 let out =
                     &mut self.decode_mem[ch_off + decode_buffer_size - n..][..extrapolation_len];
-                iir(
+                iir::<LPC_ORDER>(
                     out,
                     extrapolation_len,
                     lpc,
-                    LPC_ORDER,
                     &mut lpc_mem,
                     scratch,
                     self.arch,
