@@ -4,7 +4,7 @@
 
 use num_complex::Complex32;
 
-#[cfg(feature = "builtin-weights")]
+#[cfg(all(feature = "builtin-weights", feature = "dred"))]
 use crate::dnn::pitchdnn::PitchDnn;
 use crate::{
     arch::Arch,
