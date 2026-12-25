@@ -7,7 +7,7 @@ compared yet.
 
 ## Reference
 
-The C reference is libopus 1.6.1 with the 77 upstream commits listed below. It is
+The C reference is libopus 1.6.1 with the upstream commits listed below. It is
 vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
@@ -63,6 +63,11 @@ These change packets or decoded samples, so the output differs from that of 1.6.
 | 4f9a2708 | A DRED parse limits latents to -1024 to 1024. Only crafted packets hold larger ones. |
 | 43be5cce | 24-bit output is limited to twice full scale, and NaN becomes -16777216. |
 | af3c8af9 | DRED features left from an earlier call do not affect the concealment of a later loss. |
+| 228a0f85 | A CELT frame after a SILK frame with the bandwidth extension is decoded. 1.6.1 skips its audio and reports a wrong final range. |
+| a186a194 | A reset clears the state of the bandwidth extension. In 1.6.1, the next stream continues from the old one. |
+| 0b3a9fd0 | A decoder without OSCE models does not run the bandwidth extension. 1.6.1 runs the network without weights and can crash. |
+| f1afc422 | The activation of the bandwidth extension scales the argument of its sine by 2 / pi, where 1.6.1 uses pi / 2. |
+| 2ce024eb | The first concealed SILK frame continues the output of OSCE. A decoder with all models changes only for samples of -32768, because deep PLC replaces that frame wherever OSCE enhances. |
 | 2f0c23c5 | At very low bitrates, the encoder codes a frame with SILK alone where hybrid mode leaves CELT 500 bits per second or less. |
 | 6b43d3b7 | A packet of several frames has at most six times the size of the largest frame. At the maximum constant bitrate, 1.6.1 pads it to the whole buffer of the caller. |
 | 7ccc7164 | CELT does not predict the first frame, nor the frame after one that DTX dropped. |
