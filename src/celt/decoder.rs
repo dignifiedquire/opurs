@@ -504,9 +504,8 @@ impl Decoder {
             let n = short_mdct_size << lm;
             let samples = n / self.downsample;
             deemphasis(
-                &self.decode_mem,
+                &self.decode_mem[decode_buffer_size - n..],
                 decode_buffer_size + mode.overlap,
-                decode_buffer_size - n,
                 &mut pcm[..samples * self.channels],
                 self.channels,
                 self.downsample,
@@ -514,6 +513,7 @@ impl Decoder {
                 &mut self.preemph_mem_d,
                 output_mode,
                 &mut self.scratch,
+                self.arch,
             );
             return Ok(samples);
         };
@@ -1094,9 +1094,8 @@ impl Decoder {
         }
         let samples = n / self.downsample;
         deemphasis(
-            &self.decode_mem,
+            &self.decode_mem[out_syn_off..],
             chan_stride,
-            out_syn_off,
             &mut pcm[..samples * coded_channels],
             coded_channels,
             self.downsample,
@@ -1104,6 +1103,7 @@ impl Decoder {
             &mut self.preemph_mem_d,
             output_mode,
             &mut self.scratch,
+            self.arch,
         );
         self.loss_duration = 0;
         self.plc_duration = 0;
@@ -1143,10 +1143,38 @@ fn from_opus_header_byte(c: u8) -> Option<u8> {
     }
 }
 
+/// Runs [`deemphasis`] on one channel, and returns the filter state after the last sample.
+///
+/// Upstream C: celt/pitch.h:celt_deemphasis
+#[inline]
+#[must_use]
+pub fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch: Arch) -> f32 {
+    #[cfg(feature = "simd")]
+    return super::simd::deemphasis_mono(x, y, coef0, m, arch);
+    #[cfg(not(feature = "simd"))]
+    {
+        let _ = arch;
+        deemphasis_mono_scalar(x, y, coef0, m)
+    }
+}
+
+/// Runs [`deemphasis_mono`] one sample at a time.
+///
+/// Upstream C: celt/celt_decoder.c:celt_deemphasis_c
+#[inline]
+pub(crate) fn deemphasis_mono_scalar(x: &[f32], y: &mut [f32], coef0: f32, mut m: f32) -> f32 {
+    for (y, &x) in y.iter_mut().zip(x) {
+        let tmp = x + VERY_SMALL + m;
+        m = coef0 * tmp;
+        *y = tmp * (1.0 / SIG_SCALE);
+    }
+    m
+}
+
 /// Runs [`deemphasis`] on two channels in one loop, because each sample waits for the last one.
 ///
 /// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple
-#[inline]
+#[inline(never)] // Inlined, the loop computes the address of the second channel for every sample.
 fn deemphasis_stereo_simple(
     ch0: &[f32],
     ch1: &[f32],
@@ -1173,15 +1201,14 @@ fn deemphasis_stereo_simple(
 
 /// Reverts the pre-emphasis of the encoder, and writes the output to the interleaved `pcm`.
 ///
-/// Channel `c` of the input starts at `c * chan_stride + offset` in `decode_mem`, and it has
-/// `downsample` samples for each one of the output. `scratch` holds at least as many values.
+/// Channel `c` of the input starts at `c * chan_stride` in `decode_mem`, and it has `downsample`
+/// samples for each one of the output. `scratch` holds at least as many values.
 ///
 /// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
 pub fn deemphasis(
     decode_mem: &[f32],
     chan_stride: usize,
-    offset: usize,
     pcm: &mut [f32],
     channels: usize,
     downsample: usize,
@@ -1189,6 +1216,7 @@ pub fn deemphasis(
     mem: &mut [f32; 2],
     output_mode: OutputMode,
     scratch: &mut [f32],
+    arch: Arch,
 ) {
     let n = pcm.len() / channels * downsample;
     #[cfg(feature = "qext")]
@@ -1196,21 +1224,21 @@ pub fn deemphasis(
     #[cfg(not(feature = "qext"))]
     let use_custom_iir = false;
 
-    if downsample == 1 && channels == 2 && output_mode == OutputMode::Overwrite && !use_custom_iir {
-        deemphasis_stereo_simple(
-            &decode_mem[offset..offset + n],
-            &decode_mem[chan_stride + offset..chan_stride + offset + n],
-            pcm,
-            coef[0],
-            mem,
-        );
+    if downsample == 1 && output_mode == OutputMode::Overwrite && !use_custom_iir {
+        let ch0 = &decode_mem[..n];
+        if channels == 2 {
+            let ch1 = &decode_mem[chan_stride..chan_stride + n];
+            deemphasis_stereo_simple(ch0, ch1, pcm, coef[0], mem);
+        } else {
+            mem[0] = deemphasis_mono(ch0, pcm, coef[0], mem[0], arch);
+        }
         return;
     }
     let scratch = &mut scratch[..n];
     let coef0: f32 = coef[0];
     for c in 0..channels {
         let mut m: f32 = mem[c];
-        let x = &decode_mem[c * chan_stride + offset..][..n];
+        let x = &decode_mem[c * chan_stride..][..n];
         if use_custom_iir {
             let coef1: f32 = coef[1];
             let coef3: f32 = coef.get(3).copied().unwrap_or(0.0);
@@ -1225,17 +1253,12 @@ pub fn deemphasis(
                 m = coef0 * tmp;
                 *out = tmp;
             }
-        } else if output_mode == OutputMode::Add {
+        } else {
+            // `OutputMode::Overwrite` returned above.
             for (frame, &x) in pcm.chunks_exact_mut(channels).zip(x) {
                 let tmp: f32 = x + VERY_SMALL + m;
                 m = coef0 * tmp;
                 frame[c] += tmp * (1_f32 / SIG_SCALE);
-            }
-        } else {
-            for (frame, &x) in pcm.chunks_exact_mut(channels).zip(x) {
-                let tmp: f32 = x + VERY_SMALL + m;
-                m = coef0 * tmp;
-                frame[c] = tmp * (1_f32 / SIG_SCALE);
             }
         }
         mem[c] = m;
@@ -1417,7 +1440,6 @@ mod tests {
             deemphasis(
                 &[1.0, -filtered],
                 2,
-                0,
                 &mut pcm,
                 1,
                 1,
@@ -1425,6 +1447,7 @@ mod tests {
                 &mut [0.0; 2],
                 output_mode,
                 &mut [f32::NAN; 2],
+                Arch::Scalar,
             );
             assert_eq!(pcm[1], 0.0, "{output_mode:?}, {coef:?}");
         }
@@ -1440,7 +1463,6 @@ mod tests {
         deemphasis(
             &x,
             x.len(),
-            0,
             &mut pcm,
             1,
             1,
@@ -1448,6 +1470,7 @@ mod tests {
             &mut mem,
             OutputMode::Overwrite,
             &mut [f32::NAN; 4],
+            Arch::Scalar,
         );
 
         let mut m = 0.0f32;

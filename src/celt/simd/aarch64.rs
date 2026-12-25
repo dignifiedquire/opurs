@@ -7,6 +7,8 @@ use std::array;
 
 use crate::celt::float_cast::{SIG_SCALE, float2int16_slice_scalar};
 
+pub(crate) mod postfilter;
+
 /// Loads `v[i..i + 4]`.
 #[inline(always)]
 fn ld1q(v: &[f32], i: usize) -> float32x4_t {

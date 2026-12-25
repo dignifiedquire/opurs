@@ -120,7 +120,7 @@ fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
 }
 
 /// SIMD-accelerated constant-coefficient comb filter.
-/// Dispatches to SSE on x86, with scalar fallback.
+/// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
 ///
 /// Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
@@ -134,6 +134,15 @@ pub fn comb_filter_const(
     g12: f32,
     arch: Arch,
 ) {
+    #[cfg(target_arch = "aarch64")]
+    if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
+        return unsafe {
+            aarch64::postfilter::comb_filter_const_neon(y, x, x_start, t, [g10, g11, g12]);
+        };
+    }
+
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
@@ -146,7 +155,7 @@ pub fn comb_filter_const(
 }
 
 /// SIMD-accelerated constant-coefficient in-place comb filter.
-/// Dispatches to SSE on x86, with scalar fallback.
+/// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
 ///
 /// Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
@@ -159,6 +168,15 @@ pub fn comb_filter_const_inplace(
     g12: f32,
     arch: Arch,
 ) {
+    #[cfg(target_arch = "aarch64")]
+    if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
+        return unsafe {
+            aarch64::postfilter::comb_filter_const_inplace_neon(buf, start, t, [g10, g11, g12]);
+        };
+    }
+
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
@@ -168,6 +186,26 @@ pub fn comb_filter_const_inplace(
 
     let _ = arch;
     super::comb_filter::comb_filter_const_inplace_scalar(buf, start, t, g10, g11, g12);
+}
+
+/// SIMD-accelerated de-emphasis of one channel.
+/// Dispatches to NEON on aarch64, with scalar fallback.
+///
+/// Returns the filter state after the last sample.
+///
+/// Upstream C: celt/pitch.h:celt_deemphasis
+#[inline(always)]
+#[must_use]
+pub(crate) fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch: Arch) -> f32 {
+    #[cfg(target_arch = "aarch64")]
+    if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
+        return unsafe { aarch64::postfilter::deemphasis_mono_neon(x, y, coef0, m) };
+    }
+
+    let _ = arch;
+    super::decoder::deemphasis_mono_scalar(x, y, coef0, m)
 }
 
 /// SIMD-accelerated conversion of samples to 16 bits.
