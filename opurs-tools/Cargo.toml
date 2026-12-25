@@ -27,6 +27,7 @@ workspace = true
 [features]
 default = ["simd"]
 simd = ["opurs/simd", "libopus-sys/simd"]
+nightly = ["opurs/nightly"]
 qext = ["opurs/qext", "libopus-sys/qext"]
 deep-plc = ["opurs/deep-plc", "libopus-sys/deep-plc"]
 dred = ["deep-plc", "opurs/dred", "libopus-sys/dred"]
