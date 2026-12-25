@@ -21,10 +21,10 @@ qext = []
 # DNN features — require weight data: `cargo make download-dnn-data`
 deep-plc = []
 dred = ["deep-plc"]
-osce = ["deep-plc"]
+osce = []
 dnn = ["deep-plc", "dred", "osce"]
 # Load the compiled weights at creation. Without it, a codec takes them from a blob.
-builtin-weights = ["deep-plc"]
+builtin-weights = []
 fuzzing = []
 # Entry points for the hot_functions benchmark of opurs-tools (src/hot_functions.c)
 hot-functions = []

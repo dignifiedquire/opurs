@@ -127,6 +127,7 @@ fn build_opus() {
     let deep_plc = env::var("CARGO_FEATURE_DEEP_PLC").is_ok();
     let dred = env::var("CARGO_FEATURE_DRED").is_ok();
     let osce = env::var("CARGO_FEATURE_OSCE").is_ok();
+    let dnn = deep_plc || osce;
     let builtin_weights = env::var("CARGO_FEATURE_BUILTIN_WEIGHTS").is_ok();
     let qext = env::var("CARGO_FEATURE_QEXT").is_ok();
     let fuzzing = env::var("CARGO_FEATURE_FUZZING").is_ok();
@@ -184,7 +185,7 @@ fn build_opus() {
     ));
 
     // Parse lpcnet_sources.mk early so it's accessible in the SIMD block
-    let lpcnet_sources_mk = if deep_plc {
+    let lpcnet_sources_mk = if dnn {
         Some(parse_mk_file(&opus_source_path.join("lpcnet_sources.mk")))
     } else {
         None
@@ -330,16 +331,13 @@ fn build_opus() {
     }
 
     // DNN sources and headers (feature-gated)
-    if deep_plc {
+    if dnn {
         let lpcnet_sources_mk = lpcnet_sources_mk
             .unwrap_or_else(|| parse_mk_file(&opus_source_path.join("lpcnet_sources.mk")));
         let lpcnet_headers_mk = parse_mk_file(&opus_source_path.join("lpcnet_headers.mk"));
 
-        sources.extend(get_sources(&lpcnet_sources_mk, "DEEP_PLC_SOURCES"));
-        headers.extend(get_sources(&lpcnet_headers_mk, "DEEP_PLC_HEAD"));
-        // DRED headers are always needed because the C opus_decoder.c
-        // includes dred_rdovae_dec_data.h under ENABLE_DEEP_PLC.
-        headers.extend(get_sources(&lpcnet_headers_mk, "DRED_HEAD"));
+        sources.extend(get_sources(&lpcnet_sources_mk, "DNN_SOURCES"));
+        headers.extend(get_sources(&lpcnet_headers_mk, "DNN_HEAD"));
 
         // Our helper that serializes compiled-in weight arrays to the blob format.
         // Lives in libopus-sys/src/ (not in the upstream opus tree).
@@ -353,6 +351,13 @@ fn build_opus() {
             PathBuf::from("dnn/scalar_exp.c"),
         ));
 
+        if deep_plc {
+            sources.extend(get_sources(&lpcnet_sources_mk, "DEEP_PLC_SOURCES"));
+            headers.extend(get_sources(&lpcnet_headers_mk, "DEEP_PLC_HEAD"));
+            // DRED headers are always needed because the C opus_decoder.c
+            // includes dred_rdovae_dec_data.h under ENABLE_DEEP_PLC.
+            headers.extend(get_sources(&lpcnet_headers_mk, "DRED_HEAD"));
+        }
         if dred {
             sources.extend(get_sources(&lpcnet_sources_mk, "DRED_SOURCES"));
             headers.extend(get_sources(&lpcnet_headers_mk, "DRED_HEAD"));
@@ -415,9 +420,9 @@ fn build_opus() {
     }
     if deep_plc {
         config.push_str("#define ENABLE_DEEP_PLC 1\n");
-        if !builtin_weights {
-            config.push_str("#define USE_WEIGHTS_FILE 1\n");
-        }
+    }
+    if dnn && !builtin_weights {
+        config.push_str("#define USE_WEIGHTS_FILE 1\n");
     }
     if dred {
         config.push_str("#define ENABLE_DRED 1\n");

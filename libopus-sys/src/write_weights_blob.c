@@ -13,8 +13,10 @@
 #endif
 
 #include <string.h>
-#include "lpcnet_private.h"
 #include "nnet.h"
+#ifdef ENABLE_DEEP_PLC
+#include "lpcnet_private.h"
+#endif
 #ifdef ENABLE_DRED
 #include "dred_encoder.h"
 #endif
@@ -33,9 +35,11 @@ extern const WeightArray bbwenetlayers_arrays[];
 #undef USE_WEIGHTS_FILE
 #undef HAVE_CONFIG_H
 #define DUMP_BINARY_WEIGHTS
+#ifdef ENABLE_DEEP_PLC
 #include "pitchdnn_data.c"
 #include "fargan_data.c"
 #include "plc_data.c"
+#endif
 #ifdef ENABLE_DRED
 #include "dred_rdovae_enc_data.c"
 #include "dred_rdovae_dec_data.c"
@@ -101,9 +105,11 @@ static int write_weight_list(const WeightArray *list, unsigned char *buf)
 int opus_dnn_weights_blob_size(void)
 {
     int total = 0;
+#ifdef ENABLE_DEEP_PLC
     total += weight_list_blob_size(pitchdnn_arrays);
     total += weight_list_blob_size(fargan_arrays);
     total += weight_list_blob_size(plcmodel_arrays);
+#endif
 #ifdef ENABLE_DRED
     total += weight_list_blob_size(rdovaeenc_arrays);
     total += weight_list_blob_size(rdovaedec_arrays);
@@ -125,9 +131,11 @@ int opus_dnn_weights_blob_size(void)
 int opus_dnn_write_weights_blob(unsigned char *buf)
 {
     int pos = 0;
+#ifdef ENABLE_DEEP_PLC
     pos += write_weight_list(pitchdnn_arrays, buf + pos);
     pos += write_weight_list(fargan_arrays, buf + pos);
     pos += write_weight_list(plcmodel_arrays, buf + pos);
+#endif
 #ifdef ENABLE_DRED
     pos += write_weight_list(rdovaeenc_arrays, buf + pos);
     pos += write_weight_list(rdovaedec_arrays, buf + pos);
@@ -142,11 +150,13 @@ int opus_dnn_write_weights_blob(unsigned char *buf)
     return pos;
 }
 
+#ifdef ENABLE_DEEP_PLC
 /* Returns the size of a PLC state. */
 int opus_dnn_plc_state_size(void) { return sizeof(LPCNetPLCState); }
 
 /* Returns the size of a vocoder state. */
 int opus_dnn_fargan_state_size(void) { return sizeof(FARGANState); }
+#endif
 
 #ifdef ENABLE_DRED
 /* Returns the size of a DRED encoder. */
@@ -170,6 +180,7 @@ void opus_dnn_compute_float_layer(float *out, const float *weights, const int *i
  * Each model has _size, _count, and _write functions.
  * ----------------------------------------------------------------------- */
 
+#ifdef ENABLE_DEEP_PLC
 /* PitchDNN */
 int opus_dnn_pitchdnn_blob_size(void)  { return weight_list_blob_size(pitchdnn_arrays); }
 int opus_dnn_pitchdnn_count(void)      { return weight_list_count(pitchdnn_arrays); }
@@ -184,6 +195,7 @@ int opus_dnn_fargan_write(unsigned char *buf)   { return write_weight_list(farga
 int opus_dnn_plcmodel_blob_size(void)  { return weight_list_blob_size(plcmodel_arrays); }
 int opus_dnn_plcmodel_count(void)      { return weight_list_count(plcmodel_arrays); }
 int opus_dnn_plcmodel_write(unsigned char *buf) { return write_weight_list(plcmodel_arrays, buf); }
+#endif
 
 #ifdef ENABLE_DRED
 /* RDOVAE Encoder */
