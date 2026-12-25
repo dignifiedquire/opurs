@@ -29,14 +29,16 @@ decoded sample that 1.6.1 defines:
 | d92690db, 1bf29187 | The state of DRED is cleared completely at the start. |
 | 5f74436d | Custom modes above 1024 samples per frame are limited to 1440 and 1920 samples at 96 kHz. |
 | e6ea66c2, 241cd242 | Checks of the DNN code that only the `assertions` feature and hardened builds run. |
-| 774cb40f, c6f8d82f, ca2d60aa, a6c78b2c | Handling of memory and variable arguments in C. |
+| 774cb40f, c6f8d82f, ca2d60aa, a6c78b2c, b278e0b1 | Handling of memory and variable arguments in C. |
 | 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
 | 18d0565b | `in_dtx()` reads a flag that the DTX decision sets. |
 | 8d6e81ca | The index of a PVQ codeword is computed without a branch on the sign of each pulse. |
-| c42ef851, 788cc89c, c2043238 | Comments, a compiler warning and dead code. |
+| 7eda1aaa | A repacketizer writes extensions without a list of them, so its memory does not grow with their number. |
+| 176a10eb | The generator of extensions checks for overflow and rejects a packet without frames. |
+| c42ef851, 788cc89c, c2043238, a2ee630b, af467a83, 8b38d585 | Comments, a compiler warning and dead code. |
 | 70a4886c, a8193003, a949ea00, 084bb732 | The fixed-point and MIPS builds. |
 | 3704fb81, 475cbc5d, 2d862ea1, fed7c79c, 4e56a2e2, 2afd6616 | Upstream's build files, the MSVC build for ARM64 and a checksum. |
-| 2f289b57, 6dcfcbe9, 3a9d586a, 0d716545, ba1d664c | Upstream's tests. |
+| 2f289b57, 6dcfcbe9, 3a9d586a, 0d716545, ba1d664c, be28d12f | Upstream's tests. |
 | fdc1e89b, 779f1c4c, f18e26e6, 88759a22, 5481f9d2, 92f45ba8, 8f39f972, 328079cf, a8b2545e | Demos and tools for training and evaluation. |
 | a262b501, a6128f40, 31b4b362 | Upstream's CI and scripts, which are not vendored. |
 
@@ -69,6 +71,9 @@ These change packets or decoded samples, so the output differs from that of 1.6.
 | 20d68ddd | The encoder switches to CELT without a last SILK frame where that frame has no space for the redundant CELT part. |
 | 423b2ec8 | The projection encoder mixes with new matrices for the orders 1 to 5. The demixing matrix is the transposed mixing matrix, and its gain is always 0. In 1.6.1, order 2 has a gain of 11.9 dB. |
 | 9bac46c8 | Creating a projection encoder returns `OPUS_UNIMPLEMENTED` for an Ambisonics order without a matrix, and `OPUS_BAD_ARG` for a channel count of no order or for another mapping family. 1.6.1 returns `OPUS_ALLOC_FAIL` in all these cases. |
+| a136e7f0, c9762778 | A repacketizer range that starts or ends inside a packet keeps the extensions of its frames. 1.6.1 drops them or returns `OPUS_BAD_ARG`. |
+| c9db67d6 | An extension with an ID below 32 and no payload counts once per frame, and repeated ones are ignored. |
+| 0047a38d | A repacketizer returns `OPUS_INVALID_PACKET` for malformed extensions in the padding of a queued packet, where 1.6.1 returns `OPUS_INTERNAL_ERROR`. |
 
 The vendored tree leaves out upstream's `.github`, `doc`, `scripts` and `training`
 folders and the files `.gitignore`, `.gitmodules` and `update_version`.
