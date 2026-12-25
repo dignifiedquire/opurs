@@ -14,6 +14,8 @@ use opurs_tools::parity::{
     CustomEncoderOp, CustomEncoderPair, Pcm, SampleFormat, compare_custom_creation,
 };
 use proptest::{prelude::*, test_runner::TestCaseError};
+#[cfg(feature = "qext")]
+use test_common::qext_packet;
 use test_common::{
     CONTROL_PROBES,
     signal::{Signal, render, signal},
@@ -507,6 +509,23 @@ fn packets_cut_inside_their_padding_decode_as_in_c() {
         };
         if let Err(divergence) = pair.apply(&op) {
             panic!("{}: {divergence:?}", format_decoder_op(&op));
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn qext_payloads_around_the_largest_size_decode_as_in_c() {
+    for len in [11_999, 12_000, 12_001] {
+        let mut pair =
+            CustomDecoderPair::new(48_000, 960, Channels::Stereo).expect("valid decoder");
+        let op = CustomDecoderOp::Decode {
+            packet: qext_packet(len),
+            format: SampleFormat::F32,
+            frame_size: 960,
+        };
+        if let Err(divergence) = pair.apply(&op) {
+            panic!("{len} bytes: {divergence:?}");
         }
     }
 }

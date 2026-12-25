@@ -10,8 +10,13 @@
 mod opurs_common;
 pub(crate) mod signal;
 
+#[cfg(feature = "qext")]
+use std::iter;
+
 pub(crate) use opurs_common::TestRng;
 use opurs_tools::parity::EncoderControl;
+#[cfg(feature = "qext")]
+use rand_core::Rng;
 
 /// Control values on both sides of the edges of each range an upstream control accepts.
 pub(crate) const CONTROL_PROBES: &[i32] = &[
@@ -86,4 +91,24 @@ pub(crate) fn encoder_controls(value: i32) -> Vec<EncoderControl> {
         #[cfg(feature = "qext")]
         EncoderControl::Qext(value),
     ]
+}
+
+/// Returns a stereo CELT packet of 20 ms with a QEXT payload of `payload_len` bytes.
+#[cfg(feature = "qext")]
+pub(crate) fn qext_packet(payload_len: usize) -> Vec<u8> {
+    const QEXT_EXTENSION_ID: u8 = 124;
+    let mut rng = TestRng::from_iseed(1);
+    let mut random_bytes = |len| {
+        iter::repeat_with(|| rng.next_u32() as u8)
+            .take(len)
+            .collect::<Vec<_>>()
+    };
+    let padding = payload_len + 1;
+    let mut packet = vec![31 << 3 | 1 << 2 | 3, 0x41];
+    packet.extend(iter::repeat_n(255, padding / 254));
+    packet.push((padding % 254) as u8);
+    packet.extend(random_bytes(400));
+    packet.push(QEXT_EXTENSION_ID << 1);
+    packet.extend(random_bytes(payload_len));
+    packet
 }
