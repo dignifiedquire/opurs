@@ -262,6 +262,12 @@ fn build_opus() {
                 }
             }
         } else if target_arch == "aarch64" {
+            // cl cannot assemble the `.S` files. C would fall back to its scalar kernels, and its
+            // output would differ from opurs, which always has NEON here.
+            assert!(
+                !probe_is_msvc || probe_compiler.is_like_clang_cl(),
+                "MSVC cl cannot assemble the NEON kernels of libopus. Set CC=clang-cl."
+            );
             // aarch64: keep NEON intrinsics plus RTCD mapping/detection so C and Rust
             // select the same runtime arch level (NEON vs DOTPROD).
             arm_may_have_neon_intr = true;
