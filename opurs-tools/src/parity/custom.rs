@@ -1,6 +1,9 @@
 //! Lockstep comparison of the custom codec API with C.
 
-use std::ptr::{self, NonNull};
+use std::{
+    ops::RangeInclusive,
+    ptr::{self, NonNull},
+};
 
 use libopus_sys as c;
 use libopus_sys::{
@@ -8,21 +11,28 @@ use libopus_sys::{
     OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
     OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_PITCH_REQUEST, OPUS_OK, OPUS_RESET_STATE,
     OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
-    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_QEXT_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
-    OPUS_SET_VBR_REQUEST,
+    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_SET_QEXT_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
 };
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, SampleRate, custom, custom::Header,
+    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, PhaseInversion, SampleRate,
+    custom::{self, EndBand, Header, InterframePrediction},
     internals::CustomMode,
 };
 
 use super::{
     Divergence, Pcm, SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow,
-    set_or_reject, to_status,
+    saturate, set_or_reject, to_status,
 };
 
+/// Upstream C: celt/celt.h:CELT_SET_PREDICTION_REQUEST
+const CELT_SET_PREDICTION_REQUEST: i32 = 10002;
+/// Upstream C: celt/celt.h:CELT_SET_CHANNELS_REQUEST
+const CELT_SET_CHANNELS_REQUEST: i32 = 10008;
+/// Upstream C: celt/celt.h:CELT_SET_END_BAND_REQUEST
+const CELT_SET_END_BAND_REQUEST: i32 = 10012;
 /// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
 const CELT_GET_AND_CLEAR_ERROR_REQUEST: i32 = 10007;
 /// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
@@ -30,7 +40,7 @@ const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;
 
 /// Custom encoder requests whose C handler reads one `opus_int32` argument, or none when C
 /// does not implement the request.
-const ENCODER_INT_REQUESTS: [i32; 8] = [
+const ENCODER_INT_REQUESTS: [i32; 12] = [
     OPUS_SET_COMPLEXITY_REQUEST,
     OPUS_SET_BITRATE_REQUEST,
     OPUS_SET_VBR_REQUEST,
@@ -38,8 +48,23 @@ const ENCODER_INT_REQUESTS: [i32; 8] = [
     OPUS_SET_PACKET_LOSS_PERC_REQUEST,
     OPUS_SET_LSB_DEPTH_REQUEST,
     CELT_SET_SIGNALLING_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
     OPUS_SET_QEXT_REQUEST,
+    CELT_SET_END_BAND_REQUEST,
+    CELT_SET_PREDICTION_REQUEST,
+    CELT_SET_CHANNELS_REQUEST,
 ];
+
+/// Custom decoder requests whose C handler reads one `opus_int32` argument.
+const DECODER_INT_REQUESTS: [i32; 4] = [
+    CELT_SET_SIGNALLING_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    CELT_SET_END_BAND_REQUEST,
+    CELT_SET_CHANNELS_REQUEST,
+];
+
+/// The end bands that C takes and [`EndBand`] does not hold.
+const LOW_END_BANDS: RangeInclusive<i32> = 1..=12;
 
 /// A custom encoder control with an opurs setter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,9 +83,17 @@ pub enum CustomEncoderControl {
     LsbDepth(i32),
     /// `CELT_SET_SIGNALLING`.
     Signalling(i32),
+    /// `OPUS_SET_PHASE_INVERSION_DISABLED`.
+    PhaseInversionDisabled(i32),
     /// `OPUS_SET_QEXT`.
     #[cfg(feature = "qext")]
     Qext(i32),
+    /// `CELT_SET_END_BAND`.
+    EndBand(i32),
+    /// `CELT_SET_PREDICTION`.
+    Prediction(i32),
+    /// `CELT_SET_CHANNELS`.
+    StreamChannels(i32),
 }
 
 impl CustomEncoderControl {
@@ -75,8 +108,12 @@ impl CustomEncoderControl {
             Self::PacketLossPerc(v) => (OPUS_SET_PACKET_LOSS_PERC_REQUEST, v),
             Self::LsbDepth(v) => (OPUS_SET_LSB_DEPTH_REQUEST, v),
             Self::Signalling(v) => (CELT_SET_SIGNALLING_REQUEST, v),
+            Self::PhaseInversionDisabled(v) => (OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, v),
             #[cfg(feature = "qext")]
             Self::Qext(v) => (OPUS_SET_QEXT_REQUEST, v),
+            Self::EndBand(v) => (CELT_SET_END_BAND_REQUEST, v),
+            Self::Prediction(v) => (CELT_SET_PREDICTION_REQUEST, v),
+            Self::StreamChannels(v) => (CELT_SET_CHANNELS_REQUEST, v),
         }
     }
 }
@@ -106,6 +143,9 @@ pub struct CustomEncoderState {
     pub phase_inversion_disabled: i32,
     /// The range coder state after the last encode.
     pub final_range: u32,
+    /// 1 if QEXT is enabled.
+    #[cfg(feature = "qext")]
+    pub qext: i32,
 }
 
 /// An operation on a custom decoder.
@@ -122,6 +162,12 @@ pub enum CustomDecoderOp {
     },
     /// Applies `CELT_SET_SIGNALLING`.
     Signalling(i32),
+    /// Applies `OPUS_SET_PHASE_INVERSION_DISABLED`.
+    PhaseInversionDisabled(i32),
+    /// Applies `CELT_SET_END_BAND`.
+    EndBand(i32),
+    /// Applies `CELT_SET_CHANNELS`.
+    StreamChannels(i32),
     /// Resets the decoder state.
     Reset,
 }
@@ -205,6 +251,7 @@ pub struct CustomEncoderPair {
     rust: Box<custom::Encoder>,
     c: CCustomEncoder,
     vbr: VbrFlags,
+    header: Header,
 }
 
 impl CustomEncoderPair {
@@ -220,6 +267,7 @@ impl CustomEncoderPair {
                 rust: Box::new(rust),
                 c,
                 vbr: VbrFlags::new(0),
+                header: Header::Enabled,
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(|code| code, |_| OPUS_OK),
@@ -232,16 +280,7 @@ impl CustomEncoderPair {
     pub fn apply(&mut self, op: &CustomEncoderOp) -> Result<(), Divergence> {
         match op {
             CustomEncoderOp::Encode { pcm, max_bytes } => {
-                let mut rust = vec![0u8; usize::from(*max_bytes)];
-                let mut c = vec![0u8; usize::from(*max_bytes)];
-                let rust_ret = match pcm {
-                    Pcm::I16(samples) => to_status(self.rust.encode(samples, &mut rust)),
-                    Pcm::I24(samples) => to_status(self.rust.encode24(samples, &mut rust)),
-                    Pcm::F32(samples) => to_status(self.rust.encode_float(samples, &mut rust)),
-                };
-                let c_ret = self.c.encode_into(pcm, &mut c);
-                compare_codes(rust_ret, c_ret)?;
-                compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+                self.encode(pcm, *max_bytes)?;
             }
             CustomEncoderOp::Set(control) => {
                 let (request, value) = control.request();
@@ -255,8 +294,10 @@ impl CustomEncoderPair {
         }
         let rust = CustomEncoderState {
             lsb_depth: i32::from(self.rust.lsb_depth().get()),
-            phase_inversion_disabled: i32::from(self.rust.disable_inv()),
+            phase_inversion_disabled: i32::from(self.rust.phase_inversion()),
             final_range: self.rust.final_range(),
+            #[cfg(feature = "qext")]
+            qext: i32::from(self.rust.qext()),
         };
         let c = self.c.state();
         if rust == c {
@@ -264,6 +305,30 @@ impl CustomEncoderPair {
         } else {
             Err(Divergence::CustomEncoderState { rust, c })
         }
+    }
+
+    /// Encodes `pcm` on both sides into at most `max_bytes` bytes, and returns the packet, which is
+    /// empty after an error.
+    ///
+    /// opurs rejects a header with fewer than 21 bands, and C then encodes nothing.
+    pub fn encode(&mut self, pcm: &Pcm, max_bytes: u16) -> Result<Vec<u8>, Divergence> {
+        let mut rust = vec![0u8; usize::from(max_bytes)];
+        let mut c = vec![0u8; usize::from(max_bytes)];
+        let rust_ret = match pcm {
+            Pcm::I16(samples) => to_status(self.rust.encode(samples, &mut rust)),
+            Pcm::I24(samples) => to_status(self.rust.encode24(samples, &mut rust)),
+            Pcm::F32(samples) => to_status(self.rust.encode_float(samples, &mut rust)),
+        };
+        let c_ret = if self.header == Header::Enabled && self.rust.end_band().get() < 21 {
+            OPUS_BAD_ARG
+        } else {
+            self.c.encode_into(pcm, &mut c)
+        };
+        compare_codes(rust_ret, c_ret)?;
+        let len = usize::try_from(c_ret).unwrap_or(0);
+        compare_bytes(&rust, &c, len)?;
+        c.truncate(len);
+        Ok(c)
     }
 }
 
@@ -297,13 +362,32 @@ impl CustomEncoderPair {
                 set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
             }
             CustomEncoderControl::Signalling(v) => {
-                rust.set_header(to_header(v));
+                self.header = to_header(v);
+                rust.set_header(self.header);
                 OPUS_OK
+            }
+            CustomEncoderControl::PhaseInversionDisabled(v) => {
+                set_or_reject(PhaseInversion::try_from(v), |phase_inversion| {
+                    rust.set_phase_inversion(phase_inversion);
+                })
             }
             #[cfg(feature = "qext")]
             CustomEncoderControl::Qext(v) => {
                 set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
             }
+            CustomEncoderControl::EndBand(v) => {
+                set_or_reject(narrow::<EndBand>(v), |end_band| rust.set_end_band(end_band))
+            }
+            CustomEncoderControl::Prediction(v) => {
+                set_or_reject(InterframePrediction::try_from(v), |prediction| {
+                    rust.set_prediction(prediction);
+                })
+            }
+            CustomEncoderControl::StreamChannels(v) => to_status(
+                Channels::try_from(v)
+                    .and_then(|channels| rust.set_stream_channels(channels))
+                    .map(|()| OPUS_OK),
+            ),
         }
     }
 }
@@ -349,7 +433,26 @@ impl CustomDecoderPair {
             } => self.decode(packet, *format, *frame_size)?,
             CustomDecoderOp::Signalling(value) => {
                 self.rust.set_header(to_header(*value));
-                compare_codes(OPUS_OK, self.c.set_signalling(*value))?;
+                compare_codes(OPUS_OK, self.c.set(CELT_SET_SIGNALLING_REQUEST, *value))?;
+            }
+            CustomDecoderOp::PhaseInversionDisabled(value) => {
+                let rust = set_or_reject(PhaseInversion::try_from(*value), |phase_inversion| {
+                    self.rust.set_phase_inversion(phase_inversion);
+                });
+                let request = OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST;
+                compare_codes(rust, self.c.set(request, *value))?;
+            }
+            CustomDecoderOp::EndBand(value) => {
+                let rust = set_or_reject(narrow::<EndBand>(*value), |end_band| {
+                    self.rust.set_end_band(end_band);
+                });
+                compare_codes(rust, self.c.set(CELT_SET_END_BAND_REQUEST, *value))?;
+            }
+            CustomDecoderOp::StreamChannels(value) => {
+                let rust = set_or_reject(Channels::try_from(*value), |channels| {
+                    self.rust.set_stream_channels(channels);
+                });
+                compare_codes(rust, self.c.set(CELT_SET_CHANNELS_REQUEST, *value))?;
             }
             CustomDecoderOp::Reset => {
                 self.rust.reset();
@@ -359,10 +462,10 @@ impl CustomDecoderPair {
         let rust = &mut self.rust;
         let rust = CustomDecoderState {
             complexity: rust.complexity(),
-            lookahead: rust.overlap() as i32 / rust.downsample(),
-            pitch: rust.postfilter_period(),
+            lookahead: saturate(rust.lookahead()),
+            pitch: saturate(rust.pitch()),
             final_range: rust.final_range(),
-            phase_inversion_disabled: i32::from(rust.disable_inv()),
+            phase_inversion_disabled: i32::from(rust.phase_inversion()),
             error: i32::from(rust.take_error()),
         };
         let c = self.c.state();
@@ -458,13 +561,20 @@ impl CCustomEncoder {
     /// Applies an encoder control taking one integer and returns the C status code.
     ///
     /// A request whose C handler takes anything but one `opus_int32` returns `OPUS_BAD_ARG`
-    /// without reaching C.
+    /// without reaching C, as do the values that only opurs rejects.
     pub fn set(&mut self, request: i32, value: i32) -> i32 {
-        if !ENCODER_INT_REQUESTS.contains(&request) {
+        let is_rejected = match request {
+            CELT_SET_END_BAND_REQUEST => LOW_END_BANDS.contains(&value),
+            CELT_SET_CHANNELS_REQUEST => value == 2 && self.channels == 1,
+            _ => !ENCODER_INT_REQUESTS.contains(&request),
+        };
+        if is_rejected {
             return OPUS_BAD_ARG;
         }
         // SAFETY: the encoder lives until drop, and every request in `ENCODER_INT_REQUESTS`
         // has a handler reading at most one `opus_int32`, given as `value`.
+        // The stream keeps at least 13 bands and at most the channels of the encoder, as the
+        // encode functions of C need.
         unsafe { c::opus_custom_encoder_ctl(self.encoder.as_ptr(), request, value) }
     }
 
@@ -499,6 +609,8 @@ impl CCustomEncoder {
             lsb_depth: self.get(OPUS_GET_LSB_DEPTH_REQUEST),
             phase_inversion_disabled: self.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
             final_range,
+            #[cfg(feature = "qext")]
+            qext: self.get(c::OPUS_GET_QEXT_REQUEST),
         }
     }
 
@@ -573,10 +685,18 @@ impl CCustomDecoder {
         NonNull::new(decoder).map(Self).ok_or(error)
     }
 
-    fn set_signalling(&mut self, value: i32) -> i32 {
-        // SAFETY: the decoder lives until drop, and this request's handler reads exactly one
-        // `opus_int32`, given as `value`.
-        unsafe { c::opus_custom_decoder_ctl(self.0.as_ptr(), CELT_SET_SIGNALLING_REQUEST, value) }
+    /// Applies a decoder control taking one integer and returns the C status code.
+    ///
+    /// A request missing in `DECODER_INT_REQUESTS` returns `OPUS_BAD_ARG` without reaching C, as
+    /// do the end bands that only opurs rejects.
+    fn set(&mut self, request: i32, value: i32) -> i32 {
+        let is_low = request == CELT_SET_END_BAND_REQUEST && LOW_END_BANDS.contains(&value);
+        if is_low || !DECODER_INT_REQUESTS.contains(&request) {
+            return OPUS_BAD_ARG;
+        }
+        // SAFETY: the decoder lives until drop, and every request in `DECODER_INT_REQUESTS` has a
+        // handler reading exactly one `opus_int32`, given as `value`.
+        unsafe { c::opus_custom_decoder_ctl(self.0.as_ptr(), request, value) }
     }
 
     fn reset(&mut self) -> i32 {
