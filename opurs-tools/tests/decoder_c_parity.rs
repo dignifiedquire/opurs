@@ -32,6 +32,8 @@ use opurs::{
 };
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::{prelude::*, test_runner::TestCaseError};
+#[cfg(feature = "qext")]
+use test_common::qext_packet;
 use test_common::{
     CONTROL_PROBES,
     signal::{Signal, render, signal},
@@ -1635,6 +1637,69 @@ fn concealment_continues_the_output_of_osce_as_in_c() {
             ops.extend([decode_fullband_op(&[]), decode_fullband_op(&[])]);
             let context = format!("loss after {received} packets, complexity {complexity}");
             compare_bandwidth_extension_with_c(&context, complexity, &ops);
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn stereo_qext_stream_at_96_khz_decodes_at_48_khz_as_in_c() {
+    let noise = Signal::Noise {
+        amplitude: i16::MAX,
+    };
+    let setup = vec![
+        (OPUS_SET_QEXT_REQUEST, 1),
+        (OPUS_SET_BITRATE_REQUEST, 512_000),
+    ];
+    // The frames of 2.5 and 5 ms code the channels jointly, and most longer ones separately.
+    let packets = encode(&Stream {
+        sample_rate: 96_000,
+        channels: 2,
+        application: OPUS_APPLICATION_AUDIO,
+        segments: [1, 2, 4, 8]
+            .map(|frame_units| Segment {
+                controls: setup.clone(),
+                signal: noise.clone(),
+                frame_units,
+                frames: 4,
+            })
+            .into(),
+    });
+    // The first frame is only the silence of the encoder's delay.
+    for packet in &packets[1..] {
+        let padding = Packet::parse(packet).expect("valid packet").padding();
+        assert!(!padding.is_empty(), "no QEXT in the packet");
+    }
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair =
+            DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+        for packet in &packets {
+            let op = DecoderOp::Decode {
+                packet: packet.clone(),
+                part: PacketPart::Audio,
+                format: SampleFormat::F32,
+                frame_size: 960,
+            };
+            pair.apply(&op).expect("matches C");
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn qext_payloads_around_the_largest_size_decode_as_in_c() {
+    for len in [11_999, 12_000, 12_001] {
+        let mut pair =
+            DecoderPair::new(SampleRate::Hz96000, Channels::Stereo).expect("valid decoder");
+        let op = DecoderOp::Decode {
+            packet: qext_packet(len),
+            part: PacketPart::Audio,
+            format: SampleFormat::F32,
+            frame_size: 1920,
+        };
+        if let Err(divergence) = pair.apply(&op) {
+            panic!("{len} bytes: {divergence:?}");
         }
     }
 }

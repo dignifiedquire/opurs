@@ -2,6 +2,11 @@
 
 #[cfg(feature = "simd")]
 pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
+#[cfg(feature = "qext")]
+pub use crate::celt::{
+    allocation::{DepthAnalysis, ExtraAllocation, compute_extra_allocation},
+    tone::Tone,
+};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
@@ -93,7 +98,7 @@ pub use crate::{
         laplace::{LAPLACE_MINP, LAPLACE_NMIN},
         math::{atan2p_norm, cos_norm2, exp2, log2, sqrt},
         mdct::Mdct,
-        mode::CustomMode,
+        mode::{BandRange, CustomMode},
         pitch::{
             dual_inner_prod, inner_prod, inner_prod_scalar, pitch_downsample, pitch_search,
             pitch_xcorr, pitch_xcorr_scalar, remove_doubling, xcorr_kernel, xcorr_kernel_scalar,

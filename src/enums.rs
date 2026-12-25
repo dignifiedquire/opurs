@@ -553,6 +553,11 @@ c_enum! {
     ///
     /// The extension takes a part of the bitrate above 80 kb/s per channel. It lowers
     /// the quality except at very high bitrates.
+    ///
+    /// Its format is that of libopus after 1.6.1 and of opurs after 0.3.0. Older
+    /// versions use another format, and packets do not say which one they have. All
+    /// versions share the format of the standard part, which decoders play alone with
+    /// [`Extensions::Disabled`].
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Qext {
         /// Standard Opus packets (default).

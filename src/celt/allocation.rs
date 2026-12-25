@@ -587,10 +587,14 @@ impl RangeCoder<'_> {
 #[cfg(feature = "qext")]
 const MAX_EXTRA_BANDS: usize = MAX_BANDS + NB_QEXT_BANDS;
 
+/// Most bits QEXT adds to each bin of a band.
+#[cfg(feature = "qext")]
+const MAX_DEPTH: i32 = 14;
+
 /// Signal properties for the depth of each band.
 #[cfg(feature = "qext")]
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct DepthAnalysis<'a> {
+pub struct DepthAnalysis<'a> {
     pub band_log_e: &'a [f32],
     pub qext_band_log_e: &'a [f32],
     pub tone: Tone,
@@ -599,7 +603,7 @@ pub(crate) struct DepthAnalysis<'a> {
 /// Bits of the QEXT payload for each band of the base mode, then for each QEXT band.
 #[cfg(feature = "qext")]
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct ExtraAllocation {
+pub struct ExtraAllocation {
     /// Bits for the shape of each band, in eighths.
     pub pulses: [i32; MAX_EXTRA_BANDS],
     /// Bits for the fine energy of each band, per channel.
@@ -613,7 +617,7 @@ pub(crate) struct ExtraAllocation {
 ///
 /// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
-pub(crate) fn compute_extra_allocation(
+pub fn compute_extra_allocation(
     range: &BandRange<'_>,
     qext_range: Option<&BandRange<'_>>,
     analysis: Option<&DepthAnalysis<'_>>,
@@ -638,16 +642,11 @@ pub(crate) fn compute_extra_allocation(
     debug_assert!(qext_range.is_none() || end == m.nb_ebands);
     let qext_end = qext_range.map_or(0, |r| r.end);
     let tot_bands = end + qext_end;
-    // The QEXT bands start after the base mode, so their last limit counts the bins of both.
-    let tot_bins = qext_range.map_or_else(
-        || m.bins(start..end),
-        |r| i32::from(r.mode.ebands[qext_end]),
-    );
+    // The QEXT bands start after the base mode, so their limits count its bins too.
+    let end_bin = qext_range.map_or(m.ebands[end], |r| r.mode.ebands[qext_end]);
+    let tot_bins = i32::from(end_bin) - i32::from(m.ebands[start]);
     let tot_samples = (tot_bins * c) << lm;
 
-    let mut cap = [0; MAX_EXTRA_BANDS];
-    cap[start..end].fill(12);
-    cap[end..tot_bands].fill(14);
     let mut depth = [0; MAX_EXTRA_BANDS];
     let mut last = 0;
 
@@ -671,12 +670,11 @@ pub(crate) fn compute_extra_allocation(
                 }
             }
         }
-        flat_e[end - 1] += 2.0;
 
         if let Some(r) = qext_range {
             // A budget of 3 bits for each of their bins gives the QEXT bands a depth of at least 1
             // bit, except in a frame with a low tone.
-            let has_min_depth = total >= ((3 * c * r.mode.bins(start..qext_end)) << lm) << BITRES
+            let has_min_depth = total >= ((3 * c * r.mode.bins(0..qext_end)) << lm) << BITRES
                 && (analysis.tone.toneishness < 0.98 || analysis.tone.freq > 1.33);
             for i in 0..qext_end {
                 let eid = end + i;
@@ -693,15 +691,16 @@ pub(crate) fn compute_extra_allocation(
         }
 
         // The follower is a smooth envelope that changes by at most 6 dB from band to band.
-        let mut follower = [0.0f32; MAX_EXTRA_BANDS];
-        for i in start + 2..tot_bands - 2 {
-            follower[i] = median_of_5(&flat_e[i - 2..]);
+        let mut follower = flat_e;
+        if tot_bands - start >= 5 {
+            for i in start + 2..tot_bands - 2 {
+                follower[i] = median_of_5(&flat_e[i - 2..]);
+            }
+            follower[start] = follower[start + 2];
+            follower[start + 1] = follower[start + 2];
+            follower[tot_bands - 1] = follower[tot_bands - 3];
+            follower[tot_bands - 2] = follower[tot_bands - 3];
         }
-        follower[start] = follower[start + 2];
-        follower[start + 1] = follower[start + 2];
-        follower[tot_bands - 1] = follower[tot_bands - 3];
-        follower[tot_bands - 2] = follower[tot_bands - 3];
-
         for i in start + 1..tot_bands {
             follower[i] = follower[i].max(follower[i - 1] - 1.0);
         }
@@ -709,45 +708,74 @@ pub(crate) fn compute_extra_allocation(
             follower[i] = follower[i].max(follower[i + 1] - 1.0);
         }
 
-        // Noise loses its envelope, and a tone keeps its peaks.
-        for i in start..tot_bands {
-            flat_e[i] -= (1.0 - analysis.tone.toneishness) * follower[i];
-        }
+        // The high bands get more depth. The envelope rises with them, or noise would spend most
+        // bits there.
         for i in 0..qext_end {
-            flat_e[end + i] = flat_e[end + i] + 3.0 + 0.2 * i as f32;
+            flat_e[end + i] = flat_e[end + i] + 4.0 + 0.3 * i as f32;
+            follower[end + i] = follower[end + i] + 5.0 + 0.6 * i as f32;
+        }
+        for (i, boost) in (0..end).rev().zip([2.0, 1.2, 0.5, 0.25]) {
+            flat_e[i] += boost;
+            follower[i] += boost;
         }
 
-        // The depth of a band is its energy above a level, limited by `min_arr` and `cap`. Each
-        // pass moves the level closer to the one that spends the budget.
+        // More depth than this gives a resolution of over 20 bits, so all bands reach it first.
+        let mut soft_cap = [0.0f32; MAX_EXTRA_BANDS];
         let mut sum: f32 = 0.0;
         for i in start..tot_bands {
-            sum += ncoef[i] as f32 * flat_e[i];
+            soft_cap[i] = (flat_e[i] + 9.0).min(MAX_DEPTH as f32).max(0.0);
+            sum += ncoef[i] as f32 * soft_cap[i];
         }
-        // The budget and the caps are in whole bits here.
-        let total_shifted = total >> BITRES;
-        let mut fill: f32 = (total_shifted as f32 + sum) / tot_samples as f32;
-
-        for _ in 0..10 {
+        // The budget and the depths are in whole bits here.
+        let total = (total >> BITRES) as f32;
+        let mut encode_depth = |i: usize, bits: f32| {
+            if ec.tell_frac() + 80 < ec.buffer_bits() << BITRES {
+                // Upstream rounds with the double `.5`.
+                depth[i] = (0.5 + f64::from(4.0 * bits)).floor() as i32;
+                ec.encode_depth(depth[i], 4 * MAX_DEPTH, &mut last);
+            }
+        };
+        if sum <= total {
+            // The bands that need any depth share the rest of the budget.
+            let samples: i32 = (start..tot_bands)
+                .filter(|&i| soft_cap[i] > 0.0)
+                .map(|i| ncoef[i])
+                .sum();
+            let rest = (total - sum) / samples.max(1) as f32;
+            for i in start..tot_bands {
+                let bits = if soft_cap[i] > 0.0 {
+                    (soft_cap[i] + rest).min(MAX_DEPTH as f32)
+                } else {
+                    soft_cap[i]
+                };
+                encode_depth(i, bits);
+            }
+        } else {
+            // Noise loses its envelope, and a tone keeps its peaks.
             sum = 0.0;
             for i in start..tot_bands {
-                let clamped = (flat_e[i] - fill).max(min_arr[i]).min(cap[i] as f32);
-                sum += ncoef[i] as f32 * clamped;
+                flat_e[i] -= (1.0 - analysis.tone.toneishness) * follower[i];
+                sum += ncoef[i] as f32 * flat_e[i];
             }
-            fill -= (total_shifted as f32 - sum) / tot_samples as f32;
-        }
-
-        for i in start..tot_bands {
-            if ec.tell_frac() + 80 < ec.buffer_bits() << BITRES {
-                let clamped = (flat_e[i] - fill).max(min_arr[i]).min(cap[i] as f32);
-                // Upstream rounds with the double `.5`.
-                depth[i] = (0.5 + f64::from(4.0 * clamped)).floor() as i32;
-                ec.encode_depth(depth[i], 4 * cap[i], &mut last);
+            // The depth of a band is its energy above a level, limited by `min_arr` and
+            // `soft_cap`. Each pass moves the level closer to the one that spends the budget.
+            let mut fill = (total + sum) / tot_samples as f32;
+            let clamp = |i: usize, fill: f32| (flat_e[i] - fill).max(min_arr[i]).min(soft_cap[i]);
+            for _ in 0..20 {
+                sum = 0.0;
+                for i in start..tot_bands {
+                    sum += ncoef[i] as f32 * clamp(i, fill);
+                }
+                fill -= (total - sum) / tot_samples as f32;
+            }
+            for i in start..tot_bands {
+                encode_depth(i, clamp(i, fill));
             }
         }
     } else {
         for i in start..tot_bands {
             if ec.tell_frac() + 80 < ec.buffer_bits() << BITRES {
-                depth[i] = ec.decode_depth(4 * cap[i], &mut last);
+                depth[i] = ec.decode_depth(4 * MAX_DEPTH, &mut last);
             }
         }
     }

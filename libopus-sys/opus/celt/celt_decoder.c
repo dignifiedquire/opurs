@@ -1270,7 +1270,8 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    backgroundLogE = oldLogE2 + 2*nbEBands;
 
 #ifdef ENABLE_QEXT
-   if (qext_payload) {
+   /* Ignore absurdly large payloads (see QEXT_PAYLOAD_SIZE_CAP). */
+   if (qext_payload && qext_payload_len <= QEXT_PAYLOAD_SIZE_CAP) {
       ec_dec_init(&ext_dec, (unsigned char*)qext_payload, qext_payload_len);
       qext_bytes = qext_payload_len;
    } else {
@@ -1317,7 +1318,7 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
             if (len <= 0 || padding<0) return OPUS_INVALID_PACKET;
 #ifdef ENABLE_QEXT
             qext_bytes = padding;
-            if (data[len] != QEXT_EXTENSION_ID<<1)
+            if (data[len] != QEXT_EXTENSION_ID<<1 || qext_bytes > QEXT_PAYLOAD_SIZE_CAP)
                qext_bytes=0;
             ec_dec_init(&ext_dec, (unsigned char*)data+len+1, qext_bytes);
 #endif
@@ -1555,7 +1556,7 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    }
    ALLOC(extra_quant, nbEBands+NB_QEXT_BANDS, int);
    ALLOC(extra_pulses, nbEBands+NB_QEXT_BANDS, int);
-   qext_bits = ((opus_int32)qext_bytes*8<<BITRES) - (opus_int32)ec_tell_frac(dec) - 1;
+   qext_bits = ((opus_int32)qext_bytes*8<<BITRES) - (opus_int32)ec_tell_frac(&ext_dec) - 1;
    clt_compute_extra_allocation(mode, qext_mode, start, end, qext_end, NULL, NULL,
          qext_bits, extra_pulses, extra_quant, C, LM, &ext_dec, 0, 0, 0);
    if (qext_bytes > 0) {
@@ -1588,7 +1589,7 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
       ec_dec_init(&dummy_dec, NULL, 0);
       OPUS_CLEAR(zeros, end);
       ext_balance = qext_bytes*(8<<BITRES) - ec_tell_frac(&ext_dec);
-      for (i=0;i<qext_end;i++) ext_balance -= extra_pulses[nbEBands+i] + C*(extra_quant[nbEBands+1]<<BITRES);
+      for (i=0;i<qext_end;i++) ext_balance -= extra_pulses[nbEBands+i] + C*(extra_quant[nbEBands+i]<<BITRES);
       unquant_fine_energy(qext_mode, 0, qext_end, st->qext_oldBandE, NULL, &extra_quant[nbEBands], &ext_dec, C);
       quant_all_bands(0, qext_mode, 0, qext_end, X, C==2 ? X+N : NULL, qext_collapse_masks,
             NULL, &extra_pulses[nbEBands], shortBlocks, spread_decision, qext_dual_stereo, qext_intensity, zeros,

@@ -14,7 +14,6 @@ use crate::celt::{
             FFT_BITREV240, FFT_BITREV480, LOG_N400,
         },
     },
-    range_coder::BITRES,
 };
 
 macro_rules! c {
@@ -32,9 +31,12 @@ pub(crate) const QEXT_EXTENSION_ID: i32 = 124;
 /// Upstream C: celt/modes.h:QEXT_PACKET_SIZE_CAP
 pub(crate) const QEXT_PACKET_SIZE_CAP: i32 = 3825;
 
-/// Maximum QEXT payload size in bytes the decoder uses.
-// Up to this size, the bit budget of `bytes << (3 + BITRES)` fits in an i32.
-pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = (i32::MAX >> (3 + BITRES)) as usize;
+/// Size of the largest QEXT payload in bytes the decoder uses.
+///
+/// 20 ms of 24-bit stereo PCM at 96 kHz have 11520 bytes, so no encoder needs more.
+///
+/// Upstream C: celt/modes.h:QEXT_PAYLOAD_SIZE_CAP
+pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = 12000;
 
 /// Number of extra frequency bands above 20 kHz.
 ///

@@ -814,7 +814,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             #[cfg(feature = "qext")]
             0,
             #[cfg(feature = "qext")]
-            &zeros,
+            Some(&zeros),
         );
         if encode {
             ec.finish();

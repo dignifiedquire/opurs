@@ -483,7 +483,8 @@ impl RangeCoder<'_> {
     fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, large_logp: u32) {
         // A second call of `abs` can become a branch on the sign, and the sign is random.
         let magnitude = refine.abs();
-        let large = magnitude > up / 2;
+        // Both forms can hold `up / 2 + 1`, and the small one has a shorter code.
+        let large = magnitude > up / 2 && refine != up / 2 + 1;
         self.encode_bit_logp(large, large_logp);
         if large {
             self.encode_bits(u32::from(refine < 0), 1);
