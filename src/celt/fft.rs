@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::{array, f32::consts::FRAC_1_SQRT_2};
+use core::{array, f32::consts::FRAC_1_SQRT_2};
 
 use num_complex::Complex32;
 

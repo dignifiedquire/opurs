@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::array;
+use core::array;
 
 /// Number of lags in [`correlate_delays`]: 0, and the powers of 2 up to twice the longest delay.
 const TONE_LAGS: usize = if cfg!(feature = "qext") { 9 } else { 8 };

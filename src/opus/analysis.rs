@@ -6,7 +6,7 @@ mod mlp;
 mod mlp_weights;
 mod tables;
 
-use std::{cmp::Ordering, f64::consts::PI};
+use core::{cmp::Ordering, f64::consts::PI};
 
 use num_complex::Complex32;
 

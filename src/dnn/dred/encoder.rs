@@ -3,7 +3,7 @@
 //!
 //! Upstream C: `dnn/dred_encoder.c`, `dnn/dred_encoder.h`
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{
     config::*,

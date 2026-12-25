@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/osce_features.c`, `dnn/osce_config.h`, `dnn/osce_structs.h`
 
-use std::hint;
+use core::hint;
 
 use num_complex::Complex32;
 

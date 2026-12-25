@@ -9,7 +9,7 @@ mod down_fir;
 mod iir_fir;
 mod tables;
 
-use std::cmp::Ordering;
+use core::cmp::Ordering;
 
 pub(crate) use crate::silk::resampler::decimate::{resampler_down2, resampler_down2_3};
 use crate::silk::{

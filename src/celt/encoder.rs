@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::mem;
+use core::mem;
 
 #[cfg(feature = "qext")]
 use crate::celt::allocation::{DepthAnalysis, compute_extra_allocation};

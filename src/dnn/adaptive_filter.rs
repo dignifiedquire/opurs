@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/nndsp.c`, `dnn/nndsp.h`
 
-use std::{f64::consts::PI, hint, slice};
+use core::{f64::consts::PI, hint, slice};
 
 use crate::{
     arch::Arch,

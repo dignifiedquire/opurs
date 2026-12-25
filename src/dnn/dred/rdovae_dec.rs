@@ -3,7 +3,9 @@
 //! Upstream C: `dnn/dred_rdovae_dec.c`, `dnn/dred_rdovae_dec.h`, `dnn/dred_rdovae_dec_data.h`
 
 #[cfg(feature = "builtin-weights")]
-use std::sync::{Arc, OnceLock};
+use alloc::sync::Arc;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
 use super::config::*;
 #[cfg(feature = "builtin-weights")]

@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/pitch.c`
 
-use std::array;
+use core::array;
 
 use crate::{
     arch::Arch,

@@ -6,7 +6,7 @@
 //! Upstream C: `silk/NLSF_decode.c`
 //! Upstream C: `silk/NLSF_unpack.c`
 
-use std::slice;
+use core::slice;
 
 use crate::silk::{
     constants::{

@@ -2,8 +2,7 @@
 //!
 //! NEON is always available on aarch64, so these are selected at compile time.
 
-use core::arch::aarch64::*;
-use std::array;
+use core::{arch::aarch64::*, array};
 
 use crate::silk::{
     constants::{

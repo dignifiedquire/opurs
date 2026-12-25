@@ -272,7 +272,7 @@ impl DredDecoder {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use alloc::sync::Arc;
 
     use super::*;
     use crate::{dnn::dred::config::DRED_MAX_LATENTS, enums::Channels};

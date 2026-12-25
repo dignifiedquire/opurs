@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/repacketizer.c`
 
-use std::{array, ops::Range};
+use core::{array, ops::Range};
 
 use crate::{
     error::{Error, Result},

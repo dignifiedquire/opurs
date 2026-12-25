@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/dred_decoder.c`, `dnn/dred_decoder.h`
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::{config::*, quantizer::compute_quantizer, rdovae_dec::RdovaeDec, stats::*};
 use crate::{

@@ -3,7 +3,7 @@
 //! Upstream C: `celt/modes.c`, `celt/modes.h`
 //! Upstream C: `celt/celt.c`
 
-use std::ops::Range;
+use core::ops::Range;
 
 /// Coded bands of a frame.
 // Loops copy the fields of `mode` they read into locals, or the compiler loads them for every band.

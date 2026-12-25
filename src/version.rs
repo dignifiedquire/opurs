@@ -7,15 +7,5 @@
 /// Upstream C: celt/celt.c:opus_get_version_string
 #[must_use]
 pub fn opus_get_version_string() -> &'static str {
-    use std::sync::OnceLock;
-
-    static VERSION: OnceLock<String> = OnceLock::new();
-    VERSION
-        .get_or_init(|| {
-            format!(
-                "opurs {}",
-                option_env!("CARGO_PKG_VERSION").unwrap_or("unknown")
-            )
-        })
-        .as_str()
+    concat!("opurs ", env!("CARGO_PKG_VERSION"))
 }

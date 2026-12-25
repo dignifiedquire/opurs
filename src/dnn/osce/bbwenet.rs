@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/bbwenet_data.h`
 
-use std::f64::consts::PI;
 #[cfg(feature = "builtin-weights")]
-use std::sync::{Arc, OnceLock};
+use alloc::sync::Arc;
+use core::f64::consts::PI;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::{bbwenet_data::bbwenetlayers_arrays, weights::shared_builtin};

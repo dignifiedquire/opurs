@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::{cmp, iter};
+use core::{cmp, iter};
 
 use crate::{
     celt::range_coder::RangeCoder,

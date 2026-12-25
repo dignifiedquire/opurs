@@ -4,7 +4,7 @@
 //! Upstream C: `celt/bands.c`
 //! Upstream C: `celt/entcode.h`
 
-use std::{f32::consts::PI, f64, mem};
+use core::{f32::consts::PI, f64, mem};
 
 /// Upstream C: celt/arch.h:EPSILON
 pub(crate) const EPSILON: f32 = 1e-15;
@@ -322,7 +322,7 @@ pub(crate) fn sudiv(n: i32, d: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use std::mem;
+    use core::mem;
 
     use super::maxabs16;
 

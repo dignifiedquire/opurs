@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/bands.c`
 
-use std::f32::consts::FRAC_1_SQRT_2;
+use core::f32::consts::FRAC_1_SQRT_2;
 
 #[cfg(feature = "qext")]
 use crate::celt::math::cos_norm2;

@@ -6,7 +6,7 @@
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 #[cfg(feature = "osce-dump-debug")]
 use std::{fs::File, io, sync::LazyLock};
 

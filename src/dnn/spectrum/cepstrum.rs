@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/freq.c`, `dnn/freq.h`
 
-use std::hint;
+use core::hint;
 
 use num_complex::Complex32;
 

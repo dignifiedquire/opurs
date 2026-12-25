@@ -5,8 +5,7 @@
 //! Upstream C: `silk/float/autocorrelation_FLP.c`
 //! Upstream C: `silk/float/energy_FLP.c`
 
-use core::array;
-use std::f64::consts::LOG2_10;
+use core::{array, f64::consts::LOG2_10};
 
 #[cfg(feature = "simd")]
 use crate::silk::simd;

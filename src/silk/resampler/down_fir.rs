@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `silk/resampler_private_down_FIR.c`
 
-use std::{array, iter};
+use core::{array, iter};
 
 use crate::silk::{
     fixed_point::{rshift_round, sat16},

@@ -3,7 +3,7 @@
 //! Where the C API takes `OPUS_AUTO`, the Rust API takes an `Option`. Only
 //! [`Bitrate`] has an `Auto` variant.
 
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 
 use crate::error::Error;
 

@@ -1,7 +1,7 @@
 //! The Opus Custom codec: CELT frames without the Opus layer.
 
 #[cfg(feature = "internals")]
-use std::mem;
+use core::mem;
 
 #[cfg(feature = "qext")]
 use crate::enums::Qext;

@@ -4,7 +4,7 @@
 //! Upstream C: `silk/float/warped_autocorrelation_FLP.c`
 //! Upstream C: `silk/float/apply_sine_window_FLP.c`
 
-use std::{
+use core::{
     array,
     f32::consts::PI,
     iter, mem,

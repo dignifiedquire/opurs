@@ -4,9 +4,9 @@
 
 mod controls;
 
-use std::mem;
+use core::mem;
 #[cfg(feature = "dred")]
-use std::slice;
+use core::slice;
 
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
@@ -2054,7 +2054,7 @@ pub(crate) fn frame_size_select(
 
 #[cfg(test)]
 mod tests {
-    use std::f32::consts::TAU;
+    use core::f32::consts::TAU;
 
     use super::*;
     #[cfg(feature = "qext")]

@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::array;
+use core::array;
 
 use crate::celt::{
     encoder::MAX_BANDS,

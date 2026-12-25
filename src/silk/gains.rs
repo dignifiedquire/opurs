@@ -3,7 +3,7 @@
 //! Upstream C: `silk/gain_quant.c`
 //! Upstream C: `silk/tables_gain.c`
 
-use std::cmp;
+use core::cmp;
 
 use crate::silk::{
     constants::{
