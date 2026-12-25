@@ -161,8 +161,6 @@ pub(crate) struct Encoder {
     /// State of the pre-emphasis filter of each channel.
     #[debug(skip)]
     pub(crate) preemph_mem_e: [f32; 2],
-    #[debug(skip)]
-    pub(crate) preemph_mem_d: [f32; 2],
     /// Bits that earlier frames took beyond the target of constrained VBR, in eighths.
     pub(crate) vbr_reservoir: i32,
     /// Average miss of the target without `vbr_offset`, in eighths of a bit for the longest frame.
@@ -195,12 +193,6 @@ pub(crate) struct Encoder {
     /// Coded band energies of the last frame.
     #[debug(skip)]
     pub(crate) old_band_e: [f32; 2 * 21],
-    /// Lowest band energies since the last long block, including that block.
-    #[debug(skip)]
-    pub(crate) old_log_e: [f32; 2 * 21],
-    /// The values `old_log_e` had before the last long block.
-    #[debug(skip)]
-    pub(crate) old_log_e2: [f32; 2 * 21],
     /// Errors of the coded energies in the last frame, at most half a step.
     #[debug(skip)]
     pub(crate) energy_error: [f32; 2 * 21],
@@ -305,7 +297,6 @@ impl Encoder {
                 offset: 0,
             },
             preemph_mem_e: [0.0; 2],
-            preemph_mem_d: [0.0; 2],
             vbr_reservoir: 0,
             vbr_drift: 0,
             vbr_offset: 0,
@@ -319,8 +310,6 @@ impl Encoder {
             in_mem: [0.0; 2 * 240],
             prefilter_mem: vec![0.0; channels * prefilter_stride(mode, max_period)],
             old_band_e: [0.0; 2 * 21],
-            old_log_e: [0.0; 2 * 21],
-            old_log_e2: [0.0; 2 * 21],
             energy_error: [0.0; 2 * 21],
             scratch: vec![0.0; scratch_len(mode, channels, max_period)],
             #[cfg(feature = "qext")]
@@ -371,7 +360,6 @@ impl Encoder {
             offset: 0,
         };
         self.preemph_mem_e = [0.0; 2];
-        self.preemph_mem_d = [0.0; 2];
         self.vbr_reservoir = 0;
         self.vbr_drift = 0;
         self.vbr_offset = 0;
@@ -384,8 +372,6 @@ impl Encoder {
         (&mut self.in_mem)[..cc * overlap].fill(0.0);
         self.prefilter_mem.fill(0.0);
         (&mut self.old_band_e)[..cc * nb_ebands].fill(0.0);
-        (&mut self.old_log_e)[..cc * nb_ebands].fill(-28.0);
-        (&mut self.old_log_e2)[..cc * nb_ebands].fill(-28.0);
         (&mut self.energy_error)[..cc * nb_ebands].fill(0.0);
         #[cfg(feature = "qext")]
         self.qext_old_band_e.fill(0.0);
@@ -1613,22 +1599,10 @@ impl Encoder {
         if coded_channels == 2 && channels == 1 {
             self.old_band_e.copy_within(..nb_ebands, nb_ebands);
         }
-        if block_size == BlockSize::Long {
-            let len = coded_channels * nb_ebands;
-            self.old_log_e2[..len].copy_from_slice(&self.old_log_e[..len]);
-            self.old_log_e[..len].copy_from_slice(&self.old_band_e[..len]);
-        } else {
-            for i in 0..coded_channels * nb_ebands {
-                self.old_log_e[i] = min32(self.old_log_e[i], self.old_band_e[i]);
-            }
-        }
         // The next frame may code other bands.
         for ch in 0..coded_channels {
             for i in (0..start).chain(end..nb_ebands) {
-                let idx = ch * nb_ebands + i;
-                self.old_band_e[idx] = 0 as f32;
-                self.old_log_e2[idx] = -28.0f32;
-                self.old_log_e[idx] = -28.0f32;
+                self.old_band_e[ch * nb_ebands + i] = 0 as f32;
             }
         }
         if block_size == BlockSize::Short || transient_got_disabled {
