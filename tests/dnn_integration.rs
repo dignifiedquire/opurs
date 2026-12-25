@@ -4,9 +4,12 @@
 
 #![cfg(all(feature = "dnn", feature = "builtin-weights"))]
 
-use opurs::internals::{
-    Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, NB_FEATURES, PitchDnn, PlcModel,
-    PlcState, WEIGHT_TYPE_FLOAT, WeightArray, builtin_weights, write_weights,
+use opurs::{
+    dred::{Dred, DredDecoder, Processing},
+    internals::{
+        Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, NB_FEATURES, PitchDnn, PlcModel,
+        PlcState, WEIGHT_TYPE_FLOAT, WeightArray, builtin_weights, write_weights,
+    },
 };
 
 fn get_weights() -> Vec<WeightArray> {
@@ -339,4 +342,112 @@ fn decoder_replaces_all_deep_plc_models_or_none() {
         );
         assert_eq!(play(decoder, 5), expected, "without {missing}");
     }
+}
+
+fn new_encoder() -> opurs::Encoder {
+    let mut encoder = opurs::Encoder::new(
+        opurs::SampleRate::Hz16000,
+        opurs::Channels::Mono,
+        opurs::Application::Voip,
+    )
+    .unwrap();
+    encoder.set_bitrate(opurs::Bitrate::try_from(32_000).unwrap());
+    encoder.set_packet_loss(opurs::PacketLoss::try_from(20).unwrap());
+    encoder.set_dred_duration(opurs::DredDuration::try_from(100).unwrap());
+    encoder
+}
+
+fn new_decoder() -> opurs::Decoder {
+    let mut decoder =
+        opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono).unwrap();
+    decoder.set_osce_bwe(opurs::OsceBwe::Enabled);
+    decoder
+}
+
+/// Codes a tone, conceals one of eight packets and recovers one with DRED, once for each decoder
+/// complexity that selects other models.
+fn run_all_models(
+    encoder: &mut opurs::Encoder,
+    decoder: &mut opurs::Decoder,
+    dred_decoder: &DredDecoder,
+) -> (Vec<Vec<u8>>, Vec<i16>) {
+    let mut dred = Dred::new();
+    let (mut packets, mut played) = (Vec::new(), Vec::new());
+    for (frame, complexity) in [4, 5, 6, 7].into_iter().flat_map(|c| [c; 8]).enumerate() {
+        let tone: Vec<i16> = (frame * 320..(frame + 1) * 320)
+            .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+            .collect();
+        let mut packet = vec![0; 1500];
+        let len = encoder.encode(&tone, &mut packet).unwrap();
+        packet.truncate(len);
+        decoder.set_complexity(opurs::Complexity::try_from(complexity).unwrap());
+        let mut pcm = [0i16; 960];
+        match frame % 8 {
+            5 => decoder.decode(opurs::Input::Lost, &mut pcm).unwrap(),
+            6 => {
+                let span = dred_decoder
+                    .parse(
+                        &packet,
+                        48_000,
+                        opurs::SampleRate::Hz48000,
+                        Processing::Now,
+                        &mut dred,
+                    )
+                    .unwrap();
+                assert!(span.available >= 960);
+                decoder.decode_dred(&dred, 960, &mut pcm).unwrap()
+            }
+            _ => decoder
+                .decode(opurs::Input::Packet(&packet), &mut pcm)
+                .unwrap(),
+        };
+        packets.push(packet);
+        played.extend(pcm);
+    }
+    (packets, played)
+}
+
+#[test]
+fn arrays_that_loading_does_not_require_have_no_effect() {
+    fn write_required_weights(load: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+        let mut arrays = get_weights();
+        let mut i = 0;
+        while i < arrays.len() {
+            let array = arrays.remove(i);
+            if load(&write_weights(&arrays)) {
+                continue;
+            }
+            let mut short = array.clone();
+            short.size /= 2;
+            arrays.insert(i, short);
+            assert!(!load(&write_weights(&arrays)), "half of {}", array.name);
+            arrays[i] = array;
+            i += 1;
+        }
+        // As in C, loading ignores the type.
+        for array in &mut arrays {
+            array.type_id = -1;
+        }
+        write_weights(&arrays)
+    }
+
+    let expected = run_all_models(
+        &mut new_encoder(),
+        &mut new_decoder(),
+        &DredDecoder::new().unwrap(),
+    );
+    let mut encoder = new_encoder();
+    let blob = write_required_weights(|blob| new_encoder().set_dnn_blob(blob).is_ok());
+    encoder.set_dnn_blob(&blob).unwrap();
+    let mut decoder = new_decoder();
+    let blob = write_required_weights(|blob| new_decoder().set_dnn_blob(blob).is_ok());
+    decoder.set_dnn_blob(&blob).unwrap();
+    let mut dred_decoder = DredDecoder::new().unwrap();
+    let blob =
+        write_required_weights(|blob| DredDecoder::new().unwrap().set_dnn_blob(blob).is_ok());
+    dred_decoder.set_dnn_blob(&blob).unwrap();
+    assert_eq!(
+        run_all_models(&mut encoder, &mut decoder, &dred_decoder),
+        expected
+    );
 }
