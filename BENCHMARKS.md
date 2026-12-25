@@ -1,8 +1,7 @@
 # Benchmarks
 
 This document compares opurs with the builds of libopus that people ship. The numbers were
-measured in December 2026 at commit `f04681b6`. Only those of the Xeon are from the older
-commit `f2786b8d`.
+measured in December 2026 at commit `78b5c8d5`.
 
 All ratios are for opurs in Cargo's default release profile. An application that depends
 on opurs gets this profile unless it sets its own.
@@ -13,26 +12,31 @@ A ratio is the number of CPU cycles that opurs takes, divided by the number that
 takes. Below 1, opurs is faster. The table shows the lowest and the highest ratio of
 all cases, on the EPYC for x86_64.
 
+The rows Chromium, Debian, Arch, Homebrew and Android stand for libopus 1.6.1. Firefox has
+a newer version, and "Upstream" is the commit that opurs follows, built with the flags of
+libopus's CMake `Release` build. Ratios against 1.6.1 therefore include what upstream
+gained since then.
+
 | C build | x86_64 | M4 |
 |---|---|---|
-| Chromium | 0.65 to 0.87 | 0.59 to 0.85 |
-| Firefox | 0.47 to 0.79 | 0.62 to 0.71 |
-| Debian, all cases except voice decoding | 0.58 to 0.75 | - |
-| Debian, voice decoding | 0.36 to 0.49 | - |
+| Chromium | 0.65 to 0.87 | 0.58 to 0.80 |
+| Firefox | 0.46 to 0.80 | 0.58 to 0.72 |
+| Debian, all cases except voice decoding | 0.57 to 0.75 | - |
+| Debian, voice decoding | 0.36 to 0.47 | - |
 | Arch, all cases except voice decoding | 0.58 to 0.75 | - |
-| Arch, voice decoding | 0.36 to 0.48 | - |
-| Homebrew | 0.58 to 0.76 | 0.55 to 0.74 |
-| CMake | 0.59 to 0.74 | 0.76 to 0.91 |
-| Android | - | 0.63 to 0.87 |
+| Arch, voice decoding | 0.36 to 0.47 | - |
+| Homebrew | 0.58 to 0.76 | 0.55 to 0.73 |
+| Upstream | 0.59 to 0.73 | 0.76 to 0.94 |
+| Android | - | 0.53 to 0.87 |
 
-- On all three machines, opurs is faster than every C build in every case.
+- On both machines, opurs is faster than every C build in every case.
 - The closest case on the EPYC is the decoding of 5.1 against Chromium, at 0.87. With the
   DNN features, NoLACE is closer, at 0.92. On the M4, the closest case is the decoding of
-  projection against CMake, at 0.91.
+  projection against Upstream, at 0.94.
 - Voice decoding against Debian and Arch is so far ahead because their libraries compute
   the features for the speech enhancement even while the enhancement is off. opurs skips
   them. The builds without speech enhancement show the codec itself. These are Chromium,
-  Firefox, Homebrew and CMake.
+  Firefox, Homebrew and Upstream.
 
 ## Speed
 
@@ -41,103 +45,78 @@ and Arch, opurs is built with the DNN features of their libraries, and none of t
 active. In all other cases it is built without DNN features. Firefox has no projection
 API.
 
-### x86_64: Intel Xeon Platinum 8358P, rustc 1.100.0, gcc 14.2, clang 19.1
+### x86_64: AMD EPYC 7302P, rustc 1.100.1, gcc 14.2, clang 19.1
 
-This table is from the older commit `f2786b8d`.
-
-| Case | Complexity | Chromium | Firefox | Debian | Arch | Homebrew | CMake |
+| Case | Complexity | Chromium | Firefox | Debian | Arch | Homebrew | Upstream |
 |---|---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | 0.76 | 0.70 | 0.70 | 0.71 | 0.70 | 0.73 |
-| Encode voice, 12 kbps | 10 | 0.67 | 0.50 | 0.66 | 0.65 | 0.65 | 0.70 |
-| Encode voice, 32 kbps | 5 | 0.76 | 0.70 | 0.70 | 0.70 | 0.69 | 0.72 |
-| Encode voice, 32 kbps | 10 | 0.68 | 0.53 | 0.66 | 0.65 | 0.66 | 0.69 |
-| Encode music, 64 kbps | 5 | 0.64 | 0.57 | 0.55 | 0.56 | 0.59 | 0.55 |
-| Encode music, 64 kbps | 10 | 0.71 | 0.65 | 0.62 | 0.62 | 0.65 | 0.62 |
-| Encode music, 128 kbps | 5 | 0.68 | 0.62 | 0.59 | 0.60 | 0.62 | 0.58 |
-| Encode music, 128 kbps | 10 | 0.74 | 0.69 | 0.66 | 0.66 | 0.67 | 0.65 |
-| Decode voice, 12 kbps | - | 0.72 | 0.74 | 0.37 | 0.36 | 0.67 | 0.71 |
-| Decode voice, 32 kbps | - | 0.81 | 0.80 | 0.51 | 0.50 | 0.74 | 0.77 |
-| Decode music, 64 kbps | - | 0.85 | 0.77 | 0.66 | 0.66 | 0.72 | 0.71 |
-| Decode music, 128 kbps | - | 0.86 | 0.81 | 0.71 | 0.71 | 0.75 | 0.75 |
-| Encode 5.1, 256 kbps | 5 | 0.72 | 0.64 | 0.63 | 0.63 | 0.67 | 0.62 |
-| Encode 5.1, 256 kbps | 10 | 0.76 | 0.70 | 0.66 | 0.66 | 0.70 | 0.66 |
-| Decode 5.1, 256 kbps | - | 0.92 | 0.86 | 0.75 | 0.74 | 0.79 | 0.79 |
-| Encode projection, 192 kbps | 5 | 0.68 | no API | 0.60 | 0.60 | 0.65 | 0.59 |
-| Encode projection, 192 kbps | 10 | 0.75 | no API | 0.67 | 0.67 | 0.69 | 0.66 |
-| Decode projection, 192 kbps | - | 0.86 | no API | 0.77 | 0.75 | 0.81 | 0.76 |
-
-### x86_64: AMD EPYC 7302P, rustc 1.100.0, gcc 14.2, clang 19.1
-
-| Case | Complexity | Chromium | Firefox | Debian | Arch | Homebrew | CMake |
-|---|---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | 0.77 | 0.68 | 0.69 | 0.69 | 0.67 | 0.73 |
-| Encode voice, 12 kbps | 10 | 0.66 | 0.47 | 0.60 | 0.58 | 0.58 | 0.62 |
-| Encode voice, 32 kbps | 5 | 0.77 | 0.70 | 0.70 | 0.70 | 0.68 | 0.73 |
-| Encode voice, 32 kbps | 10 | 0.68 | 0.50 | 0.62 | 0.60 | 0.60 | 0.64 |
-| Encode music, 64 kbps | 5 | 0.70 | 0.60 | 0.58 | 0.58 | 0.64 | 0.59 |
-| Encode music, 64 kbps | 10 | 0.74 | 0.66 | 0.64 | 0.64 | 0.66 | 0.66 |
-| Encode music, 128 kbps | 5 | 0.72 | 0.64 | 0.61 | 0.62 | 0.67 | 0.63 |
-| Encode music, 128 kbps | 10 | 0.77 | 0.69 | 0.67 | 0.68 | 0.69 | 0.69 |
-| Decode voice, 12 kbps | - | 0.65 | 0.68 | 0.36 | 0.36 | 0.63 | 0.67 |
-| Decode voice, 32 kbps | - | 0.75 | 0.74 | 0.49 | 0.48 | 0.70 | 0.74 |
-| Decode music, 64 kbps | - | 0.81 | 0.72 | 0.63 | 0.64 | 0.66 | 0.68 |
-| Decode music, 128 kbps | - | 0.83 | 0.75 | 0.70 | 0.70 | 0.70 | 0.72 |
-| Encode 5.1, 256 kbps | 5 | 0.75 | 0.65 | 0.63 | 0.64 | 0.70 | 0.66 |
-| Encode 5.1, 256 kbps | 10 | 0.77 | 0.69 | 0.67 | 0.67 | 0.71 | 0.69 |
-| Decode 5.1, 256 kbps | - | 0.87 | 0.79 | 0.71 | 0.71 | 0.72 | 0.73 |
+| Encode voice, 12 kbps | 5 | 0.76 | 0.68 | 0.69 | 0.68 | 0.67 | 0.72 |
+| Encode voice, 12 kbps | 10 | 0.66 | 0.46 | 0.60 | 0.58 | 0.58 | 0.62 |
+| Encode voice, 32 kbps | 5 | 0.77 | 0.69 | 0.70 | 0.70 | 0.68 | 0.73 |
+| Encode voice, 32 kbps | 10 | 0.67 | 0.49 | 0.62 | 0.60 | 0.60 | 0.64 |
+| Encode music, 64 kbps | 5 | 0.70 | 0.61 | 0.57 | 0.58 | 0.64 | 0.59 |
+| Encode music, 64 kbps | 10 | 0.74 | 0.67 | 0.64 | 0.64 | 0.66 | 0.66 |
+| Encode music, 128 kbps | 5 | 0.72 | 0.65 | 0.61 | 0.62 | 0.67 | 0.63 |
+| Encode music, 128 kbps | 10 | 0.76 | 0.70 | 0.67 | 0.68 | 0.69 | 0.69 |
+| Decode voice, 12 kbps | - | 0.65 | 0.69 | 0.36 | 0.36 | 0.64 | 0.67 |
+| Decode voice, 32 kbps | - | 0.72 | 0.72 | 0.47 | 0.47 | 0.68 | 0.73 |
+| Decode music, 64 kbps | - | 0.81 | 0.73 | 0.64 | 0.64 | 0.66 | 0.67 |
+| Decode music, 128 kbps | - | 0.83 | 0.76 | 0.70 | 0.70 | 0.70 | 0.72 |
+| Encode 5.1, 256 kbps | 5 | 0.75 | 0.66 | 0.63 | 0.63 | 0.70 | 0.65 |
+| Encode 5.1, 256 kbps | 10 | 0.77 | 0.70 | 0.67 | 0.67 | 0.70 | 0.69 |
+| Decode 5.1, 256 kbps | - | 0.87 | 0.80 | 0.71 | 0.72 | 0.72 | 0.73 |
 | Encode projection, 192 kbps | 5 | 0.72 | no API | 0.62 | 0.62 | 0.68 | 0.63 |
-| Encode projection, 192 kbps | 10 | 0.77 | no API | 0.67 | 0.68 | 0.70 | 0.69 |
-| Decode projection, 192 kbps | - | 0.84 | no API | 0.75 | 0.75 | 0.76 | 0.74 |
+| Encode projection, 192 kbps | 10 | 0.74 | no API | 0.64 | 0.64 | 0.66 | 0.69 |
+| Decode projection, 192 kbps | - | 0.84 | no API | 0.75 | 0.75 | 0.76 | 0.73 |
 
-On i686, opurs takes 0.67 to 0.93 of the cycles of C, measured on the EPYC with Chromium's
-flags and clang 23.1.7. The highest value is for encoding voice at 12 kbps and
-complexity 2, which the tables leave out.
+On i686, opurs takes 0.68 to 0.92 of the cycles of C, measured on the EPYC with Chromium's
+flags, clang 23.1.7 and rustc 1.100.0. The highest value is for encoding voice at 12 kbps
+and complexity 2, which the tables leave out.
 
 ### aarch64: Apple M4 Max, rustc 1.100.0, clang 23.1.7, Apple clang 21
 
 The libraries of Debian and Arch do not run on macOS. Android ships libopus with
 fixed-point arithmetic, so that column has the fixed-point build of libopus. clang 23.1.7
-builds the Chromium column, and Apple clang the CMake and Android columns.
+builds the Chromium column, and Apple clang the Upstream and Android columns.
 
-| Case | Complexity | Chromium | Firefox | Homebrew | CMake | Android |
+| Case | Complexity | Chromium | Firefox | Homebrew | Upstream | Android |
 |---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | 0.77 | 0.64 | 0.73 | 0.82 | 0.85 |
-| Encode voice, 12 kbps | 10 | 0.75 | 0.68 | 0.55 | 0.77 | 0.84 |
-| Encode voice, 32 kbps | 5 | 0.76 | 0.65 | 0.72 | 0.81 | 0.85 |
-| Encode voice, 32 kbps | 10 | 0.74 | 0.68 | 0.56 | 0.77 | 0.83 |
-| Encode music, 64 kbps | 5 | 0.72 | 0.65 | 0.64 | 0.77 | 0.82 |
-| Encode music, 64 kbps | 10 | 0.76 | 0.66 | 0.66 | 0.82 | 0.81 |
-| Encode music, 128 kbps | 5 | 0.75 | 0.69 | 0.68 | 0.80 | 0.82 |
-| Encode music, 128 kbps | 10 | 0.79 | 0.69 | 0.69 | 0.84 | 0.79 |
-| Decode voice, 12 kbps | - | 0.59 | 0.62 | 0.73 | 0.76 | 0.76 |
-| Decode voice, 32 kbps | - | 0.69 | 0.68 | 0.74 | 0.83 | 0.71 |
-| Decode music, 64 kbps | - | 0.81 | 0.66 | 0.67 | 0.82 | 0.63 |
-| Decode music, 128 kbps | - | 0.83 | 0.69 | 0.71 | 0.85 | 0.68 |
-| Encode 5.1, 256 kbps | 5 | 0.77 | 0.71 | 0.70 | 0.82 | 0.87 |
-| Encode 5.1, 256 kbps | 10 | 0.80 | 0.71 | 0.71 | 0.85 | 0.84 |
-| Decode 5.1, 256 kbps | - | 0.85 | 0.70 | 0.72 | 0.86 | 0.68 |
-| Encode projection, 192 kbps | 5 | 0.75 | no API | 0.67 | 0.81 | 0.81 |
-| Encode projection, 192 kbps | 10 | 0.78 | no API | 0.69 | 0.84 | 0.78 |
-| Decode projection, 192 kbps | - | 0.83 | no API | 0.71 | 0.91 | 0.71 |
+| Encode voice, 12 kbps | 5 | 0.77 | 0.71 | 0.73 | 0.82 | 0.84 |
+| Encode voice, 12 kbps | 10 | 0.74 | 0.69 | 0.55 | 0.77 | 0.83 |
+| Encode voice, 32 kbps | 5 | 0.76 | 0.70 | 0.72 | 0.81 | 0.84 |
+| Encode voice, 32 kbps | 10 | 0.74 | 0.69 | 0.56 | 0.76 | 0.82 |
+| Encode music, 64 kbps | 5 | 0.72 | 0.64 | 0.64 | 0.78 | 0.82 |
+| Encode music, 64 kbps | 10 | 0.76 | 0.67 | 0.66 | 0.82 | 0.81 |
+| Encode music, 128 kbps | 5 | 0.75 | 0.68 | 0.67 | 0.82 | 0.82 |
+| Encode music, 128 kbps | 10 | 0.79 | 0.70 | 0.69 | 0.86 | 0.79 |
+| Decode voice, 12 kbps | - | 0.58 | 0.58 | 0.72 | 0.77 | 0.74 |
+| Decode voice, 32 kbps | - | 0.66 | 0.64 | 0.70 | 0.87 | 0.67 |
+| Decode music, 64 kbps | - | 0.68 | 0.66 | 0.56 | 0.88 | 0.53 |
+| Decode music, 128 kbps | - | 0.74 | 0.71 | 0.64 | 0.89 | 0.61 |
+| Encode 5.1, 256 kbps | 5 | 0.77 | 0.71 | 0.70 | 0.84 | 0.87 |
+| Encode 5.1, 256 kbps | 10 | 0.80 | 0.72 | 0.71 | 0.87 | 0.84 |
+| Decode 5.1, 256 kbps | - | 0.73 | 0.71 | 0.62 | 0.91 | 0.59 |
+| Encode projection, 192 kbps | 5 | 0.75 | no API | 0.68 | 0.82 | 0.82 |
+| Encode projection, 192 kbps | 10 | 0.75 | no API | 0.65 | 0.86 | 0.75 |
+| Decode projection, 192 kbps | - | 0.72 | no API | 0.63 | 0.94 | 0.62 |
 
 ### DNN features
 
 These ratios compare opurs with the libraries of Debian and Arch, and both sides have
 the same features on. All cases use voice at 12 kbps, except DRED. DRED encodes voice at
-32 kbps with 10 percent expected packet loss and 480 ms of redundancy. The columns of the
-Xeon are from the older commit `f2786b8d`.
+32 kbps with 10 percent expected packet loss and 480 ms of redundancy. The machine is the
+EPYC.
 
-| Case | Complexity | Xeon, Debian | Xeon, Arch | EPYC, Debian | EPYC, Arch |
-|---|---|---|---|---|---|
-| Speech enhancement off | 0 | 0.37 | 0.36 | 0.36 | 0.36 |
-| LACE | 6 | 0.84 | 0.82 | 0.82 | 0.82 |
-| NoLACE | 7 | 0.93 | 0.93 | 0.92 | 0.92 |
-| Bandwidth extension | 4 | 0.78 | not built in | 0.79 | not built in |
-| Deep PLC, every fifth packet lost | 5 | 0.82 | 0.81 | 0.82 | 0.81 |
-| DRED encoding | 10 | not built in | 0.71 | not built in | 0.66 |
+| Case | Complexity | Debian | Arch |
+|---|---|---|---|
+| Speech enhancement off | 0 | 0.36 | 0.36 |
+| LACE | 6 | 0.83 | 0.81 |
+| NoLACE | 7 | 0.92 | 0.92 |
+| Bandwidth extension | 4 | 0.80 | not built in |
+| Deep PLC, every fifth packet lost | 5 | 0.80 | 0.80 |
+| DRED encoding | 10 | not built in | 0.65 |
 
-- On the EPYC, LACE makes the decoding of voice in opurs 4.0 times as expensive as with the
-  enhancement off, and NoLACE 10.2 times. In Debian's library it is 1.8 and 4.0 times,
+- LACE makes the decoding of voice in opurs 4.0 times as expensive as with the
+  enhancement off, and NoLACE 10.1 times. In Debian's library it is 1.8 and 4.0 times,
   because that library computes the features in every case.
 - Debian's library has no DRED encoder, and Arch's no bandwidth extension.
 - There is no column with Chromium's flags, because Chromium and Firefox do not ship
@@ -148,39 +127,45 @@ Xeon are from the older commit `f2786b8d`.
 | Build | Arithmetic | Compiler and flags | `FLOAT_APPROX` | DNN features | C in the tables |
 |---|---|---|---|---|---|
 | Chromium (also WebRTC and Electron) | float | clang `-O3`, `-ffp-contract=off` | no | none | built with these flags |
-| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, default contraction | no | none | the libraries of Firefox 150 for Linux and 145.0.2 for macOS |
+| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, default contraction | no | none | the libraries of Firefox 162.0.2 for Linux and macOS |
 | Debian, Ubuntu | float, fixed-point on arm, armel, mips and mipsel | autotools, gcc `-O2` | yes (the autotools default on x86, ARM, aarch64, POWER and ia64) | deep PLC, speech enhancement, bandwidth extension | Debian's library |
 | Fedora | float, fixed-point on arm, aarch64 and ppc64 | autotools, gcc `-O2` | yes | none | not measured |
 | Arch | float | Meson, gcc `-O2`, assembly disabled | no (the Meson default) | deep PLC, speech enhancement, DRED | Arch's library |
 | Homebrew | float | autotools, clang `-Os` on macOS, gcc `-O2 -march=core2` on x86_64 Linux | yes | none | Homebrew's libraries for Linux and macOS |
 | Android platform | fixed-point, 16-bit internal resolution | clang `-O2`, NEON on ARM | not applicable | none | fixed-point build of libopus's autotools, on the M4 |
-| CMake `Release` builds | float | `-O3` | no (the CMake default) | off by default | built with these flags |
+| CMake `Release` builds | float | `-O3` | no (the CMake default) | off by default | the commit that opurs follows, built with these flags |
 
 `scripts/shipped_flags.sh` holds the complete flags of each build and links to the build
 files they come from. The libraries of Debian, Arch and Homebrew are libopus 1.6.1, and
-Firefox's does not report its version.
+Firefox's is an upstream commit after 1.6.1. Chromium adds two small patches to 1.6.1, which
+the tables leave out. Android ships libopus 1.5, and its column has a build of 1.6.1.
 
-- **Output:** opurs reproduces a float build of libopus without `FLOAT_APPROX` and with
-  `-ffp-contract=off`. At the commit of the tables this is libopus 1.6.1, and now it is a
-  later upstream commit. [PARITY.md](PARITY.md) lists the changes. No build of 1.6.1
-  encodes like opurs in any case of the speed tables. On x86_64, the builds of Chromium,
-  Firefox, Arch and CMake decode like opurs in every case. Debian and Homebrew differ when
-  they decode music, 5.1 and projection, because `FLOAT_APPROX` replaces `celt_log2` and
-  `celt_exp2` with polynomial approximations. On the M4, the float builds of 1.6.1 agree
-  only when they decode voice, because opurs decodes the rest with NEON kernels that
-  libopus got after 1.6.1.
+- **Output:** opurs reproduces a float build of its upstream commit without `FLOAT_APPROX`
+  and with `-ffp-contract=off`. The Upstream column has the same output on x86_64. On the
+  M4, Apple clang fuses multiply-adds in it, and the output differs in 12 of 18 cases.
+- **Output of 1.6.1:** no build of 1.6.1 encodes like opurs in any case of the speed
+  tables, and [PARITY.md](PARITY.md) lists the changes. On x86_64, the builds of Chromium
+  and Arch decode like opurs in every case. Debian and Homebrew differ when they decode
+  music, 5.1 and projection, because `FLOAT_APPROX` replaces `celt_log2` and `celt_exp2`
+  with polynomial approximations. On the M4, the float builds of 1.6.1 agree only when they
+  decode voice, because opurs decodes the rest with NEON kernels that libopus got after
+  1.6.1.
+- **Projection:** opurs and Upstream mix projection audio with newer matrices than 1.6.1, so
+  only the Upstream column does the same work when encoding it.
+- **Output of Firefox:** its libraries decode like opurs in every case and encode voice at
+  12 kbps like opurs. The other encoded packets differ.
 - **Output of the DNN features:** with deep PLC, both Debian and Arch differ from opurs.
-  Arch also differs with DRED, and Debian with NoLACE and the bandwidth extension. opurs
-  matches libopus built with strict floating-point flags. See [PARITY.md](PARITY.md).
+  Arch also differs with DRED, and Debian with the bandwidth extension. opurs matches its
+  upstream commit built with strict floating-point flags.
 - **Custom modes:** Debian, Fedora and Arch enable them. They switch off a faster
   de-emphasis in C's stereo decoder. On aarch64, that de-emphasis also uses NEON after
   libopus 1.6.1, and opurs does the same without `qext`.
 - **Instruction sets:** Firefox has no AVX2 code. opurs with AVX2 meets C with SSE4.1
   there.
 - **Link-time optimization and profiles:** Arch and Fedora use the former, Firefox and
-  official Chromium builds use both. The build with Chromium's flags has neither. On the
-  Xeon with Arch's flags, link-time optimization changes C by at most 1 percent in 16 of
-  18 cases. It makes the encoding of projection audio 2 to 10 percent faster.
+  official Chromium builds use both. The build with Chromium's flags has neither. On an
+  Intel Xeon with Arch's flags, link-time optimization changes C by at most 1 percent in 16
+  of 18 cases. It makes the encoding of projection audio 2 to 10 percent faster.
 
 ## Method
 
@@ -194,20 +179,19 @@ Firefox's does not report its version.
   the preparation are subtracted in every case. macOS cannot pin a program to a core. The
   tables therefore use the cycles per instruction on the performance cores, times all
   instructions.
-- On the EPYC and the M4, every build runs eight times per case. On the Xeon, it runs four
-  times, and eight times for music at 64 kbps and complexity 10. On x86_64, the runs are
-  on one pinned core. The builds take turns, and a ratio divides the median of opurs by
-  the median of C.
+- Every build runs eight times per case on the EPYC and 16 times on the M4. On x86_64, the
+  runs are on one pinned core. The builds take turns, and a ratio divides the median of
+  opurs by the median of C.
 - The runs take four positions of the codec state on the heap in turn, 16 bytes apart, for
   opurs and C alike.
-- The order of the functions in a program changes its speed as well. On the EPYC and the
-  M4, each of the eight runs therefore uses a program with another order, for opurs and
-  for C built with flags. The shipped libraries and the programs for i686 keep theirs.
+- The order of the functions in a program changes its speed as well. The runs therefore use
+  eight programs with different orders in turn, for opurs and for C built with flags. The
+  shipped libraries and the programs for i686 keep theirs.
 - A program can run slower for as long as its file stays in memory, depending on the
   memory pages it lands in. Each round of runs therefore uses fresh copies of the
   programs.
 - Both sides use their default runtime SIMD dispatch, and neither is built with
-  `target-cpu`. On both x86 hosts opurs uses AVX2, and so does C, except for Firefox.
+  `target-cpu`. On the EPYC opurs uses AVX2, and so does C, except for Firefox.
 - `codec_cycles` repeats a single measurement. `codec_comparison` times the same voice and
   music cases with Criterion, and `multistream` 2 seconds of the same 5.1 mix.
 
@@ -219,10 +203,10 @@ The same on aarch64 and x86_64, for the encoder and decoder of the Opus API:
 
 | Codec | opurs struct | opurs heap | opurs total | C float | C fixed-point |
 |---|---|---|---|---|---|
-| Encoder, mono | 49,344 B | 35,720 B | 85,064 B | 31,668 B | 29,276 B |
-| Encoder, stereo | 49,344 B | 52,296 B | 101,640 B | 48,684 B | 43,900 B |
-| Decoder, mono | 10,008 B | 22,792 B | 32,800 B | 18,468 B | 18,404 B |
-| Decoder, stereo | 10,008 B | 31,464 B | 41,472 B | 27,236 B | 27,124 B |
+| Encoder, mono | 49,000 B | 35,720 B | 84,720 B | 31,676 B | 29,284 B |
+| Encoder, stereo | 49,000 B | 52,296 B | 101,296 B | 48,692 B | 43,908 B |
+| Decoder, mono | 10,016 B | 22,792 B | 32,808 B | 18,476 B | 18,412 B |
+| Decoder, stereo | 10,016 B | 31,464 B | 41,480 B | 27,244 B | 27,132 B |
 
 The heap holds the codec's history and its scratch buffers. C keeps its scratch on
 the stack. An opurs encoder also has room for a second SILK channel and for a 96 kHz
@@ -236,18 +220,19 @@ stack is the most either side used in one call. C allocates no heap memory after
 creating a codec. The opurs Opus encoder and decoder allocate only on the first call at
 a larger frame size, where they grow their scratch to that size and keep it.
 
-opurs uses less stack than C, except to encode voice at 16 kbps and to decode mono audio.
+opurs uses less stack than C, except to encode voice at 16 kbps and, on x86_64, to
+decode mono audio.
 
 | Operation | Configuration | opurs stack (aarch64) | C stack (aarch64) | opurs stack (x86_64) | C stack (x86_64) | opurs heap |
 |---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 20,144 B | 58,592 B | 20,056 B | 59,040 B | 2 allocations on the first frame, 16,896 B kept |
-| Encode | 128 kbps stereo | 20,144 B | 58,592 B | 20,056 B | 59,040 B | 2 allocations on the first frame, 16,896 B kept |
-| Encode | 16 kbps mono VoIP | 68,832 B | 39,664 B | 58,304 B | 39,304 B | 2 allocations on the first frame, 8,448 B kept |
-| Encode | 64 kbps mono VoIP | 20,144 B | 32,352 B | 20,056 B | 32,408 B | 2 allocations on the first frame, 8,448 B kept |
-| Decode | 64 kbps stereo | 16,784 B | 24,912 B | 16,608 B | 24,704 B | 1 allocation on the first frame, 7,680 B kept |
-| Decode | 128 kbps stereo | 16,784 B | 24,992 B | 16,608 B | 24,864 B | 1 allocation on the first frame, 7,680 B kept |
-| Decode | 16 kbps mono VoIP | 16,784 B | 14,552 B | 18,128 B | 14,008 B | 1 allocation on the first frame, 3,840 B kept |
-| Decode | 64 kbps mono VoIP | 16,784 B | 14,552 B | 16,608 B | 14,272 B | 1 allocation on the first frame, 3,840 B kept |
+| Encode | 64 kbps stereo | 20,128 B | 58,576 B | 20,176 B | 59,088 B | 2 allocations on the first frame, 16,896 B kept |
+| Encode | 128 kbps stereo | 20,128 B | 58,576 B | 20,176 B | 59,088 B | 2 allocations on the first frame, 16,896 B kept |
+| Encode | 16 kbps mono VoIP | 68,880 B | 39,680 B | 58,336 B | 39,336 B | 2 allocations on the first frame, 8,448 B kept |
+| Encode | 64 kbps mono VoIP | 20,128 B | 32,352 B | 20,176 B | 32,456 B | 2 allocations on the first frame, 8,448 B kept |
+| Decode | 64 kbps stereo | 14,496 B | 25,760 B | 16,656 B | 24,736 B | 1 allocation on the first frame, 7,680 B kept |
+| Decode | 128 kbps stereo | 14,496 B | 25,760 B | 16,656 B | 24,896 B | 1 allocation on the first frame, 7,680 B kept |
+| Decode | 16 kbps mono VoIP | 16,784 B | 18,064 B | 18,128 B | 14,040 B | 1 allocation on the first frame, 3,840 B kept |
+| Decode | 64 kbps mono VoIP | 14,496 B | 18,064 B | 16,656 B | 14,304 B | 1 allocation on the first frame, 3,840 B kept |
 
 ## Binary size
 
@@ -255,16 +240,16 @@ opurs uses less stack than C, except to encode voice at 16 kbps and to decode mo
 frame, strips them, and subtracts an empty program. libopus has the flags of its
 autotools build. "Release defaults" is Cargo's `release` profile with C at `-O2`.
 "Size-optimized" is `opt-level = "s"`, fat LTO, one codegen unit and
-`panic = "abort"`, with C at `-Os`. All programs are built with rustc 1.100.0. macOS
-pads each segment of a program to 16 KB, so the aarch64 sizes change in steps of about
-that size.
+`panic = "abort"`, with C at `-Os`. rustc 1.100.0 builds the programs for aarch64, and
+rustc 1.100.1 those for x86_64. macOS pads each segment of a program to 16 KB, so the
+aarch64 sizes change in steps of about that size.
 
 | Program | aarch64, release defaults | aarch64, size-optimized | x86_64, release defaults | x86_64, size-optimized |
 |---|---|---|---|---|
-| opurs, encode and decode | 679,776 B | 364,176 B | 844,504 B | 482,816 B |
-| libopus, encode and decode | 364,880 B | 265,920 B | 366,416 B | 280,984 B |
-| opurs, decode only | 249,152 B | 165,600 B | 323,600 B | 211,944 B |
-| libopus, decode only | 149,488 B | 116,576 B | 151,920 B | 120,040 B |
+| opurs, encode and decode | 713,104 B | 380,704 B | 844,528 B | 486,984 B |
+| libopus, encode and decode | 381,472 B | 282,512 B | 368,464 B | 283,176 B |
+| opurs, decode only | 266,000 B | 182,128 B | 324,296 B | 212,072 B |
+| libopus, decode only | 166,080 B | 133,168 B | 153,136 B | 121,144 B |
 
 ## SIMD Implementations
 
