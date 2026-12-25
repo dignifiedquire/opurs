@@ -67,12 +67,12 @@ void opurs_hot_run_prefilter(OpusCustomEncoder *st, float *in, int N, int *pitch
 }
 
 void opurs_hot_deemphasis(float *in0, float *in1, float *pcm, int N, int channels,
-      const float *coef, float *mem)
+      const float *coef, float *mem, int arch)
 {
    celt_sig *in[2];
    in[0] = in0;
    in[1] = in1;
-   deemphasis(in, pcm, N, channels, 1, coef, mem, 0);
+   deemphasis(in, pcm, N, channels, 1, coef, mem, 0, arch);
 }
 
 void opurs_hot_dc_reject(const float *in, float *out, float *hp_mem, int len, int channels)

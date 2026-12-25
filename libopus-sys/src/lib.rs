@@ -1409,6 +1409,7 @@ unsafe extern "C" {
         channels: ::std::os::raw::c_int,
         coef: *const f32,
         mem: *mut f32,
+        arch: ::std::os::raw::c_int,
     );
     pub fn opurs_hot_dc_reject(
         in_: *const f32,

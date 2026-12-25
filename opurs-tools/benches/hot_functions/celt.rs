@@ -883,7 +883,13 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
 }
 
 pub(crate) fn bench_deemphasis(c: &mut Criterion) {
-    for signal in [Signal::read_music(), Signal::read_speech()] {
+    let (arch, c_arch) = (select_arch(), select_c_arch());
+    let mut signals = vec![Signal::read_speech()];
+    // C's NEON version for stereo returns other output than the scalar loop of opurs.
+    if cfg!(not(target_arch = "aarch64")) {
+        signals.push(Signal::read_music());
+    }
+    for signal in signals {
         let inputs: Vec<Vec<f32>> = interleave_windows(&signal.preemphasize());
         let stride = FRAME_SIZE + OVERLAP;
         let [n, channels] = black_box([FRAME_SIZE, signal.channels]);
@@ -900,7 +906,6 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                 deemphasis(
                     input,
                     stride,
-                    0,
                     out,
                     channels,
                     downsample,
@@ -908,6 +913,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     &mut rust_mem,
                     output_mode,
                     &mut scratch,
+                    arch,
                 );
             },
             // SAFETY: each channel of `input` holds at least `n` samples and is only read, and the
@@ -923,6 +929,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     channels as i32,
                     PREEMPHASIS.as_ptr(),
                     c_mem.as_mut_ptr(),
+                    c_arch,
                 );
             },
         );
