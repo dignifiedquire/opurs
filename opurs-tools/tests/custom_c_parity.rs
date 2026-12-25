@@ -1,3 +1,6 @@
+// In the other configurations, `libopus-sys` builds C without the custom API.
+#![cfg(any(not(target_arch = "aarch64"), not(feature = "simd"), feature = "qext"))]
+
 mod test_common;
 
 use std::iter;

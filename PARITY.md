@@ -72,7 +72,7 @@ The others change no packet and no decoded sample that 1.6.1 defines.
 | f5247d6f | The vocoder of the deep PLC starts each loss with a cleared state. |
 | 28796b57 | The vocoder keeps its pitch period between 32 and 256 samples. |
 | 431e82cf | The scalar exponential of the DNN code returns 0 for inputs up to -50 and for NaN, and it limits larger inputs to 50, as the SSE2 and AVX2 forms do. Only targets without SSE2 and NEON use it. |
-| 06925511, 8207ebba | On aarch64, the pitch filter and the de-emphasis of mono output use NEON kernels that fuse multiply-adds. |
+| 06925511, 8207ebba | On aarch64, the pitch filter and the de-emphasis use NEON kernels that fuse multiply-adds. With `qext`, the de-emphasis of stereo stays scalar. |
 | a7e9d771, 4c372361 | On aarch64, the inverse MDCT uses a NEON kernel that fuses multiply-adds. Its twiddles are those of the scalar code. |
 
 The QEXT payload of the reference has another format than that of 1.6.1, with the
@@ -140,7 +140,7 @@ in CI.
 - [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
   (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
-  modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`)
+  modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`), on aarch64 only with `qext`
   - [x] `custom::Encoder::encode_float` returns `Error::BadArg` for a frame with
     a NaN, where C built with hardening, its default, aborts. **unit**
   - [ ] Custom controls without an opurs setter: start and end band,
@@ -163,10 +163,13 @@ compared on one machine.
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
 
 On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` and `opurs-tools/tests/mdct_c_parity.rs`
-also compare the kernels of the pitch filter, the mono de-emphasis and the inverse MDCT with C
-one by one.
+also compare the kernels of the pitch filter, the de-emphasis and the inverse MDCT with C one by
+one.
 
-On aarch64, builds of libopus without the custom API and QEXT decode stereo with a NEON de-emphasis whose output differs. The reference has the custom API, so opurs keeps the scalar loop for stereo.
+On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
+without the custom API, as it is by default. The scalar loop of other builds returns slightly
+different samples. opurs has the kernel without `qext`, except in `custom::Decoder`, and the reference
+for aarch64 without `qext` has no custom API.
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
@@ -182,6 +185,8 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 
 - aarch64 on Android, iOS and Windows. CI checks or builds these targets, and
   compares aarch64 with C on macOS and Linux.
+- `custom::Encoder` and `custom::Decoder` on aarch64 without `qext`, because the
+  reference has no custom API there.
 - Losses after a weight blob that lacks a deep PLC model. opurs then conceals
   with the models loaded before.
 

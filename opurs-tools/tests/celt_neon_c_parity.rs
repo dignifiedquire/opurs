@@ -4,6 +4,8 @@
 mod test_common;
 
 use libopus_sys as _;
+#[cfg(not(feature = "qext"))]
+use opurs::internals::deemphasis_stereo;
 use opurs::internals::{
     Arch, comb_filter_const, comb_filter_const_inplace, deemphasis_mono, select_arch,
 };
@@ -13,10 +15,20 @@ type CombFilterConstFn =
     unsafe extern "C" fn(y: *mut f32, x: *mut f32, t: i32, n: i32, g10: f32, g11: f32, g12: f32);
 type DeemphasisFn =
     unsafe extern "C" fn(y: *mut f32, x: *const f32, coef0: f32, m: f32, n: i32) -> f32;
+#[cfg(not(feature = "qext"))]
+type StereoDeemphasisFn = unsafe extern "C" fn(
+    channels: *const *const f32,
+    pcm: *mut f32,
+    n: i32,
+    coef0: f32,
+    mem: *mut f32,
+);
 
 unsafe extern "C" {
     static COMB_FILTER_CONST_IMPL: [CombFilterConstFn; 5];
     static CELT_DEEMPHASIS_IMPL: [DeemphasisFn; 5];
+    #[cfg(not(feature = "qext"))]
+    static DEEMPHASIS_STEREO_SIMPLE_IMPL: [StereoDeemphasisFn; 5];
 }
 
 // The codec filters multiples of 8 samples, so only the lengths up to 40 leave a rest after the
@@ -116,6 +128,36 @@ fn assert_deemphasis_matches_c(signal: &[f32], coef: f32, state: f32) {
     }
 }
 
+#[cfg(not(feature = "qext"))]
+fn assert_stereo_deemphasis_matches_c(channels: [&[f32]; 2], coef: f32, state: [f32; 2]) {
+    let n = channels[0].len();
+    assert_eq!(channels[1].len(), n);
+    for (arch, level) in setup_tiers() {
+        // SAFETY: C defines the table as a constant array that nothing writes.
+        let c_deemphasis = unsafe { DEEMPHASIS_STEREO_SIMPLE_IMPL[level] };
+        let mut expected = vec![0.0; 2 * n];
+        let mut expected_state = state;
+        // SAFETY: C reads the `n` samples of both channels, writes the `2 * n` samples of
+        // `expected`, and reads and writes the 2 values of `expected_state`.
+        unsafe {
+            c_deemphasis(
+                channels.map(<[f32]>::as_ptr).as_ptr(),
+                expected.as_mut_ptr(),
+                n as i32,
+                coef,
+                expected_state.as_mut_ptr(),
+            );
+        }
+        let mut actual = vec![0.0; 2 * n];
+        let mut actual_state = state;
+        let [ch0, ch1] = channels;
+        deemphasis_stereo(ch0, ch1, &mut actual, coef, &mut actual_state, arch);
+        let context = format!("{arch:?}, {n} samples of 2 channels");
+        assert_same_samples(&actual, &expected, &context);
+        assert_same_samples(&actual_state, &expected_state, &format!("{context}, state"));
+    }
+}
+
 #[test]
 fn comb_filter_matches_c_for_every_length_and_offset() {
     let mut rng = TestRng::from_iseed(0xc0_3bf1);
@@ -176,6 +218,37 @@ fn deemphasis_matches_c_for_tiny_and_huge_samples() {
     for peak in [0.0, f32::from_bits(200), 1e-38, 1e-15, 1e30, f32::MAX] {
         for state in [0.0, 1e-30, 1e-38, 0.5 * peak] {
             assert_deemphasis_matches_c(&draw_signal(&mut rng, 126, peak), 0.85, state);
+        }
+    }
+}
+
+#[cfg(not(feature = "qext"))]
+#[test]
+fn stereo_deemphasis_matches_c_for_every_length_and_offset() {
+    let mut rng = TestRng::from_iseed(0xdee_3703);
+    for n in (0..=40).chain(FRAME_LENGTHS) {
+        for coef in [0.85, rng.next_f32()] {
+            for (start0, start1) in [(0, 0), (1, 2), (3, 1)] {
+                let ch0 = draw_signal(&mut rng, start0 + n, 32768.0);
+                let ch1 = draw_signal(&mut rng, start1 + n, 32768.0);
+                let state = [32768.0 * rng.next_f32(), -32768.0 * rng.next_f32()];
+                assert_stereo_deemphasis_matches_c([&ch0[start0..], &ch1[start1..]], coef, state);
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "qext"))]
+#[test]
+fn stereo_deemphasis_matches_c_for_tiny_and_huge_samples() {
+    let mut rng = TestRng::from_iseed(0xdee_3704);
+    let peaks = [0.0, f32::from_bits(200), 1e-38, 1e-15, 1e30, f32::MAX];
+    for (peak0, peak1) in peaks.into_iter().zip(peaks.into_iter().rev()) {
+        for state in [0.0, 1e-30, 1e-38] {
+            let ch0 = draw_signal(&mut rng, 126, peak0);
+            let ch1 = draw_signal(&mut rng, 126, peak1);
+            let states = [state, 0.5 * peak1];
+            assert_stereo_deemphasis_matches_c([&ch0, &ch1], 0.85, states);
         }
     }
 }
