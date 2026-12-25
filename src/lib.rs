@@ -66,6 +66,20 @@
 //! - [`packet`]: packet parsing, repacketizing, padding and soft clipping.
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
 //! - [`custom`]: the CELT-only Opus Custom codec.
+//!
+//! # Without std
+//!
+//! The crate works without std when the feature `libm` replaces the default feature `std`. The
+//! program then has to provide a global allocator. Packets and samples stay the same.
+//!
+//! ```toml
+//! [dependencies]
+//! opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = false, features = ["libm"] }
+//! ```
+//!
+//! The feature `simd` needs a target with hardware floating point. The DNN features `deep-plc`,
+//! `dred` and `osce` need pointer-width atomics. Their models come from `set_dnn_blob`, because
+//! the feature `builtin-weights` turns on `std`.
 
 #![no_std]
 #![deny(
