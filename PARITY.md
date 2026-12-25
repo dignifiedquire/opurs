@@ -7,7 +7,7 @@ compared yet.
 
 ## Reference
 
-The C reference is libopus 1.6.1 with the 76 upstream commits listed below. It is
+The C reference is libopus 1.6.1 with the 77 upstream commits listed below. It is
 vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
@@ -32,6 +32,7 @@ decoded sample that 1.6.1 defines:
 | 774cb40f, c6f8d82f, ca2d60aa, a6c78b2c | Handling of memory and variable arguments in C. |
 | 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
 | 18d0565b | `in_dtx()` reads a flag that the DTX decision sets. |
+| 8d6e81ca | The index of a PVQ codeword is computed without a branch on the sign of each pulse. |
 | c42ef851, 788cc89c, c2043238 | Comments, a compiler warning and dead code. |
 | 70a4886c, a8193003, a949ea00, 084bb732 | The fixed-point and MIPS builds. |
 | 3704fb81, 475cbc5d, 2d862ea1, fed7c79c, 4e56a2e2, 2afd6616 | Upstream's build files, the MSVC build for ARM64 and a checksum. |
