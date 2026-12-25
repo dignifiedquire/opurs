@@ -13,6 +13,8 @@ VECTORS = ROOT / "opus_newvectors"
 # The limits of decode_fuzzer.
 MAX_PACKET = 1500
 MAX_DECODES = 12
+# The most DRED data that dred_fuzzer reads.
+MAX_DRED_BYTES = 600
 # The header of DRED as the last extension of a packet.
 DRED_HEADER = b"\xfcD\x0c"
 RATES = [8000, 12000, 16000, 24000, 48000, 96000]
@@ -92,6 +94,9 @@ def dred_seeds(streams):
     for i, packet in enumerate(spread(packets, 40)):
         frame, padding = split_padding(packet)
         dred = padding.partition(DRED_HEADER)[2]
+        # The vectors have less than 100 bytes of DRED, so every other seed repeats them.
+        if i % 2:
+            dred = (dred * MAX_DRED_BYTES)[:MAX_DRED_BYTES]
         rate, sample_format = i % 6, i % 3
         seed = bytes([i % 5, rate, i % 2])
         seed += bytes([0, packet[0] >> 3, 0, len(frame)]) + frame
