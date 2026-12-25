@@ -8,6 +8,8 @@ mkdir -p "$out/logs"
 src=$out/src
 cp -r libopus-sys/opus "$src"
 echo 'PACKAGE_VERSION="1.6.1"' > "$src/package_version"
+mkdir -p "$src/doc"
+touch "$src/doc/Makefile.in" "$src/doc/Doxyfile.in"
 (cd "$src" && autoreconf -isf > "$out/logs/autoreconf" 2>&1)
 
 build() { # NAME CC CFLAGS [configure options]
@@ -18,7 +20,7 @@ build() { # NAME CC CFLAGS [configure options]
     cd "$out/build-$name"
     "$src/configure" --host=arm-linux-gnueabihf --disable-static --disable-doc \
       --disable-extra-programs "$@" CC="$cc" CFLAGS="$cflags" > "$out/logs/$name.configure" 2>&1
-    make -j2 > "$out/logs/$name.make" 2>&1
+    make -j2 libopus.la > "$out/logs/$name.make" 2>&1
   ) || { echo "== $name failed"; tail -25 "$out/logs/$name".*; return 1; }
   cp "$out/build-$name/.libs/libopus.so.0" "$out/$name.so"
   echo "== $name"

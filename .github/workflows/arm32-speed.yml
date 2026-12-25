@@ -93,7 +93,7 @@ jobs:
           export LD_LIBRARY_PATH=/usr/arm-linux-gnueabihf/lib
           profile() { # KIND LABEL COMMAND
             echo "===== $1: ${*:2}"
-            "$PERF" record -q -e cpu-clock:u -F 4999 -o p.data "${@:2}" > /dev/null 2>&1 || true
+            "$PERF" record -q -e cycles:u -F 4999 -o p.data "${@:2}" > /dev/null 2>&1 || true
             "$PERF" report -i p.data --stdio --no-children -g none --percent-limit 1.5 2>/dev/null | grep -v '^#' | grep . | head -22 || true
           }
           for case in "encode voice12k 5" "encode voice32k 10" "encode music64k 5" "encode music64k 10" "decode voice12k 0" "decode music64k 0"; do
@@ -105,24 +105,6 @@ jobs:
           for case in "decode-lossy voice12k 5" "decode voice12k 6" "decode voice12k 7" "decode-bwe voice12k 4" "encode-dred voice32k 10"; do
             for command in "./codec_cycles_dnn opurs" "./codec_cycles_dnn libopus --library ../c/dnn-clang-O3.so"; do
               profile "$case" $command $case --passes 6
-            done
-          done
-      - name: Try valgrind for 32-bit programs
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 10
-        run: |
-          sudo rm /lib/ld-linux-armhf.so.3
-          sudo dpkg --add-architecture armhf
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends valgrind:armhf libc6-dbg:armhf
-          for i in 1 2; do
-            for command in "opurs" "libopus --library ../c/plain-clang-O3.so" "libopus --library ../c/plain-gcc-debian.so"; do
-              for n in 0 1; do
-                echo "== $command, passes $n"
-                valgrind --tool=none true 2>/dev/null || true
-                valgrind --tool=callgrind --callgrind-out-file=/dev/null ./codec_cycles_plain $command encode music64k 5 --passes $n 2>&1 | grep -E 'refs|Unrecog|output' || true
-              done
             done
           done
       - uses: actions/upload-artifact@v4

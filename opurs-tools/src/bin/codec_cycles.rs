@@ -605,28 +605,46 @@ fn main() -> ExitCode {
     }
 }
 
-#[repr(C)]
-struct Timespec {
-    seconds: std::ffi::c_long,
-    nanoseconds: std::ffi::c_long,
-}
-
 unsafe extern "C" {
-    fn clock_gettime(clock: c_int, time: *mut Timespec) -> c_int;
+    fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
+    fn read(file: c_int, buffer: *mut c_void, count: usize) -> isize;
 }
 
-/// Returns the CPU time of this thread in nanoseconds.
-fn cpu_time() -> u64 {
-    let mut time = Timespec { seconds: 0, nanoseconds: 0 };
-    // SAFETY: `time` is writable, and 3 is `CLOCK_THREAD_CPUTIME_ID` on Linux.
-    unsafe { clock_gettime(3, &raw mut time) };
-    time.seconds as u64 * 1_000_000_000 + time.nanoseconds as u64
+/// Counts the cycles and instructions of this thread in user mode.
+struct Counters([c_int; 2]);
+
+impl Counters {
+    fn open() -> Self {
+        Self([0u64, 1].map(|event| {
+            // A `perf_event_attr` of the first version: the size, the event and the bits that
+            // leave out the kernel and the hypervisor.
+            let attr: [u64; 8] = [64 << 32, event, 0, 0, 0, 0b110_0000, 0, 0];
+            // SAFETY: 364 is `perf_event_open` on 32-bit ARM, which only reads `attr`.
+            let file = unsafe { syscall(364, attr.as_ptr(), 0, -1, -1, 0) };
+            assert!(file >= 0, "{}", io::Error::last_os_error());
+            file as c_int
+        }))
+    }
+
+    fn read(&self) -> [u64; 2] {
+        self.0.map(|file| {
+            let mut count = 0u64;
+            // SAFETY: `count` has room for the 8 bytes.
+            let len = unsafe { read(file, (&raw mut count).cast(), 8) };
+            assert_eq!(len, 8);
+            count
+        })
+    }
 }
 
-fn print_times(mut times: Vec<u64>) {
-    times.sort_unstable();
-    if let Some(min) = times.first() {
-        println!("time {min} {}", times[times.len() / 2]);
+/// Prints the lowest and the median cycles and instructions of a pass.
+fn print_counts(counts: &[[u64; 2]]) {
+    for (i, name) in ["cycles", "instructions"].iter().enumerate() {
+        let mut counts: Vec<u64> = counts.windows(2).map(|w| w[1][i] - w[0][i]).collect();
+        counts.sort_unstable();
+        if let Some(min) = counts.first() {
+            println!("{name} {min} {}", counts[counts.len() / 2]);
+        }
     }
 }
 
@@ -662,16 +680,16 @@ fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64
     };
     let mut packet = vec![0; MAX_PACKET];
     let mut hash = FNV_OFFSET;
-    let mut times = Vec::new();
+    let counters = Counters::open();
+    let mut counts = vec![counters.read()];
     for _ in 0..run.passes {
-        let start = cpu_time();
         for frame in pcm.chunks_exact(FRAME_SIZE * run.signal.channels()) {
             let len = encode(frame, &mut packet)?;
             hash = add_to_hash(hash, packet.iter().take(len));
         }
-        times.push(cpu_time() - start);
+        counts.push(counters.read());
     }
-    print_times(times);
+    print_counts(&counts);
     Ok(hash)
 }
 
@@ -693,9 +711,9 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64
     };
     let mut decoded = vec![0; frame_len];
     let mut hash = FNV_OFFSET;
-    let mut times = Vec::new();
+    let counters = Counters::open();
+    let mut counts = vec![counters.read()];
     for _ in 0..run.passes {
-        let start = cpu_time();
         for (i, packet) in packets.iter().enumerate() {
             let lost = run.operation == Operation::DecodeLossy && i % 5 == 4;
             decode((!lost).then_some(packet), &mut decoded)?;
@@ -703,9 +721,9 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64
                 hash = add_to_hash(hash, &sample.to_le_bytes());
             }
         }
-        times.push(cpu_time() - start);
+        counts.push(counters.read());
     }
-    print_times(times);
+    print_counts(&counts);
     Ok(hash)
 }
 

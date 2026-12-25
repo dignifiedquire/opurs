@@ -42,8 +42,7 @@ def run(build, case, passes):
     if out.returncode:
         sys.exit(f"{command}: {out.stderr}")
     lines = dict(line.split(" ", 1) for line in out.stdout.splitlines() if " " in line)
-    low, middle = map(int, lines["time"].split())
-    return low, middle, lines["output"]
+    return [int(lines[k].split()[1]) for k in ("cycles", "instructions")] + [lines["output"]]
 
 
 names = list(builds)
@@ -51,27 +50,30 @@ print(f"{len(builds)} builds, {rounds} rounds, ratios are opurs / C")
 raw = {}
 for case in CASES:
     label = f"{case[0]} {case[1]} {case[2]}"
-    first = run(builds["now"], case, 1)[0]
-    passes = max(2, round(250e6 / first))
-    lows = {name: [] for name in names}
+    first = run(builds["now"], case, 2)[0]
+    passes = max(3, round(6e8 / first))
+    cycles = {name: [] for name in names}
+    instructions = {name: [] for name in names}
     hashes = {}
     for r in range(rounds):
         k = r % len(names)
         order = names[k:] + names[:k]
         for name in order if r % 2 == 0 else reversed(order):
-            low, _, digest = run(builds[name], case, passes)
-            lows[name].append(low)
+            c, i, digest = run(builds[name], case, passes)
+            cycles[name].append(c)
+            instructions[name].append(i)
             hashes[name] = digest
-    raw[label] = lows
-    low = {name: min(v) for name, v in lows.items()}
-    mid = {name: statistics.median(v) for name, v in lows.items()}
+    raw[label] = {"cycles": cycles, "instructions": instructions}
+    mid = {name: statistics.median(v) for name, v in cycles.items()}
+    count = {name: statistics.median(v) for name, v in instructions.items()}
     fastest = min((n for n in names if n not in ("now", "safe", "control")), key=mid.get)
-    print(f"\n{label}: {passes} passes, fastest C {fastest} {mid[fastest] / 1e6:.2f} ms")
+    print(f"\n{label}: {passes} passes, fastest C {fastest}")
     for name in names:
-        spread = (max(lows[name]) - low[name]) / low[name]
-        print(f"  {name:15} {mid[name] / 1e6:9.3f} ms  min {low[name] / 1e6:9.3f}  spread {spread:6.1%}"
+        spread = (max(cycles[name]) - min(cycles[name])) / mid[name]
+        print(f"  {name:15} {mid[name] / 1e6:9.2f} Mcycles  spread {spread:6.1%}"
               f"  now/ {mid['now'] / mid[name]:.3f} safe/ {mid['safe'] / mid[name]:.3f}"
-              f"  by min {low['now'] / low[name]:.3f} {low['safe'] / low[name]:.3f}"
+              f"  {count[name] / 1e6:9.2f} Minstr now/ {count['now'] / count[name]:.3f}"
+              f" safe/ {count['safe'] / count[name]:.3f}"
               f"  {'same' if hashes[name] == hashes[control] else 'differs'}")
     sys.stdout.flush()
 json.dump(raw, open(f"{kind}-{os.environ.get('TAG', 'all')}.json", "w"))
