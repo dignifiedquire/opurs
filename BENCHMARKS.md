@@ -160,19 +160,18 @@ Xeon are from the older commit `f2786b8d`.
 files they come from. The libraries of Debian, Arch and Homebrew are libopus 1.6.1, and
 Firefox's does not report its version.
 
-- **Output:** opurs reproduces float libopus without `FLOAT_APPROX` and without fused
-  multiply-adds. On x86_64, the builds of Chromium, Firefox, Arch and CMake give the
-  output of opurs in every case of the speed tables. `FLOAT_APPROX` replaces `celt_log2`
-  and `celt_exp2` with polynomial approximations. With it, Debian and Homebrew differ
-  when they decode music, 5.1 and projection, and when they encode projection at
-  complexity 10. On aarch64, clang fuses multiply-adds unless `-ffp-contract=off` is
-  given. On the M4, only the build with Chromium's flags gives the output of opurs in
-  every case.
-  This is the output of libopus 1.6.1. Later versions of opurs also follow the upstream
-  commits that change it, which [PARITY.md](PARITY.md) lists.
+- **Output:** opurs reproduces a float build of libopus without `FLOAT_APPROX` and with
+  `-ffp-contract=off`. At the commit of the tables this is libopus 1.6.1, and now it is a
+  later upstream commit. [PARITY.md](PARITY.md) lists the changes. No build of 1.6.1
+  encodes like opurs in any case of the speed tables. On x86_64, the builds of Chromium,
+  Firefox, Arch and CMake decode like opurs in every case. Debian and Homebrew differ when
+  they decode music, 5.1 and projection, because `FLOAT_APPROX` replaces `celt_log2` and
+  `celt_exp2` with polynomial approximations. On the M4, the float builds of 1.6.1 agree
+  only when they decode voice, because opurs decodes the rest with NEON kernels that
+  libopus got after 1.6.1.
 - **Output of the DNN features:** with deep PLC, both Debian and Arch differ from opurs.
-  Arch also differs with DRED, and Debian with NoLACE. opurs matches libopus built with
-  strict floating-point flags. See [PARITY.md](PARITY.md).
+  Arch also differs with DRED, and Debian with NoLACE and the bandwidth extension. opurs
+  matches libopus built with strict floating-point flags. See [PARITY.md](PARITY.md).
 - **Custom modes:** Debian, Fedora and Arch enable them. They switch off a faster
   de-emphasis in C's stereo decoder. On aarch64, that de-emphasis also uses NEON after
   libopus 1.6.1, and its output differs from that of opurs.

@@ -55,6 +55,9 @@ cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --dump-
 
 # Validate Upstream C reference anchors in Rust comments
 ./scripts/check_upstream_refs.sh
+
+# Compare the vendored libopus with the pinned upstream commit
+./scripts/check_vendored_opus.sh
 ```
 
 CI coverage notes:

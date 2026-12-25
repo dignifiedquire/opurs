@@ -32,7 +32,7 @@ const MAX_FRAME_BYTES: usize = 120;
 const MAX_DRED_BYTES: usize = 600;
 /// The largest `max_dred_samples` and `dred_offset` C takes as an `opus_int32`.
 const C_INT_MAX: usize = i32::MAX as usize;
-// The extension id and header of DRED in libopus 1.6.1, from dnn/dred_config.h.
+// The extension id and header of DRED in libopus, from dnn/dred_config.h.
 const DRED_EXTENSION_ID: u8 = 126;
 const DRED_HEADER: [u8; 2] = [b'D', 12];
 

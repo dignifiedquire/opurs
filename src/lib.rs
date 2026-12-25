@@ -1,4 +1,4 @@
-//! A Rust port of libopus 1.6.1 plus later upstream commits, bit-exact with C's float build.
+//! A Rust port of libopus, bit-exact with C's float build at upstream commit `02ba31e1`.
 //!
 //! Opus is a lossy codec for speech and music. It codes audio at 6 to 510 kb/s with a bandwidth
 //! of 4 to 20 kHz, in packets of 2.5 to 120 ms.

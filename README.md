@@ -11,13 +11,13 @@ samples equal those of the C reference's float build, including the DNN
 features and the quality extension. It runs SIMD kernels on x86, x86_64 and
 aarch64, chosen at run time as libopus chooses them, and needs no C compiler.
 
-The C reference is libopus 1.6.1 plus the later upstream commits that
-[`PARITY.md`](PARITY.md) lists. Some of them change output, so the packets of
-opurs can differ from those of 1.6.1. The tag `v0.3.0` is the last version with
-the output of 1.6.1. The reference is a float build without `FLOAT_APPROX` and
-without fused multiply-adds, as Meson, CMake and Chromium build libopus. Debian,
-Fedora and Homebrew ship autotools builds with `FLOAT_APPROX`, which changes the
-output further.
+The C reference is upstream commit `02ba31e1` of 2026-12-12, 139 commits after
+libopus 1.6.1. Some of these commits change output, so the packets of opurs can
+differ from those of 1.6.1. [`PARITY.md`](PARITY.md) lists the changes. The tag
+`v0.3.0` is the last version with the output of 1.6.1. The reference is a float
+build without `FLOAT_APPROX`, as Meson, CMake and Chromium build libopus, and
+its compiler fuses no multiply-adds. Debian, Fedora and Homebrew ship autotools
+builds with `FLOAT_APPROX`, which changes the output further.
 
 ## Install
 
