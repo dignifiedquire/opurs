@@ -61,6 +61,12 @@ use opurs::{
     packet::{Packet, Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
 };
 
+#[cfg(all(feature = "libm", not(feature = "std")))]
+const _: () = assert!(
+    !internals::HAS_STD,
+    "another feature turned on std in opurs"
+);
+
 /// Bytes reserved for one encoded packet.
 const MAX_PACKET: usize = 4000;
 

@@ -9,12 +9,6 @@
     clippy::unwrap_used
 )]
 
-#[cfg(all(feature = "libm", not(feature = "std")))]
-const _: () = assert!(
-    !opurs::internals::HAS_STD,
-    "another feature turned on std in opurs"
-);
-
 mod compare;
 pub mod demo;
 pub mod parity;
