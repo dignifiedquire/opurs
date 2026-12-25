@@ -349,6 +349,9 @@ impl DecoderState {
                     osce_scratch,
                     arch,
                 );
+                self.plc
+                    .prev_osce_out
+                    .copy_from_slice(&p_out_slice[l - MAX_LPC_ORDER..]);
             }
 
             self.conceal_or_update(

@@ -79,6 +79,10 @@ pub(crate) struct ConcealmentState {
     pub subfr_length: usize,
     /// Whether Deep PLC is enabled (complexity >= 5)
     pub enable_deep_plc: bool,
+    /// The last samples of the last received frame, as OSCE left them.
+    #[cfg(feature = "osce")]
+    #[debug(skip)]
+    pub prev_osce_out: [i16; MAX_LPC_ORDER],
 }
 
 impl DecoderState {
@@ -355,6 +359,21 @@ impl DecoderState {
         /* LPC synthesis filtering */
         /***************************/
         let s_lpc_off = self.ltp_mem_length - MAX_LPC_ORDER;
+
+        // The state holds the frame before OSCE, so this adds what OSCE changed.
+        #[cfg(feature = "osce")]
+        if self.loss_cnt == 0 {
+            let decoded = &self.out_buf[s_lpc_off..self.ltp_mem_length];
+            for ((state, &enhanced), &decoded) in self
+                .s_lpc_q14_buf
+                .iter_mut()
+                .zip(&self.plc.prev_osce_out)
+                .zip(decoded)
+            {
+                let change = i32::from(enhanced) - i32::from(decoded);
+                *state = state.saturating_add(smulww(inv_gain_q30, change));
+            }
+        }
 
         /* Copy LPC state */
         s_ltp_q14[s_lpc_off..s_lpc_off + MAX_LPC_ORDER]
