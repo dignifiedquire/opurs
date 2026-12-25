@@ -11,7 +11,7 @@ CARGO_PROFILE_RELEASE_LTO=off CARGO_TARGET_DIR="$target" \
   cargo build --release -p opurs --lib --features dnn,qext,builtin-weights
 
 symbols="$(nm -u "$target/release/libopurs.rlib" 2>/dev/null | awk 'NF == 2 { print $2 }' | sort -u)"
-rust='_R.*|_ZN.*|_*rust_.*|_*rustc.*|_Unwind_Resume'
+rust='_R.*|_ZN.*|_*rust_.*|_*rustc.*|_Unwind_Resume|__aarch64_ldadd.*'
 memory='bcmp|mem(cmp|cpy|move|set)'
 exact='(floor|sqrt)f?'
 compared='acos|cos|exp|exp2|log|log10|pow|sin'
