@@ -145,7 +145,9 @@ enum DredData {
 ///
 /// The defaults suit most uses, and every setting of this list can change
 /// between any two frames. Most programs set only the bitrate. Calls over a
-/// network with losses also need FEC and the expected packet loss.
+/// network with losses also need the expected packet loss and forward error
+/// correction (FEC). With FEC, a packet of speech also holds a second copy of
+/// the packet before it.
 ///
 /// | Setting | Default |
 /// |---|---|
@@ -550,10 +552,11 @@ impl Encoder {
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
     /// The frame size and the errors are as for [`encode`](Self::encode).
-    /// Samples are nominally in `[-1.0, 1.0]`. SILK and hybrid frames clip
-    /// louder ones at 1.0, and CELT frames keep them. A decoder with `i16`
-    /// output clips them in any case. A frame with a NaN, or with a sum of
-    /// squares of 1e9 or more, is coded as silence.
+    /// Samples are nominally in `[-1.0, 1.0]`. Frames of the speech modes
+    /// ([`Mode::SilkOnly`] and [`Mode::Hybrid`]) clip louder ones at 1.0, and
+    /// frames of [`Mode::CeltOnly`] keep them. A decoder with `i16` output clips
+    /// them in any case. A frame with a NaN, or with a sum of squares of 1e9 or
+    /// more, is coded as silence.
     // Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;

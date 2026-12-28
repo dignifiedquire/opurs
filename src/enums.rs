@@ -264,7 +264,9 @@ c_enum! {
 ///
 /// | Audio | Channels | kb/s |
 /// |---|---|---|
-/// | Speech | 1 | 16 to 40 |
+/// | Speech up to 4 kHz | 1 | 8 to 12 |
+/// | Speech up to 8 kHz | 1 | 16 to 20 |
+/// | Speech up to 20 kHz | 1 | 28 to 40 |
 /// | Music | 1 | 48 to 64 |
 /// | Music | 2 | 64 to 128 |
 /// | 5.1 surround | 6 | 128 to 256 |
@@ -495,10 +497,13 @@ c_enum! {
     /// Discontinuous transmission setting of the encoder.
     ///
     /// It saves bitrate during silence and background noise. After 200 ms without
-    /// activity, the encoder returns packets of 1 or 2 bytes, and an ordinary one
-    /// every 400 ms to update the comfort noise. The short packets need no
-    /// transmission, because [`Input::Lost`](crate::Input::Lost) fills their time
-    /// with noise.
+    /// activity, the encoder returns packets of 1 or 2 bytes for up to 400 ms. It
+    /// then codes a single frame to update the noise at the receiver, and goes on
+    /// with short packets. For digital silence, the coded frame can be as short as
+    /// 3 bytes.
+    ///
+    /// The packets of 1 or 2 bytes need no transmission, because
+    /// [`Input::Lost`](crate::Input::Lost) fills their time with noise.
     ///
     /// Below complexity 7, and for input at 8, 12 or 96 kHz, [`Mode::CeltOnly`]
     /// frames only save digital silence.

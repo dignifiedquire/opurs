@@ -106,6 +106,8 @@ impl Encoder {
     /// Returns the bitrate the encoder targets, in bits per second.
     ///
     /// For [`Bitrate::Auto`] and [`Bitrate::Max`], it depends on the duration of the last frame.
+    /// Before the first frame, the encoder assumes 2.5 ms. At 48 kHz, `Auto` then
+    /// gives 72 kb/s for mono and 120 kb/s for stereo.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn bitrate(&self) -> u32 {
@@ -549,7 +551,8 @@ impl Encoder {
     /// Returns the range coder state after the last packet.
     ///
     /// [`Decoder::final_range`](crate::Decoder::final_range) returns the same value after it
-    /// decodes the packet, so a test can compare the two.
+    /// decodes the packet, so a test can compare the two. An encode call that
+    /// returns an error can set it to 0.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {

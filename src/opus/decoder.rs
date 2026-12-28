@@ -52,7 +52,9 @@ pub enum Input<'a> {
     Packet(&'a [u8]),
     /// A lost packet, concealed for the duration of the output.
     ///
-    /// The decoder continues the sound before the loss, and fades it out.
+    /// The decoder first continues the sound before the loss at a falling level,
+    /// and then goes on with background noise. The noise has no end, so a program
+    /// that wants silence after a long loss has to mute the output itself.
     Lost,
     /// A lost packet, recovered from the in-band FEC data of the packet after it.
     ///
@@ -132,11 +134,13 @@ pub(crate) enum Clip {
 /// Each lost packet needs a call too, or the audio after it comes too early.
 /// The call fills its whole output, so the output should be exactly as long as
 /// the missing audio. [`Decoder::last_packet_duration`] is a good estimate,
-/// because most streams keep their packet duration.
+/// because most streams keep their packet duration. It is 0 before the first
+/// packet, so a loss at the start of a stream needs another estimate.
 ///
-/// - [`Input::Lost`] continues the sound before the loss, and fades it out over
-///   about 200 ms. With the feature `deep-plc`, speech stays loud for longer
-///   within this time.
+/// - [`Input::Lost`] continues the sound before the loss. Its level falls for up
+///   to half a second, down to the background noise of the recording. This noise
+///   goes on without an end, and after music it stays clearly audible. A program
+///   that wants silence after a long loss has to mute the output itself.
 /// - [`Input::Fec`] takes the packet after the lost one, and decodes the copy
 ///   of the lost speech in it. The same packet then follows as
 ///   [`Input::Packet`].
@@ -642,8 +646,9 @@ impl Decoder {
     /// | 6 | `osce` | Enhances decoded speech with LACE |
     /// | 7 | `osce` | Replaces LACE with the stronger NoLACE |
     ///
-    /// LACE and NoLACE work on SILK and hybrid frames of at least 20 ms and a
-    /// bandwidth of at least 8 kHz. The models have to be loaded too, by the
+    /// LACE and NoLACE work on packets of the two speech modes,
+    /// [`Mode::SilkOnly`] and [`Mode::Hybrid`], with frames of at least 20 ms and
+    /// a bandwidth of at least 8 kHz. The models have to be loaded too, by the
     /// feature `builtin-weights` or by `Decoder::set_dnn_blob`. Without these
     /// features, the setting has no effect.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl

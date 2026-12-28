@@ -62,7 +62,9 @@
 //!
 //! | Audio | [`Application`] | [`Bitrate`] |
 //! |---|---|---|
-//! | Speech | [`Voip`](Application::Voip) | 16 to 40 kb/s |
+//! | Speech up to 4 kHz, as on a telephone | [`Voip`](Application::Voip) | 8 to 12 kb/s |
+//! | Speech up to 8 kHz | [`Voip`](Application::Voip) | 16 to 20 kb/s |
+//! | Speech up to 20 kHz | [`Voip`](Application::Voip) | 28 to 40 kb/s |
 //! | Music in mono | [`Audio`](Application::Audio) | 48 to 64 kb/s |
 //! | Music in stereo | [`Audio`](Application::Audio) | 64 to 128 kb/s |
 //!
@@ -95,9 +97,12 @@
 //!
 //! | Input | Fills | Needs |
 //! |---|---|---|
-//! | [`Input::Lost`] | Any gap, with sound fading out over about 200 ms | Nothing |
+//! | [`Input::Lost`] | Any gap, first with similar sound and then with background noise | Nothing |
 //! | [`Input::Fec`], forward error correction | A single packet of speech, from the packet after it | [`Encoder::set_inband_fec`] and [`Encoder::set_packet_loss`] |
 //! | `dred` module, deep redundancy | Up to a second of speech, from the packet after it | The feature `dred` and its model on both sides |
+//!
+//! The noise after a long loss has no end. A program that wants silence has to
+//! mute the output itself.
 //!
 //! Forward error correction (FEC) and deep redundancy (DRED) send the speech a
 //! second time, at a lower quality. The copy takes its bits from the bitrate,
