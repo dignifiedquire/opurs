@@ -73,9 +73,8 @@
 //! program then has to provide a global allocator. Packets and samples stay the same, and
 //! [PARITY.md] lists the systems where this was checked.
 //!
-//! ```toml
-//! [dependencies]
-//! opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = false, features = ["libm"] }
+//! ```sh
+//! cargo add opurs --no-default-features --features libm
 //! ```
 //!
 //! On aarch64 and x86_64, the feature `simd` needs a target with hardware floating point. The DNN
