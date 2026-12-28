@@ -16,7 +16,7 @@ pub(crate) mod sound;
 use std::iter;
 
 #[cfg(any(feature = "deep-plc", feature = "osce"))]
-use opurs::internals::{WeightArray, parse_weights};
+use opurs::internals::{WeightArray, parse_weights, write_weights};
 pub(crate) use opurs_common::TestRng;
 use opurs_tools::parity::EncoderControl;
 #[cfg(feature = "qext")]
@@ -129,4 +129,14 @@ pub(crate) fn read_c_weights() -> Vec<WeightArray> {
         blob
     };
     parse_weights(&blob).expect("C's own blob")
+}
+
+/// Returns a blob with C's weights except those of the layers that start with `prefix`.
+#[cfg(any(feature = "deep-plc", feature = "osce"))]
+pub(crate) fn blob_without(prefix: &str) -> Vec<u8> {
+    let mut arrays = read_c_weights();
+    let all = arrays.len();
+    arrays.retain(|array| !array.name.starts_with(prefix));
+    assert_ne!(arrays.len(), all);
+    write_weights(&arrays)
 }

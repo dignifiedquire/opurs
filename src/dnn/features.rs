@@ -5,10 +5,6 @@ use alloc::{vec, vec::Vec};
 
 use num_complex::Complex32;
 
-#[cfg(all(feature = "builtin-weights", feature = "dred"))]
-use crate::dnn::pitchdnn::PitchDnn;
-#[cfg(feature = "dred")]
-use crate::dnn::weights::WeightArray;
 use crate::{
     arch::Arch,
     celt::{
@@ -109,27 +105,6 @@ impl FeatureExtractor {
         self.lpc.fill(0.0);
         self.features.fill(0.0);
         self.pitchdnn.reset();
-    }
-
-    /// Clears the encoder state and installs the built-in PitchDNN model.
-    ///
-    /// Without `builtin-weights` it keeps the loaded model. Upstream's
-    /// `USE_WEIGHTS_FILE` build clears it.
-    // Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
-    #[cfg(feature = "dred")]
-    pub fn reset_and_load_builtin(&mut self) {
-        self.reset();
-        #[cfg(feature = "builtin-weights")]
-        if let Some(model) = PitchDnn::builtin() {
-            self.pitchdnn.model = model;
-        }
-    }
-
-    /// Replaces the PitchDNN model and keeps the analysis state.
-    // Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_load_model
-    #[cfg(feature = "dred")]
-    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        self.pitchdnn.load_model(arrays)
     }
 
     /// Compute spectral features from input, FFT, and band energy.

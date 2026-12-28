@@ -89,8 +89,9 @@ in CI.
 
 - `[x]` ported, `[ ]` not ported
 - **lockstep**: a proptest harness drives opurs and C with the same random
-  operations and compares every return code, output byte or sample, and getter,
-  at every C arch level the machine can run (`opurs-tools/tests/*_c_parity.rs`)
+  operations and compares every return code, every output byte or sample, and
+  each getter that both sides have (`opurs-tools/tests/*_c_parity.rs`). A random
+  case runs at one C arch level, drawn from those the machine can run
 - **vectors**: the IETF and xiph test vectors through `run_vectors2`, bit-exact
 - **unit**: targeted tests against C or ports of upstream's own tests
 - **none**: not compared with C
@@ -122,9 +123,17 @@ in CI.
   - Deviation in `set_dnn_blob`: opurs returns `Error::BadArg` for a blob that
     lacks the float weights of a layer without quantized ones. **unit**
     (`tests/dnn_integration.rs`)
-- [x] Encoder (`opurs::Encoder`): all five applications, every control, 8 to
-  48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
+- [x] Encoder (`opurs::Encoder`): all five applications, every public control,
+  8 to 48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
+  - [x] 24-bit samples up to the limits of `i32`, and floats of any bits, such
+    as NaN, infinite and subnormal ones. **lockstep**
+  - [ ] `OPUS_SET_VOICE_RATIO`, a private request. C drops its value at the next
+    frame that is not silent.
+  - `RateControl` joins C's flags for VBR and its constraint. The harness holds
+    the two flags for opurs, so it does not compare opurs where C rejects a flag
+    or reports the constraint of a CBR encoder. It compares the packets of all
+    three modes.
   - [x] DRED encoding. **lockstep** (`dnn`)
   - [x] QEXT encoding (`OPUS_SET_QEXT`), including the multistream and
     custom encoders. **lockstep**
@@ -132,6 +141,8 @@ in CI.
   2 (ambisonics) and 255. **lockstep**, **vectors**
   - [x] Decoder layouts with repeated, missing and silent channels.
     **lockstep**
+  - Deviation in `set_frame_duration`: C stores an invalid duration and fails at
+    the next encode, and opurs rejects it at once. **none**
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
   family 3). **lockstep**, **vectors**
   - [x] Decoding to fewer channels than the streams carry. **lockstep**
@@ -166,9 +177,10 @@ compared on one machine.
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
 | 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. opurs has no NEON kernels here, so its output differs from C at level 3 |
 
-`opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly,
-and the inverse at every level. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` does the same
-for the kernels of the pitch filter and the de-emphasis.
+`opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
+The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
+build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
+kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
 Two tests compare intermediate values, because a small error in them seldom changes a packet. Both
 code random audio at one level, and keep a state of their own on each side:
@@ -191,7 +203,18 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 
 Without std, opurs takes `exp`, `log`, `pow`, `sin` and similar functions from the `libm` crate, and C takes them from the platform. The last digits of the `f64` results can differ. opurs rounds each result to `f32`, or to an integer for the pitch period of the DNN code, and this hides the difference.
 
-The `libm_sweep` tool compares the rounded results for every `f32` argument. It finds no difference on macOS, Windows and Linux with glibc and musl. The lockstep harnesses also compare such a build with C.
+The `libm_sweep` tool compares the rounded results for every `f32` argument, and pitch periods up to 2^32, where the codec uses at most 256. It finds no difference with the math library of these systems:
+
+| System | x86_64 | aarch64 |
+|---|---|---|
+| Linux with glibc | 2.39, 2.41 | 2.39 |
+| Linux with the musl of Rust's targets | yes | yes |
+| Windows | Server 2025 | 11 |
+| macOS | 15, and 27 under Rosetta | 27 |
+
+On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. On macOS, the run without FMA is the one under Rosetta. No other system was swept, for example 32-bit x86 and ARM, Android, iOS and other versions of glibc.
+
+The sweep was run by hand, and CI does not repeat it. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
 
 ## Where the comparisons run
 
@@ -207,8 +230,14 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
   compares aarch64 with C on macOS and Linux.
 - `custom::Encoder` and `custom::Decoder` on aarch64 without `qext`, because the
   reference has no custom API there.
-- Losses after a weight blob that lacks a deep PLC model. opurs then conceals
-  with the models loaded before.
+- Output after a weight blob that lacks a layer of the deep PLC or DRED models,
+  if complete models were loaded before. C replaces the layers up to the missing
+  one, and opurs keeps all models loaded before.
+- DRED of an encoder that loaded a weight blob, after a reset. opurs keeps both
+  models of the blob. C keeps its RDOVAE encoder, but has no PitchDNN model
+  without built-in weights, and the built-in one with them. The second case shows
+  only in C's inner functions, because `OPUS_SET_DNN_BLOB` does not exist in a C
+  build with built-in weights.
 - 32-bit x86 and 32-bit ARM without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness

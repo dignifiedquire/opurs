@@ -1,5 +1,8 @@
 //! End-to-end multistream benchmarks: Rust vs C reference.
 //!
+//! The time covers coding the whole clip, without creating the codec. Both decoders get the packets
+//! of opurs.
+//!
 //! Run with: `cargo bench -p opurs-tools --bench multistream`
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
@@ -7,14 +10,16 @@
 #[path = "common/clip.rs"]
 #[expect(dead_code, reason = "no case is mono")]
 mod clip;
+#[path = "common/coding.rs"]
+mod coding;
 
 use core::f32::consts::PI;
 use std::cell::LazyCell;
 
 use clip::read_clip;
+use coding::{check_control, check_count, encode_packets, time_decode, time_encode};
 use criterion::{
-    BenchmarkGroup, BenchmarkId, Criterion, black_box, criterion_group, criterion_main,
-    measurement::WallTime,
+    BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main, measurement::WallTime,
 };
 use libopus_sys::{
     opus_multistream_decode as c_opus_multistream_decode,
@@ -245,15 +250,16 @@ fn create_c_encoder(case: EncoderCase) -> *mut libopus_sys::OpusMSEncoder {
         }
     };
     assert!(!enc.is_null(), "c ms encoder create failed: {err}");
-    // SAFETY: `enc` is a live C multistream encoder, and each of these requests reads exactly one
-    // `opus_int32`.
-    unsafe {
-        c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_BITRATE_REQUEST, case.bitrate);
-        c_opus_multistream_encoder_ctl(
-            enc,
+    for (request, value) in [
+        (libopus_sys::OPUS_SET_BITRATE_REQUEST, case.bitrate),
+        (
             libopus_sys::OPUS_SET_COMPLEXITY_REQUEST,
             i32::from(case.complexity),
-        );
+        ),
+    ] {
+        // SAFETY: `enc` is a live C multistream encoder, and both requests read exactly one
+        // `opus_int32`.
+        check_control(unsafe { c_opus_multistream_encoder_ctl(enc, request, value) });
     }
     enc
 }
@@ -281,46 +287,6 @@ fn create_c_decoder(layout: LayoutCase) -> *mut libopus_sys::OpusMSDecoder {
     dec
 }
 
-fn pre_encode_rust(case: EncoderCase, frame_size: usize, pcm: &[i16]) -> Vec<Vec<u8>> {
-    let channels = case.layout.channels as usize;
-    let mut enc = create_rust_encoder(case);
-    let mut packets = Vec::new();
-    for frame in pcm.chunks_exact(frame_size * channels) {
-        let mut out = vec![0u8; MAX_PACKET];
-        let len = enc.encode(frame, &mut out).expect("rust ms encode failed");
-        assert!(len > 0, "rust ms encode returned zero");
-        out.truncate(len);
-        packets.push(out);
-    }
-    packets
-}
-
-fn pre_encode_c(case: EncoderCase, frame_size: usize, pcm: &[i16]) -> Vec<Vec<u8>> {
-    let channels = case.layout.channels as usize;
-    let enc = create_c_encoder(case);
-    let mut packets = Vec::new();
-    for frame in pcm.chunks_exact(frame_size * channels) {
-        let mut out = vec![0u8; MAX_PACKET];
-        // SAFETY: `enc` is a live C multistream encoder, `frame` holds the `frame_size` samples per
-        // channel C reads, and `out` is writable for its whole length.
-        let len = unsafe {
-            c_opus_multistream_encode(
-                enc,
-                frame.as_ptr(),
-                frame_size as i32,
-                out.as_mut_ptr(),
-                out.len() as i32,
-            )
-        };
-        assert!(len > 0, "c ms encode failed: {len}");
-        out.truncate(len as usize);
-        packets.push(out);
-    }
-    // SAFETY: `enc` is a live C multistream encoder and is not used again.
-    unsafe { c_opus_multistream_encoder_destroy(enc) };
-    packets
-}
-
 // Criterion skips the closures of the benchmarks a filter leaves out, so their input is not read.
 fn bench_encode(
     group: &mut BenchmarkGroup<'_, WallTime>,
@@ -329,43 +295,31 @@ fn bench_encode(
     frame_size: usize,
     pcm: &LazyCell<Vec<i16>, impl FnOnce() -> Vec<i16>>,
 ) {
-    let channels = case.layout.channels as usize;
+    let frame_len = frame_size * case.layout.channels as usize;
     group.bench_function(BenchmarkId::new("rust", id), |b| {
-        let pcm: &[i16] = pcm;
-        b.iter(|| {
-            let mut enc = create_rust_encoder(case);
-            let mut out = vec![0u8; MAX_PACKET];
-            let mut total = 0usize;
-            for frame in pcm.chunks_exact(frame_size * channels) {
-                total += enc.encode(frame, &mut out).unwrap();
-            }
-            black_box(total);
+        let mut enc = create_rust_encoder(case);
+        time_encode(b, pcm, frame_len, MAX_PACKET, |frame, packet| {
+            enc.encode(frame, packet).unwrap()
         });
     });
 
     group.bench_function(BenchmarkId::new("c", id), |b| {
-        let pcm: &[i16] = pcm;
-        b.iter(|| {
-            let enc = create_c_encoder(case);
-            let mut out = vec![0u8; MAX_PACKET];
-            let mut total = 0i32;
-            for frame in pcm.chunks_exact(frame_size * channels) {
-                // SAFETY: `enc` is a live C multistream encoder, `frame` holds the `frame_size`
-                // samples per channel C reads, and `out` is writable for its whole length.
-                total += unsafe {
-                    c_opus_multistream_encode(
-                        enc,
-                        frame.as_ptr(),
-                        frame_size as i32,
-                        out.as_mut_ptr(),
-                        out.len() as i32,
-                    )
-                };
-            }
-            // SAFETY: `enc` is a live C multistream encoder and is not used again.
-            unsafe { c_opus_multistream_encoder_destroy(enc) };
-            black_box(total);
+        let enc = create_c_encoder(case);
+        time_encode(b, pcm, frame_len, MAX_PACKET, |frame, packet| {
+            // SAFETY: `enc` is a live C multistream encoder, `frame` holds the `frame_size` samples
+            // per channel C reads, and `packet` is writable for its whole length.
+            check_count(unsafe {
+                c_opus_multistream_encode(
+                    enc,
+                    frame.as_ptr(),
+                    frame_size as i32,
+                    packet.as_mut_ptr(),
+                    packet.len() as i32,
+                )
+            })
         });
+        // SAFETY: `enc` is a live C multistream encoder and is not used again.
+        unsafe { c_opus_multistream_encoder_destroy(enc) };
     });
 }
 
@@ -378,43 +332,37 @@ fn bench_decode(
 ) {
     let layout = case.layout;
     let channels = layout.channels as usize;
+    let packets = LazyCell::new(|| {
+        let mut enc = create_rust_encoder(case);
+        encode_packets(pcm, frame_size * channels, MAX_PACKET, |frame, packet| {
+            enc.encode(frame, packet).unwrap()
+        })
+    });
     group.bench_function(BenchmarkId::new("rust", id), |b| {
-        let packets = pre_encode_rust(case, frame_size, pcm);
-        b.iter(|| {
-            let mut dec = create_rust_decoder(layout);
-            let mut out = vec![0i16; frame_size * channels];
-            let mut total = 0usize;
-            for packet in &packets {
-                total += dec.decode(Input::Packet(packet), &mut out).unwrap();
-            }
-            black_box(total);
+        let mut dec = create_rust_decoder(layout);
+        time_decode(b, &packets, channels, frame_size, |packet, pcm| {
+            dec.decode(Input::Packet(packet), pcm).unwrap()
         });
     });
 
     group.bench_function(BenchmarkId::new("c", id), |b| {
-        let packets = pre_encode_c(case, frame_size, pcm);
-        b.iter(|| {
-            let dec = create_c_decoder(layout);
-            let mut out = vec![0i16; frame_size * channels];
-            let mut total = 0i32;
-            for packet in &packets {
-                // SAFETY: `dec` is a live C multistream decoder, `packet` is readable for its whole
-                // length, and `out` has room for `frame_size` samples per channel.
-                total += unsafe {
-                    c_opus_multistream_decode(
-                        dec,
-                        packet.as_ptr(),
-                        packet.len() as i32,
-                        out.as_mut_ptr(),
-                        frame_size as i32,
-                        0,
-                    )
-                };
-            }
-            // SAFETY: `dec` is a live C multistream decoder and is not used again.
-            unsafe { c_opus_multistream_decoder_destroy(dec) };
-            black_box(total);
+        let dec = create_c_decoder(layout);
+        time_decode(b, &packets, channels, frame_size, |packet, pcm| {
+            // SAFETY: `dec` is a live C multistream decoder, `packet` is readable for its whole
+            // length, and `pcm` has room for `frame_size` samples per channel.
+            check_count(unsafe {
+                c_opus_multistream_decode(
+                    dec,
+                    packet.as_ptr(),
+                    packet.len() as i32,
+                    pcm.as_mut_ptr(),
+                    frame_size as i32,
+                    0,
+                )
+            })
         });
+        // SAFETY: `dec` is a live C multistream decoder and is not used again.
+        unsafe { c_opus_multistream_decoder_destroy(dec) };
     });
 }
 

@@ -402,7 +402,10 @@ mod dred {
     use std::ffi::{c_int, c_uchar, c_void};
 
     use libopus_sys::opus_dnn_dred_encoder_size;
-    use opurs::internals::DredEncoder;
+    use opurs::{
+        Application, Bitrate, Channels, DredDuration, Encoder, PacketLoss, SampleRate,
+        internals::DredEncoder, packet::Packet,
+    };
 
     use super::*;
 
@@ -553,6 +556,74 @@ mod dred {
             encode_with_rust(Weights::Builtin, &loads, quantizer),
             expected
         );
+    }
+
+    /// Returns a blob whose floats are half of those of the built-in weights.
+    fn setup_halved_blob() -> Vec<u8> {
+        let mut arrays = read_c_weights();
+        for array in arrays.iter_mut().filter(|a| a.type_id == WEIGHT_TYPE_FLOAT) {
+            for value in array.data.as_chunks_mut().0 {
+                *value = (f32::from_ne_bytes(*value) / 2.0).to_ne_bytes();
+            }
+        }
+        write_weights(&arrays)
+    }
+
+    #[test]
+    fn a_blob_replaces_both_dred_models_like_c() {
+        let blob = setup_halved_blob();
+        let quantizer = Quantizer {
+            q0: 4,
+            dq: 3,
+            qmax: 15,
+        };
+        let expected = encode_with_c(&blob, &[0], quantizer);
+        assert_eq!(
+            encode_with_rust(Weights::Blob(&blob), &[0], quantizer),
+            expected
+        );
+    }
+
+    fn setup_encoder() -> Encoder {
+        let mut encoder =
+            Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).unwrap();
+        encoder.set_bitrate(Bitrate::try_from(32_000).unwrap());
+        encoder.set_packet_loss(PacketLoss::try_from(20).unwrap());
+        encoder
+    }
+
+    /// Codes `FRAMES` frames with DRED, and sets its duration, because a reset clears it.
+    fn encode_with_dred(encoder: &mut Encoder) -> Vec<Vec<u8>> {
+        encoder.set_dred_duration(DredDuration::try_from(100).unwrap());
+        let packets: Vec<_> = (0..FRAMES)
+            .map(|frame| {
+                let mut packet = vec![0; 1500];
+                let len = encoder.encode(&generate_frame(frame), &mut packet).unwrap();
+                packet.truncate(len);
+                packet
+            })
+            .collect();
+        let last = Packet::parse(&packets[FRAMES - 1]).unwrap();
+        assert!(!last.padding().is_empty(), "the last packet has DRED");
+        packets
+    }
+
+    #[test]
+    fn an_encoder_with_a_blob_codes_like_a_new_one_after_a_reset() {
+        let mut encoder = setup_encoder();
+        encoder.set_dnn_blob(&setup_halved_blob()).unwrap();
+        let expected = encode_with_dred(&mut encoder);
+        encoder.reset();
+        assert_eq!(encode_with_dred(&mut encoder), expected);
+    }
+
+    #[cfg(feature = "builtin-weights")]
+    #[test]
+    fn an_encoder_with_built_in_weights_codes_like_a_new_one_after_a_reset() {
+        let mut encoder = setup_encoder();
+        let expected = encode_with_dred(&mut encoder);
+        encoder.reset();
+        assert_eq!(encode_with_dred(&mut encoder), expected);
     }
 
     #[test]
