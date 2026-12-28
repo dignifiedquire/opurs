@@ -20,11 +20,15 @@ permissions:
 
 jobs:
   fuzz:
-    name: Fuzz (${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
+    name: Fuzz (${{ matrix.target }}, ${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      matrix:
+        target: [decode_fuzzer, encode_fuzzer, dred_fuzzer, extensions_fuzzer]
+      fail-fast: false
     env:
-      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
+      FUZZ_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -50,36 +54,45 @@ jobs:
         run: |
           ./scripts/fetch_test_files.sh vectors
           ./scripts/make_fuzz_seeds.py
+      # Only the nightly run reads the corpus. The other runs restore it so that GitHub keeps it.
+      - name: Restore the corpus of the last nightly run
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/nightly-corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
       # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
-      - name: Build fuzzers
+      - name: Build the fuzzer
         working-directory: fuzz
-        run: cargo fuzz build --features dnn --target x86_64-unknown-linux-gnu
-      - name: Run decode_fuzzer
-        working-directory: fuzz
-        run: |
-          cargo fuzz run --features dnn decode_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
-      - name: Run encode_fuzzer
+        run: cargo fuzz build --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET"
+      - name: Fuzz from the seeds
+        if: github.event_name != 'schedule'
         working-directory: fuzz
         run: |
-          cargo fuzz run --features dnn encode_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
-      - name: Run dred_fuzzer
+          cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" -- \
+            -max_total_time=60
+      # New inputs go to the first folder. `cmin` keeps the smallest set that covers the same code.
+      - name: Fuzz from the seeds and the corpus
+        if: github.event_name == 'schedule'
         working-directory: fuzz
         run: |
-          cargo fuzz run --features dnn dred_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
-      - name: Run extensions_fuzzer
-        working-directory: fuzz
-        run: |
-          cargo fuzz run --features dnn extensions_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
+          mkdir -p nightly-corpus
+          echo "The corpus has $(ls nightly-corpus | wc -l) inputs besides the seeds."
+          cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" \
+            nightly-corpus "corpus/$FUZZ_TARGET" -- -max_total_time=600
+          cargo fuzz cmin --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" nightly-corpus
+      - name: Save the corpus
+        if: github.event_name == 'schedule'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/nightly-corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
       # The log shows a failing input only if it has at most 256 bytes.
       - name: Upload the failing input
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts/
           if-no-files-found: ignore
 
