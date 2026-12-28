@@ -1,5 +1,7 @@
 mod test_common;
 
+use std::iter;
+
 use libopus_sys::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_APPLICATION_AUDIO,
     OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
@@ -14,10 +16,10 @@ use opurs_tools::parity::{
     self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, PacketShape,
     Pcm, SampleFormat,
 };
-use proptest::{prelude::*, test_runner::TestCaseError};
+use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 use test_common::{
     CONTROL_PROBES, encoder_controls,
-    signal::{Signal, render, signal},
+    signal::{Format, Signal, convert, format, raw_samples, render, repeats, signal},
 };
 
 /// Sample rates the encoder accepts.
@@ -35,15 +37,6 @@ const TONE: Signal = Signal::Sine {
     amplitude: 8000,
 };
 
-/// The sample format of an encode call.
-#[derive(Clone, Copy, Debug)]
-enum Format {
-    I16,
-    I24,
-    /// Floats scaled by the given factor, so factors above 1 overdrive the input.
-    F32(f32),
-}
-
 /// The length of an encode call's input.
 #[derive(Clone, Copy, Debug)]
 enum Duration {
@@ -60,7 +53,11 @@ struct Step {
     signal: Signal,
     duration: Duration,
     format: Format,
+    /// The bits of samples that replace those of the signal.
+    raw: Vec<(Index, u32)>,
     max_bytes: u16,
+    /// How often the encoder codes the frame.
+    repeats: usize,
 }
 
 /// An encoder configuration and the frames it encodes.
@@ -82,7 +79,8 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
             Just(OPUS_AUTO),
             Just(OPUS_BITRATE_MAX),
             -10..=0i32,
-            500..=2_000_000i32
+            500..=2_000_000i32,
+            1..=i32::MAX
         ]
         .prop_map(EncoderControl::Bitrate),
         (-1..=11i32).prop_map(EncoderControl::Complexity),
@@ -103,6 +101,8 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
             Just(OPUS_APPLICATION_VOIP),
             Just(OPUS_APPLICATION_AUDIO),
             Just(OPUS_APPLICATION_RESTRICTED_LOWDELAY),
+            Just(OPUS_APPLICATION_RESTRICTED_SILK),
+            Just(OPUS_APPLICATION_RESTRICTED_CELT),
             Just(0)
         ]
         .prop_map(EncoderControl::Application),
@@ -150,23 +150,25 @@ fn step() -> impl Strategy<Value = Step> {
             8 => prop::sample::select(FRAME_UNITS).prop_map(Duration::Units),
             1 => (0..6_000u16).prop_map(Duration::Samples),
         ],
-        prop_oneof![
-            Just(Format::I16),
-            Just(Format::I24),
-            prop_oneof![Just(1.0f32), Just(4.0f32)].prop_map(Format::F32),
-        ],
+        format(),
+        raw_samples(),
         prop_oneof![
             6 => Just(MAX_PACKET),
             1 => 0..=200u16,
         ],
+        repeats(),
     )
-        .prop_map(|(before, signal, duration, format, max_bytes)| Step {
-            before,
-            signal,
-            duration,
-            format,
-            max_bytes,
-        })
+        .prop_map(
+            |(before, signal, duration, format, raw, max_bytes, repeats)| Step {
+                before,
+                signal,
+                duration,
+                format,
+                raw,
+                max_bytes,
+                repeats,
+            },
+        )
 }
 
 fn scenario() -> impl Strategy<Value = Scenario> {
@@ -184,18 +186,21 @@ fn scenario() -> impl Strategy<Value = Scenario> {
         ),
         prop::collection::vec(step(), 1..24),
         dred_setup(),
+        dtx_setup(),
     )
-        .prop_map(|(sample_rate, channels, application, mut steps, setup)| {
-            if let Some(first) = steps.first_mut() {
-                first.before.splice(0..0, setup);
-            }
-            Scenario {
-                sample_rate,
-                channels,
-                application,
-                steps,
-            }
-        })
+        .prop_map(
+            |(sample_rate, channels, application, mut steps, dred, dtx)| {
+                if let Some(first) = steps.first_mut() {
+                    first.before.splice(0..0, dred.into_iter().chain(dtx));
+                }
+                Scenario {
+                    sample_rate,
+                    channels,
+                    application,
+                    steps,
+                }
+            },
+        )
 }
 
 /// Returns controls that enable DRED from the first frame in half the scenarios.
@@ -215,18 +220,9 @@ fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
     Just(Vec::new())
 }
 
-/// Converts 16-bit samples to `format`.
-fn convert(samples: Vec<i16>, format: Format) -> Pcm {
-    match format {
-        Format::I16 => Pcm::I16(samples),
-        Format::I24 => Pcm::I24(samples.into_iter().map(|s| i32::from(s) << 8).collect()),
-        Format::F32(scale) => Pcm::F32(
-            samples
-                .into_iter()
-                .map(|s| f32::from(s) / 32768.0 * scale)
-                .collect(),
-        ),
-    }
+/// Returns the control that enables DTX from the first frame in a third of the scenarios.
+fn dtx_setup() -> impl Strategy<Value = Option<EncoderOp>> {
+    prop::option::weighted(1.0 / 3.0, Just(EncoderOp::Set(EncoderControl::Dtx(1))))
 }
 
 /// Turns the scenario's steps into encoder operations.
@@ -248,10 +244,11 @@ fn build_encoder_ops(scenario: &Scenario) -> Vec<EncoderOp> {
             scenario.sample_rate,
             &mut t,
         );
-        ops.push(EncoderOp::Encode {
-            pcm: convert(samples, step.format),
+        let encode = EncoderOp::Encode {
+            pcm: convert(samples, step.format, &step.raw),
             max_bytes: step.max_bytes,
-        });
+        };
+        ops.extend(iter::repeat_n(encode, step.repeats));
     }
     ops
 }
@@ -413,7 +410,7 @@ fn restricted_silk_stereo_after_long_frames_matches_c() {
 #[test]
 fn longer_frames_after_shorter_ones_match_c() {
     let units = [8, 24, 4, 48, 16, 8, 32];
-    let formats = [Format::I16, Format::I24, Format::F32(1.0)];
+    let formats = [Format::I16, Format::I24(256), Format::F32(1.0)];
     for (sample_rate, channels, application) in [
         (48000, 2, OPUS_APPLICATION_AUDIO),
         (16000, 1, OPUS_APPLICATION_VOIP),
@@ -427,7 +424,9 @@ fn longer_frames_after_shorter_ones_match_c() {
                     signal: Signal::Noise { amplitude: 6000 },
                     duration: Duration::Units(units),
                     format: formats[i % formats.len()],
+                    raw: Vec::new(),
                     max_bytes: MAX_PACKET,
+                    repeats: 1,
                 })
                 .collect();
             let scenario = Scenario {
@@ -551,7 +550,9 @@ fn repeat_frame(signal: &Signal, units: usize, count: usize) -> Vec<Step> {
         signal: signal.clone(),
         duration: Duration::Units(units),
         format: Format::I16,
+        raw: Vec::new(),
         max_bytes: MAX_PACKET,
+        repeats: 1,
     };
     vec![step; count]
 }
@@ -674,7 +675,9 @@ fn dtx_packets_match_c() {
                 signal: signal.clone(),
                 duration: Duration::Units(8),
                 format: Format::I16,
+                raw: Vec::new(),
                 max_bytes: MAX_PACKET,
+                repeats: 1,
             };
             let mut steps = vec![step(&tone); 10];
             steps.extend(vec![step(quiet); 45]);
@@ -923,7 +926,9 @@ fn long_packets_in_a_large_buffer_match_c() {
                     signal: Signal::Noise { amplitude: 6000 },
                     duration: Duration::Units(units),
                     format: Format::I16,
+                    raw: Vec::new(),
                     max_bytes: u16::MAX,
+                    repeats: 1,
                 };
                 run(&Scenario {
                     sample_rate,
@@ -1107,7 +1112,9 @@ fn silk_quantizer_rounds_at_the_integer_limit_as_c_does() {
                     signal: Signal::Sine { hz, amplitude },
                     duration: Duration::Units(40),
                     format: Format::I16,
+                    raw: Vec::new(),
                     max_bytes: MAX_PACKET,
+                    repeats: 1,
                 }],
             };
             run(&scenario).unwrap_or_else(|e| panic!("{hz} Hz at level {level}: {e}"));
@@ -1126,7 +1133,9 @@ fn late_clicks_in_stereo_coded_as_mono_match_c() {
         },
         duration: Duration::Units(8),
         format: Format::I16,
+        raw: Vec::new(),
         max_bytes: MAX_PACKET,
+        repeats: 1,
     };
     let scenario = Scenario {
         sample_rate: 48000,
@@ -1153,7 +1162,9 @@ fn celt_rate_at_the_noise_floor_matches_c() {
                 signal: Signal::Sine { hz, amplitude },
                 duration: Duration::Units(8),
                 format: Format::I16,
+                raw: Vec::new(),
                 max_bytes: MAX_PACKET,
+                repeats: 1,
             }],
         };
         for level in parity::arch_levels() {

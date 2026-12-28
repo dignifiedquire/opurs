@@ -135,13 +135,13 @@ pub enum DecoderOp {
     SetGain(i32),
     /// Sets the decoder complexity.
     SetComplexity(i32),
-    /// Sets whether stereo phase inversion is allowed.
-    SetPhaseInversion(PhaseInversion),
-    /// Sets whether packet extensions are decoded.
-    SetExtensions(Extensions),
-    /// Sets whether the OSCE bandwidth extension is enabled.
+    /// Sets C's flag that disables stereo phase inversion.
+    SetPhaseInversionDisabled(i32),
+    /// Sets C's flag that ignores packet extensions.
+    SetIgnoreExtensions(i32),
+    /// Sets C's flag that enables the OSCE bandwidth extension.
     #[cfg(feature = "osce")]
-    SetOsceBwe(OsceBwe),
+    SetOsceBwe(i32),
     /// Resets the decoder state.
     Reset,
     /// Parses the DRED data of `packet` into the pair's DRED state.
@@ -343,9 +343,9 @@ pub enum Divergence {
     /// The multistream or projection encoder getters reported different state.
     MultistreamEncoderState {
         /// The opurs state.
-        rust: MultistreamEncoderState,
+        rust: Box<MultistreamEncoderState>,
         /// The C state.
-        c: MultistreamEncoderState,
+        c: Box<MultistreamEncoderState>,
     },
     /// The multistream or projection decoder getters reported different state.
     MultistreamDecoderState {
@@ -448,6 +448,12 @@ impl DecoderPair {
         compare_codes(rust.map_or_else(i32::from, |()| OPUS_OK), c)
     }
 
+    /// Loads the DRED decoder model of `blob` on both sides and compares the results.
+    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+    pub fn set_dred_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        self.dred.set_dnn_blob(blob)
+    }
+
     /// Applies `op` to both decoders and compares results and state.
     pub fn apply(&mut self, op: &DecoderOp) -> Result<(), Divergence> {
         match op {
@@ -469,27 +475,23 @@ impl DecoderPair {
                 }),
                 self.c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity),
             )?,
-            DecoderOp::SetPhaseInversion(phase_inversion) => {
-                self.rust.set_phase_inversion(*phase_inversion);
-                let c = self.c.set(
-                    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
-                    i32::from(*phase_inversion),
-                );
-                compare_codes(OPUS_OK, c)?;
-            }
-            DecoderOp::SetExtensions(extensions) => {
-                self.rust.set_extensions(*extensions);
-                let c = self
-                    .c
-                    .set(OPUS_SET_IGNORE_EXTENSIONS_REQUEST, i32::from(*extensions));
-                compare_codes(OPUS_OK, c)?;
-            }
+            DecoderOp::SetPhaseInversionDisabled(flag) => compare_codes(
+                set_or_reject(PhaseInversion::try_from(*flag), |phase_inversion| {
+                    self.rust.set_phase_inversion(phase_inversion);
+                }),
+                self.c.set(OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, *flag),
+            )?,
+            DecoderOp::SetIgnoreExtensions(flag) => compare_codes(
+                set_or_reject(Extensions::try_from(*flag), |extensions| {
+                    self.rust.set_extensions(extensions);
+                }),
+                self.c.set(OPUS_SET_IGNORE_EXTENSIONS_REQUEST, *flag),
+            )?,
             #[cfg(feature = "osce")]
-            DecoderOp::SetOsceBwe(bwe) => {
-                self.rust.set_osce_bwe(*bwe);
-                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, i32::from(*bwe));
-                compare_codes(OPUS_OK, c)?;
-            }
+            DecoderOp::SetOsceBwe(flag) => compare_codes(
+                set_or_reject(OsceBwe::try_from(*flag), |bwe| self.rust.set_osce_bwe(bwe)),
+                self.c.set(OPUS_SET_OSCE_BWE_REQUEST, *flag),
+            )?,
             DecoderOp::Reset => {
                 self.rust.reset();
                 compare_codes(OPUS_OK, self.c.reset())?;
@@ -531,6 +533,8 @@ impl DecoderPair {
 
     /// Decodes on both sides and compares return values and output samples.
     ///
+    /// Also compares the number of samples each side counts in the packet.
+    ///
     /// The C decoder writes up to `frame_size * channels` samples, so every output buffer
     /// holds that many.
     fn decode(
@@ -555,6 +559,11 @@ impl DecoderPair {
             PacketPart::Audio => Input::Packet(packet),
         };
         let decoder = self.c.0.as_ptr();
+        let counted = to_status(count_samples(packet, self.rust.sample_rate()));
+        // SAFETY: `decoder` lives until `self.c` drops, and `data` is null or covers `data_len`
+        // bytes of `packet`. C reads no byte if `data_len` is 0, as it is where `data` is null.
+        let c_counted = unsafe { c::opus_decoder_get_nb_samples(decoder, data, data_len) };
+        compare_query(Query::DecoderSampleCount, counted, c_counted)?;
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
@@ -710,6 +719,9 @@ struct DredPair {
     rust_decoder: DredDecoder,
     rust: Dred,
     c: CDredDecoder,
+    /// The blobs given to C, which reads the weights in place.
+    #[cfg(not(feature = "builtin-weights"))]
+    dnn_blobs: Vec<Vec<u8>>,
 }
 
 #[cfg(feature = "dred")]
@@ -728,7 +740,28 @@ impl DredPair {
             rust_decoder,
             rust: Dred::new(),
             c,
+            #[cfg(not(feature = "builtin-weights"))]
+            dnn_blobs: Vec::new(),
         })
+    }
+
+    #[cfg(not(feature = "builtin-weights"))]
+    fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
+        let rust = to_status(self.rust_decoder.set_dnn_blob(&blob).map(|()| OPUS_OK));
+        // SAFETY: the DRED decoder lives until drop. This request's handler reads a pointer and a
+        // length, and `blob` holds that many bytes, is aligned for the floats in it, and stays in
+        // `self.dnn_blobs` as long as the decoder keeps pointers into it.
+        let c = unsafe {
+            c::opus_dred_decoder_ctl(
+                self.c.decoder.as_ptr(),
+                OPUS_SET_DNN_BLOB_REQUEST,
+                blob.as_ptr(),
+                c_len(&blob),
+            )
+        };
+        self.dnn_blobs.push(blob);
+        compare_codes(rust, c)
     }
 
     fn parse(
@@ -989,6 +1022,29 @@ impl Pcm {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Replaces the sample at `index` with the one of `bits`, or does nothing past the end.
+    ///
+    /// 16-bit samples take the low half of `bits`.
+    pub fn set_bits(&mut self, index: usize, bits: u32) {
+        match self {
+            Self::I16(samples) => {
+                if let Some(sample) = samples.get_mut(index) {
+                    *sample = bits as i16;
+                }
+            }
+            Self::I24(samples) => {
+                if let Some(sample) = samples.get_mut(index) {
+                    *sample = bits.cast_signed();
+                }
+            }
+            Self::F32(samples) => {
+                if let Some(sample) = samples.get_mut(index) {
+                    *sample = f32::from_bits(bits);
+                }
+            }
+        }
+    }
 }
 
 /// An operation on an encoder.
@@ -1012,6 +1068,8 @@ pub enum EncoderOp {
 pub struct EncoderState {
     /// The application.
     pub application: i32,
+    /// The input sample rate.
+    pub sample_rate: i32,
     /// The bitrate in bits per second.
     pub bitrate: i32,
     /// The complexity.
@@ -1061,6 +1119,7 @@ impl EncoderState {
         let rate_control = encoder.rate_control();
         Self {
             application: i32::from(encoder.application()),
+            sample_rate: i32::from(encoder.sample_rate()),
             bitrate: saturate(encoder.bitrate()),
             complexity: i32::from(encoder.complexity().get()),
             signal: encoder.signal().map_or(OPUS_AUTO, i32::from),
@@ -1091,6 +1150,7 @@ impl EncoderState {
     fn from_c(encoder: &mut CEncoder) -> Self {
         Self {
             application: encoder.get(OPUS_GET_APPLICATION_REQUEST),
+            sample_rate: encoder.get(OPUS_GET_SAMPLE_RATE_REQUEST),
             bitrate: encoder.get(OPUS_GET_BITRATE_REQUEST),
             complexity: encoder.get(OPUS_GET_COMPLEXITY_REQUEST),
             signal: encoder.get(OPUS_GET_SIGNAL_REQUEST),
@@ -1124,6 +1184,9 @@ pub struct EncoderPair {
     c: CEncoder,
     vbr: VbrFlags,
     last_packet: Vec<u8>,
+    /// The blobs given to C, which reads the weights in place.
+    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+    dnn_blobs: Vec<Vec<u8>>,
 }
 
 impl EncoderPair {
@@ -1141,12 +1204,34 @@ impl EncoderPair {
                 c,
                 vbr: VbrFlags::new(1),
                 last_packet: Vec::new(),
+                #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+                dnn_blobs: Vec::new(),
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(i32::from, |_| OPUS_OK),
                 c: c.map_or_else(|code| code, |_| OPUS_OK),
             }),
         }
+    }
+
+    /// Loads the DRED encoder model of `blob` on both sides and compares the results.
+    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+    pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
+        let rust = to_status(self.rust.set_dnn_blob(&blob).map(|()| OPUS_OK));
+        // SAFETY: the encoder lives until drop. This request's handler reads a pointer and a
+        // length, and `blob` holds that many bytes, is aligned for the floats in it, and stays in
+        // `self.dnn_blobs` as long as the encoder keeps pointers into it.
+        let c = unsafe {
+            c::opus_encoder_ctl(
+                self.c.encoder.as_ptr(),
+                OPUS_SET_DNN_BLOB_REQUEST,
+                blob.as_ptr(),
+                c_len(&blob),
+            )
+        };
+        self.dnn_blobs.push(blob);
+        compare_codes(rust, c)
     }
 
     /// Returns the last packet, empty before the first and after a failed encode.
@@ -1455,6 +1540,8 @@ pub enum Query {
     NbSamples(i32),
     /// `opus_packet_get_nb_samples` at the given sample rate, from the packet bytes.
     SampleCount(i32),
+    /// `opus_decoder_get_nb_samples` at the sample rate of the decoder.
+    DecoderSampleCount,
     /// `opus_packet_get_samples_per_frame` at the given sample rate.
     SamplesPerFrame(i32),
     /// `opus_packet_get_bandwidth`.
