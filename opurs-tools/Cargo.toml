@@ -6,12 +6,13 @@ rust-version = "1.89"
 publish = false
 
 [dependencies]
-opurs = { path = "..", default-features = false, features = ["internals", "std"] }
+opurs = { path = "..", default-features = false, features = ["internals"] }
 libopus-sys = { path = "../libopus-sys" }
 clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
 indicatif = { version = "0.17", features = ["rayon"] }
 itertools = "0.13.0"
+libm = { version = "0.2.16", optional = true }
 libloading = "0.9"
 psm = "0.1.32"
 rand_core = "0.10.1"
@@ -25,7 +26,10 @@ criterion = { version = "0.5", features = ["html_reports"] }
 workspace = true
 
 [features]
-default = ["simd"]
+default = ["simd", "std"]
+std = ["opurs/std"]
+# opurs without std, when `std` is off. `builtin-weights` turns it on again.
+libm = ["opurs/libm", "dep:libm"]
 simd = ["opurs/simd", "libopus-sys/simd"]
 qext = ["opurs/qext", "libopus-sys/qext"]
 deep-plc = ["opurs/deep-plc", "libopus-sys/deep-plc"]
@@ -46,6 +50,10 @@ required-features = ["dnn"]
 [[bin]]
 name = "dnn_comparison"
 required-features = ["dnn"]
+
+[[bin]]
+name = "libm_sweep"
+required-features = ["libm"]
 
 [[bench]]
 name = "comparison"
