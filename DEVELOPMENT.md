@@ -295,11 +295,12 @@ cargo make format-check
 
 `opurs` is the only crate of the workspace on crates.io. An upload is final, because crates.io never replaces a version.
 
-1. Set the version in `Cargo.toml`, and put it with the date into the heading of `CHANGELOG.md`. Merge both to `main`.
-2. Wait for the nightly run of CI on this commit. It runs more jobs and more random cases than a pull request. Merge nothing until it starts, because it tests the head of `main`.
+1. Set the version in `Cargo.toml`, above the newest tag, because `v0.3.0` exists already. Put it with the date into the heading of `CHANGELOG.md`, and merge both to `main`.
+2. Wait for the nightly run of CI on this commit. It runs more jobs and more random cases than a pull request. Merge nothing until it starts, because it tests the head of `main`. Go on only if this prints `completed` and `success`:
 
    ```bash
-   gh run list --workflow ci.yml --event schedule --commit "$(git rev-parse HEAD)"
+   gh run list --workflow ci.yml --event schedule --commit "$(git rev-parse HEAD)" \
+     --json status,conclusion,url
    ```
 
 3. Check out this commit without local changes, and try the upload with the default features and with all codec features:
@@ -316,11 +317,15 @@ cargo make format-check
    (cd "target/package/opurs-$VERSION" && cargo nextest run --release --features internals)
    ```
 
-5. Tag the commit and push the tag:
+5. Upload the crate, and look at its pages on crates.io and docs.rs:
+
+   ```bash
+   cargo publish -p opurs
+   ```
+
+6. Tag the same commit after the upload, so that no tag points to a version without one:
 
    ```bash
    git tag -a "v$VERSION" -m "opurs $VERSION"
    git push origin "v$VERSION"
    ```
-
-6. Upload the crate with `cargo publish -p opurs`, and look at the pages on crates.io and docs.rs.
