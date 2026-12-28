@@ -44,11 +44,10 @@ impl Report {
             let platforms = [Platform::X86_64, Platform::Aarch64, Platform::I686];
             folders.extend(platforms.map(|platform| Path::new(RESULTS).join(platform.key())));
         }
-        let root = repository()?;
         let mut machines = Vec::new();
         for folder in folders {
             let machine = Machine::read(&folder)?;
-            let object = |revision: &str, path: &str| object(&root, revision, path);
+            let object = |revision: &str, path: &str| object(&repository()?, revision, path);
             for warning in machine.compare_sources(object)? {
                 eprintln!("warning: {warning}");
             }
@@ -233,11 +232,14 @@ impl Machine {
         format_table(header, rows)
     }
 
-    /// Returns a table with a row for each case and a column for each build of C that has any.
+    /// Returns a table with a row for each case and a column for each build of C.
+    ///
+    /// With DNN cases, it has only the builds with DNN features.
     fn table(&self, cases: &[(&str, &Case)]) -> String {
-        let has_cases =
-            |(build, _): &(&Build, _)| cases.iter().any(|(_, case)| (build.covers)(case));
-        let builds: Vec<_> = self.c_builds().filter(has_cases).collect();
+        let is_dnn = cases.iter().any(|(_, case)| case.is_dnn());
+        let builds = self.c_builds();
+        let builds = builds.filter(|(build, _)| !is_dnn || build.has_dnn_features());
+        let builds: Vec<_> = builds.collect();
         let mut header = vec!["Case".to_owned(), "Complexity".to_owned()];
         header.extend(builds.iter().map(|(build, _)| build.label.to_owned()));
         let rows = cases.iter().map(|(title, case)| {
@@ -249,24 +251,33 @@ impl Machine {
         format_table(header, rows)
     }
 
-    /// Returns the machine and how opurs was built.
+    /// Returns the CPU and the system.
     fn describe(&self) -> Result<Vec<(String, String)>, Error> {
-        let keys = ["cpu", "system", "rustc"];
+        let keys = ["cpu", "system"];
         let line = |key: &'static str| Ok((key.to_owned(), self.opurs.setting(key)?.to_owned()));
         keys.into_iter().map(line).collect()
     }
 
-    /// Returns a row for each file: where it comes from, and which rounds were measured again.
+    /// Returns a row for each file: how it was made, and which rounds were measured again.
     fn sources(&self) -> Result<Vec<Vec<String>>, Error> {
         let c = self.c_builds();
         let c = c.map(|(build, c)| {
             let version = c.data.setting(&build.setup_key("version"))?;
-            Ok((build.label, version, &c.data))
+            let compiler = match build.codec {
+                Codec::Library(_) => "shipped library",
+                Codec::Opurs | Codec::Linked => c.data.setting(&build.setup_key("compiler"))?,
+            };
+            Ok((build.label, version, compiler, &c.data))
         });
-        let opurs = [Ok((OPURS_FILE, "-", &self.opurs))];
+        let opurs = [Ok((
+            OPURS_FILE,
+            "-",
+            self.opurs.setting("rustc")?,
+            &self.opurs,
+        ))];
         let files = opurs.into_iter().chain(c);
         let row = files.map(|file: Result<_, Error>| {
-            let (label, version, data) = file?;
+            let (label, version, compiler, data) = file?;
             let again = if data.replaced.is_empty() {
                 "none".to_owned()
             } else {
@@ -276,6 +287,7 @@ impl Machine {
                 self.platform.key().to_owned(),
                 label.to_owned(),
                 version.to_owned(),
+                compiler.to_owned(),
                 data.setting("commit")?.to_owned(),
                 data.rounds().to_string(),
                 again,
@@ -289,17 +301,17 @@ impl Machine {
         let mut rows = Vec::new();
         for (build, c) in self.c_builds() {
             let cases = self.platform.cases().filter(|case| !case.is_dnn());
-            let (voice_decoding, other): (Vec<_>, Vec<_>) = cases
+            let (with_features, other): (Vec<_>, Vec<_>) = cases
                 .filter_map(|case| Some((case, self.ratio(build, c, case)?)))
                 .partition(|(case, _)| {
                     let opurs = self.platform.opurs(build, case);
                     opurs.is_some_and(Build::has_dnn_features)
                 });
-            if voice_decoding.is_empty() {
+            if with_features.is_empty() {
                 rows.push((build.label.to_owned(), format_extremes(&other)));
             } else {
-                let label = format!("{}, voice decoding", build.label);
-                rows.push((label, format_extremes(&voice_decoding)));
+                let label = format!("{}, voice decoding and loss", build.label);
+                rows.push((label, format_extremes(&with_features)));
                 let label = format!("{}, other cases", build.label);
                 rows.push((label, format_extremes(&other)));
             }
@@ -345,6 +357,7 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
         "Machine",
         "Build",
         "Version",
+        "Compiler",
         "Measured with commit",
         "Rounds",
         "Rounds measured again",
@@ -516,10 +529,13 @@ mod tests {
         let ratio = "0.750 [0.750, 0.750]";
         let has = |key, row: &str| assert!(text(&tables, key).contains(row), "{key}: {row}");
         has("machines", "| cpu | a CPU |");
-        has("builds", "| i686 | opurs | - | first | 8 | none |");
         has(
             "builds",
-            "| i686 | Chromium | libopus 1.6.1 | first | 8 | none |",
+            "| i686 | opurs | - | a compiler | first | 8 | none |",
+        );
+        has(
+            "builds",
+            "| i686 | Chromium | libopus 1.6.1 | clang 1 | first | 8 | none |",
         );
         has("summary", &format!("| Chromium | {ratio} to {ratio} |"));
         has("output", "| Chromium | 0 of 28 |");
@@ -546,8 +562,8 @@ mod tests {
         }
         let machine = Machine::new(opurs, vec![setup_data("chromium")]).unwrap();
         let builds = text(&tables(&[machine]).unwrap(), "builds");
-        assert!(builds.contains("| opurs | - | first | 16 |"));
-        assert!(builds.contains("| Chromium | libopus 1.6.1 | first | 8 |"));
+        assert!(builds.contains("| opurs | - | a compiler | first | 16 |"));
+        assert!(builds.contains("| Chromium | libopus 1.6.1 | clang 1 | first | 8 |"));
     }
 
     fn setup_changed(key: &str) -> Result<Machine, Error> {
