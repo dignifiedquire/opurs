@@ -1,8 +1,7 @@
 //! Resamplers for fixed ratios below 1.
-//!
-//! Upstream C: `silk/resampler_down2_3.c`
-//! Upstream C: `silk/resampler_down2.c`
-//! Upstream C: `silk/resampler_private_AR2.c`
+// Upstream C: `silk/resampler_down2_3.c`
+// Upstream C: `silk/resampler_down2.c`
+// Upstream C: `silk/resampler_private_AR2.c`
 
 use crate::silk::{
     fixed_point::{smlawb, smulwb},
@@ -18,8 +17,7 @@ const ORDER_FIR: usize = 4;
 ///
 /// `out` gets 2 samples for every 3 of `in_0`. `state` has the last 4 filtered
 /// samples in Q8, and then the state of [`ar2`].
-///
-/// Upstream C: silk/resampler_down2_3.c:silk_resampler_down2_3
+// Upstream C: silk/resampler_down2_3.c:silk_resampler_down2_3
 pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut in_0: &[i16]) {
     let mut n_samples_in: usize;
     let mut res_q6: i32;
@@ -110,8 +108,7 @@ pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut i
 }
 
 /// Downsamples by 2 with mediocre quality. The state `s` is in Q10.
-///
-/// Upstream C: silk/resampler_down2.c:silk_resampler_down2
+// Upstream C: silk/resampler_down2.c:silk_resampler_down2
 pub(crate) fn resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
     debug_assert_eq!(out.len() * 2, in_0.len());
 
@@ -154,7 +151,7 @@ pub(crate) fn resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
 }
 
 /* Second Order AR filter with single delay elements */
-/// Upstream C: silk/resampler_private_AR2.c:silk_resampler_private_AR2
+// Upstream C: silk/resampler_private_AR2.c:silk_resampler_private_AR2
 pub(super) fn ar2(state: &mut [i32; 2], out_q8: &mut [i32], in_0: &[i16], a_q14: &[i16]) {
     assert_eq!(out_q8.len(), in_0.len());
 

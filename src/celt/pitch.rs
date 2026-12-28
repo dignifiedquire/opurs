@@ -1,6 +1,5 @@
 //! Pitch analysis and cross-correlation.
-//!
-//! Upstream C: `celt/pitch.c`
+// Upstream C: `celt/pitch.c`
 
 use core::array;
 
@@ -32,8 +31,7 @@ pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
 pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
 
 /// Returns the greater of `a` and `b`, or `b` if either is NaN.
-///
-/// Upstream C: celt/arch.h:MAX32
+// Upstream C: celt/arch.h:MAX32
 #[must_use]
 #[inline]
 pub(crate) fn max32(a: f32, b: f32) -> f32 {
@@ -41,8 +39,7 @@ pub(crate) fn max32(a: f32, b: f32) -> f32 {
 }
 
 /// Returns the lesser of `a` and `b`, or `b` if either is NaN.
-///
-/// Upstream C: celt/arch.h:MIN32
+// Upstream C: celt/arch.h:MIN32
 #[must_use]
 #[inline]
 pub(crate) fn min32(a: f32, b: f32) -> f32 {
@@ -78,8 +75,7 @@ pub(crate) fn inner_prods<const N: usize>(
 }
 
 /// Returns the inner products of `x` with `y01` and `y02`.
-///
-/// Upstream C: celt/pitch.h:dual_inner_prod
+// Upstream C: celt/pitch.h:dual_inner_prod
 #[inline]
 #[must_use]
 pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch) -> (f32, f32) {
@@ -87,8 +83,7 @@ pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch
 }
 
 /// Dispatch wrapper for `xcorr_kernel`.
-///
-/// Upstream C: celt/pitch.h:xcorr_kernel
+// Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(feature = "simd")]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
@@ -96,8 +91,7 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: 
 }
 
 /// Dispatch wrapper for `xcorr_kernel` (scalar-only build).
-///
-/// Upstream C: celt/pitch.h:xcorr_kernel
+// Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch: Arch) {
@@ -105,8 +99,7 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch:
 }
 
 /// Returns the inner product of `x` and `y`.
-///
-/// Upstream C: celt/pitch.h:celt_inner_prod
+// Upstream C: celt/pitch.h:celt_inner_prod
 #[inline]
 #[must_use]
 pub fn inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
@@ -115,8 +108,7 @@ pub fn inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
 }
 
 /// Dispatch wrapper for `pitch_xcorr`.
-///
-/// Upstream C: celt/pitch.h:celt_pitch_xcorr
+// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(feature = "simd")]
 #[inline]
 pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
@@ -124,8 +116,7 @@ pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
 }
 
 /// Dispatch wrapper for `pitch_xcorr` (scalar-only build).
-///
-/// Upstream C: celt/pitch.h:celt_pitch_xcorr
+// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _arch: Arch) {
@@ -158,8 +149,7 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
 ///
 /// `x` holds at least `len` values and `y` at least `len + 3`. `len` is at
 /// least 3.
-///
-/// Upstream C: celt/pitch.c:xcorr_kernel_c
+// Upstream C: celt/pitch.c:xcorr_kernel_c
 #[inline(always)]
 pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
@@ -180,8 +170,7 @@ pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize)
 }
 
 /// Returns the inner product of `x` and `y`, summed in order.
-///
-/// Upstream C: celt/pitch.h:celt_inner_prod_c
+// Upstream C: celt/pitch.h:celt_inner_prod_c
 #[inline]
 #[must_use]
 pub fn inner_prod_scalar(x: &[f32], y: &[f32], n: usize) -> f32 {
@@ -190,8 +179,7 @@ pub fn inner_prod_scalar(x: &[f32], y: &[f32], n: usize) -> f32 {
 }
 
 /// Returns the lags of the two highest normalized correlations in `xcorr`, the highest first.
-///
-/// Upstream C: celt/pitch.c:find_best_pitch
+// Upstream C: celt/pitch.c:find_best_pitch
 fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
     let mut syy: f32 = 1.0;
     let mut best_num: [f32; 2] = [-1.0, -1.0];
@@ -234,8 +222,7 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
 }
 
 /// Adds the 5 preceding inputs, weighted by `num`, to each value of `x`.
-///
-/// Upstream C: celt/pitch.c:celt_fir5
+// Upstream C: celt/pitch.c:celt_fir5
 fn fir5(x: &mut [f32], num: &[f32; 5]) {
     let num0 = num[0];
     let num1 = num[1];
@@ -301,8 +288,7 @@ fn mix_and_decimate<const FACTOR: usize>(x: &[&[f32]], out: &mut [f32]) {
 ///
 /// `x` holds 1 or 2 channels with at least `len * factor` samples each, and
 /// `factor` is 2 or 4. `x_lp` receives `len` samples.
-///
-/// Upstream C: celt/pitch.c:pitch_downsample
+// Upstream C: celt/pitch.c:pitch_downsample
 pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usize, arch: Arch) {
     let channels = x.len();
     debug_assert!(channels == 1 || channels == 2);
@@ -347,8 +333,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
 /// Computes the correlations of `x` and `y` at the lags 0 to `xcorr.len() - 1`.
 ///
 /// `x` holds at least `len` values, and `y` at least `len + xcorr.len() - 1`.
-///
-/// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
+// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
 pub fn pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
@@ -374,8 +359,7 @@ pub fn pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
 ///
 /// `len`, `max_pitch` and the result count samples at twice the rate of `x_lp` and `y`. `scratch`
 /// holds at least [`PITCH_SEARCH_SCRATCH_SIZE`] values, and its contents on entry do not matter.
-///
-/// Upstream C: celt/pitch.c:pitch_search
+// Upstream C: celt/pitch.c:pitch_search
 pub fn pitch_search(
     x_lp: &[f32],
     y: &[f32],
@@ -442,15 +426,13 @@ pub fn pitch_search(
 }
 
 /// Returns the normalized correlation for the inner product `xy` and the energies `xx` and `yy`.
-///
-/// Upstream C: celt/pitch.c:compute_pitch_gain
+// Upstream C: celt/pitch.c:compute_pitch_gain
 fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
     xy / sqrt(1.0f32 + xx * yy)
 }
 
 /// For each divisor `k` of the period `t0`, the second multiple of `t0 / k` to check.
-///
-/// Upstream C: celt/pitch.c:second_check
+// Upstream C: celt/pitch.c:second_check
 const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
 /// Checks whether a fraction of the period `t0` fits as well, and returns the gain and the period.
@@ -458,8 +440,7 @@ const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 
 /// `x` has half the rate of the lengths and periods, so the frame starts at `maxperiod / 2`.
 /// `scratch` holds at least [`REMOVE_DOUBLING_SCRATCH_SIZE`] values, and its contents on entry do
 /// not matter.
-///
-/// Upstream C: celt/pitch.c:remove_doubling
+// Upstream C: celt/pitch.c:remove_doubling
 pub fn remove_doubling(
     x: &[f32],
     mut maxperiod: usize,

@@ -1,6 +1,5 @@
 //! Surround masking analysis of the multistream encoder.
-//!
-//! Upstream C: `src/opus_multistream_encoder.c`
+// Upstream C: `src/opus_multistream_encoder.c`
 
 use crate::{
     arch::Arch,
@@ -18,12 +17,11 @@ use crate::{
 };
 
 /// The longest CELT overlap.
-///
-/// Upstream C: src/opus_multistream_encoder.c:MAX_OVERLAP
+// Upstream C: src/opus_multistream_encoder.c:MAX_OVERLAP
 #[cfg(not(feature = "qext"))]
 pub(crate) const MAX_OVERLAP: usize = 120;
 
-/// Upstream C: src/opus_multistream_encoder.c:MAX_OVERLAP
+// Upstream C: src/opus_multistream_encoder.c:MAX_OVERLAP
 #[cfg(feature = "qext")]
 pub(crate) const MAX_OVERLAP: usize = 240;
 
@@ -38,8 +36,7 @@ enum Position {
 }
 
 /// Returns the position of each of `channels` channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:channel_pos
+// Upstream C: src/opus_multistream_encoder.c:channel_pos
 fn channel_positions(channels: usize) -> [Position; 8] {
     use Position::{Center as C, Left as L, Right as R, Unmixed as U};
     match channels {
@@ -54,8 +51,7 @@ fn channel_positions(channels: usize) -> [Position; 8] {
 /// Returns an approximation of `log2(4^a + 4^b) / 2`, the sum of two energies.
 ///
 /// `a` and `b` are the log2 of amplitudes, and the error is below 0.011.
-///
-/// Upstream C: src/opus_multistream_encoder.c:logSum
+// Upstream C: src/opus_multistream_encoder.c:logSum
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn log_sum(a: f32, b: f32) -> f32 {
     const DIFF_TABLE: [f32; 17] = [
@@ -80,8 +76,7 @@ impl Encoder {
     ///
     /// `band_log_e` holds 21 bands per channel, in log2 of the amplitude. The LFE gets 0. A side is
     /// masked by its channels and the center at -3 dB, and the center by the weaker side.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:surround_analysis
+    // Upstream C: src/opus_multistream_encoder.c:surround_analysis
     pub(super) fn surround_analysis(
         &mut self,
         mode: &CustomMode,

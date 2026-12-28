@@ -91,8 +91,7 @@ fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
 }
 
 /// SSE implementation of `xcorr_kernel`.
-///
-/// Upstream C: celt/x86/pitch_sse.c:xcorr_kernel_sse
+// Upstream C: celt/x86/pitch_sse.c:xcorr_kernel_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
@@ -147,8 +146,7 @@ pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
 /// Writes the correlations of `x` and `y` at the lags 0 to 7 to `sum`.
 ///
 /// `x` holds at least `len` values and `y` at least `len + 7`.
-///
-/// Upstream C: celt/x86/pitch_avx.c:xcorr_kernel_avx
+// Upstream C: celt/x86/pitch_avx.c:xcorr_kernel_avx
 #[target_feature(enable = "avx2", enable = "fma")]
 fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     // The loads below reach x[len - 1] and y[len + 6].
@@ -222,8 +220,7 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
 /// AVX2 implementation of `pitch_xcorr`.
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
 /// Tail uses `inner_prods_sse`, matching C.
-///
-/// Upstream C: celt/x86/pitch_avx.c:celt_pitch_xcorr_avx2
+// Upstream C: celt/x86/pitch_avx.c:celt_pitch_xcorr_avx2
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
@@ -257,9 +254,8 @@ pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 }
 
 /// SSE implementation of `inner_prods`.
-///
-/// Upstream C: celt/x86/pitch_sse.c:celt_inner_prod_sse
-/// Upstream C: celt/x86/pitch_sse.c:dual_inner_prod_sse
+// Upstream C: celt/x86/pitch_sse.c:celt_inner_prod_sse
+// Upstream C: celt/x86/pitch_sse.c:dual_inner_prod_sse
 #[target_feature(enable = "sse")]
 #[must_use]
 pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
@@ -289,8 +285,7 @@ pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: u
 }
 
 /// Runs [`pvq_search_sse2`] in scratch allocated for an `n` larger than any CELT band.
-///
-/// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
+// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
 #[cold]
 #[inline(never)]
 #[target_feature(enable = "sse2")]
@@ -306,8 +301,7 @@ pub(crate) fn pvq_search_sse2_large(x_in: &mut [f32], iy: &mut [i32], k: i32) ->
 ///
 /// The approximate reciprocal square root of `_mm_rsqrt_ps` can give other results than the scalar
 /// search, as it does in C.
-///
-/// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
+// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
 #[target_feature(enable = "sse2")]
 pub(crate) fn pvq_search_sse2(
     x_in: &mut [f32],
@@ -491,8 +485,7 @@ pub(crate) fn pvq_search_sse2(
 /// SSE implementation of `comb_filter_const`.
 ///
 /// Leaves out the last `y.len() % 4` samples, as C does without custom modes.
-///
-/// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
+// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_sse(
     y: &mut [f32],
@@ -548,8 +541,7 @@ pub(crate) fn comb_filter_const_sse(
 /// SSE implementation of in-place `comb_filter_const`.
 ///
 /// Leaves out the last samples like [`comb_filter_const_sse`].
-///
-/// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
+// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_inplace_sse(
     buf: &mut [f32],

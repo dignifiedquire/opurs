@@ -1,6 +1,5 @@
 //! Subframe gains.
-//!
-//! Upstream C: `silk/float/process_gains_FLP.c`
+// Upstream C: `silk/float/process_gains_FLP.c`
 
 use crate::{
     celt::math::sqrt,
@@ -20,7 +19,7 @@ use crate::{
 };
 
 impl EncoderState {
-    /// Upstream C: silk/float/process_gains_FLP.c:silk_process_gains_FLP
+    // Upstream C: silk/float/process_gains_FLP.c:silk_process_gains_FLP
     pub(crate) fn process_gains(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,

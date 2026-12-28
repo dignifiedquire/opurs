@@ -1,6 +1,5 @@
 //! Opus encoder.
-//!
-//! Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/opus_encoder.c`
 
 mod controls;
 
@@ -57,12 +56,11 @@ use crate::{
 };
 
 /// The largest packet a single frame can take.
-///
-/// Upstream C: src/opus_encoder.c:packet_size_cap
+// Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(not(feature = "qext"))]
 const MAX_FRAME_PACKET: usize = 1276;
 
-/// Upstream C: src/opus_encoder.c:packet_size_cap
+// Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(feature = "qext")]
 const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
@@ -73,42 +71,35 @@ const NO_EXTENSIONS: &[ExtensionData] = &[];
 ///
 /// The first pair is between narrowband and mediumband, the last one between superwideband and
 /// fullband.
-///
-/// Upstream C: src/opus_encoder.c:mono_voice_bandwidth_thresholds
+// Upstream C: src/opus_encoder.c:mono_voice_bandwidth_thresholds
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
 /// The counterpart of [`MONO_VOICE_BANDWIDTH_THRESHOLDS`] for mono music.
-///
-/// Upstream C: src/opus_encoder.c:mono_music_bandwidth_thresholds
+// Upstream C: src/opus_encoder.c:mono_music_bandwidth_thresholds
 const MONO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
 /// The counterpart of [`MONO_VOICE_BANDWIDTH_THRESHOLDS`] for stereo voice.
-///
-/// Upstream C: src/opus_encoder.c:stereo_voice_bandwidth_thresholds
+// Upstream C: src/opus_encoder.c:stereo_voice_bandwidth_thresholds
 const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
 /// The counterpart of [`MONO_VOICE_BANDWIDTH_THRESHOLDS`] for stereo music.
-///
-/// Upstream C: src/opus_encoder.c:stereo_music_bandwidth_thresholds
+// Upstream C: src/opus_encoder.c:stereo_music_bandwidth_thresholds
 const STEREO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
 /// The equivalent bitrate between mono and stereo for voice.
-///
-/// Upstream C: src/opus_encoder.c:stereo_voice_threshold
+// Upstream C: src/opus_encoder.c:stereo_voice_threshold
 const STEREO_VOICE_THRESHOLD: i32 = 19000;
 
 /// The equivalent bitrate between mono and stereo for music.
-///
-/// Upstream C: src/opus_encoder.c:stereo_music_threshold
+// Upstream C: src/opus_encoder.c:stereo_music_threshold
 const STEREO_MUSIC_THRESHOLD: i32 = 17000;
 
 /// The equivalent bitrates between SILK or hybrid frames and CELT frames.
 ///
 /// The rows are for mono and stereo, the columns for voice and music.
-///
-/// Upstream C: src/opus_encoder.c:mode_thresholds
+// Upstream C: src/opus_encoder.c:mode_thresholds
 const MODE_THRESHOLDS: [[i32; 2]; 2] = [[64000, 10000], [44000, 10000]];
 
 /// Whether a frame with NaN or an energy of 1e9 or more is coded as it is, or as silence.
@@ -357,8 +348,7 @@ fn initial_activity(pcm: &[f32], lsb_depth: u8) -> OpusActivity {
 }
 
 /// Advances `delay_buffer` by a frame of `frame_len` samples, so that it ends as `pcm_buf` does.
-///
-/// Upstream C: src/opus_encoder.c:update_delay_buffer
+// Upstream C: src/opus_encoder.c:update_delay_buffer
 fn update_delay_buffer(delay_buffer: &mut [f32], pcm_buf: &[f32], frame_len: usize) {
     if let Some(kept) = delay_buffer.len().checked_sub(pcm_buf.len()) {
         delay_buffer.copy_within(frame_len..frame_len + kept, 0);
@@ -564,8 +554,7 @@ impl Encoder {
     /// louder ones at 1.0, and CELT frames keep them. A decoder with `i16`
     /// output clips them in any case. A frame with a NaN, or with a sum of
     /// squares of 1e9 or more, is coded as silence.
-    ///
-    /// Upstream C: src/opus_encoder.c:opus_encode_float
+    // Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let Ok(frame_size) = frame_size_select(
@@ -595,8 +584,7 @@ impl Encoder {
     ///
     /// The frame size and the errors are as for [`encode`](Self::encode). Samples can exceed 24
     /// bits slightly, as the output of [`Decoder::decode24`](crate::Decoder::decode24) does.
-    ///
-    /// Upstream C: src/opus_encoder.c:opus_encode24
+    // Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let frame_size = frame_size_select(
@@ -630,8 +618,7 @@ impl Encoder {
     ///
     /// The next frame starts a new stream, and [`Encoder::set_application`] can change the
     /// application before it.
-    ///
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn reset(&mut self) {
         let mut dummy = EncoderControl::default();
         self.analysis.reset();
@@ -678,8 +665,7 @@ impl Encoder {
     }
 
     /// Writes a packet without audio for a bitrate too low to encode at. The decoder conceals it.
-    ///
-    /// Upstream C: src/opus_encoder.c:opus_encode_native
+    // Upstream C: src/opus_encoder.c:opus_encode_native
     #[cold]
     #[inline(never)]
     fn encode_low_bitrate_frame(
@@ -742,8 +728,7 @@ impl Encoder {
     }
 
     /// Resets SILK for a switch from CELT.
-    ///
-    /// Upstream C: src/opus_encoder.c:opus_encode_native
+    // Upstream C: src/opus_encoder.c:opus_encode_native
     #[cold]
     #[inline(never)]
     fn init_silk_after_celt(&mut self) {
@@ -778,7 +763,7 @@ impl Encoder {
         }
     }
 
-    /// Upstream C: src/opus_encoder.c:opus_encode_native
+    // Upstream C: src/opus_encoder.c:opus_encode_native
     pub(crate) fn encode_native(
         &mut self,
         pcm: &[f32],
@@ -1327,7 +1312,7 @@ impl Encoder {
         }
     }
 
-    /// Upstream C: src/opus_encoder.c:opus_encode_frame_native
+    // Upstream C: src/opus_encoder.c:opus_encode_frame_native
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn encode_frame_native(
         &mut self,
@@ -2092,7 +2077,7 @@ impl Encoder {
     }
 }
 
-/// Upstream C: src/opus_encoder.c:frame_size_select
+// Upstream C: src/opus_encoder.c:frame_size_select
 pub(crate) fn frame_size_select(
     application: Application,
     frame_size: usize,

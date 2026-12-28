@@ -1,6 +1,5 @@
 //! BBWENet, the bandwidth extension of wideband speech to 48 kHz.
-//!
-//! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/bbwenet_data.h`
+// Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/bbwenet_data.h`
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
@@ -86,8 +85,7 @@ pub(crate) const BBWENET_AF3_OUT_CHANNELS: usize = 1;
 // ========== BBWENet Structs ==========
 
 /// Resampler state for 2x upsampling and 3:2 interpolation.
-///
-/// Upstream C: dnn/osce_structs.h:resamp_state
+// Upstream C: dnn/osce_structs.h:resamp_state
 #[derive(Clone, Copy, derive_more::Debug)]
 pub struct UpsamplerState {
     #[debug(skip)]
@@ -104,8 +102,7 @@ impl UpsamplerState {
     };
 
     /// 2x upsampling via IIR allpass filter.
-    ///
-    /// Upstream C: dnn/osce.c:upsamp_2x
+    // Upstream C: dnn/osce.c:upsamp_2x
     fn upsample_2x(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
         debug_assert!(num_samples > 1);
         debug_assert!(num_samples < 4 * BBWENET_FRAME_SIZE16);
@@ -159,8 +156,7 @@ impl UpsamplerState {
     }
 
     /// 3:2 polyphase interpolation (upsamples by factor 1.5).
-    ///
-    /// Upstream C: dnn/osce.c:interpol_3_2
+    // Upstream C: dnn/osce.c:interpol_3_2
     fn interpolate_3_2(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
         debug_assert!(num_samples > 1);
         debug_assert!(num_samples < 8 * BBWENET_FRAME_SIZE16);
@@ -219,8 +215,7 @@ impl Default for UpsamplerState {
 }
 
 /// BBWENet model layers.
-///
-/// Upstream C: dnn/osce_structs.h:BBWENETLayers
+// Upstream C: dnn/osce_structs.h:BBWENETLayers
 #[derive(Clone, Debug)]
 pub struct BbweNetLayers {
     pub fnet_conv1: LinearLayer,
@@ -243,8 +238,7 @@ pub struct BbweNetLayers {
 }
 
 /// BBWENet runtime state.
-///
-/// Upstream C: dnn/osce_structs.h:BBWENetState
+// Upstream C: dnn/osce_structs.h:BBWENetState
 #[derive(Clone, derive_more::Debug)]
 pub struct BbweNetState {
     #[debug(skip)]
@@ -283,8 +277,7 @@ impl BbweNetState {
     };
 
     /// BBWENet feature network: conv1 → conv2 → tconv → GRU.
-    ///
-    /// Upstream C: dnn/osce.c:bbwe_feature_net
+    // Upstream C: dnn/osce.c:bbwe_feature_net
     fn run_feature_net(
         &mut self,
         model: &BbweNet,
@@ -373,8 +366,7 @@ impl BbweNetState {
     /// Process frames through BBWENet signal path.
     ///
     /// Pipeline: AF1 → `upsample_2x` → TDShape1 → AF2 → `interpolate_3_2` → TDShape2 → AF3
-    ///
-    /// Upstream C: dnn/osce.c:bbwenet_process_frames
+    // Upstream C: dnn/osce.c:bbwenet_process_frames
     pub(super) fn process_frames(
         &mut self,
         model: &BbweNet,
@@ -571,8 +563,7 @@ impl BbweNetState {
     }
 
     /// Reset BBWENet state.
-    ///
-    /// Upstream C: dnn/osce.c:reset_bbwenet_state
+    // Upstream C: dnn/osce.c:reset_bbwenet_state
     pub(super) fn reset(&mut self) {
         *self = Self::ZERO;
     }
@@ -585,8 +576,7 @@ impl Default for BbweNetState {
 }
 
 /// BBWENet model (layers + overlap windows at 16/32/48 kHz).
-///
-/// Upstream C: dnn/osce_structs.h:BBWENet
+// Upstream C: dnn/osce_structs.h:BBWENet
 #[derive(Clone, derive_more::Debug)]
 pub struct BbweNet {
     pub layers: BbweNetLayers,
@@ -600,8 +590,7 @@ pub struct BbweNet {
 
 impl BbweNet {
     /// Initialize BBWENet model from weight arrays.
-    ///
-    /// Upstream C: dnn/osce.c:init_bbwenet
+    // Upstream C: dnn/osce.c:init_bbwenet
     #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         let layers = BbweNetLayers {
@@ -825,8 +814,7 @@ impl BbweNet {
     }
 
     /// Returns the shared built-in BBWENet model.
-    ///
-    /// Upstream C: dnn/osce.c:osce_load_models
+    // Upstream C: dnn/osce.c:osce_load_models
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<BbweNet>>> = OnceLock::new();
@@ -874,8 +862,7 @@ const FRAC_09_24: [f32; 8] = [
 const DELAY_SAMPLES: usize = 8;
 
 /// Valin activation: x *= sin(log(|x| + eps)).
-///
-/// Upstream C: dnn/osce.c:apply_valin_activation
+// Upstream C: dnn/osce.c:apply_valin_activation
 fn apply_valin_activation(x: &mut [f32]) {
     use crate::celt::math::{cos_norm2, log};
 

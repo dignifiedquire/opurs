@@ -1,6 +1,5 @@
 //! Projection Opus decoder wrapper.
-//!
-//! Upstream C: `src/opus_projection_decoder.c`
+// Upstream C: `src/opus_projection_decoder.c`
 
 use crate::{
     enums::{Bandwidth, Complexity, PhaseInversion, SampleRate},
@@ -15,8 +14,7 @@ use crate::{
 };
 
 /// A codec state decoding multistream Opus packets and demixing them into Ambisonics channels.
-///
-/// Upstream C: include/opus_projection.h:OpusProjectionDecoder
+// Upstream C: include/opus_projection.h:OpusProjectionDecoder
 #[derive(Clone, Debug)]
 pub struct Decoder {
     channels: usize,
@@ -38,8 +36,7 @@ impl Decoder {
     ///
     /// Returns [`Error::BadArg`] if the mapping of `layout` is not `0..channels`, or `matrix` does
     /// not hold a coefficient per channel and decoded channel.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_create
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_create
     pub fn new(
         sample_rate: SampleRate,
         layout: &Layout,
@@ -70,8 +67,7 @@ impl Decoder {
     ///
     /// The frame size is `pcm.len()` divided by the channel count, as for
     /// [`crate::Decoder::decode`].
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decode
+    // Upstream C: include/opus_projection.h:opus_projection_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
@@ -109,8 +105,7 @@ impl Decoder {
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
     ///
     /// The frame size is as for [`decode`](Self::decode).
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decode_float
+    // Upstream C: include/opus_projection.h:opus_projection_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
@@ -147,8 +142,7 @@ impl Decoder {
     /// channel written.
     ///
     /// The frame size is as for [`decode`](Self::decode).
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decode24
+    // Upstream C: include/opus_projection.h:opus_projection_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
@@ -182,100 +176,87 @@ impl Decoder {
     }
 
     /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_gain(&mut self, gain: i16) {
         self.decoder.set_gain(gain);
     }
 
     /// Sets the complexity of every stream.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.decoder.set_complexity(complexity);
     }
 
     /// Sets whether intensity stereo may invert the phase of a channel.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.decoder.set_phase_inversion(phase_inversion);
     }
 
     /// Clears the state of every stream, keeping the settings.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn reset(&mut self) {
         self.decoder.reset();
     }
 
     /// Returns the XOR of the streams' range coder states after the last packet.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.decoder.final_range()
     }
 
     /// Returns the output gain in Q8 dB.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn gain(&self) -> i16 {
         self.decoder.gain()
     }
 
     /// Returns the sample rate of the output.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         self.decoder.sample_rate()
     }
 
     /// Returns the complexity of the first stream.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.decoder.complexity()
     }
 
     /// Returns the bandwidth of the first stream's last packet, or `None` before the first packet.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoder.bandwidth()
     }
 
     /// Returns the phase inversion setting of the first stream.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoder.phase_inversion()
     }
 
     /// Returns the samples per channel of the last packet decoded or concealed.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn last_packet_duration(&self) -> usize {
         self.decoder.last_packet_duration()
     }
 
     /// Returns the decoder of stream `index`, or `None` past the last stream.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
     pub fn stream(&self, index: usize) -> Option<&opus::Decoder> {
         self.decoder.stream(index)
     }
 
     /// Returns the decoder of stream `index` to change, or `None` past the last stream.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder> {
         self.decoder.stream_mut(index)
     }

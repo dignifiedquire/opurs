@@ -1,6 +1,5 @@
 //! Comfort noise generation.
-//!
-//! Upstream C: `silk/CNG.c`
+// Upstream C: `silk/CNG.c`
 
 use crate::silk::{
     constants::{
@@ -15,7 +14,7 @@ use crate::silk::{
     nlsf::nlsf2a,
 };
 
-/// Upstream C: silk/structs.h:silk_CNG_struct
+// Upstream C: silk/structs.h:silk_CNG_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct ComfortNoiseState {
@@ -44,8 +43,7 @@ impl Default for ComfortNoiseState {
 }
 
 /// Fills `exc_q14` with samples drawn at random from the start of `exc_buf_q14`.
-///
-/// Upstream C: silk/CNG.c:silk_CNG_exc
+// Upstream C: silk/CNG.c:silk_CNG_exc
 #[inline]
 fn cng_excitation(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
     let mut exc_mask = CNG_BUF_MASK_MAX;
@@ -67,7 +65,7 @@ fn cng_excitation(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32)
 }
 
 impl DecoderState {
-    /// Upstream C: silk/CNG.c:silk_CNG_Reset
+    // Upstream C: silk/CNG.c:silk_CNG_Reset
     pub(crate) fn reset_comfort_noise(&mut self) {
         let nlsf_step_q15 = i32::from(i16::MAX) / (self.lpc_order as i32 + 1);
         let mut nlsf_acc_q15 = 0;
@@ -80,8 +78,7 @@ impl DecoderState {
     }
 
     /// Updates the comfort noise in inactive frames, and adds it to a lost `frame`.
-    ///
-    /// Upstream C: silk/CNG.c:silk_CNG
+    // Upstream C: silk/CNG.c:silk_CNG
     #[inline]
     pub(crate) fn add_comfort_noise(
         &mut self,

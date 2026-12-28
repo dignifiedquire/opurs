@@ -1,13 +1,12 @@
 //! Linear prediction coefficient computation.
-//!
-//! Upstream C: `celt/celt_lpc.c`
+// Upstream C: `celt/celt_lpc.c`
 
 use crate::{
     arch::Arch,
     celt::pitch::{pitch_xcorr, xcorr_kernel, xcorr_kernel_scalar},
 };
 
-/// Upstream C: celt/celt_lpc.h:CELT_LPC_ORDER
+// Upstream C: celt/celt_lpc.h:CELT_LPC_ORDER
 pub(crate) const LPC_ORDER: usize = 24;
 
 /// Computes the coefficients of a whitening filter for [`fir`] with the Levinson-Durbin recursion.
@@ -15,8 +14,7 @@ pub(crate) const LPC_ORDER: usize = 24;
 /// `ac` holds the autocorrelation at the lags 0 to `lpc.len()`. The recursion
 /// stops when the prediction error has at most `min_error` times the energy of
 /// the signal, and leaves the other coefficients at 0.
-///
-/// Upstream C: celt/celt_lpc.c:_celt_lpc
+// Upstream C: celt/celt_lpc.c:_celt_lpc
 #[inline]
 pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32], min_error: f32) {
     let p = lpc.len();
@@ -50,8 +48,7 @@ pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32], min_error: f32) {
 ///
 /// `x` holds at least `ORDER + y.len()` samples, and the first `ORDER` of them only
 /// serve as predecessors. `num[0]` is the weight of the nearest one.
-///
-/// Upstream C: celt/celt_lpc.c:celt_fir_c
+// Upstream C: celt/celt_lpc.c:celt_fir_c
 #[inline]
 pub(crate) fn fir<const ORDER: usize>(x: &[f32], num: &[f32], y: &mut [f32], arch: Arch) {
     let n = y.len();
@@ -110,8 +107,7 @@ fn xcorr_kernel_of_len_scalar<const LEN: usize>(x: &[f32; LEN], y: &[f32], sum: 
 /// `n` and `ORDER` are multiples of 4, and `n` is at least `ORDER`. `mem` holds the
 /// last `ORDER` outputs, the latest first, and receives the new ones. `yy` is
 /// scratch of at least `n + ORDER` values.
-///
-/// Upstream C: celt/celt_lpc.c:celt_iir
+// Upstream C: celt/celt_lpc.c:celt_iir
 #[inline]
 pub(crate) fn iir<const ORDER: usize>(
     buf: &mut [f32],
@@ -165,8 +161,7 @@ pub(crate) fn iir<const ORDER: usize>(
 ///
 /// A `window` fades in the first `overlap` samples, and fades out the last
 /// ones. It needs `x.len()` values of scratch in `xx`.
-///
-/// Upstream C: celt/celt_lpc.c:_celt_autocorr
+// Upstream C: celt/celt_lpc.c:_celt_autocorr
 #[inline]
 pub(crate) fn autocorrelation(
     x: &[f32],

@@ -1,8 +1,7 @@
 //! Noise shaping analysis.
-//!
-//! Upstream C: `silk/float/noise_shape_analysis_FLP.c`
-//! Upstream C: `silk/float/warped_autocorrelation_FLP.c`
-//! Upstream C: `silk/float/apply_sine_window_FLP.c`
+// Upstream C: `silk/float/noise_shape_analysis_FLP.c`
+// Upstream C: `silk/float/warped_autocorrelation_FLP.c`
+// Upstream C: `silk/float/apply_sine_window_FLP.c`
 
 use core::{
     array,
@@ -43,8 +42,7 @@ const MAX_LENGTH: usize = 96;
 ///
 /// `coefs` holds the prediction coefficients of the monic filter, without its
 /// leading 1.
-///
-/// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_gain
+// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
 #[must_use]
 fn warped_gain(coefs: &[f32], mut lambda: f32, order: usize) -> f32 {
@@ -61,8 +59,7 @@ fn warped_gain(coefs: &[f32], mut lambda: f32, order: usize) -> f32 {
 ///
 /// Up to 10 steps expand the bandwidth of the true coefficients. The result of
 /// the last one is not checked.
-///
-/// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
+// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
 #[inline]
 fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: usize) {
     let mut ind = 0;
@@ -114,7 +111,7 @@ fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: us
     }
 }
 
-/// Upstream C: silk/float/noise_shape_analysis_FLP.c:limit_coefs
+// Upstream C: silk/float/noise_shape_analysis_FLP.c:limit_coefs
 #[inline]
 fn limit_coefs(coefs: &mut [f32], limit: f32, order: usize) {
     let mut ind = 0;
@@ -144,8 +141,7 @@ impl EncoderState {
     ///
     /// `pitch_res` is the LPC residual of the frame from the pitch analysis.
     /// `x` holds the frame with `la_shape` more samples on each side.
-    ///
-    /// Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
+    // Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
     pub(crate) fn analyze_noise_shape(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
@@ -376,8 +372,7 @@ impl Mul for Pair {
 }
 
 /// Computes the first `order + 1` autocorrelations of two windows.
-///
-/// Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
+// Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
 pub fn warped_autocorrelation(
     corr: &mut [[f32; MAX_SHAPE_LPC_ORDER + 1]; 2],
     windows: &[[f32; SHAPE_LPC_WIN_MAX]; 2],
@@ -495,7 +490,7 @@ impl SineSlope {
     }
 }
 
-/// Upstream C: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
+// Upstream C: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
 pub(crate) fn apply_sine_window(px_win: &mut [f32], px: &[f32], slope: Slope, length: usize) {
     SineSlope::new(slope, length).apply(px_win, px);
 }

@@ -1,6 +1,5 @@
 //! NoLACE, the larger of the two speech enhancement models.
-//!
-//! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/nolace_data.h`
+// Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/nolace_data.h`
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
@@ -111,8 +110,7 @@ pub(crate) const NOLACE_TDSHAPE3_FRAME_SIZE: usize = 80;
 pub(crate) const NOLACE_TDSHAPE3_AVG_POOL_K: usize = 4;
 
 /// NoLACE model layers.
-///
-/// Upstream C: dnn/nolace_data.h:NOLACELayers
+// Upstream C: dnn/nolace_data.h:NOLACELayers
 #[derive(Clone, Debug)]
 pub struct NoLaceLayers {
     pub pitch_embedding: LinearLayer,
@@ -152,8 +150,7 @@ pub struct NoLaceLayers {
 }
 
 /// NoLACE model (layers + overlap window).
-///
-/// Upstream C: dnn/osce_structs.h:NoLACE
+// Upstream C: dnn/osce_structs.h:NoLACE
 #[derive(Clone, derive_more::Debug)]
 pub struct NoLace {
     pub layers: NoLaceLayers,
@@ -163,8 +160,7 @@ pub struct NoLace {
 
 impl NoLace {
     /// Initialize NoLACE model from weight arrays.
-    ///
-    /// Upstream C: dnn/nolace_data.c:init_nolacelayers
+    // Upstream C: dnn/nolace_data.c:init_nolacelayers
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         let layers = NoLaceLayers {
@@ -583,8 +579,7 @@ impl NoLace {
     }
 
     /// Returns the shared built-in NoLACE model.
-    ///
-    /// Upstream C: dnn/osce.c:osce_load_models
+    // Upstream C: dnn/osce.c:osce_load_models
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<NoLace>>> = OnceLock::new();
@@ -593,8 +588,7 @@ impl NoLace {
 }
 
 /// NoLACE runtime state.
-///
-/// Upstream C: dnn/osce_structs.h:NoLACEState
+// Upstream C: dnn/osce_structs.h:NoLACEState
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct NoLaceState {
     #[debug(skip)]
@@ -648,8 +642,7 @@ impl NoLaceState {
     };
 
     /// Run NoLACE feature network.
-    ///
-    /// Upstream C: dnn/osce.c:nolace_feature_net
+    // Upstream C: dnn/osce.c:nolace_feature_net
     fn run_feature_net(
         &mut self,
         nolace: &NoLace,
@@ -752,8 +745,7 @@ impl NoLaceState {
     }
 
     /// Process one 20ms NoLACE frame.
-    ///
-    /// Upstream C: dnn/osce.c:nolace_process_20ms_frame
+    // Upstream C: dnn/osce.c:nolace_process_20ms_frame
     pub(crate) fn process_20ms_frame(
         &mut self,
         nolace: &NoLace,

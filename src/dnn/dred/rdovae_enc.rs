@@ -1,6 +1,5 @@
 //! RDOVAE encoder: encodes feature frames into latent vectors.
-//!
-//! Upstream C: `dnn/dred_rdovae_enc.c`, `dnn/dred_rdovae_enc.h`, `dnn/dred_rdovae_enc_data.h`
+// Upstream C: `dnn/dred_rdovae_enc.c`, `dnn/dred_rdovae_enc.h`, `dnn/dred_rdovae_enc_data.h`
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
@@ -70,8 +69,7 @@ const ENC_BUFFER_SIZE: usize = ENC_DENSE1_OUT_SIZE
 // --- Model ---
 
 /// RDOVAE encoder model.
-///
-/// Upstream C: dnn/dred_rdovae_enc_data.h:RDOVAEEnc
+// Upstream C: dnn/dred_rdovae_enc_data.h:RDOVAEEnc
 #[derive(Clone, Debug, Default)]
 pub struct RdovaeEnc {
     pub enc_dense1: LinearLayer,
@@ -102,8 +100,7 @@ pub struct RdovaeEnc {
 
 impl RdovaeEnc {
     /// Initialize RDOVAE encoder model from weight arrays.
-    ///
-    /// Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
+    // Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
@@ -399,8 +396,7 @@ impl RdovaeEnc {
     }
 
     /// Returns the shared built-in RDOVAE encoder model.
-    ///
-    /// Upstream C: dnn/dred_encoder.c:dred_encoder_init
+    // Upstream C: dnn/dred_encoder.c:dred_encoder_init
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<RdovaeEnc>>> = OnceLock::new();
@@ -411,8 +407,7 @@ impl RdovaeEnc {
 // --- State ---
 
 /// RDOVAE encoder state.
-///
-/// Upstream C: dnn/dred_rdovae_enc.h:RDOVAEEncStruct
+// Upstream C: dnn/dred_rdovae_enc.h:RDOVAEEncStruct
 #[derive(Clone, derive_more::Debug)]
 pub struct RdovaeEncState {
     pub initialized: bool,
@@ -459,8 +454,7 @@ impl RdovaeEncState {
     /// Encode a double feature frame (two concatenated 20-dim feature vectors).
     ///
     /// Produces a latent vector and an initial state for the decoder.
-    ///
-    /// Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
+    // Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
     pub(crate) fn encode_dframe(
         &mut self,
         model: &RdovaeEnc,
@@ -675,8 +669,7 @@ impl Default for RdovaeEncState {
 }
 
 /// Conditionally initialize conv state on first use.
-///
-/// Upstream C: dnn/dred_rdovae_enc.c:conv1_cond_init
+// Upstream C: dnn/dred_rdovae_enc.c:conv1_cond_init
 fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {
         for i in 0..dilation {

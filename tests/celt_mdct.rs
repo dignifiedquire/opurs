@@ -5,8 +5,7 @@
 ///
 /// Without CUSTOM_MODES, only sizes 1920, 960, 480, 240 are available from
 /// the standard mode.
-///
-/// Upstream C: celt/tests/test_unit_mdct.c
+// Upstream C: celt/tests/test_unit_mdct.c
 mod test_common;
 
 use std::f64::consts::PI;

@@ -5,8 +5,7 @@
 use rand_core::{Infallible, Rng, TryRng, utils};
 
 /// A Marsaglia multiply-with-carry generator matching upstream's `fast_rand()`.
-///
-/// Upstream C: tests/test_opus_common.h:fast_rand
+// Upstream C: tests/test_opus_common.h:fast_rand
 pub(crate) struct TestRng {
     rz: u32,
     rw: u32,

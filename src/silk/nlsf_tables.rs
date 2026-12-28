@@ -1,8 +1,7 @@
 //! Tables for line spectral frequencies.
-//!
-//! Upstream C: `silk/tables_NLSF_CB_WB.c`
-//! Upstream C: `silk/tables_NLSF_CB_NB_MB.c`
-//! Upstream C: `silk/table_LSF_cos.c`
+// Upstream C: `silk/tables_NLSF_CB_WB.c`
+// Upstream C: `silk/tables_NLSF_CB_NB_MB.c`
+// Upstream C: `silk/table_LSF_cos.c`
 
 use crate::silk::{fixed_point::fix_const, nlsf_codebook::NlsfCodebook};
 
