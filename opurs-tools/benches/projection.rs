@@ -1,17 +1,22 @@
 //! End-to-end projection benchmarks: Rust vs C reference.
 //!
+//! The time covers coding the whole clip, without creating the codec. Both decoders get the packets,
+//! the layout and the demixing matrix of opurs.
+//!
 //! Run with: `cargo bench -p opurs-tools --bench projection`
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
-use core::f32::consts::PI;
-use std::ffi::c_void;
+#[path = "common/coding.rs"]
+mod coding;
 
+use core::f32::consts::PI;
+use std::{cell::LazyCell, ffi::c_void};
+
+use coding::{check_control, check_count, encode_packets, time_decode, time_encode};
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
-    OPUS_APPLICATION_AUDIO, OPUS_OK, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
-    OPUS_SET_COMPLEXITY_REQUEST,
+    OPUS_APPLICATION_AUDIO, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
     opus_projection_ambisonics_encoder_create as c_opus_projection_ambisonics_encoder_create,
     opus_projection_decode as c_opus_projection_decode,
     opus_projection_decoder_create as c_opus_projection_decoder_create,
@@ -37,7 +42,6 @@ const FRAME_SIZES: [(usize, &str); 2] = [(480, "10ms"), (960, "20ms")];
 const BITRATES: [i32; 2] = [96_000, 192_000];
 const COMPLEXITIES: [u8; 2] = [2, 10];
 
-#[derive(Clone)]
 struct PreparedProjection {
     channels: i32,
     streams: i32,
@@ -81,7 +85,7 @@ fn create_rust_encoder(
     (enc, streams, coupled_streams)
 }
 
-fn create_c_encoder(channels: i32, bitrate: i32, complexity: u8) -> (*mut c_void, i32, i32) {
+fn create_c_encoder(channels: i32, bitrate: i32, complexity: u8) -> *mut c_void {
     let mut streams = -1i32;
     let mut coupled_streams = -1i32;
     let mut err = 0i32;
@@ -99,49 +103,15 @@ fn create_c_encoder(channels: i32, bitrate: i32, complexity: u8) -> (*mut c_void
         )
     };
     assert!(!enc.is_null(), "c projection encoder create failed: {err}");
-    let set_bitrate =
-        // SAFETY: `enc` is a live C projection encoder, and this request reads exactly one
+    for (request, value) in [
+        (OPUS_SET_BITRATE_REQUEST, bitrate),
+        (OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity)),
+    ] {
+        // SAFETY: `enc` is a live C projection encoder, and both requests read exactly one
         // `opus_int32`.
-        unsafe { c_opus_projection_encoder_ctl(enc, OPUS_SET_BITRATE_REQUEST, bitrate) };
-    assert_eq!(set_bitrate, OPUS_OK, "c projection set bitrate failed");
-    let set_complexity =
-        // SAFETY: `enc` is a live C projection encoder, and this request reads exactly one
-        // `opus_int32`.
-        unsafe { c_opus_projection_encoder_ctl(enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity)) };
-    assert_eq!(
-        set_complexity, OPUS_OK,
-        "c projection set complexity failed"
-    );
-    (enc, streams, coupled_streams)
-}
-
-fn fetch_c_demixing_matrix(enc: *mut c_void) -> Vec<u8> {
-    let mut matrix_size = 0i32;
-    // SAFETY: `enc` is a live C projection encoder, and this request writes exactly one
-    // `opus_int32` into the live local `matrix_size`.
-    let ret = unsafe {
-        c_opus_projection_encoder_ctl(
-            enc,
-            OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
-            &raw mut matrix_size,
-        )
-    };
-    assert_eq!(ret, OPUS_OK, "c projection matrix size ctl failed");
-    assert!(matrix_size > 0, "invalid c projection matrix size");
-
-    let mut matrix = vec![0u8; matrix_size as usize];
-    // SAFETY: `enc` is a live C projection encoder, and this request writes the matrix only if
-    // `matrix_size`, the length of `matrix`, is its exact size.
-    let ret = unsafe {
-        c_opus_projection_encoder_ctl(
-            enc,
-            OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-            matrix.as_mut_ptr(),
-            matrix_size,
-        )
-    };
-    assert_eq!(ret, OPUS_OK, "c projection matrix ctl failed");
-    matrix
+        check_control(unsafe { c_opus_projection_encoder_ctl(enc, request, value) });
+    }
+    enc
 }
 
 fn create_rust_decoder(prepared: &PreparedProjection) -> projection::Decoder {
@@ -176,59 +146,14 @@ fn create_c_decoder(prepared: &PreparedProjection) -> *mut c_void {
     dec
 }
 
-fn pre_encode_rust(
-    channels: i32,
-    frame_size: usize,
-    bitrate: i32,
-    pcm: &[i16],
-) -> PreparedProjection {
+fn pre_encode(channels: i32, frame_size: usize, bitrate: i32, pcm: &[i16]) -> PreparedProjection {
     let (mut enc, streams, coupled_streams) = create_rust_encoder(channels, bitrate, 10);
     let demixing_matrix = enc.demixing_matrix().as_bytes().to_vec();
 
-    let mut packets = Vec::new();
-    for frame in pcm.chunks_exact(frame_size * channels as usize) {
-        let mut packet = vec![0u8; MAX_PACKET];
-        let len = enc
-            .encode(frame, &mut packet)
-            .expect("rust projection encode failed");
-        assert!(len > 0, "rust projection encode returned zero");
-        packet.truncate(len);
-        packets.push(packet);
-    }
-    PreparedProjection {
-        channels,
-        streams,
-        coupled_streams,
-        demixing_matrix,
-        packets,
-    }
-}
-
-fn pre_encode_c(channels: i32, frame_size: usize, bitrate: i32, pcm: &[i16]) -> PreparedProjection {
-    let (enc, streams, coupled_streams) = create_c_encoder(channels, bitrate, 10);
-    let demixing_matrix = fetch_c_demixing_matrix(enc);
-
-    let mut packets = Vec::new();
-    for frame in pcm.chunks_exact(frame_size * channels as usize) {
-        let mut packet = vec![0u8; MAX_PACKET];
-        // SAFETY: `enc` is a live C projection encoder, `frame` holds the `frame_size` samples per
-        // channel C reads, and `packet` is writable for its whole length.
-        let len = unsafe {
-            c_opus_projection_encode(
-                enc,
-                frame.as_ptr(),
-                frame_size as i32,
-                packet.as_mut_ptr(),
-                packet.len() as i32,
-            )
-        };
-        assert!(len > 0, "c projection encode failed: {len}");
-        packet.truncate(len as usize);
-        packets.push(packet);
-    }
-    // SAFETY: `enc` is a live C projection encoder and is not used again.
-    unsafe { c_opus_projection_encoder_destroy(enc) };
-
+    let frame_len = frame_size * channels as usize;
+    let packets = encode_packets(pcm, frame_len, MAX_PACKET, |frame, packet| {
+        enc.encode(frame, packet).unwrap()
+    });
     PreparedProjection {
         channels,
         streams,
@@ -244,7 +169,8 @@ fn bench_projection_encode_cmp(c: &mut Criterion) {
 
     for channels in CHANNELS {
         for (frame_size, frame_label) in FRAME_SIZES {
-            let pcm = gen_pcm(channels, frame_size, FRAMES_PER_ITER);
+            let frame_len = frame_size * channels as usize;
+            let pcm = LazyCell::new(|| gen_pcm(channels, frame_size, FRAMES_PER_ITER));
             for (bitrate, complexity) in BITRATES
                 .into_iter()
                 .flat_map(|bitrate| COMPLEXITIES.map(|complexity| (bitrate, complexity)))
@@ -252,41 +178,30 @@ fn bench_projection_encode_cmp(c: &mut Criterion) {
                 let id = format!("{channels}ch_{frame_label}_{bitrate}_c{complexity}");
 
                 group.bench_function(BenchmarkId::new("rust", &id), |b| {
-                    b.iter(|| {
-                        let (mut enc, _, _) = create_rust_encoder(channels, bitrate, complexity);
-                        let mut packet = vec![0u8; MAX_PACKET];
-                        let mut total = 0usize;
-                        for frame in pcm.chunks_exact(frame_size * channels as usize) {
-                            let len = enc.encode(frame, &mut packet).unwrap();
-                            total += len;
-                        }
-                        black_box(total);
+                    let (mut enc, _, _) = create_rust_encoder(channels, bitrate, complexity);
+                    time_encode(b, &pcm, frame_len, MAX_PACKET, |frame, packet| {
+                        enc.encode(frame, packet).unwrap()
                     });
                 });
 
                 group.bench_function(BenchmarkId::new("c", &id), |b| {
-                    b.iter(|| {
-                        let (enc, _, _) = create_c_encoder(channels, bitrate, complexity);
-                        let mut packet = vec![0u8; MAX_PACKET];
-                        let mut total = 0i32;
-                        for frame in pcm.chunks_exact(frame_size * channels as usize) {
-                            // SAFETY: `enc` is a live C projection encoder, `frame` holds the
-                            // `frame_size` samples per channel C reads, and `packet` is writable
-                            // for its whole length.
-                            total += unsafe {
-                                c_opus_projection_encode(
-                                    enc,
-                                    frame.as_ptr(),
-                                    frame_size as i32,
-                                    packet.as_mut_ptr(),
-                                    packet.len() as i32,
-                                )
-                            };
-                        }
-                        // SAFETY: `enc` is a live C projection encoder and is not used again.
-                        unsafe { c_opus_projection_encoder_destroy(enc) };
-                        black_box(total);
+                    let enc = create_c_encoder(channels, bitrate, complexity);
+                    time_encode(b, &pcm, frame_len, MAX_PACKET, |frame, packet| {
+                        // SAFETY: `enc` is a live C projection encoder, `frame` holds the
+                        // `frame_size` samples per channel C reads, and `packet` is writable for
+                        // its whole length.
+                        check_count(unsafe {
+                            c_opus_projection_encode(
+                                enc,
+                                frame.as_ptr(),
+                                frame_size as i32,
+                                packet.as_mut_ptr(),
+                                packet.len() as i32,
+                            )
+                        })
                     });
+                    // SAFETY: `enc` is a live C projection encoder and is not used again.
+                    unsafe { c_opus_projection_encoder_destroy(enc) };
                 });
             }
         }
@@ -302,47 +217,39 @@ fn bench_projection_decode_cmp(c: &mut Criterion) {
     for channels in CHANNELS {
         for (frame_size, frame_label) in FRAME_SIZES {
             for bitrate in BITRATES {
-                let pcm = gen_pcm(channels, frame_size, FRAMES_PER_ITER);
-                let prepared_rust = pre_encode_rust(channels, frame_size, bitrate, &pcm);
-                let prepared_c = pre_encode_c(channels, frame_size, bitrate, &pcm);
+                let prepared = LazyCell::new(|| {
+                    let pcm = gen_pcm(channels, frame_size, FRAMES_PER_ITER);
+                    pre_encode(channels, frame_size, bitrate, &pcm)
+                });
                 let id = format!("{channels}ch_{frame_label}_{bitrate}");
+                let channels = channels as usize;
 
                 group.bench_function(BenchmarkId::new("rust", &id), |b| {
-                    b.iter(|| {
-                        let mut dec = create_rust_decoder(&prepared_rust);
-                        let mut out = vec![0i16; frame_size * channels as usize];
-                        let mut total = 0usize;
-                        for packet in &prepared_rust.packets {
-                            total += dec.decode(Input::Packet(packet), &mut out).unwrap();
-                        }
-                        black_box(total);
+                    let mut dec = create_rust_decoder(&prepared);
+                    time_decode(b, &prepared.packets, channels, frame_size, |packet, pcm| {
+                        dec.decode(Input::Packet(packet), pcm).unwrap()
                     });
                 });
 
                 group.bench_function(BenchmarkId::new("c", &id), |b| {
-                    b.iter(|| {
-                        let dec = create_c_decoder(&prepared_c);
-                        let mut out = vec![0i16; frame_size * channels as usize];
-                        let mut total = 0i32;
-                        for packet in &prepared_c.packets {
-                            // SAFETY: `dec` is a live C projection decoder, `packet` is readable
-                            // for its whole length, and `out` has room for `frame_size` samples per
-                            // channel.
-                            total += unsafe {
-                                c_opus_projection_decode(
-                                    dec,
-                                    packet.as_ptr(),
-                                    packet.len() as i32,
-                                    out.as_mut_ptr(),
-                                    frame_size as i32,
-                                    0,
-                                )
-                            };
-                        }
-                        // SAFETY: `dec` is a live C projection decoder and is not used again.
-                        unsafe { c_opus_projection_decoder_destroy(dec) };
-                        black_box(total);
+                    let dec = create_c_decoder(&prepared);
+                    time_decode(b, &prepared.packets, channels, frame_size, |packet, pcm| {
+                        // SAFETY: `dec` is a live C projection decoder, `packet` is readable for
+                        // its whole length, and `pcm` has room for `frame_size` samples per
+                        // channel.
+                        check_count(unsafe {
+                            c_opus_projection_decode(
+                                dec,
+                                packet.as_ptr(),
+                                packet.len() as i32,
+                                pcm.as_mut_ptr(),
+                                frame_size as i32,
+                                0,
+                            )
+                        })
                     });
+                    // SAFETY: `dec` is a live C projection decoder and is not used again.
+                    unsafe { c_opus_projection_decoder_destroy(dec) };
                 });
             }
         }
