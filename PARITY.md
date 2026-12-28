@@ -180,7 +180,18 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 
 Without std, opurs takes `exp`, `log`, `pow`, `sin` and similar functions from the `libm` crate, and C takes them from the platform. The last digits of the `f64` results can differ. opurs rounds each result to `f32`, or to an integer for the pitch period of the DNN code, and this hides the difference.
 
-The `libm_sweep` tool compares the rounded results for every `f32` argument. It finds no difference on macOS, Windows and Linux with glibc and musl. The lockstep harnesses also compare such a build with C.
+The `libm_sweep` tool compares the rounded results for every `f32` argument, and pitch periods up to 2^32, where the codec uses at most 256. It finds no difference with the math library of these systems:
+
+| System | x86_64 | aarch64 |
+|---|---|---|
+| Linux with glibc | 2.39, 2.41 | 2.39 |
+| Linux with the musl of Rust's targets | yes | yes |
+| Windows | Server 2025 | 11 |
+| macOS | 15, 27 | 27 |
+
+On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. Not swept are 32-bit x86, Android and iOS.
+
+The sweep was run by hand, and CI does not repeat it. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
 
 ## Where the comparisons run
 

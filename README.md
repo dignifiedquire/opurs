@@ -93,6 +93,8 @@ opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = fa
 ```
 
 The packets and samples stay those of a build with std.
+[PARITY.md](PARITY.md#builds-without-std) lists the systems where this was
+checked.
 
 - **SIMD:** add `simd` on aarch64 targets with hardware floating point, such as
   `aarch64-unknown-none`. Its kernels do not compile for soft-float targets, such
