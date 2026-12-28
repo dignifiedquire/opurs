@@ -13,8 +13,9 @@ mod test_common;
 use std::env;
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, FrameDuration,
-    InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal, internals,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
+    FrameDuration, InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    internals,
     packet::{Packet, pad, unpad},
 };
 use rand_core::Rng;
@@ -294,6 +295,37 @@ fn test_regression_silk_gain_assert() {
         data_len > 0,
         "silk_gain_assert: second encode returned zero"
     );
+}
+
+#[test]
+fn rejected_calls_leave_the_encoder_as_it_was() {
+    for application in [Application::RestrictedSilk, Application::Audio] {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, application).unwrap();
+        let mut rng = TestRng::from_iseed(TEST_SEED);
+        let mut music = vec![0; 2 * 960 * 12];
+        generate_music(&mut music, 960 * 12, &mut rng);
+        let (start, end) = music.split_at(2 * 960 * 10);
+        let mut packet = [0; 1500];
+        for frame in start.chunks_exact(2 * 960) {
+            encoder.encode(frame, &mut packet).unwrap();
+        }
+        let mut undisturbed = encoder.clone();
+        for (samples, bytes, error) in [
+            (961, 1500, Error::BadArg),
+            (0, 1500, Error::BadArg),
+            (960, 0, Error::BadArg),
+            (4800, 1, Error::BufferTooSmall),
+        ] {
+            let result = encoder.encode(&music[..2 * samples], &mut packet[..bytes]);
+            assert_eq!(result, Err(error));
+        }
+        for frame in end.chunks_exact(2 * 960) {
+            let mut expected = [0; 1500];
+            let len = undisturbed.encode(frame, &mut expected).unwrap();
+            assert_eq!(encoder.encode(frame, &mut packet), Ok(len));
+            assert_eq!(packet[..len], expected[..len], "{application:?}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

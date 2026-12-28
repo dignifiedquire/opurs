@@ -11,7 +11,7 @@ mod test_common;
 use std::env;
 
 use opurs::{
-    Channels, Decoder, Error, SampleRate,
+    Application, Channels, Decoder, Encoder, Error, Input, SampleRate,
     packet::{Packet, SoftClip},
 };
 use rand_core::Rng;
@@ -639,6 +639,57 @@ fn clip_two_frames(frame: &[f32]) -> (Vec<f32>, Vec<f32>) {
     clip.apply(&mut first);
     clip.apply(&mut second);
     (first, second)
+}
+
+#[test]
+fn rejected_calls_leave_the_decoder_as_it_was() {
+    for application in [Application::RestrictedSilk, Application::RestrictedCelt] {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, application).unwrap();
+        let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+        let mut rng = TestRng::from_iseed(1);
+        let mut packets = Vec::new();
+        for _ in 0..12 {
+            let pcm: Vec<i16> = (0..2 * 960).map(|_| rng.next_u32() as i16 / 4).collect();
+            let mut packet = vec![0; 1500];
+            let len = encoder.encode(&pcm, &mut packet).unwrap();
+            packet.truncate(len);
+            packets.push(packet);
+        }
+        let mut pcm = [0.0; 2 * 960];
+        let (last, start) = packets.split_last().unwrap();
+        for packet in start {
+            decoder
+                .decode_float(Input::Packet(packet), &mut pcm)
+                .unwrap();
+        }
+        let mut undisturbed = decoder.clone();
+        for (input, samples, error) in [
+            (Input::Packet(&[0xff][..]), 960, Error::InvalidPacket),
+            (Input::Packet(&[0x03, 0x00]), 960, Error::InvalidPacket),
+            (
+                Input::Packet(&[0xff, 0x3f, 0x01]),
+                960,
+                Error::InvalidPacket,
+            ),
+            (Input::Fec(&[0x03, 0x00]), 960, Error::InvalidPacket),
+            (
+                Input::Packet(&[0xe3, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+                960,
+                Error::BufferTooSmall,
+            ),
+            (Input::Lost, 961, Error::BadArg),
+        ] {
+            let mut output = vec![0.0; 2 * samples];
+            assert_eq!(decoder.decode_float(input, &mut output), Err(error));
+        }
+        for input in [Input::Lost, Input::Packet(last)] {
+            let mut expected = [0.0; 2 * 960];
+            assert_eq!(undisturbed.decode_float(input, &mut expected), Ok(960));
+            assert_eq!(decoder.decode_float(input, &mut pcm), Ok(960));
+            assert_eq!(pcm, expected, "{application:?}");
+            assert_eq!(decoder.final_range(), undisturbed.final_range());
+        }
+    }
 }
 
 #[test]
