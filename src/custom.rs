@@ -43,6 +43,9 @@ bounded_u8!(
     ///
     /// The audio ends at 4 kHz with 13 bands, 4.8 kHz with 14, 5.6 kHz with 15, 6.8 kHz with 16,
     /// 8 kHz with 17, 9.6 kHz with 18, 12 kHz with 19, 15.6 kHz with 20 and 20 kHz with 21.
+    ///
+    /// The lower limit comes from the encoder. It analyzes the first 13 bands of every stereo
+    /// stream, and it needs at least three bands to distribute the bits of any stream.
     EndBand,
     13..=21
 );
