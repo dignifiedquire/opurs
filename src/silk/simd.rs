@@ -22,6 +22,8 @@ use crate::{
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) mod x86;
 
+#[cfg(target_arch = "aarch64")]
+mod aarch64;
 #[cfg(any(
     target_arch = "aarch64",
     all(target_arch = "arm", target_feature = "v7", feature = "nightly")
@@ -155,7 +157,7 @@ pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        return unsafe { neon::lpc_inverse_pred_gain_neon(a_q12) };
+        return unsafe { aarch64::lpc_inverse_pred_gain_neon(a_q12) };
     }
 
     let _ = arch;
