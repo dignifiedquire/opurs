@@ -17,7 +17,7 @@ for entry in README.md benches libopus-sys opurs-tools tests; do
 done
 # A `macro_rules` macro cannot be exported this way.
 find "$copy/src" -name '*.rs' -exec perl -pi -e '
-  s/\bpub\((crate|super|in [\w:]+)\) (?!use (fix_const|c_enum);)/pub /g;
+  s/\bpub\((crate|super|in [\w:]+)\) (?!use (fix_const|c_enum|bounded_u8);)/pub /g;
   s/^(\s*)(mod|struct|enum|union) /$1pub $2 /;
 ' {} +
 

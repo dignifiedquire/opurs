@@ -219,7 +219,7 @@ impl Decoder {
             return Err(Error::InvalidPacket);
         }
         if !do_plc {
-            let samples = validate_packet(data, self.layout.streams(), self.sample_rate as u32)?;
+            let samples = validate_packet(data, self.layout.streams(), self.sample_rate)?;
             if samples > frame_size {
                 return Err(Error::BufferTooSmall);
             }
@@ -380,7 +380,7 @@ fn max_frame_size(sample_rate: SampleRate) -> usize {
 /// Returns [`Error::InvalidPacket`] if a stream is malformed or the streams differ in duration.
 ///
 /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
-fn validate_packet(data: &[u8], nb_streams: usize, fs: u32) -> Result<usize, Error> {
+fn validate_packet(data: &[u8], nb_streams: usize, rate: SampleRate) -> Result<usize, Error> {
     let mut payload = data;
     let mut samples = 0;
 
@@ -392,7 +392,7 @@ fn validate_packet(data: &[u8], nb_streams: usize, fs: u32) -> Result<usize, Err
         };
         let (packet, rest) = payload.split_at(parse_frames(payload, framing)?.packet_len());
 
-        let tmp_samples = count_samples(packet, fs)?;
+        let tmp_samples = count_samples(packet, rate)?;
         if stream_idx != 0 && samples != tmp_samples {
             return Err(Error::InvalidPacket);
         }
