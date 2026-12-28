@@ -85,7 +85,10 @@ mod tests {
     use alloc::{vec, vec::Vec};
 
     use super::*;
-    use crate::{Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate};
+    use crate::{
+        Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate,
+        multistream::{self, MappingFamily},
+    };
 
     const RATE: SampleRate = SampleRate::Hz48000;
 
@@ -161,6 +164,39 @@ mod tests {
                 let len = unpad(padded).unwrap();
                 assert_eq!(padded[..len], packet[..]);
             }
+        }
+    }
+
+    #[test]
+    fn functions_for_single_streams_damage_multistream_packets() {
+        let mut encoder =
+            multistream::Encoder::surround(RATE, 6, MappingFamily::Vorbis, Application::Audio)
+                .unwrap();
+        encoder.set_bitrate(Bitrate::try_from(256_000).unwrap());
+        let mut decoder = multistream::Decoder::new(RATE, encoder.layout()).unwrap();
+        let streams = encoder.layout().streams();
+        for frame in 0..10 {
+            let pcm: Vec<i16> = (0..6 * 960)
+                .map(|i| ((frame + 1) * i % 997 * 20) as i16)
+                .collect();
+            let mut packet = vec![0; 3000];
+            let len = encoder.encode(&pcm, &mut packet[..2000]).unwrap();
+            assert_eq!(count_samples(&packet[..len], RATE), Ok(960));
+            assert!(Packet::parse(&packet[..len]).is_ok());
+
+            let mut padded = packet.clone();
+            pad_multistream(&mut padded, len, streams).unwrap();
+            assert!(
+                decoder
+                    .decode(Input::Packet(&padded), &mut [0; 6 * 960])
+                    .is_ok()
+            );
+            pad(&mut packet, len).unwrap();
+            assert!(
+                decoder
+                    .decode(Input::Packet(&packet), &mut [0; 6 * 960])
+                    .is_err()
+            );
         }
     }
 }

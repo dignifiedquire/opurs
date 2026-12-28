@@ -43,30 +43,32 @@
 //!    takes its bits from the bitrate.
 //!
 //! The bitrate and the expected loss decide how much of the duration fits. This
-//! table shows the average of two recordings of speech, in mono and in packets
-//! of 20 ms, with the longest duration and without FEC. Other voices give other
-//! values:
+//! table shows the average of two recordings of speech after the first second,
+//! the test vectors 4 and 6 of [RFC
+//! 8251](https://www.rfc-editor.org/rfc/rfc8251). They are coded in mono and in
+//! packets of 20 ms, with the longest duration and without FEC. Other voices
+//! give other values:
 //!
 //! | Expected loss | 24 kb/s | 28 kb/s | 40 kb/s | 64 kb/s | 96 kb/s |
 //! |---|---|---|---|---|---|
 //! | 1 percent | None | None | None | None | 15 ms |
-//! | 3 percent | None | None | 15 ms | 140 ms | 370 ms |
-//! | 5 percent | 15 ms | 170 ms | 250 ms | 400 ms | 940 ms |
-//! | 10 percent | 55 ms | 210 ms | 330 ms | 440 ms | 940 ms |
-//! | 20 percent | 130 ms | 390 ms | 510 ms | 590 ms | 940 ms |
+//! | 3 percent | None | None | 15 ms | 140 ms | 380 ms |
+//! | 5 percent | 15 ms | 170 ms | 260 ms | 420 ms | 1010 ms |
+//! | 10 percent | 55 ms | 210 ms | 330 ms | 460 ms | 1010 ms |
+//! | 20 percent | 130 ms | 400 ms | 530 ms | 620 ms | 1010 ms |
 //!
 //! More bitrate also improves the quality of the copy, and can then shorten it.
 //! At 5 percent, packets with 32 kb/s cover only about 100 ms.
 //!
-//! At 20 percent, the copy takes about 18 of 40 kb/s, and about 33 of 64 kb/s.
+//! At 20 percent, the copy takes about 18 of 40 kb/s, and about 34 of 64 kb/s.
 //! The speech itself gets the rest. A shorter duration leaves more for it.
 //!
 //! - **Longer packets cover more.** At 64 kb/s and 20 percent, packets of 40 ms
-//!   cover about 930 ms, packets of 10 ms about 230 ms, and packets of 5 ms
+//!   cover about 1010 ms, packets of 10 ms about 230 ms, and packets of 5 ms
 //!   only about 40 ms.
 //! - **FEC and DRED compete for the bitrate.** With
 //!   [`InbandFec::Enabled`](crate::InbandFec::Enabled) and 20 percent, packets
-//!   cover about 100 ms at 40 kb/s, and about 290 ms at 64 kb/s.
+//!   cover about 100 ms at 40 kb/s, and about 300 ms at 64 kb/s.
 //! - **Silence is left out.** During a pause, the copy still covers the speech
 //!   before the pause.
 //! - [`Encoder::reset`] sets the duration back to 0.

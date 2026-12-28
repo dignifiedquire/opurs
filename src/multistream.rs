@@ -129,7 +129,7 @@
 //!
 //! With all other layouts, each stream chooses its bandwidth as
 //! [`crate::Encoder`] does. The default bitrate gives them the full 20 kHz, and
-//! takes about 365 kb/s for six channels of [`MappingFamily::Discrete`].
+//! takes about 360 kb/s for six channels of [`MappingFamily::Discrete`].
 //!
 //! # Encoding
 //!
@@ -191,6 +191,7 @@ pub use crate::opus::multistream::{
 #[cfg(test)]
 mod tests {
     use alloc::{vec, vec::Vec};
+    use core::f32::consts::TAU;
 
     use super::*;
     use crate::{
@@ -462,5 +463,98 @@ mod tests {
         assert_eq!(enc.set_force_channels(stereo), Err(Error::BadArg));
         assert_eq!(enc.stream(0).unwrap().force_channels(), stereo);
         assert_eq!(enc.stream(1).unwrap().force_channels(), None);
+    }
+
+    /// Returns `frames` frames of noise with 6 channels and `samples` samples per channel.
+    fn noise(frames: usize, samples: usize) -> Vec<Vec<f32>> {
+        let (mut seed, mut state) = (1u32, [0f32; 6]);
+        let mut next = |i: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let sample = seed as i32 as f32 / 2f32.powi(31);
+            state[i % 6] += 0.2 * (sample - state[i % 6]);
+            state[i % 6]
+        };
+        (0..frames)
+            .map(|_| (0..6 * samples).map(&mut next).collect())
+            .collect()
+    }
+
+    #[test]
+    fn default_bitrates_of_six_channels() {
+        for (family, expected) in [
+            (MappingFamily::Vorbis, 310.0),
+            (MappingFamily::Discrete, 360.0),
+        ] {
+            let mut enc =
+                Encoder::surround(SampleRate::Hz48000, 6, family, Application::Audio).unwrap();
+            let bytes: usize = noise(100, 960)
+                .iter()
+                .map(|pcm| enc.encode_float(pcm, &mut [0; 8000]).unwrap())
+                .skip(50)
+                .sum();
+            let kbps = bytes as f64 * 8.0 / 1000.0;
+            assert!((kbps - expected).abs() < 10.0, "{family:?}: {kbps} kb/s");
+        }
+    }
+
+    #[test]
+    fn output_of_1300_bytes_per_stream_holds_the_largest_packet() {
+        for (samples, buffer) in [(120, 1300), (960, 1300), (2880, 3 * 1300), (5760, 6 * 1300)] {
+            let family = MappingFamily::Discrete;
+            let mut enc =
+                Encoder::surround(SampleRate::Hz48000, 6, family, Application::Audio).unwrap();
+            enc.set_bitrate(Bitrate::Max);
+            enc.set_rate_control(RateControl::Vbr);
+            let largest = noise(4, samples)
+                .iter()
+                .map(|pcm| enc.encode_float(pcm, &mut vec![0; 60_000]).unwrap())
+                .max()
+                .unwrap();
+            assert!(largest <= 6 * buffer, "{samples}: {largest}");
+            assert!(samples < 960 || largest > 6 * buffer * 9 / 10, "{largest}");
+        }
+    }
+
+    #[test]
+    fn encode_needs_two_bytes_per_stream() {
+        let mut enc = surround_5_1();
+        for (samples, bytes) in [(960, 2 * 4), (4800, 3 * 4)] {
+            let pcm = vec![0; 6 * samples];
+            assert!(enc.encode(&pcm, &mut vec![0; bytes]).is_ok());
+            assert_eq!(
+                enc.encode(&pcm, &mut vec![0; bytes - 2]),
+                Err(Error::BufferTooSmall)
+            );
+        }
+    }
+
+    #[test]
+    fn lfe_channel_ends_at_400_hz() {
+        let level = |hz: usize| {
+            let mut enc = surround_5_1();
+            let mut dec = Decoder::new(SampleRate::Hz48000, enc.layout()).unwrap();
+            let (mut packet, mut pcm) = ([0; 8000], [0f32; 6 * 960]);
+            let mut energy = 0.0;
+            for frame in 0..20 {
+                pcm.fill(0.0);
+                for (i, samples) in pcm.chunks_exact_mut(6).enumerate() {
+                    let phase = ((frame * 960 + i) * hz % 48_000) as f32 / 48_000.0;
+                    samples[5] = 0.5 * (TAU * phase).sin();
+                }
+                let len = enc.encode_float(&pcm, &mut packet).unwrap();
+                dec.decode_float(Input::Packet(&packet[..len]), &mut pcm)
+                    .unwrap();
+                if frame >= 10 {
+                    energy += pcm.iter().skip(5).step_by(6).map(|x| x * x).sum::<f32>();
+                }
+            }
+            (energy / (10.0 * 960.0)).sqrt()
+        };
+        for hz in [50, 200, 300] {
+            assert!(level(hz) > 0.3, "{hz} Hz: {}", level(hz));
+        }
+        for hz in [600, 1000, 3000] {
+            assert!(level(hz) < 0.03, "{hz} Hz: {}", level(hz));
+        }
     }
 }

@@ -8,13 +8,10 @@
 //! channels by a matrix before it codes them in stereo streams, and the decoder
 //! multiplies them by a second matrix to undo this.
 //!
-//! [`multistream`](crate::multistream) can code Ambisonics too, with a stream
-//! for each channel. In our measurements with one to four sources of sound,
-//! this module came closer to the input at the same bitrate, from about 32 kb/s
-//! for each channel on. With less, either can be better.
-//!
-//! The page of [`multistream`](crate::multistream) explains streams, output
-//! buffers and losses. They work the same here.
+//! [`multistream`](crate::multistream) can code Ambisonics too. It codes each
+//! channel alone, so its receiver needs no matrix, and it supports orders above
+//! 5. Its page also explains streams, output buffers and losses, because they
+//! work the same here.
 //!
 //! # Example
 //!
@@ -269,5 +266,21 @@ mod tests {
         let output = decode_loud(&mut [plain, ignored, applied], &mut enc);
         assert_eq!(output[0], output[1]);
         assert_ne!(output[0], output[2]);
+    }
+
+    #[test]
+    fn default_bitrate_is_about_60_kbps_per_channel() {
+        let family = MappingFamily::AmbisonicsProjection;
+        for channels in [4, 9, 16, 25, 36] {
+            let mut enc =
+                Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio).unwrap();
+            let pcm = vec![0; usize::from(channels) * 960];
+            enc.encode(&pcm, &mut [0; 40_000]).unwrap();
+            let bitrate = enc.bitrate() / u32::from(channels);
+            assert!(
+                (55_000..=65_000).contains(&bitrate),
+                "{channels}: {bitrate}"
+            );
+        }
     }
 }
