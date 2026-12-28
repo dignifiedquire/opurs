@@ -25,6 +25,16 @@ size_t opurs_silk_control_size(void)
    return sizeof(silk_encoder_control_FLP);
 }
 
+size_t opurs_silk_indices_size(void)
+{
+   return sizeof(SideInfoIndices);
+}
+
+size_t opurs_silk_shape_size(void)
+{
+   return sizeof(silk_shape_state_FLP);
+}
+
 /* Configures the channel for the next packet, as silk_Encode does. */
 int opurs_silk_configure(silk_encoder_state_FLP *st, int fs_khz, int packet_ms, int bitrate,
       int complexity, int packet_loss, int fec, int cbr)
@@ -88,7 +98,8 @@ void opurs_silk_detect_activity(silk_encoder_state_FLP *st, const opus_int16 *pc
    silk_encode_do_VAD_FLP(st, activity);
 }
 
-/* Moves the input to x_buf as the start of silk_encode_frame_FLP does, and returns the frame. */
+/* Moves the input to x_buf as the start of silk_encode_frame_FLP does, and returns the frame.
+   It does not set the seed of the frame, because no step reads it. */
 float *opurs_silk_fill_x_buf(silk_encoder_state_FLP *st)
 {
    int i;

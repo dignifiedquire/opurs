@@ -124,6 +124,8 @@ struct CShape {
 unsafe extern "C" {
     fn opurs_silk_state_size() -> usize;
     fn opurs_silk_control_size() -> usize;
+    fn opurs_silk_indices_size() -> usize;
+    fn opurs_silk_shape_size() -> usize;
     fn opurs_silk_configure(
         st: *mut c_void,
         fs_khz: i32,
@@ -442,6 +444,8 @@ fn read_c_params(analysis: &Analysis<CFrameParams>) -> Fields {
 }
 
 /// Moves the input to `x_buf`, as the start of [`EncoderState::encode_frame`] does.
+///
+/// It does not set the seed of the frame, because no step reads it.
 fn fill_x_buf(st: &mut EncoderState) {
     let s = &mut st.common;
     let len = s.frame_length;
@@ -528,9 +532,22 @@ struct ChannelPair {
 
 impl ChannelPair {
     fn new() -> Self {
-        // SAFETY: the function takes no arguments.
-        let size = unsafe { opurs_silk_control_size() };
-        assert_eq!(size, size_of::<CFrameParams>());
+        // SAFETY: the functions take no arguments.
+        let sizes = unsafe {
+            [
+                opurs_silk_control_size(),
+                opurs_silk_indices_size(),
+                opurs_silk_shape_size(),
+            ]
+        };
+        assert_eq!(
+            sizes,
+            [
+                size_of::<CFrameParams>(),
+                size_of::<CIndices>(),
+                size_of::<CShape>(),
+            ]
+        );
         let arch = select_arch();
         let mut rust = EncoderState::default();
         rust.reset(arch);
