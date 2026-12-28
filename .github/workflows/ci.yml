@@ -988,6 +988,9 @@ jobs:
           - name: android-arm64
             os: ubuntu-latest
             target: aarch64-linux-android
+          - name: android-armv7
+            os: ubuntu-latest
+            target: armv7-linux-androideabi
           - name: android-x86_64
             os: ubuntu-latest
             target: x86_64-linux-android
