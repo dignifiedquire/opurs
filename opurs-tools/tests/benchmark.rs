@@ -119,8 +119,8 @@ fn a_change_to_opurs_needs_no_runs_of_c_but_the_controls() {
     assert!(report.contains(ratio), "{report}");
     let controls = "| chromium | 0.9980 | 0.9980 | 0.9980 | 0.9980 |";
     assert!(report.contains(controls), "{report}");
-    assert!(report.contains("| i686 | opurs | - | second | 8 | none |"));
-    assert!(report.contains("| i686 | Chromium | libopus 1.6.1 | first | 8 | none |"));
+    assert!(report.contains("| i686 | opurs | - | rustc 1 | second | 8 | none |"));
+    assert!(report.contains("| i686 | Chromium | libopus 1.6.1 | clang 1 | first | 8 | none |"));
 }
 
 #[test]
@@ -183,6 +183,56 @@ fn measure_adds_only_missing_rounds() {
     assert!(rounds.starts_with("round 1: "), "{rounds}");
     assert_eq!(benchmark.read("chromium.csv"), new);
     assert_eq!(rows(&benchmark.read("opurs.csv")), 2 * (CASES + CONTROLS));
+}
+
+#[test]
+fn replace_measures_only_the_disturbed_round_again() {
+    let benchmark = setup_benchmark("replace");
+    benchmark.measure(&["all", "--rounds", "8"]).unwrap();
+    benchmark.build("first", "echo cycles 2000");
+    let replace = ["all", "--replace", "3", "--reason", "a copy ran"];
+    let rounds = benchmark.measure(&replace).unwrap();
+    assert!(rounds.starts_with("round 3: "), "{rounds}");
+    assert_eq!(rounds.lines().count(), 1);
+    for (file, cases) in [("opurs.csv", CASES + CONTROLS), ("chromium.csv", CASES)] {
+        let text = benchmark.read(file);
+        assert!(text.contains("# replaced: round 3: a copy ran\n"));
+        assert_eq!(rows(&text), 8 * cases);
+        let new = text.lines().filter(|line| line.contains(",2000,"));
+        let new: Vec<_> = new.collect();
+        assert_eq!(new.len(), cases);
+        assert!(new.iter().all(|line| line.starts_with("3,")));
+    }
+}
+
+#[test]
+fn damaged_files_are_refused_with_the_command_to_write_them_again() {
+    let benchmark = setup_benchmark("damaged");
+    benchmark.measure(&["all", "--rounds", "8"]).unwrap();
+    let check = |file: &str, from: &str, to: &str, advice: &str| {
+        let text = benchmark.read(file);
+        fs::write(benchmark.dir.join(file), text.replacen(from, to, 1)).unwrap();
+        let error = benchmark.measure(&["all", "--rounds", "8"]).unwrap_err();
+        assert!(
+            error.contains(&format!("run `benchmark {advice}`")),
+            "{error}"
+        );
+        fs::write(benchmark.dir.join(file), text).unwrap();
+    };
+    check("opurs.csv", "\n0,", "\n0;", "measure opurs --new");
+    let c = "measure c --only chromium --new";
+    check("chromium.csv", "# commit", "# core", c);
+    check("setup.txt", "# target", "# other", "build");
+}
+
+#[test]
+fn report_asks_for_the_missing_rounds() {
+    let benchmark = setup_benchmark("too_few_rounds");
+    benchmark.measure(&["all", "--rounds", "3"]).unwrap();
+    let report = benchmark.run("report", [benchmark.dir.as_os_str()]);
+    let error = report.unwrap_err();
+    let advice = "run `benchmark measure opurs --rounds 8`";
+    assert!(error.contains(advice), "{error}");
 }
 
 #[test]
