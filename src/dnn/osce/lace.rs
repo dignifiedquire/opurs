@@ -13,7 +13,9 @@ use crate::dnn::{osce_lace_data::lacelayers_arrays, weights::shared_builtin};
 use crate::{
     arch::Arch,
     dnn::{
-        adaptive_filter::{AdaCombState, AdaConvState, compute_overlap_window},
+        adaptive_filter::{
+            AdaCombState, AdaConvState, FILTER_SCRATCH_SIZE, compute_overlap_window,
+        },
         layers::{Activation, LinearLayer, compute_gru},
         weights::WeightArray,
     },
@@ -72,6 +74,8 @@ const LACE_FNET_MAX_DIM: usize = if LACE_COND_DIM > LACE_HIDDEN_FEATURE_DIM {
 /// Floats in the scratch of [`LaceState::process_20ms_frame`].
 pub(super) const LACE_SCRATCH_SIZE: usize =
     4 * LACE_COND_DIM + 4 * LACE_FRAME_SIZE + 8 * LACE_FNET_MAX_DIM;
+// The filters run after the feature network and reuse its part.
+const _: () = assert!(8 * LACE_FNET_MAX_DIM >= FILTER_SCRATCH_SIZE);
 
 /// LACE model layers.
 // Upstream C: dnn/lace_data.h:LACELayers
@@ -296,7 +300,7 @@ impl Lace {
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct LaceState {
     #[debug(skip)]
-    pub feature_net_conv2_state: [f32; 384],
+    pub feature_net_conv2_state: [f32; 2 * 4 * LACE_HIDDEN_FEATURE_DIM],
     #[debug(skip)]
     pub feature_net_gru_state: [f32; LACE_COND_DIM],
     pub cf1_state: AdaCombState,
@@ -309,7 +313,7 @@ pub(crate) struct LaceState {
 impl LaceState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
-        feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
+        feature_net_conv2_state: [0.0; 2 * 4 * LACE_HIDDEN_FEATURE_DIM],
         feature_net_gru_state: [0.0; LACE_COND_DIM],
         cf1_state: AdaCombState::ZERO,
         cf2_state: AdaCombState::ZERO,
@@ -332,8 +336,6 @@ impl LaceState {
     ) {
         let (input_buffer, output_buffer) =
             scratch[..8 * LACE_FNET_MAX_DIM].split_at_mut(4 * LACE_FNET_MAX_DIM);
-        input_buffer.fill(0.0);
-        output_buffer.fill(0.0);
         let mut numbits_embedded = [0.0f32; 2 * LACE_NUMBITS_EMBEDDING_DIM];
 
         // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
@@ -437,9 +439,7 @@ impl LaceState {
         arch: Arch,
     ) {
         let (feature_buffer, rest) = scratch.split_at_mut(4 * LACE_COND_DIM);
-        let (output_buffer, fnet_scratch) = rest.split_at_mut(4 * LACE_FRAME_SIZE);
-        feature_buffer.fill(0.0);
-        output_buffer.fill(0.0);
+        let (output_buffer, scratch) = rest.split_at_mut(4 * LACE_FRAME_SIZE);
 
         // Pre-emphasis
         for i in 0..4 * LACE_FRAME_SIZE {
@@ -454,7 +454,7 @@ impl LaceState {
             features,
             numbits,
             periods,
-            fnet_scratch,
+            scratch,
             arch,
         );
 
@@ -477,6 +477,7 @@ impl LaceState {
                 LACE_CF1_FILTER_GAIN_B,
                 LACE_CF1_LOG_GAIN_LIMIT,
                 &lace.window,
+                scratch,
                 arch,
             );
         }
@@ -500,6 +501,7 @@ impl LaceState {
                 LACE_CF2_FILTER_GAIN_B,
                 LACE_CF2_LOG_GAIN_LIMIT,
                 &lace.window,
+                scratch,
                 arch,
             );
         }
@@ -524,6 +526,7 @@ impl LaceState {
                 LACE_AF1_FILTER_GAIN_B,
                 LACE_AF1_SHAPE_GAIN,
                 &lace.window,
+                scratch,
                 arch,
             );
         }

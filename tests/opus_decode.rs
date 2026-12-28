@@ -8,10 +8,11 @@
 
 mod test_common;
 
-use std::env;
+use std::{collections::HashSet, env};
 
 use opurs::{
-    Channels, Decoder, Error, SampleRate,
+    Application, Bitrate, Channels, Decoder, Encoder, Error, InbandFec, Input, PacketLoss,
+    SampleRate, Signal,
     packet::{Packet, SoftClip},
 };
 use rand_core::Rng;
@@ -638,6 +639,117 @@ fn clip_two_frames(frame: &[f32]) -> (Vec<f32>, Vec<f32>) {
     clip.apply(&mut first);
     clip.apply(&mut second);
     (first, second)
+}
+
+#[test]
+fn concealment_ends_in_noise_that_goes_on() {
+    for (application, quietest) in [
+        (Application::RestrictedSilk, -60.0),
+        (Application::RestrictedCelt, -25.0),
+    ] {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, application).unwrap();
+        let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono).unwrap();
+        let mut rng = TestRng::from_iseed(1);
+        let mut pcm = [0.0; 960];
+        for _ in 0..50 {
+            let noise = [0; 960].map(|_: i16| rng.next_u32() as i16 / 4);
+            let mut packet = [0; 1500];
+            let len = encoder.encode(&noise, &mut packet).unwrap();
+            decoder
+                .decode_float(Input::Packet(&packet[..len]), &mut pcm)
+                .unwrap();
+        }
+        let energy = |pcm: &[f32]| pcm.iter().map(|x| x * x).sum::<f32>();
+        let before = energy(&pcm);
+        let levels: Vec<_> = (0..150)
+            .map(|_| {
+                decoder.decode_float(Input::Lost, &mut pcm).unwrap();
+                10.0 * (energy(&pcm) / before).log10()
+            })
+            .collect();
+        assert!(levels[1..5].is_sorted_by(|a, b| a > b), "{levels:?}");
+        assert!(levels[149] > quietest, "{levels:?}");
+        for level in &levels[25..] {
+            assert!((level - levels[149]).abs() < 3.0, "{levels:?}");
+        }
+    }
+}
+
+#[test]
+fn rejected_calls_leave_the_decoder_as_it_was() {
+    let mut encoder =
+        Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+    encoder.set_packet_loss(PacketLoss::try_from(20).unwrap());
+    let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+    let mut undisturbed = decoder.clone();
+    let mut rng = TestRng::from_iseed(1);
+    let (mut modes, mut bandwidths, mut channels) =
+        (HashSet::new(), HashSet::new(), HashSet::new());
+    for (kbps, signal, fec) in [
+        (12, Signal::Voice, InbandFec::Enabled),
+        (40, Signal::Voice, InbandFec::Enabled),
+        (20, Signal::Voice, InbandFec::Disabled),
+        (8, Signal::Voice, InbandFec::Disabled),
+        (14, Signal::Voice, InbandFec::Disabled),
+        (96, Signal::Music, InbandFec::Disabled),
+        (24, Signal::Voice, InbandFec::Enabled),
+        (64, Signal::Music, InbandFec::Disabled),
+        (9, Signal::Voice, InbandFec::Disabled),
+        (20, Signal::Music, InbandFec::Disabled),
+    ] {
+        encoder.set_inband_fec(fec);
+        encoder.set_bitrate(Bitrate::try_from(kbps * 1000).unwrap());
+        encoder.set_signal(Some(signal));
+        for i in 0..40 {
+            let pcm: Vec<i16> = (0..2 * 960).map(|_| rng.next_u32() as i16 / 4).collect();
+            let mut packet = [0; 1500];
+            let len = encoder.encode(&pcm, &mut packet).unwrap();
+            let packet = &packet[..len];
+            let parsed = Packet::parse(packet).unwrap();
+            modes.insert(parsed.mode());
+            bandwidths.insert(parsed.bandwidth());
+            channels.insert(parsed.channels());
+            let inputs = match i % 8 {
+                5 => &[Input::Lost][..],
+                6 => &[Input::Fec(packet), Input::Packet(packet)],
+                _ => &[Input::Packet(packet)],
+            };
+            for &input in inputs {
+                reject_calls(&mut decoder);
+                assert_eq!(format!("{decoder:?}"), format!("{undisturbed:?}"));
+                let (mut pcm, mut expected) = ([0.0; 2 * 960], [0.0; 2 * 960]);
+                assert_eq!(undisturbed.decode_float(input, &mut expected), Ok(960));
+                assert_eq!(decoder.decode_float(input, &mut pcm), Ok(960));
+                assert_eq!(pcm, expected, "{kbps} kb/s, {signal:?}, packet {i}");
+                assert_eq!(decoder.final_range(), undisturbed.final_range());
+            }
+        }
+    }
+    assert_eq!((modes.len(), channels.len()), (3, 2));
+    assert!(bandwidths.len() >= 3, "{bandwidths:?}");
+}
+
+fn reject_calls(decoder: &mut Decoder) {
+    for (input, samples, error) in [
+        (Input::Packet(&[0xff][..]), 960, Error::InvalidPacket),
+        (Input::Packet(&[0x03, 0x00]), 960, Error::InvalidPacket),
+        (
+            Input::Packet(&[0xff, 0x3f, 0x01]),
+            960,
+            Error::InvalidPacket,
+        ),
+        (Input::Fec(&[0x03, 0x00]), 960, Error::InvalidPacket),
+        (Input::Packet(&[0x18, 0, 0]), 960, Error::BufferTooSmall),
+        (
+            Input::Packet(&[0xe3, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            960,
+            Error::BufferTooSmall,
+        ),
+        (Input::Lost, 961, Error::BadArg),
+    ] {
+        let mut output = vec![0.0; 2 * samples];
+        assert_eq!(decoder.decode_float(input, &mut output), Err(error));
+    }
 }
 
 #[test]
