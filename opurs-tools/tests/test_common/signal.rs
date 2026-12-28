@@ -15,6 +15,19 @@ pub(crate) enum Signal {
     Impulses { period: u16, amplitude: i16 },
 }
 
+impl Signal {
+    /// Lowers the level by `decibels`.
+    pub(crate) fn attenuate(&mut self, decibels: f32) {
+        if let Self::Sine { amplitude, .. }
+        | Self::Square { amplitude, .. }
+        | Self::Noise { amplitude }
+        | Self::Impulses { amplitude, .. } = self
+        {
+            *amplitude = (f32::from(*amplitude) * 10f32.powf(-decibels / 20.0)) as i16;
+        }
+    }
+}
+
 /// A sample format of the encode API.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Format {
@@ -97,7 +110,9 @@ pub(crate) fn repeats() -> impl Strategy<Value = usize> {
 pub(crate) fn signal() -> impl Strategy<Value = Signal> {
     prop_oneof![
         Just(Signal::Silence),
-        (20..20_000u16, any::<i16>()).prop_map(|(hz, amplitude)| Signal::Sine { hz, amplitude }),
+        // The limits of the encoder for low tones lie at 47 and 198 Hz.
+        (prop_oneof![20..300u16, 20..20_000u16], any::<i16>())
+            .prop_map(|(hz, amplitude)| Signal::Sine { hz, amplitude }),
         (20..5_000u16, any::<i16>()).prop_map(|(hz, amplitude)| Signal::Square { hz, amplitude }),
         any::<i16>().prop_map(|amplitude| Signal::Noise { amplitude }),
         (1..2_000u16, any::<i16>())
