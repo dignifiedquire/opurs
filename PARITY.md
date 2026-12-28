@@ -162,9 +162,9 @@ compared on one machine.
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
 
-On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` and `opurs-tools/tests/mdct_c_parity.rs`
-also compare the kernels of the pitch filter, the de-emphasis and the inverse MDCT with C one by
-one.
+`opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly,
+and the inverse at every level. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` does the same
+for the kernels of the pitch filter and the de-emphasis.
 
 On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
 without the custom API, as it is by default. The scalar loop of other builds returns slightly
