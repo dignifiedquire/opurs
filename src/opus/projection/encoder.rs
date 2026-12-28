@@ -322,6 +322,14 @@ impl Encoder {
         self.encoder.stream_mut(index)
     }
 
+    /// Returns the sample rate of the input.
+    ///
+    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
+    pub fn sample_rate(&self) -> SampleRate {
+        self.encoder.sample_rate()
+    }
+
     /// Returns the application of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
