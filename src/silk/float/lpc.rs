@@ -44,7 +44,7 @@ use crate::{
 /// starts with the `d` samples preceding it. The recursion stops when the
 /// inverse prediction gain falls to `min_inv_gain`.
 // Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
-#[cfg_attr(target_arch = "arm", inline(always))]
+#[cfg_attr(all(target_arch = "arm", feature = "nightly"), inline(always))]
 pub fn burg_modified_scalar(
     a: &mut [f32],
     x: &[f32],
