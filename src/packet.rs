@@ -1,7 +1,166 @@
-//! Opus packet parsing, repacketizing, padding and soft clipping.
+//! Inspects, merges, splits and pads packets without decoding them.
+//!
+//! These tools are for programs that pass packets on, such as servers for
+//! calls, recorders and programs that write files. [`crate::Encoder`] and
+//! [`crate::Decoder`] need none of them.
+//!
+//! | Task | Item |
+//! |---|---|
+//! | Read the duration, bandwidth, channels and mode | [`Packet`], or [`count_samples`] for the duration alone |
+//! | Find out whether FEC data can replace a lost packet | [`Packet::has_lbrr`] |
+//! | Merge packets, or split them | [`Repacketizer`] |
+//! | Hide the length of packets, or fill a fixed size | [`pad`] |
+//! | Remove padding and extensions | [`unpad`] |
+//! | Bring decoded `f32` audio into the range of integers | [`SoftClip`] |
+//!
+//! # Example
+//!
+//! A server merges two packets of 20 ms for a receiver with a slow connection,
+//! and brings the result to a fixed length:
+//!
+//! ```
+//! use opurs::{
+//!     Application, Channels, Encoder, SampleRate,
+//!     packet::{Packet, Repacketizer, pad},
+//! };
+//!
+//! let rate = SampleRate::Hz48000;
+//! let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
+//! let mut first = [0u8; 1500];
+//! let mut second = [0u8; 1500];
+//! let first_len = encoder.encode(&[0i16; 960], &mut first)?;
+//! let second_len = encoder.encode(&[0i16; 960], &mut second)?;
+//!
+//! let mut repacketizer = Repacketizer::new();
+//! repacketizer.push(&first[..first_len])?;
+//! repacketizer.push(&second[..second_len])?;
+//! let mut merged = [0u8; 600];
+//! let len = repacketizer.emit(0..2, &mut merged)?;
+//! pad(&mut merged, len)?;
+//!
+//! let packet = Packet::parse(&merged)?;
+//! assert_eq!(packet.frames().len(), 2);
+//! assert_eq!(packet.samples(rate), 1920);
+//! # Ok::<(), opurs::Error>(())
+//! ```
+//!
+//! # Merging and splitting
+//!
+//! Merged packets decode to the same samples as the single ones. Every packet
+//! on a network has headers of its own, so fewer packets need less bandwidth.
+//! In return, the delay rises, and a lost packet takes more audio with it.
+//!
+//! [`Repacketizer::push`] takes only packets with the same mode, bandwidth,
+//! frame duration and channels, up to 120 ms. An encoder can change all of
+//! these at any time. After an error, the program sends what it has, calls
+//! [`Repacketizer::clear`] and starts again with the refused packet.
+//!
+//! # Padding
+//!
+//! [`pad`] and [`unpad`] do not change the audio. The padding can hold
+//! extensions, such as DRED and the quality extension, and **[`unpad`] removes
+//! them too**.
+//!
+//! For packets of a fixed length, [`RateControl::Cbr`](crate::RateControl::Cbr)
+//! is better, because the encoder can use the bytes for the audio.
+//!
+//! # Multistream packets
+//!
+//! [`Packet::parse`], [`Repacketizer`], [`pad`] and [`unpad`] expect packets of
+//! a single stream. **They often take a multistream packet without an error,
+//! and then misread or damage it.** Only these functions support multistream
+//! packets:
+//!
+//! - [`count_samples`]
+//! - [`pad_multistream`] and [`unpad_multistream`]
 
 pub use crate::opus::{
     packet::{Packet, count_samples},
     repacketizer::{Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
     soft_clip::SoftClip,
 };
+
+#[cfg(test)]
+mod tests {
+    use alloc::{vec, vec::Vec};
+
+    use super::*;
+    use crate::{Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate};
+
+    const RATE: SampleRate = SampleRate::Hz48000;
+
+    fn decode(packets: &[Vec<u8>]) -> Vec<i16> {
+        let mut decoder = Decoder::new(RATE, Channels::Mono).unwrap();
+        let mut output = Vec::new();
+        for packet in packets {
+            let mut pcm = [0i16; 5760];
+            let len = decoder.decode(Input::Packet(packet), &mut pcm).unwrap();
+            output.extend_from_slice(&pcm[..len]);
+        }
+        output
+    }
+
+    #[test]
+    fn merged_split_and_padded_packets_decode_to_the_same_samples() {
+        for (application, bitrate, frame) in [
+            (Application::Voip, 24_000, 960),
+            (Application::Audio, 96_000, 960),
+            (Application::RestrictedLowDelay, 96_000, 120),
+        ] {
+            let mut encoder = Encoder::new(RATE, Channels::Mono, application).unwrap();
+            encoder.set_bitrate(Bitrate::try_from(bitrate).unwrap());
+            let pcm: Vec<i16> = (0..30 * frame).map(|i| 50 * (i % 320) as i16).collect();
+            let packets: Vec<Vec<u8>> = pcm
+                .chunks(frame)
+                .map(|pcm| {
+                    let mut packet = vec![0u8; 1500];
+                    let len = encoder.encode(pcm, &mut packet).unwrap();
+                    packet.truncate(len);
+                    packet
+                })
+                .collect();
+
+            let mut repacketizer = Repacketizer::new();
+            let (mut merged, mut split) = (Vec::new(), Vec::new());
+            for group in packets.chunks(3) {
+                let mut packet = vec![0u8; 3 * 1277];
+                repacketizer.clear();
+                if group
+                    .iter()
+                    .any(|packet| repacketizer.push(packet).is_err())
+                {
+                    merged.extend_from_slice(group);
+                    split.extend_from_slice(group);
+                    continue;
+                }
+                let len = repacketizer.emit(0..3, &mut packet).unwrap();
+                packet.truncate(len);
+                repacketizer.clear();
+                repacketizer.push(&packet).unwrap();
+                merged.push(packet);
+                for i in 0..3 {
+                    let mut packet = vec![0u8; 1277];
+                    let len = repacketizer.emit(i..i + 1, &mut packet).unwrap();
+                    packet.truncate(len);
+                    split.push(packet);
+                }
+            }
+            let mut padded = merged.clone();
+            for packet in &mut padded {
+                let len = packet.len();
+                packet.resize(len + 300, 0);
+                pad(packet, len).unwrap();
+            }
+
+            assert!(merged.len() < packets.len());
+            let expected = decode(&packets);
+            assert_eq!(decode(&merged), expected);
+            assert_eq!(decode(&split), expected);
+            assert_eq!(decode(&padded), expected);
+            for (padded, packet) in padded.iter_mut().zip(&merged) {
+                let len = unpad(padded).unwrap();
+                assert_eq!(padded[..len], packet[..]);
+            }
+        }
+    }
+}
