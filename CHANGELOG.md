@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+All notable changes to opurs will be documented in this file.
+
+<!-- git-cliff: end of header -->
+## 0.1.0 - 2026-12-29
 
 The first release on crates.io. opurs encodes and decodes audio in the Opus format. It is
 written in Rust and needs no C compiler.

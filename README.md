@@ -32,8 +32,7 @@ quality extension.
 
 The tests use a version after libopus 1.6.1. Some of its changes affect the
 output, so the packets of opurs can differ from those of 1.6.1.
-[`PARITY.md`](PARITY.md) lists the version and the changes. The tag `v0.3.0` is
-the last version of opurs with the output of 1.6.1.
+[`PARITY.md`](PARITY.md) lists the version and the changes.
 
 The reference is a float build without `FLOAT_APPROX`, as Meson, CMake and
 Chromium build libopus, and its compiler fuses no multiply-adds. Debian, Fedora
