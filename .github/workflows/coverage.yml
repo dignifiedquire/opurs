@@ -13,6 +13,9 @@ env:
   CARGO_TERM_COLOR: always
   CC: clang
 
+permissions:
+  contents: read
+
 jobs:
   coverage:
     name: Coverage (${{ matrix.arch }})
@@ -27,15 +30,22 @@ jobs:
             os: ubuntu-24.04-arm
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: llvm-tools
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: coverage-${{ matrix.arch }}
-      - uses: taiki-e/install-action@cargo-llvm-cov
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-llvm-cov
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Fetch test vectors
         run: ./scripts/fetch_test_files.sh vectors
       - name: Fetch DNN weight data
@@ -47,7 +57,7 @@ jobs:
           --features opurs-tools/dnn,opurs-tools/qext
           --codecov --output-path coverage.json
       - name: Upload to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.json
           flags: ${{ matrix.arch }}

@@ -19,6 +19,10 @@ cargo nextest run -p opurs --cargo-profile=release
 
 # Everything, including the C parity tests in opurs-tools
 cargo nextest run --workspace --cargo-profile=release
+
+# Intermediate values of the encoders against C
+cargo nextest run -p opurs-tools --cargo-profile=release --features hot-functions \
+  --test tonality_c_parity --test silk_frame_c_parity
 ```
 
 On aarch64 Linux, set `CC=clang` for the C parity tests, because gcc evaluates an overflowing sum in the SILK quantizer differently.
@@ -142,7 +146,7 @@ perf stat -e instructions:u target/bench-chromium/release/opus_demo --backend c 
 
 Instruction counts repeat to about 0.01 percent, so they show changes that a timing hides. When a function is inlined everywhere, the script lists the callers that contain it.
 
-The `hot-functions` feature exports the Rust functions and compiles `libopus-sys/src/hot_functions.c`. It is off in other builds, because exporting a function can stop the compiler from inlining it in the codec.
+The `hot-functions` feature exports the Rust functions and compiles `libopus-sys/src/hot_functions.c`. It is off in other builds, because exporting a function can stop the compiler from inlining it in the codec. The tests of intermediate values use the same feature.
 
 ## CLI Tools
 

@@ -64,7 +64,7 @@ pub enum QuantOffsetType {
 /// Type of conditional coding of a frame.
 // Upstream C: silk/define.h:CODE_INDEPENDENTLY
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CodingMode {
+pub enum CodingMode {
     Independently,
     IndependentlyNoLtpScaling,
     Conditionally,
@@ -356,7 +356,7 @@ impl DecoderState {
             }
             self.ec_prev_lag_index = self.indices.lag_index;
 
-            /* Get countour index */
+            /* Get contour index */
             self.indices.contour_index = ps_range_dec.decode_icdf(self.pitch_contour_icdf, 8) as i8;
 
             /********************/

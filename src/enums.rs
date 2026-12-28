@@ -258,18 +258,22 @@ c_enum! {
 
 /// A target bitrate of an encoder.
 ///
-/// An [`Encoder`](crate::Encoder) starts with [`Auto`](Self::Auto). The bitrate covers all
-/// channels, without the headers of a transport. These values are good starting points:
+/// An [`Encoder`](crate::Encoder) starts with [`Auto`](Self::Auto). The bitrate
+/// covers all channels, without the headers of a transport. These values are
+/// good starting points for frames of 20 ms:
 ///
-/// | Use | Channels | kb/s |
+/// | Audio | Channels | kb/s |
 /// |---|---|---|
-/// | Speech calls | 1 | 10 to 24 |
-/// | Audiobooks and podcasts | 1 | 24 |
-/// | Audiobooks and podcasts | 2 | 32 |
-/// | Music streaming | 2 | 64 to 96 |
-/// | Music storage | 2 | 96 to 128 |
+/// | Speech up to 4 kHz | 1 | 8 to 12 |
+/// | Speech up to 8 kHz | 1 | 16 to 20 |
+/// | Speech up to 20 kHz | 1 | 28 to 40 |
+/// | Music | 1 | 48 to 64 |
+/// | Music | 2 | 64 to 128 |
 /// | 5.1 surround | 6 | 128 to 256 |
 /// | 7.1 surround | 8 | 256 to 450 |
+///
+/// [`Encoder::set_bitrate`](crate::Encoder::set_bitrate) describes how the
+/// encoder adapts the audio to the bitrate.
 ///
 /// ```
 /// use opurs::{Bitrate, Error};
@@ -450,6 +454,8 @@ c_enum! {
     ///
     /// Only SILK and hybrid frames can carry it. The encoder adds it while the
     /// expected [`PacketLoss`] is above 0 and the bitrate is high enough.
+    /// [`Encoder::set_inband_fec`](crate::Encoder::set_inband_fec) lists the
+    /// bitrates.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum InbandFec {
         /// No in-band FEC (default).
@@ -491,10 +497,13 @@ c_enum! {
     /// Discontinuous transmission setting of the encoder.
     ///
     /// It saves bitrate during silence and background noise. After 200 ms without
-    /// activity, the encoder returns packets of 1 or 2 bytes, and an ordinary one
-    /// every 400 ms to update the comfort noise. The short packets need no
-    /// transmission, because [`Input::Lost`](crate::Input::Lost) fills their time
-    /// with noise.
+    /// activity, the encoder returns packets of 1 or 2 bytes for up to 400 ms. It
+    /// then codes a single frame to update the noise at the receiver, and goes on
+    /// with short packets. For digital silence, the coded frame can be as short as
+    /// 3 bytes.
+    ///
+    /// The packets of 1 or 2 bytes need no transmission, because
+    /// [`Input::Lost`](crate::Input::Lost) fills their time with noise.
     ///
     /// Below complexity 7, and for input at 8, 12 or 96 kHz, [`Mode::CeltOnly`]
     /// frames only save digital silence.

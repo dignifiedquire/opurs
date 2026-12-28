@@ -70,6 +70,7 @@ fn vmull_high_s8(a: int8x16_t, b: int8x16_t) -> int16x8_t {
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
+#[must_use]
 pub(super) fn ld1q_f32(v: &[f32], i: usize) -> float32x4_t {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 floats the load reads.
@@ -90,6 +91,7 @@ pub(super) fn st1q_f32(v: &mut [f32], i: usize, a: float32x4_t) {
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
+#[must_use]
 pub(super) fn ld1q_s8(v: &[i8], i: usize) -> int8x16_t {
     let v = &v[i..i + 16];
     // SAFETY: `v` holds the 16 bytes the load reads.
@@ -110,6 +112,7 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
+#[must_use]
 pub(super) fn dup_s8x4(v: &[i8], i: usize) -> int8x16_t {
     let v = &v[i..i + 4];
     let word = i32::from_ne_bytes([v[0] as u8, v[1] as u8, v[2] as u8, v[3] as u8]);

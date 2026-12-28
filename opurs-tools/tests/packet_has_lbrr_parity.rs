@@ -24,7 +24,7 @@ fn packet_has_lbrr_matches_c_for_fixed_packets() {
         &[1],                // valid non-CELT TOC only
         &[252, 0],           // code 0 CELT-ish minimal
         &[255, 1, 0],        // code 3 with one frame
-        &[252, 1, 0],        // known decodeable silence packet shape
+        &[252, 1, 0],        // known decodable silence packet shape
         &[3],                // invalid short code 3 packet
         &[255, 63],          // max frame count header path
         &[120, 10, 0, 0, 0], // mixed malformed/edge header

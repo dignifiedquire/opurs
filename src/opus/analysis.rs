@@ -61,7 +61,7 @@ const LEAKAGE_SLOPE: f32 = 2.0f32;
 // Upstream C: src/analysis.h:TonalityAnalysisState
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct TonalityAnalysisState {
+pub struct TonalityAnalysisState {
     pub arch: Arch,
     pub fs: u32,
     #[debug(skip)]
@@ -161,7 +161,7 @@ fn position_before(pos: usize) -> usize {
 
 impl TonalityAnalysisState {
     // Upstream C: src/analysis.c:tonality_analysis_init
-    pub(crate) fn init(&mut self, fs: u32) {
+    pub fn init(&mut self, fs: u32) {
         self.arch = select_arch();
         self.fs = fs;
         self.reset();
@@ -169,7 +169,7 @@ impl TonalityAnalysisState {
 
     /// Clears all state but the sample rate, for a discontinuity of the input.
     // Upstream C: src/analysis.c:tonality_analysis_reset
-    pub(crate) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.angle = [0.0; 240];
         self.d_angle = [0.0; 240];
         self.d2_angle = [0.0; 240];
@@ -1010,7 +1010,7 @@ impl TonalityAnalysisState {
     }
 
     // Upstream C: src/analysis.c:run_analysis
-    pub(crate) fn run(
+    pub fn run(
         &mut self,
         celt_mode: &CustomMode,
         input: &AnalysisInput<'_>,
