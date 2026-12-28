@@ -152,7 +152,8 @@
 //! neural features. They use a floating-point build of a version after the last
 //! release, so the output of a released libopus can differ.
 //! [PARITY.md](https://github.com/dignifiedquire/opurs/blob/main/PARITY.md)
-//! lists the version, the differences and the parts without a comparison.
+//! lists the version, the changes, the few exceptions and the parts without a
+//! comparison.
 //!
 //! # Limits
 //!
