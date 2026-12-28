@@ -18,7 +18,7 @@ use crate::{
         math::VERY_SMALL,
         range_coder::{RangeCoder, RangeCoderSnapshot},
     },
-    dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
+    dnn::{features::FeatureExtractor, layers::*, pitchdnn::PitchDnn, weights::WeightArray},
     float,
 };
 
@@ -81,27 +81,26 @@ impl DredEncoder {
 
     /// Replaces the RDOVAE encoder and PitchDNN models, and keeps the encoder state.
     ///
+    /// Keeps the models too if `arrays` lacks one of them.
+    ///
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        match RdovaeEnc::from_weights(arrays) {
-            Some(model) => {
-                self.model = Arc::new(model);
-                if !self.lpcnet_enc_state.load_model(arrays) {
-                    return false;
-                }
-                self.loaded = true;
-                true
-            }
-            None => false,
-        }
+        let (Some(model), Some(pitchdnn)) = (
+            RdovaeEnc::from_weights(arrays),
+            PitchDnn::from_weights(arrays),
+        ) else {
+            return false;
+        };
+        self.model = Arc::new(model);
+        self.lpcnet_enc_state.pitchdnn.model = Arc::new(pitchdnn);
+        self.loaded = true;
+        true
     }
 
     /// Installs the shared built-in RDOVAE encoder and PitchDNN models, as
     /// [`Self::load_model`] does for parsed arrays.
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
-        use crate::dnn::pitchdnn::PitchDnn;
-
         let (Some(model), Some(pitchdnn)) = (RdovaeEnc::builtin(), PitchDnn::builtin()) else {
             return false;
         };
