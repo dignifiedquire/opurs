@@ -1,11 +1,10 @@
 //! Linear prediction.
-//!
-//! Upstream C: `silk/float/burg_modified_FLP.c`
-//! Upstream C: `silk/float/find_LPC_FLP.c`
-//! Upstream C: `silk/float/LPC_analysis_filter_FLP.c`
-//! Upstream C: `silk/float/schur_FLP.c`
-//! Upstream C: `silk/float/k2a_FLP.c`
-//! Upstream C: `silk/float/bwexpander_FLP.c`
+// Upstream C: `silk/float/burg_modified_FLP.c`
+// Upstream C: `silk/float/find_LPC_FLP.c`
+// Upstream C: `silk/float/LPC_analysis_filter_FLP.c`
+// Upstream C: `silk/float/schur_FLP.c`
+// Upstream C: `silk/float/k2a_FLP.c`
+// Upstream C: `silk/float/bwexpander_FLP.c`
 
 use core::iter;
 
@@ -30,8 +29,7 @@ use crate::{
 /// `x` holds `nb_subfr` subframes of `subfr_length` samples, and each one
 /// starts with the `d` samples preceding it. The recursion stops when the
 /// inverse prediction gain falls to `min_inv_gain`.
-///
-/// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
+// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
 pub fn burg_modified(
     a: &mut [f32],
     x: &[f32],
@@ -189,8 +187,7 @@ impl CommonEncoderState {
     ///
     /// The subframes of `x` are laid out as for [`burg_modified`].
     /// `min_inv_gain` is the inverse of the largest prediction gain.
-    ///
-    /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
+    // Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
     pub(crate) fn find_lpc(&mut self, nlsf_q15: &mut [i16], x: &[f32], min_inv_gain: f32) {
         let mut k: i32;
 
@@ -322,8 +319,7 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
 }
 
 /// Writes the LPC residual of `s`, and zeros to the first `order` samples.
-///
-/// Upstream C: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
+// Upstream C: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
 pub(crate) fn lpc_analysis_filter(
     r_lpc: &mut [f32],
     pred_coef: &[f32],
@@ -348,8 +344,7 @@ pub(crate) fn lpc_analysis_filter(
 /// Computes reflection coefficients from the autocorrelation, and returns the residual energy.
 ///
 /// `auto_corr` holds the lags 0 to `order`.
-///
-/// Upstream C: silk/float/schur_FLP.c:silk_schur_FLP
+// Upstream C: silk/float/schur_FLP.c:silk_schur_FLP
 pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: usize) -> f32 {
     debug_assert!(order <= 24);
     // C keeps these in one array of pairs, but as two arrays they are vectors.
@@ -371,8 +366,7 @@ pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: usize) -> f
 }
 
 /// Converts `order` reflection coefficients to prediction coefficients.
-///
-/// Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
+// Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
 pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: usize) {
     for (k, &rck) in rc[..order].iter().enumerate() {
         let (first, last) = a[..k].split_at_mut(k / 2);
@@ -389,8 +383,7 @@ pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: usize) {
 }
 
 /// Expands the bandwidth of an LPC filter, by scaling each coefficient with a power of `chirp`.
-///
-/// Upstream C: silk/float/bwexpander_FLP.c:silk_bwexpander_FLP
+// Upstream C: silk/float/bwexpander_FLP.c:silk_bwexpander_FLP
 pub(crate) fn bwexpander(ar: &mut [f32], d: usize, chirp: f32) {
     let mut cfac: f32 = chirp;
     for ar in &mut ar[..d - 1] {

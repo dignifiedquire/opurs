@@ -1,10 +1,9 @@
 //! Linear prediction filters in fixed point.
-//!
-//! Upstream C: `silk/LPC_inv_pred_gain.c`
-//! Upstream C: `silk/LPC_analysis_filter.c`
-//! Upstream C: `silk/LPC_fit.c`
-//! Upstream C: `silk/bwexpander.c`
-//! Upstream C: `silk/bwexpander_32.c`
+// Upstream C: `silk/LPC_inv_pred_gain.c`
+// Upstream C: `silk/LPC_analysis_filter.c`
+// Upstream C: `silk/LPC_fit.c`
+// Upstream C: `silk/bwexpander.c`
+// Upstream C: `silk/bwexpander_32.c`
 
 use core::cmp;
 
@@ -19,14 +18,13 @@ use crate::silk::{
 const QA: i32 = 24;
 const A_LIMIT: i32 = fix_const!(0.99975, QA);
 
-/// Upstream C: silk/LPC_inv_pred_gain.c:MUL32_FRAC_Q
+// Upstream C: silk/LPC_inv_pred_gain.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
 /// Returns the result of [`lpc_inverse_pred_gain_scalar`], and overwrites `a_qa`.
-///
-/// Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
+// Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
 fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     let order = a_qa.len();
 
@@ -110,8 +108,7 @@ fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
 ///
 /// The result is 0 if the filter is unstable, or if its gain is above
 /// `MAX_PREDICTION_POWER_GAIN`.
-///
-/// Upstream C: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
+// Upstream C: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
 #[inline]
 #[must_use]
 pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
@@ -138,8 +135,7 @@ pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
 ///
 /// The first `b.len()` samples of `out` are 0, because `input` has no samples
 /// to predict them from.
-///
-/// Upstream C: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
+// Upstream C: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
 #[inline]
 pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     let len = input.len();
@@ -182,8 +178,7 @@ pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
 ///
 /// If a coefficient is too large, the bandwidth of `a_qin` is expanded. What is
 /// still too large after 10 rounds is clipped.
-///
-/// Upstream C: silk/LPC_fit.c:silk_LPC_fit
+// Upstream C: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
 pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
     let d = a_qout.len();
@@ -235,8 +230,7 @@ pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32
 /// Expands the bandwidth of an LPC filter by scaling `ar[i]` with `chirp^(i + 1)`.
 ///
 /// `ar` has no leading 1. The chirp factor is usually between 0 and 1.
-///
-/// Upstream C: silk/bwexpander.c:silk_bwexpander
+// Upstream C: silk/bwexpander.c:silk_bwexpander
 pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     let d = ar.len();
 
@@ -253,8 +247,7 @@ pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
 }
 
 /// Expands the bandwidth of a 32-bit LPC filter as in [`bwexpander`].
-///
-/// Upstream C: silk/bwexpander_32.c:silk_bwexpander_32
+// Upstream C: silk/bwexpander_32.c:silk_bwexpander_32
 pub(crate) fn bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
     let d = ar.len();
 

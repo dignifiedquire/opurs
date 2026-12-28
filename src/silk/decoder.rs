@@ -1,6 +1,5 @@
 //! The SILK decoder.
-//!
-//! Upstream C: `silk/dec_API.c`
+// Upstream C: `silk/dec_API.c`
 
 #[cfg(feature = "osce")]
 use alloc::{vec, vec::Vec};
@@ -25,8 +24,7 @@ use crate::{
 };
 
 /// What the decoder has of a frame.
-///
-/// Upstream C: silk/control.h:FLAG_DECODE_NORMAL
+// Upstream C: silk/control.h:FLAG_DECODE_NORMAL
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum DecodeMode {
     Normal,
@@ -34,7 +32,7 @@ pub(crate) enum DecodeMode {
     Lbrr,
 }
 
-/// Upstream C: silk/control.h:silk_DecControlStruct
+// Upstream C: silk/control.h:silk_DecControlStruct
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct DecoderControl {
@@ -71,7 +69,7 @@ pub(crate) enum FramePosition {
     Later,
 }
 
-/// Upstream C: silk/dec_API.c:silk_decoder
+// Upstream C: silk/dec_API.c:silk_decoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct Decoder {
@@ -93,7 +91,7 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
-    /// Upstream C: silk/dec_API.c:silk_InitDecoder
+    // Upstream C: silk/dec_API.c:silk_InitDecoder
     #[must_use]
     pub(crate) fn new() -> Self {
         Self {
@@ -112,8 +110,7 @@ impl Decoder {
     }
 
     /// Reset decoder state without full reinitialization.
-    ///
-    /// Upstream C: silk/dec_API.c:silk_ResetDecoder
+    // Upstream C: silk/dec_API.c:silk_ResetDecoder
     pub(crate) fn reset(&mut self) {
         for ch in self.channel_state.iter_mut() {
             ch.reset();
@@ -122,7 +119,7 @@ impl Decoder {
         self.prev_decode_only_middle = false;
     }
 
-    /// Upstream C: silk/dec_API.c:silk_Decode
+    // Upstream C: silk/dec_API.c:silk_Decode
     pub(crate) fn decode(
         &mut self,
         dec_control: &mut DecoderControl,

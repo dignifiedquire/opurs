@@ -1,7 +1,6 @@
 //! Resampler for ratios above 1.
-//!
-//! Upstream C: `silk/resampler_private_IIR_FIR.c`
-//! Upstream C: `silk/resampler_private_up2_HQ.c`
+// Upstream C: `silk/resampler_private_IIR_FIR.c`
+// Upstream C: `silk/resampler_private_up2_HQ.c`
 
 #![forbid(unsafe_code)]
 
@@ -45,8 +44,7 @@ pub(super) struct ResamplerIirFirState {
 
 impl ResamplerIirFirState {
     /// Upsamples `in_0` into `out` by 2 and then with FIR interpolation, and overwrites `buf`.
-    ///
-    /// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR
+    // Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR
     pub(super) fn resample(
         &mut self,
         resampler_params: &ResamplerParams,
@@ -88,7 +86,7 @@ impl ResamplerIirFirState {
     }
 }
 
-/// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR_INTERPOL
+// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR_INTERPOL
 #[inline]
 fn iir_fir_interpol<'a>(
     mut out: &'a mut [i16],
@@ -131,8 +129,7 @@ pub(super) struct ResamplerUp2HqState {
 
 impl ResamplerUp2HqState {
     /// Upsamples by 2 with high quality, with three allpass sections for each output phase.
-    ///
-    /// Upstream C: silk/resampler_private_up2_HQ.c:silk_resampler_private_up2_HQ
+    // Upstream C: silk/resampler_private_up2_HQ.c:silk_resampler_private_up2_HQ
     pub(super) fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
         debug_assert_eq!(out.len(), 2 * in_0.len());
         debug_assert!(RESAMPLER_UP2_HQ_0[0] > 0);

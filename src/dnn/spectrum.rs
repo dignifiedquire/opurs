@@ -1,8 +1,7 @@
 //! Frequency-domain DSP for the DNN subsystem.
 //!
 //! Provides the FFT and DCT, and with `deep-plc` the cepstral analysis of the LPCNet encoder.
-//!
-//! Upstream C: `dnn/freq.c`, `dnn/freq.h`
+// Upstream C: `dnn/freq.c`, `dnn/freq.h`
 
 use num_complex::Complex32;
 
@@ -44,8 +43,7 @@ pub(crate) const NB_BANDS: usize = 18;
 // --- FFT ---
 
 /// Forward FFT: real input (WINDOW_SIZE) -> complex output (FREQ_SIZE).
-///
-/// Upstream C: dnn/freq.c:forward_transform
+// Upstream C: dnn/freq.c:forward_transform
 pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
     let fft_state = kfft();
     let mut y = [Complex32::ZERO; WINDOW_SIZE];
@@ -60,8 +58,7 @@ pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
 // --- DCT ---
 
 /// Type-II DCT over NB_BANDS values.
-///
-/// Upstream C: dnn/freq.c:dct
+// Upstream C: dnn/freq.c:dct
 pub(crate) fn dct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double
     let scale = float::sqrt(2.0f64 / NB_BANDS as f64);

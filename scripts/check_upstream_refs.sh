@@ -79,6 +79,12 @@ while IFS=: read -r file line text; do
   done
 done < "$tmp_refs"
 
+# References are for readers of the source, so they stay out of the rendered documentation.
+while IFS=: read -r file line text; do
+  echo "REF_IN_DOC $file:$line -> $text"
+  fail=1
+done < <(rg -n '//[/!]\s*Upstream C:' src tests opurs-tools)
+
 # Enforce style: `Upstream C:` must be the last non-empty line in its
 # contiguous comment block.
 while IFS= read -r file; do

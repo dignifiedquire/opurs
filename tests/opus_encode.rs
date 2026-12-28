@@ -5,8 +5,7 @@
 //! - 3 regression tests (independent, no RNG)
 //! - 1 encode+decode test (chained RNG state from seed 42)
 //! - 1 fuzz test (chained RNG state, skippable via TEST_OPUS_NOFUZZ)
-//!
-//! Upstream C: tests/test_opus_encode.c
+// Upstream C: tests/test_opus_encode.c
 
 mod test_common;
 
@@ -149,7 +148,7 @@ fn test_encode(
 // Regression tests (independent, no RNG)
 // ---------------------------------------------------------------------------
 
-/// Upstream C: tests/opus_encode_regressions.c:ec_enc_shrink_assert
+// Upstream C: tests/opus_encode_regressions.c:ec_enc_shrink_assert
 #[test]
 fn test_regression_ec_enc_shrink_assert() {
     let mut data = [0u8; 2000];
@@ -219,7 +218,7 @@ fn test_regression_ec_enc_shrink_assert() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:ec_enc_shrink_assert2
+// Upstream C: tests/opus_encode_regressions.c:ec_enc_shrink_assert2
 #[test]
 fn test_regression_ec_enc_shrink_assert2() {
     let mut data = [0u8; 2000];
@@ -265,7 +264,7 @@ fn test_regression_ec_enc_shrink_assert2() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:silk_gain_assert
+// Upstream C: tests/opus_encode_regressions.c:silk_gain_assert
 #[test]
 fn test_regression_silk_gain_assert() {
     let mut data = [0u8; 1000];
@@ -303,7 +302,7 @@ fn test_regression_silk_gain_assert() {
 ///
 /// This test combines run_test1() and fuzz_encoder_settings() because they
 /// share chained RNG state from seed 42.
-/// Upstream C: tests/test_opus_encode.c:run_test1 + fuzz_encoder_settings
+// Upstream C: tests/test_opus_encode.c:run_test1 + fuzz_encoder_settings
 #[test]
 fn test_opus_encode() {
     let mut rng = TestRng::from_iseed(TEST_SEED);

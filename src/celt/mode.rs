@@ -1,7 +1,6 @@
 //! Codec mode configuration and static mode tables.
-//!
-//! Upstream C: `celt/modes.c`, `celt/modes.h`
-//! Upstream C: `celt/celt.c`
+// Upstream C: `celt/modes.c`, `celt/modes.h`
+// Upstream C: `celt/celt.c`
 
 use core::ops::Range;
 
@@ -21,8 +20,7 @@ pub struct BandRange<'a> {
 /// Sizes and tables of a CELT mode.
 ///
 /// The widths of the bands count the bins of a 2.5 ms block, 200 Hz each.
-///
-/// Upstream C: celt/modes.h:OpusCustomMode
+// Upstream C: celt/modes.h:OpusCustomMode
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
 pub struct CustomMode {
     pub(crate) fs: i32,
@@ -93,8 +91,7 @@ impl CustomMode {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if there is no such mode.
-    ///
-    /// Upstream C: celt/modes.c:opus_custom_mode_create
+    // Upstream C: celt/modes.c:opus_custom_mode_create
     pub fn find(fs: i32, frame_size: i32) -> Result<&'static Self, Error> {
         for mode in STATIC_MODE_LIST {
             for j in 0..4 {
@@ -151,8 +148,7 @@ impl CustomMode {
     /// Returns a mode with the QEXT bands in place of the bands of `self`.
     ///
     /// It has no allocation vectors.
-    ///
-    /// Upstream C: celt/modes.c:compute_qext_mode
+    // Upstream C: celt/modes.c:compute_qext_mode
     #[cfg(feature = "qext")]
     #[must_use]
     pub fn qext_mode(&self) -> Self {
@@ -187,8 +183,7 @@ impl CustomMode {
 }
 
 /// Costs of the pulses in the bands of a mode.
-///
-/// Upstream C: celt/modes.h:PulseCache
+// Upstream C: celt/modes.h:PulseCache
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct PulseCache {
     pub size: i32,
@@ -231,8 +226,7 @@ pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
 }
 
 /// The longest pitch period in samples at 48 kHz.
-///
-/// Upstream C: celt/modes.h:MAX_PERIOD
+// Upstream C: celt/modes.h:MAX_PERIOD
 pub(crate) const MAX_PERIOD: usize = 1024;
 
 pub(crate) mod tables_48000;
@@ -241,7 +235,7 @@ pub(crate) mod tables_96000;
 
 #[cfg(not(feature = "qext"))]
 pub(crate) use crate::celt::mode::tables_48000::STATIC_MODE_LIST;
-/// Upstream C: celt/static_modes_float.h:static_mode_list
+// Upstream C: celt/static_modes_float.h:static_mode_list
 #[cfg(feature = "qext")]
 pub(crate) const STATIC_MODE_LIST: [&CustomMode; 2] = [
     &tables_48000::MODE48000_960_120,
@@ -263,14 +257,12 @@ use crate::{
 };
 
 /// Limits of the 21 bands in units of 200 Hz.
-///
-/// Upstream C: celt/modes.c:eband5ms
+// Upstream C: celt/modes.c:eband5ms
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,
 ];
 /// The values of [`CustomMode::alloc_vectors`], 11 rows of 21 bands.
-///
-/// Upstream C: celt/modes.c:band_allocation
+// Upstream C: celt/modes.c:band_allocation
 const BAND_ALLOCATION: [u8; 231] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 80, 75, 69, 63, 56, 49, 40,
     34, 29, 20, 18, 10, 0, 0, 0, 0, 0, 0, 0, 0, 110, 100, 90, 84, 78, 71, 65, 58, 51, 45, 39, 32,
@@ -286,8 +278,7 @@ const BAND_ALLOCATION: [u8; 231] = [
 ];
 
 /// Returns the samples of the mode for each one at `rate`, or 0 for a rate CELT cannot resample.
-///
-/// Upstream C: celt/celt.c:resampling_factor
+// Upstream C: celt/celt.c:resampling_factor
 #[must_use]
 pub(crate) fn resampling_factor(rate: u32) -> usize {
     match rate {

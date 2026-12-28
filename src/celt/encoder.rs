@@ -1,6 +1,5 @@
 //! CELT encoder.
-//!
-//! Upstream C: `celt/celt_encoder.c`
+// Upstream C: `celt/celt_encoder.c`
 
 use alloc::{vec, vec::Vec};
 use core::mem;
@@ -56,21 +55,18 @@ const PITCH_SCRATCH_LEN: usize = if PITCH_SEARCH_SCRATCH_SIZE > REMOVE_DOUBLING_
 /// Opus TOC byte of each custom header, both without the lower 3 bits.
 ///
 /// An entry of 0 is for mediumband, because CELT does not have it.
-///
-/// Upstream C: celt/celt.h:toOpusTable
+// Upstream C: celt/celt.h:toOpusTable
 const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
     0x80, 0x88, 0x90, 0x98,
 ];
 
 /// Number of bands with a boost in [`AnalysisInfo::leak_boost`], from the lowest band on.
-///
-/// Upstream C: celt/celt.h:LEAK_BANDS
+// Upstream C: celt/celt.h:LEAK_BANDS
 pub(crate) const LEAK_BANDS: usize = 19;
 
 /// Results of the signal analysis for a frame.
-///
-/// Upstream C: celt/celt.h:AnalysisInfo
+// Upstream C: celt/celt.h:AnalysisInfo
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct AnalysisInfo {
     /// The other fields hold results.
@@ -95,8 +91,7 @@ pub(crate) struct AnalysisInfo {
 }
 
 /// Results of SILK for the CELT part of a hybrid frame.
-///
-/// Upstream C: celt/celt.h:SILKInfo
+// Upstream C: celt/celt.h:SILKInfo
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SilkInfo {
@@ -109,8 +104,7 @@ pub(crate) struct SilkInfo {
 ///
 /// The band energies have the unit of [`amp2_log2`], and each array of them holds the bands of two
 /// channels.
-///
-/// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
+// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct Encoder {
@@ -218,8 +212,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for more than two channels, and for a rate CELT cannot resample.
-    ///
-    /// Upstream C: celt/celt_encoder.c:celt_encoder_init
+    // Upstream C: celt/celt_encoder.c:celt_encoder_init
     pub(crate) fn new(sampling_rate: u32, channels: usize, arch: Arch) -> Result<Self, Error> {
         if channels > 2 {
             return Err(Error::BadArg);
@@ -325,8 +318,7 @@ impl Encoder {
     }
 
     /// Clears the state a frame leaves for the next one, and keeps the settings.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
+    // Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
         let cc = self.channels;
@@ -383,8 +375,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
+    // Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
@@ -402,8 +393,7 @@ impl Encoder {
     ///
     /// Returns [`Error::BadArg`] for an unsupported frame size and a packet of less than 2 bytes,
     /// and [`Error::InternalError`] if the frame does not fit in the packet.
-    ///
-    /// Upstream C: celt/celt_encoder.c:celt_encode_with_ec
+    // Upstream C: celt/celt_encoder.c:celt_encode_with_ec
     pub(crate) fn encode<'b>(
         &mut self,
         pcm: &[f32],
@@ -1656,8 +1646,7 @@ fn scratch_len(mode: &CustomMode, channels: usize, max_period: usize) -> usize {
 }
 
 /// Converts a custom header to an Opus TOC byte, or returns `None` for a bandwidth Opus lacks.
-///
-/// Upstream C: celt/celt.h:toOpus
+// Upstream C: celt/celt.h:toOpus
 #[inline]
 fn to_opus_header_byte(c: u8) -> Option<u8> {
     if c >= 0xA0 {
@@ -1675,8 +1664,7 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
 ///
 /// Stereo input becomes mono if `channels` is 1. The spectrum of upsampled input ends at the
 /// bandwidth of the input.
-///
-/// Upstream C: celt/celt_encoder.c:compute_mdcts
+// Upstream C: celt/celt_encoder.c:compute_mdcts
 fn compute_mdcts(
     mode: &CustomMode,
     block_size: BlockSize,
@@ -1732,8 +1720,7 @@ pub enum InputClipping {
 }
 
 /// Filters the first channel of interleaved PCM into `inp`, a frame at the rate of the mode.
-///
-/// Upstream C: celt/celt_encoder.c:celt_preemphasis
+// Upstream C: celt/celt_encoder.c:celt_preemphasis
 pub(crate) fn preemphasis(
     pcmp: &[f32],
     inp: &mut [f32],

@@ -1,11 +1,10 @@
 //! Normalized line spectral frequencies, and their conversion from and to LPC coefficients.
-//!
-//! Upstream C: `silk/process_NLSFs.c`
-//! Upstream C: `silk/A2NLSF.c`
-//! Upstream C: `silk/NLSF2A.c`
-//! Upstream C: `silk/NLSF_VQ_weights_laroia.c`
-//! Upstream C: `silk/interpolate.c`
-//! Upstream C: `silk/sort.c`
+// Upstream C: `silk/process_NLSFs.c`
+// Upstream C: `silk/A2NLSF.c`
+// Upstream C: `silk/NLSF2A.c`
+// Upstream C: `silk/NLSF_VQ_weights_laroia.c`
+// Upstream C: `silk/interpolate.c`
+// Upstream C: `silk/sort.c`
 
 #[cfg(not(feature = "simd"))]
 use crate::silk::lpc::lpc_inverse_pred_gain_scalar;
@@ -35,8 +34,7 @@ const NLSF_W_Q: i32 = 2;
 
 impl CommonEncoderState {
     /// Quantizes `p_nlsf_q15` in place, and converts it to the filters of both frame halves.
-    ///
-    /// Upstream C: silk/process_NLSFs.c:silk_process_NLSFs
+    // Upstream C: silk/process_NLSFs.c:silk_process_NLSFs
     pub(crate) fn process_nlsfs(
         &mut self,
         pred_coef_q12: &mut [[i16; 16]; 2],
@@ -123,8 +121,7 @@ impl CommonEncoderState {
 /// Converts `p` from coefficients of `2 * cos(n * f)` to those of the powers of `2 * cos(f)`.
 ///
 /// `p[0]` is the constant term in both forms. `dd` is half the filter order.
-///
-/// Upstream C: silk/A2NLSF.c:silk_A2NLSF_trans_poly
+// Upstream C: silk/A2NLSF.c:silk_A2NLSF_trans_poly
 #[inline]
 fn a2nlsf_trans_poly(p: &mut [i32], dd: usize) {
     for k in 2..=dd {
@@ -136,8 +133,7 @@ fn a2nlsf_trans_poly(p: &mut [i32], dd: usize) {
 }
 
 /// Returns the value of the polynomial `p` at `x`. `x` is in Q12, the rest in Q16.
-///
-/// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
+// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
 fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: usize) -> i32 {
     let x_q16 = x << 4;
@@ -154,7 +150,7 @@ fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: usize) -> i
     }
 }
 
-/// Upstream C: silk/A2NLSF.c:silk_A2NLSF_init
+// Upstream C: silk/A2NLSF.c:silk_A2NLSF_init
 #[inline]
 fn a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: usize) {
     p[dd] = (1) << 16;
@@ -176,8 +172,7 @@ fn a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: usize) {
 ///
 /// The order is even. While roots are missing, the bandwidth of `a_q16` is
 /// expanded in place. After 16 rounds, the NLSFs are evenly spaced instead.
-///
-/// Upstream C: silk/A2NLSF.c:silk_A2NLSF
+// Upstream C: silk/A2NLSF.c:silk_A2NLSF
 pub fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32]) {
     let mut _i: i32;
     let mut k: usize;
@@ -291,8 +286,7 @@ pub fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32]) {
 ///
 /// The polynomial is the product of `1 - c * z + z^2` over every second element
 /// `c` of `c_lsf`.
-///
-/// Upstream C: silk/NLSF2A.c:silk_NLSF2A_find_poly
+// Upstream C: silk/NLSF2A.c:silk_NLSF2A_find_poly
 #[inline]
 fn nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
     let d = c_lsf.len();
@@ -320,8 +314,7 @@ fn nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
 ///
 /// This is an accurate inverse of [`a2nlsf`], because both approximate the
 /// cosine with the same table.
-///
-/// Upstream C: silk/NLSF2A.c:silk_NLSF2A
+// Upstream C: silk/NLSF2A.c:silk_NLSF2A
 #[inline]
 pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     let d = a_q12.len();
@@ -414,8 +407,7 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
 /// `ndelta_min_q15[i]` is the smallest distance between NLSFs `i - 1` and `i`.
 /// The first entry is the distance to 0, and an extra one at the end is the
 /// distance to 1.
-///
-/// Upstream C: silk/NLSF_stabilize.c:silk_NLSF_stabilize
+// Upstream C: silk/NLSF_stabilize.c:silk_NLSF_stabilize
 pub(crate) fn nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
     let mut i: usize;
     let mut i_min: usize;
@@ -544,8 +536,7 @@ pub(crate) fn nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
 /// R. Laroia, N. Phamdo and N. Farvardin, "Robust and Efficient Quantization of Speech LSP
 /// Parameters Using Structured Vector Quantization", Proc. IEEE Int. Conf. Acoust., Speech,
 /// Signal Processing, pp. 641-644, 1991.
-///
-/// Upstream C: silk/NLSF_VQ_weights_laroia.c:silk_NLSF_VQ_weights_laroia
+// Upstream C: silk/NLSF_VQ_weights_laroia.c:silk_NLSF_VQ_weights_laroia
 fn nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
     let mut tmp1_int: i32;
     let mut tmp2_int: i32;
@@ -582,7 +573,7 @@ fn nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
 }
 
 // Interpolate two vectors
-/// Upstream C: silk/interpolate.c:silk_interpolate
+// Upstream C: silk/interpolate.c:silk_interpolate
 pub(crate) fn interpolate(
     xi: &mut [i16],
     x0: &[i16],
@@ -605,8 +596,7 @@ pub(crate) fn interpolate(
 /// Sorts the `k` smallest values of `a` to its front, and writes their old positions to `idx`.
 ///
 /// Values displaced from the front are lost.
-///
-/// Upstream C: silk/sort.c:silk_insertion_sort_increasing
+// Upstream C: silk/sort.c:silk_insertion_sort_increasing
 pub(crate) fn insertion_sort_increasing(a: &mut [i32], idx: &mut [usize], k: usize) {
     let mut value: i32;
     let mut j: usize;
@@ -642,7 +632,7 @@ pub(crate) fn insertion_sort_increasing(a: &mut [i32], idx: &mut [usize], k: usi
     }
 }
 
-/// Upstream C: silk/sort.c:silk_insertion_sort_increasing_all_values_int16
+// Upstream C: silk/sort.c:silk_insertion_sort_increasing_all_values_int16
 fn insertion_sort_increasing_i16(a: &mut [i16]) {
     for _i in 1..a.len() {
         let mut j = _i;

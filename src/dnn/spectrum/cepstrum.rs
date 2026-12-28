@@ -1,6 +1,5 @@
 //! Band energies, LPC and cepstral analysis for the LPCNet encoder and PLC modules.
-//!
-//! Upstream C: `dnn/freq.c`, `dnn/freq.h`
+// Upstream C: `dnn/freq.c`, `dnn/freq.h`
 
 use core::hint;
 
@@ -31,23 +30,20 @@ const WINDOW_SIZE_5MS: usize = FRAME_SIZE_5MS + OVERLAP_SIZE_5MS;
 pub const NB_FEATURES: usize = 20;
 
 /// The frequencies where the triangular bands peak, in steps of 200 Hz.
-///
-/// Upstream C: dnn/freq.c:eband5ms
+// Upstream C: dnn/freq.c:eband5ms
 const EBAND5MS: [usize; NB_BANDS] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40,
 ];
 
 /// Compensation factors per band.
-///
-/// Upstream C: dnn/freq.c:compensation
+// Upstream C: dnn/freq.c:compensation
 const COMPENSATION: [f32; NB_BANDS] = [
     0.8, 1., 1., 1., 1., 1., 1., 1., 0.666667, 0.5, 0.5, 0.5, 0.333333, 0.25, 0.25, 0.2, 0.166667,
     0.173913,
 ];
 
 /// Inverse FFT: complex input (FREQ_SIZE) -> real output (WINDOW_SIZE).
-///
-/// Upstream C: dnn/freq.c:inverse_transform
+// Upstream C: dnn/freq.c:inverse_transform
 fn inverse_transform(out: &mut [f32], input: &[Complex32]) {
     let fft_state = kfft();
     let mut y = [Complex32::ZERO; WINDOW_SIZE];
@@ -72,8 +68,7 @@ fn inverse_transform(out: &mut [f32], input: &[Complex32]) {
 // --- Band energy ---
 
 /// Compute band energy from FFT magnitudes using triangular overlap.
-///
-/// Upstream C: dnn/freq.c:lpcn_compute_band_energy
+// Upstream C: dnn/freq.c:lpcn_compute_band_energy
 pub(crate) fn compute_band_energy(band_e: &mut [f32], x: &[Complex32]) {
     let mut sum = [0.0f32; NB_BANDS];
     for i in 0..NB_BANDS - 1 {
@@ -92,8 +87,7 @@ pub(crate) fn compute_band_energy(band_e: &mut [f32], x: &[Complex32]) {
 }
 
 /// Compute inverse band energy from FFT magnitudes.
-///
-/// Upstream C: dnn/freq.c:compute_band_energy_inverse
+// Upstream C: dnn/freq.c:compute_band_energy_inverse
 fn compute_band_energy_inverse(band_e: &mut [f32], x: &[Complex32]) {
     let mut sum = [0.0f32; NB_BANDS];
     for i in 0..NB_BANDS - 1 {
@@ -114,8 +108,7 @@ fn compute_band_energy_inverse(band_e: &mut [f32], x: &[Complex32]) {
 }
 
 /// Interpolate band gains to per-bin gains.
-///
-/// Upstream C: dnn/freq.c:interp_band_gain
+// Upstream C: dnn/freq.c:interp_band_gain
 fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
     for x in g[..FREQ_SIZE].iter_mut() {
         *x = 0.0;
@@ -130,8 +123,7 @@ fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
 }
 
 /// Inverse DCT (type-III) over NB_BANDS values.
-///
-/// Upstream C: dnn/freq.c:idct
+// Upstream C: dnn/freq.c:idct
 fn idct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double
     let scale = float::sqrt(2.0f64 / NB_BANDS as f64);
@@ -150,8 +142,7 @@ fn idct(out: &mut [f32], input: &[f32]) {
 ///
 /// `ac` holds the autocorrelation at the lags 0 to `p`. `lpc` and `rc` receive
 /// `p` prediction and reflection coefficients.
-///
-/// Upstream C: dnn/freq.c:lpcn_lpc
+// Upstream C: dnn/freq.c:lpcn_lpc
 fn lpc_from_autocorrelation(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usize) -> f32 {
     for i in 0..p {
         lpc[i] = 0.0;
@@ -191,8 +182,7 @@ fn lpc_from_autocorrelation(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usiz
 }
 
 /// Compute LPC coefficients from band energies.
-///
-/// Upstream C: dnn/freq.c:lpc_from_bands
+// Upstream C: dnn/freq.c:lpc_from_bands
 fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     let mut xr = [0.0f32; FREQ_SIZE];
     interp_band_gain(&mut xr, ex);
@@ -218,8 +208,7 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
 }
 
 /// Compute LPC from cepstral coefficients.
-///
-/// Upstream C: dnn/freq.c:lpc_from_cepstrum
+// Upstream C: dnn/freq.c:lpc_from_cepstrum
 pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     let mut tmp = [0.0f32; NB_BANDS];
     tmp[..NB_BANDS].copy_from_slice(&cepstrum[..NB_BANDS]);
@@ -237,8 +226,7 @@ pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
 // --- Windowing ---
 
 /// Apply analysis/synthesis window (in-place).
-///
-/// Upstream C: dnn/freq.c:apply_window
+// Upstream C: dnn/freq.c:apply_window
 pub(crate) fn apply_window(x: &mut [f32]) {
     for i in 0..OVERLAP_SIZE {
         x[i] *= HALF_WINDOW[i];
@@ -249,8 +237,7 @@ pub(crate) fn apply_window(x: &mut [f32]) {
 // --- Burg cepstral analysis ---
 
 /// Compute burg cepstrum from a PCM segment.
-///
-/// Upstream C: dnn/freq.c:compute_burg_cepstrum
+// Upstream C: dnn/freq.c:compute_burg_cepstrum
 fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, order: usize) {
     debug_assert!(order <= LPC_ORDER);
     debug_assert!(len <= FRAME_SIZE);
@@ -313,8 +300,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
 ///
 /// Produces 2 * NB_BANDS cepstral coefficients: first half-frame average
 /// and second half-frame difference.
-///
-/// Upstream C: dnn/freq.c:burg_cepstral_analysis
+// Upstream C: dnn/freq.c:burg_cepstral_analysis
 pub(crate) fn burg_cepstral_analysis(ceps: &mut [f32], x: &[f32]) {
     let half = FRAME_SIZE / 2;
     compute_burg_cepstrum(x, &mut ceps[..NB_BANDS], half, LPC_ORDER);

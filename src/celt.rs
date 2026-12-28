@@ -1,6 +1,5 @@
 //! CELT codec — low-latency, music-optimized audio coding.
-//!
-//! Upstream C: `celt/`
+// Upstream C: `celt/`
 
 #[cfg(feature = "simd")]
 pub(crate) mod simd;

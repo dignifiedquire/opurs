@@ -1,7 +1,6 @@
 //! DRED in Opus packets.
-//!
-//! Upstream C: `src/opus_encoder.c`
-//! Upstream C: `src/opus_decoder.c`
+// Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/opus_decoder.c`
 
 use crate::{
     celt::{
@@ -26,14 +25,13 @@ use crate::{
     },
 };
 
-/// Upstream C: src/opus_encoder.c:dred_bits_table
+// Upstream C: src/opus_encoder.c:dred_bits_table
 const DRED_BITS_TABLE: [f32; 16] = [
     73.2, 68.1, 62.5, 57.0, 51.5, 45.7, 39.9, 32.4, 26.4, 20.4, 16.3, 13.0, 9.3, 8.2, 7.2, 6.4,
 ];
 
 /// Returns the bits for `duration` in 10 ms frames, and how many chunks fit in `target_bits`.
-///
-/// Upstream C: src/opus_encoder.c:estimate_dred_bitrate
+// Upstream C: src/opus_encoder.c:estimate_dred_bitrate
 fn estimate_dred_bitrate(
     q0: usize,
     dq: usize,
@@ -68,7 +66,7 @@ fn estimate_dred_bitrate(
 }
 
 impl Encoder {
-    /// Upstream C: src/opus_encoder.c:compute_dred_bitrate
+    // Upstream C: src/opus_encoder.c:compute_dred_bitrate
     pub(crate) fn compute_dred_bitrate(&mut self, frame_size: usize) -> u32 {
         use crate::celt::math::ilog;
 
@@ -125,8 +123,7 @@ impl Encoder {
 
 impl Decoder {
     /// Queue DRED features for decode-time PLC/FEC synthesis.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decode_native
+    // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn stage_dred_features(&mut self, frame_size: usize, dred: &Dred, dred_offset: i32) {
         let f10 = i32::from(self.fs) / 100;
         // Without `blend`, concealment first takes two feature vectors for the vocoder's history.
@@ -165,8 +162,7 @@ impl Decoder {
 
 /// Finds the DRED payload of the packet `data`, and returns it with the offset of its frame in
 /// units of 2.5 ms.
-///
-/// Upstream C: src/opus_decoder.c:dred_find_payload
+// Upstream C: src/opus_decoder.c:dred_find_payload
 fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], usize)>, Error> {
     let layout = parse_frames(data, Framing::Standard)?;
     let frame_size = Toc(data[0]).samples_per_frame(48_000);
@@ -200,8 +196,7 @@ impl DredDecoder {
     ///
     /// Returns [`Error::Unimplemented`] if no model is loaded, and [`Error::InvalidPacket`] if
     /// `packet` is malformed.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_parse
+    // Upstream C: src/opus_decoder.c:opus_dred_parse
     pub fn parse(
         &self,
         packet: &[u8],
@@ -257,8 +252,7 @@ impl DredDecoder {
     ///
     /// Returns [`Error::BadArg`] if `dred` holds no parse, and [`Error::Unimplemented`] if no
     /// model is loaded.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_process
+    // Upstream C: src/opus_decoder.c:opus_dred_process
     pub fn process(&self, dred: &mut Dred) -> Result<(), Error> {
         if dred.process_stage == DredStage::Empty {
             return Err(Error::BadArg);

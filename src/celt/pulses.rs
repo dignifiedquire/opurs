@@ -15,8 +15,7 @@
 //!
 //! The coding is equivalent to the one in Thomas R. Fischer, "A Pyramid Vector Quantizer", IEEE
 //! Transactions on Information Theory, volume IT-32, number 4, pages 568 to 583, July 1986.
-//!
-//! Upstream C: `celt/cwrs.c`
+// Upstream C: `celt/cwrs.c`
 
 use alloc::vec;
 
@@ -203,8 +202,7 @@ const fn compute_pvq_u_columns() -> [[u32; 16]; 177] {
 }
 
 /// Returns `U(n, k)`.
-///
-/// Upstream C: celt/cwrs.c:CELT_PVQ_U (macro table lookup)
+// Upstream C: celt/cwrs.c:CELT_PVQ_U (macro table lookup)
 #[inline(always)]
 fn pvq_u(n: usize, k: usize) -> u32 {
     let (n, k) = if n < k { (n, k) } else { (k, n) };
@@ -223,8 +221,7 @@ fn load_pvq_u(n: usize, k: usize) -> u32 {
 }
 
 /// Replaces a row of `U` by the next one, with `ui0` as its first value.
-///
-/// Upstream C: celt/cwrs.c:unext
+// Upstream C: celt/cwrs.c:unext
 #[inline]
 fn unext(u: &mut [u32], mut ui0: u32) {
     let mut j = 1usize;
@@ -240,8 +237,7 @@ fn unext(u: &mut [u32], mut ui0: u32) {
 }
 
 /// Computes `U(n, k)` for values past the table.
-///
-/// Upstream C: celt/cwrs.c:ncwrs_urow (SMALL_FOOTPRINT path)
+// Upstream C: celt/cwrs.c:ncwrs_urow (SMALL_FOOTPRINT path)
 #[cold]
 #[inline(never)]
 fn pvq_u_fallback(n: usize, k: usize) -> u32 {
@@ -287,8 +283,7 @@ fn pvq_u_fallback(n: usize, k: usize) -> u32 {
 /// Returns the number of pulse vectors with `n` dimensions and `k` pulses.
 ///
 /// The number has to fit in 32 bits.
-///
-/// Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
+// Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
 #[inline]
 #[must_use]
 pub fn pvq_v(n: usize, k: usize) -> u32 {
@@ -299,8 +294,7 @@ pub fn pvq_v(n: usize, k: usize) -> u32 {
 ///
 /// The first element that differs decides the order of two vectors. Values from 0 on come before
 /// negative ones, and among values of the same sign, larger absolute values come first.
-///
-/// Upstream C: celt/cwrs.c:icwrs
+// Upstream C: celt/cwrs.c:icwrs
 #[must_use]
 pub fn icwrs(y: &[i32]) -> u32 {
     debug_assert!(y.len() >= 2);
@@ -334,8 +328,7 @@ pub fn icwrs(y: &[i32]) -> u32 {
 }
 
 /// Encodes the vector `y` with `k` pulses as its index among [`pvq_v`] vectors.
-///
-/// Upstream C: celt/cwrs.c:encode_pulses
+// Upstream C: celt/cwrs.c:encode_pulses
 #[inline]
 pub fn encode_pulses(y: &[i32], k: i32, enc: &mut RangeCoder<'_>) {
     debug_assert!(k > 0);
@@ -396,8 +389,7 @@ fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usiz
 }
 
 /// Writes the vector with the index `i` of [`icwrs`] to `y`, and returns its energy.
-///
-/// Upstream C: celt/cwrs.c:cwrsi
+// Upstream C: celt/cwrs.c:cwrsi
 pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     let n = y.len();
     debug_assert!(k > 0);
@@ -445,8 +437,7 @@ pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
 }
 
 /// Decodes a vector with `k` pulses into `y`, and returns its energy.
-///
-/// Upstream C: celt/cwrs.c:decode_pulses
+// Upstream C: celt/cwrs.c:decode_pulses
 #[inline]
 pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> f32 {
     cwrsi(k, dec.decode_uint(pvq_v(y.len(), k as usize)), y)

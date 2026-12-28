@@ -1,10 +1,9 @@
 //! Excitation pulses in the bitstream.
-//!
-//! Upstream C: `silk/encode_pulses.c`
-//! Upstream C: `silk/decode_pulses.c`
-//! Upstream C: `silk/shell_coder.c`
-//! Upstream C: `silk/code_signs.c`
-//! Upstream C: `silk/tables_pulses_per_block.c`
+// Upstream C: `silk/encode_pulses.c`
+// Upstream C: `silk/decode_pulses.c`
+// Upstream C: `silk/shell_coder.c`
+// Upstream C: `silk/code_signs.c`
+// Upstream C: `silk/tables_pulses_per_block.c`
 
 #![forbid(unsafe_code)]
 
@@ -145,8 +144,7 @@ const SIGN_ICDF: [u8; 42] = [
 ];
 
 /// Adds neighboring pairs in place, or returns `None` if a sum is above `max_pulses`.
-///
-/// Upstream C: silk/encode_pulses.c:combine_and_check
+// Upstream C: silk/encode_pulses.c:combine_and_check
 #[inline]
 fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i32]> {
     let len = pulses_comb.len() / 2;
@@ -163,8 +161,7 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 }
 
 /// Encodes the quantization indices of the excitation.
-///
-/// Upstream C: silk/encode_pulses.c:silk_encode_pulses
+// Upstream C: silk/encode_pulses.c:silk_encode_pulses
 pub(crate) fn encode_pulses(
     ps_range_enc: &mut RangeCoder<'_>,
     signal_type: SignalType,
@@ -372,8 +369,7 @@ pub(crate) fn encode_pulses(
 ///
 /// The bitstream has whole blocks of 16 pulses. Those after the end of `pulses`
 /// are dropped.
-///
-/// Upstream C: silk/decode_pulses.c:silk_decode_pulses
+// Upstream C: silk/decode_pulses.c:silk_decode_pulses
 #[inline]
 pub(crate) fn decode_pulses(
     ps_range_dec: &mut RangeCoder<'_>,
@@ -484,7 +480,7 @@ pub(crate) fn decode_pulses(
     }
 }
 
-/// Upstream C: silk/shell_coder.c:combine_pulses
+// Upstream C: silk/shell_coder.c:combine_pulses
 #[inline]
 fn combine_pulses(out: &mut [i32], in_: &[i32]) {
     debug_assert_eq!(out.len() * 2, in_.len());
@@ -494,7 +490,7 @@ fn combine_pulses(out: &mut [i32], in_: &[i32]) {
     }
 }
 
-/// Upstream C: silk/shell_coder.c:encode_split
+// Upstream C: silk/shell_coder.c:encode_split
 #[inline]
 fn encode_split(ps_range_enc: &mut RangeCoder<'_>, p_child1: i32, p: i32, shell_table: &[u8]) {
     if p > 0 {
@@ -507,8 +503,7 @@ fn encode_split(ps_range_enc: &mut RangeCoder<'_>, p_child1: i32, p: i32, shell_
 }
 
 /// Splits `p` pulses between the two halves of a block.
-///
-/// Upstream C: silk/shell_coder.c:decode_split
+// Upstream C: silk/shell_coder.c:decode_split
 #[inline]
 fn decode_split(ps_range_dec: &mut RangeCoder<'_>, p: i16, shell_table: &[u8]) -> [i16; 2] {
     if p <= 0 {
@@ -520,8 +515,7 @@ fn decode_split(ps_range_dec: &mut RangeCoder<'_>, p: i16, shell_table: &[u8]) -
 }
 
 /// Encodes the magnitudes of a block of 16 pulses.
-///
-/// Upstream C: silk/shell_coder.c:silk_shell_encoder
+// Upstream C: silk/shell_coder.c:silk_shell_encoder
 fn encode_shell_block(ps_range_enc: &mut RangeCoder<'_>, pulses0: &[i32]) {
     let mut pulses1: [i32; 8] = [0; 8];
     let mut pulses2: [i32; 4] = [0; 4];
@@ -552,7 +546,7 @@ fn encode_shell_block(ps_range_enc: &mut RangeCoder<'_>, pulses0: &[i32]) {
     encode_split(ps_range_enc, pulses0[14], pulses1[7], &SHELL_CODE_TABLE0);
 }
 
-/// Upstream C: silk/shell_coder.c:silk_shell_decoder
+// Upstream C: silk/shell_coder.c:silk_shell_decoder
 #[inline]
 fn decode_shell_block(pulses0: &mut [i16], ps_range_dec: &mut RangeCoder<'_>, pulses4: i32) {
     debug_assert_eq!(pulses0.len(), SHELL_CODEC_FRAME_LENGTH);
@@ -582,15 +576,13 @@ fn decode_shell_block(pulses0: &mut [i16], ps_range_dec: &mut RangeCoder<'_>, pu
 /// Maps negative numbers to `0` and positive numbers to `1`
 ///
 /// Unused for `0`, but maps it to `1`
-///
-/// Upstream C: silk/code_signs.c:silk_enc_map
+// Upstream C: silk/code_signs.c:silk_enc_map
 fn enc_map(a: i8) -> i32 {
     (i32::from(a) >> 15) + 1
 }
 
 /// Maps `0` to `-1` and `1` to `1`
-///
-/// Upstream C: silk/code_signs.c:silk_dec_map
+// Upstream C: silk/code_signs.c:silk_dec_map
 fn dec_map(a: i32) -> i16 {
     ((a << 1) - 1) as i16
 }
@@ -598,8 +590,7 @@ fn dec_map(a: i32) -> i16 {
 /// Encodes the signs of the nonzero pulses.
 ///
 /// `sum_pulses` has the coded sum of magnitudes of each block of 16 pulses.
-///
-/// Upstream C: silk/code_signs.c:silk_encode_signs
+// Upstream C: silk/code_signs.c:silk_encode_signs
 fn encode_signs(
     ps_range_enc: &mut RangeCoder<'_>,
     pulses: &[i8],
@@ -628,8 +619,7 @@ fn encode_signs(
 ///
 /// The lower 5 bits of `sum_pulses` are the coded sum of magnitudes of each
 /// block of 16 pulses. The bits above them are set if the block has extra LSBs.
-///
-/// Upstream C: silk/code_signs.c:silk_decode_signs
+// Upstream C: silk/code_signs.c:silk_decode_signs
 #[inline]
 fn decode_signs(
     ps_range_dec: &mut RangeCoder<'_>,
