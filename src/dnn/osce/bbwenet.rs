@@ -13,7 +13,9 @@ use crate::dnn::{bbwenet_data::bbwenetlayers_arrays, weights::shared_builtin};
 use crate::{
     arch::Arch,
     dnn::{
-        adaptive_filter::{AdaConvState, AdaShapeState, compute_overlap_window},
+        adaptive_filter::{
+            AdaConvState, AdaShapeState, FILTER_SCRATCH_SIZE, compute_overlap_window,
+        },
         layers::LinearLayer,
         weights::WeightArray,
     },
@@ -33,6 +35,8 @@ const BBWE_FNET_SCRATCH_SIZE: usize = 2 * 4 * BBWENET_FNET_GRU_STATE_SIZE;
 /// Floats in the scratch of [`BbweNetState::process_frames`].
 pub(super) const BBWENET_SCRATCH_SIZE: usize =
     4 * BBWENET_COND_DIM + 2 * BBWENET_BUFFER_SIZE + BBWE_FNET_SCRATCH_SIZE;
+// The filters run after the feature network and reuse its part.
+const _: () = assert!(BBWE_FNET_SCRATCH_SIZE >= FILTER_SCRATCH_SIZE);
 
 pub(crate) const BBWENET_FNET_CONV1_OUT_SIZE: usize = 128;
 pub(crate) const BBWENET_FNET_CONV1_STATE_SIZE: usize = 114 * 2;
@@ -105,18 +109,12 @@ impl UpsamplerState {
     // Upstream C: dnn/osce.c:upsamp_2x
     fn upsample_2x(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
         debug_assert!(num_samples > 1);
-        debug_assert!(num_samples < 4 * BBWENET_FRAME_SIZE16);
-
-        let mut buffer = [0.0f32; 4 * BBWENET_FRAME_SIZE16];
-        buffer[..num_samples].copy_from_slice(&x_in[..num_samples]);
 
         let (s_even, s_rest) = self.upsamp_buffer.split_at_mut(1);
         let s_even = &mut s_even[0];
         let s_odd = &mut s_rest[0];
 
-        for k in 0..num_samples {
-            let x = buffer[k];
-
+        for (k, &x) in x_in[..num_samples].iter().enumerate() {
             // even sample
             let mut y = x - s_even[0];
             let mut big_x = y * HQ_2X_EVEN[0];
@@ -159,10 +157,9 @@ impl UpsamplerState {
     // Upstream C: dnn/osce.c:interpol_3_2
     fn interpolate_3_2(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
         debug_assert!(num_samples > 1);
-        debug_assert!(num_samples < 8 * BBWENET_FRAME_SIZE16);
         debug_assert!(num_samples.is_multiple_of(2));
 
-        let mut buffer = [0.0f32; 8 * BBWENET_FRAME_SIZE16 + DELAY_SAMPLES];
+        let mut buffer = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE + DELAY_SAMPLES];
         buffer[..DELAY_SAMPLES].copy_from_slice(&self.interpol_buffer);
         buffer[DELAY_SAMPLES..DELAY_SAMPLES + num_samples].copy_from_slice(&x_in[..num_samples]);
 
@@ -242,9 +239,9 @@ pub struct BbweNetLayers {
 #[derive(Clone, derive_more::Debug)]
 pub struct BbweNetState {
     #[debug(skip)]
-    pub feature_net_conv1_state: [f32; BBWENET_FNET_CONV1_STATE_SIZE],
+    pub feature_net_conv1_state: [f32; BBWENET_FNET_CONV1_STATE_SIZE + BBWENET_FEATURE_DIM],
     #[debug(skip)]
-    pub feature_net_conv2_state: [f32; BBWENET_FNET_CONV2_STATE_SIZE],
+    pub feature_net_conv2_state: [f32; BBWENET_FNET_CONV2_STATE_SIZE + BBWENET_FNET_CONV1_OUT_SIZE],
     #[debug(skip)]
     pub feature_net_gru_state: [f32; BBWENET_FNET_GRU_STATE_SIZE],
     #[debug(skip)]
@@ -260,8 +257,8 @@ pub struct BbweNetState {
 impl BbweNetState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub const ZERO: Self = Self {
-        feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
-        feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE],
+        feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE + BBWENET_FEATURE_DIM],
+        feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE + BBWENET_FNET_CONV1_OUT_SIZE],
         feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
         output_buffer: [0; OSCE_BWE_OUTPUT_DELAY],
         af1_state: AdaConvState::ZERO,
@@ -295,8 +292,6 @@ impl BbweNetState {
 
         let (input_buffer, output_buffer) =
             scratch[..BBWE_FNET_SCRATCH_SIZE].split_at_mut(4 * BBWENET_FNET_GRU_STATE_SIZE);
-        input_buffer.fill(0.0);
-        output_buffer.fill(0.0);
 
         // First conv layer
         for i_frame in 0..num_frames {
@@ -378,21 +373,12 @@ impl BbweNetState {
         arch: Arch,
     ) {
         let num_subframes = 2 * num_frames;
-        // C zeroes both buffers on every call.
-        scratch[..BBWENET_SCRATCH_SIZE].fill(0.0);
         let (latent_features, rest) = scratch.split_at_mut(4 * BBWENET_COND_DIM);
         let (x_buffer1, rest) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
-        let (x_buffer2, fnet_scratch) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
+        let (x_buffer2, scratch) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
 
         // Feature net
-        self.run_feature_net(
-            model,
-            latent_features,
-            features,
-            num_frames,
-            fnet_scratch,
-            arch,
-        );
+        self.run_feature_net(model, latent_features, features, num_frames, scratch, arch);
 
         // Stage 1: Adaptive filtering (1ch → 3ch at 16kHz)
         for i_sub in 0..num_subframes {
@@ -417,6 +403,7 @@ impl BbweNetState {
                 BBWENET_AF1_FILTER_GAIN_B,
                 BBWENET_AF1_SHAPE_GAIN,
                 &model.window16,
+                scratch,
                 arch,
             );
         }
@@ -452,6 +439,7 @@ impl BbweNetState {
                 BBWENET_TDSHAPE1_FRAME_SIZE,
                 BBWENET_TDSHAPE1_AVG_POOL_K,
                 BBWENET_TDSHAPE1_INTERPOLATE_K,
+                scratch,
                 arch,
             );
 
@@ -487,6 +475,7 @@ impl BbweNetState {
                 BBWENET_AF2_FILTER_GAIN_B,
                 BBWENET_AF2_SHAPE_GAIN,
                 &model.window32,
+                scratch,
                 arch,
             );
         }
@@ -522,6 +511,7 @@ impl BbweNetState {
                 BBWENET_TDSHAPE2_FRAME_SIZE,
                 BBWENET_TDSHAPE2_AVG_POOL_K,
                 BBWENET_TDSHAPE2_INTERPOLATE_K,
+                scratch,
                 arch,
             );
 
@@ -557,6 +547,7 @@ impl BbweNetState {
                 BBWENET_AF3_FILTER_GAIN_B,
                 BBWENET_AF3_SHAPE_GAIN,
                 &model.window48,
+                scratch,
                 arch,
             );
         }
