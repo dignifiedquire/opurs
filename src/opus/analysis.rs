@@ -1,6 +1,5 @@
 //! Tonality and music/speech detection analysis.
-//!
-//! Upstream C: `src/analysis.c`
+// Upstream C: `src/analysis.c`
 
 mod mlp;
 mod mlp_weights;
@@ -33,36 +32,33 @@ use crate::{
 };
 
 /// The samples of a single analysis, 30 ms at 24 kHz.
-///
-/// Upstream C: src/analysis.h:ANALYSIS_BUF_SIZE
+// Upstream C: src/analysis.h:ANALYSIS_BUF_SIZE
 pub(crate) const ANALYSIS_BUF_SIZE: usize = 720;
 
-/// Upstream C: src/analysis.h:DETECT_SIZE
+// Upstream C: src/analysis.h:DETECT_SIZE
 const DETECT_SIZE: usize = 100;
 
-/// Upstream C: src/analysis.h:NB_FRAMES
+// Upstream C: src/analysis.h:NB_FRAMES
 const NB_FRAMES: usize = 8;
 
-/// Upstream C: src/analysis.h:NB_TBANDS
+// Upstream C: src/analysis.h:NB_TBANDS
 const NB_TBANDS: usize = 18;
 
 #[allow(clippy::approx_constant, reason = "keeps the C literals")]
 const LOG2_E_UPSTREAM: f32 = 1.442695f32;
 
-/// Upstream C: src/analysis.c:NB_TONAL_SKIP_BANDS
+// Upstream C: src/analysis.c:NB_TONAL_SKIP_BANDS
 const NB_TONAL_SKIP_BANDS: usize = 9;
 
 /// The distance of leakage below its source band, 15 dB as log2 of the amplitude.
-///
-/// Upstream C: src/analysis.c:LEAKAGE_OFFSET
+// Upstream C: src/analysis.c:LEAKAGE_OFFSET
 const LEAKAGE_OFFSET: f32 = 2.5f32;
 
 /// The fall of leakage per 200 Hz, 12 dB as log2 of the amplitude.
-///
-/// Upstream C: src/analysis.c:LEAKAGE_SLOPE
+// Upstream C: src/analysis.c:LEAKAGE_SLOPE
 const LEAKAGE_SLOPE: f32 = 2.0f32;
 
-/// Upstream C: src/analysis.h:TonalityAnalysisState
+// Upstream C: src/analysis.h:TonalityAnalysisState
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct TonalityAnalysisState {
@@ -164,7 +160,7 @@ fn position_before(pos: usize) -> usize {
 }
 
 impl TonalityAnalysisState {
-    /// Upstream C: src/analysis.c:tonality_analysis_init
+    // Upstream C: src/analysis.c:tonality_analysis_init
     pub(crate) fn init(&mut self, fs: u32) {
         self.arch = select_arch();
         self.fs = fs;
@@ -172,8 +168,7 @@ impl TonalityAnalysisState {
     }
 
     /// Clears all state but the sample rate, for a discontinuity of the input.
-    ///
-    /// Upstream C: src/analysis.c:tonality_analysis_reset
+    // Upstream C: src/analysis.c:tonality_analysis_reset
     pub(crate) fn reset(&mut self) {
         self.angle = [0.0; 240];
         self.d_angle = [0.0; 240];
@@ -206,7 +201,7 @@ impl TonalityAnalysisState {
         self.info = [AnalysisInfo::default(); 100];
     }
 
-    /// Upstream C: src/analysis.c:tonality_get_info
+    // Upstream C: src/analysis.c:tonality_get_info
     pub(crate) fn get_info(&mut self, len: usize) -> AnalysisInfo {
         let mut tonality_max: f32;
         let mut tonality_avg: f32;
@@ -393,7 +388,7 @@ impl TonalityAnalysisState {
         info_out
     }
 
-    /// Upstream C: src/analysis.c:tonality_analysis
+    // Upstream C: src/analysis.c:tonality_analysis
     #[inline(never)] // Inlined, its loops can run out of registers for their constants.
     fn analyze(
         &mut self,
@@ -1014,7 +1009,7 @@ impl TonalityAnalysisState {
         );
     }
 
-    /// Upstream C: src/analysis.c:run_analysis
+    // Upstream C: src/analysis.c:run_analysis
     pub(crate) fn run(
         &mut self,
         celt_mode: &CustomMode,

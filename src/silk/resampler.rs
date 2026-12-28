@@ -1,6 +1,5 @@
 //! Audio resampler.
-//!
-//! Upstream C: `silk/resampler.c`
+// Upstream C: `silk/resampler.c`
 
 #![forbid(unsafe_code)]
 
@@ -129,7 +128,7 @@ pub enum ResamplerUser {
     Decoder,
 }
 
-/// Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
+// Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 pub struct ResamplerState {
     params: ResamplerParams,
@@ -139,7 +138,7 @@ pub struct ResamplerState {
 }
 
 impl ResamplerState {
-    /// Upstream C: silk/resampler.c:silk_resampler_init
+    // Upstream C: silk/resampler.c:silk_resampler_init
     pub fn init(
         &mut self,
         fs_hz_in: u32,
@@ -282,8 +281,7 @@ impl ResamplerState {
     }
 
     /// Converts `in_0`, at least 1 ms of samples, to the output rate.
-    ///
-    /// Upstream C: silk/resampler.c:silk_resampler
+    // Upstream C: silk/resampler.c:silk_resampler
     #[inline]
     pub fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
         /* Need at least 1 ms of input data */

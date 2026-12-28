@@ -1,8 +1,7 @@
 //! Bit allocation.
-//!
-//! Upstream C: `celt/rate.c`
-//! Upstream C: `celt/celt.c`
-//! Upstream C: `celt/celt.h`
+// Upstream C: `celt/rate.c`
+// Upstream C: `celt/celt.c`
+// Upstream C: `celt/celt.h`
 
 #[cfg(feature = "qext")]
 use crate::celt::energy_quantizer::E_MEANS;
@@ -23,36 +22,29 @@ use crate::celt::{
 use crate::float;
 
 /// Bits subtracted from the share of the fine energy, in eighths.
-///
-/// Upstream C: celt/rate.h:FINE_OFFSET
+// Upstream C: celt/rate.h:FINE_OFFSET
 const FINE_OFFSET: i32 = 21;
 /// The most fine energy bits of a band in one channel, because the shape is no more precise.
-///
-/// Upstream C: celt/rate.h:MAX_FINE_BITS
+// Upstream C: celt/rate.h:MAX_FINE_BITS
 pub(crate) const MAX_FINE_BITS: i32 = 8;
 /// The value of [`QTHETA_OFFSET`] for a stereo band of two bins.
-///
-/// Upstream C: celt/rate.h:QTHETA_OFFSET_TWOPHASE
+// Upstream C: celt/rate.h:QTHETA_OFFSET_TWOPHASE
 pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
 /// Bits subtracted from the resolution of the angle in a split band, in eighths.
-///
-/// Upstream C: celt/rate.h:QTHETA_OFFSET
+// Upstream C: celt/rate.h:QTHETA_OFFSET
 pub(crate) const QTHETA_OFFSET: i32 = 4;
 /// Base-2 logarithm of the interpolation steps between two allocation vectors.
-///
-/// Upstream C: celt/rate.c:ALLOC_STEPS
+// Upstream C: celt/rate.c:ALLOC_STEPS
 const ALLOC_STEPS: i32 = 6;
 
 /// Bits of a uniform choice between `i + 1` values, in eighths and rounded up.
-///
-/// Upstream C: celt/rate.c:LOG2_FRAC_TABLE
+// Upstream C: celt/rate.c:LOG2_FRAC_TABLE
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
 ];
 
 /// Distribution of the allocation trim, from 0 to 10. The most likely value is 5.
-///
-/// Upstream C: celt/celt.h:trim_icdf
+// Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
 /// Choices of the encoder that shape the allocation. The decoder reads them from the packet.
@@ -90,8 +82,7 @@ pub(crate) struct Allocation {
 /// The row holds every number up to 16, and 8 numbers for each octave above.
 ///
 /// [`PulseCache::bits`]: crate::celt::mode::PulseCache::bits
-///
-/// Upstream C: celt/rate.h:get_pulses
+// Upstream C: celt/rate.h:get_pulses
 #[inline]
 #[must_use]
 pub fn get_pulses(i: usize) -> i32 {
@@ -106,8 +97,7 @@ pub fn get_pulses(i: usize) -> i32 {
 /// Returns the index of the pulses that cost closest to `bits` eighths of a bit.
 ///
 /// `lm` is -1 for half the bins of a band in a frame of 2.5 ms.
-///
-/// Upstream C: celt/rate.h:bits2pulses
+// Upstream C: celt/rate.h:bits2pulses
 #[inline]
 #[must_use]
 pub fn bits2pulses(m: &CustomMode, band: usize, lm: i32, bits: i32) -> usize {
@@ -127,8 +117,7 @@ pub fn bits2pulses(m: &CustomMode, band: usize, lm: i32, bits: i32) -> usize {
 }
 
 /// Returns the cost of the pulses at an index of [`bits2pulses`], in eighths of a bit.
-///
-/// Upstream C: celt/rate.h:pulses2bits
+// Upstream C: celt/rate.h:pulses2bits
 #[inline]
 #[must_use]
 pub fn pulses2bits(m: &CustomMode, band: usize, lm: i32, pulses: usize) -> i32 {
@@ -146,8 +135,7 @@ pub fn pulses2bits(m: &CustomMode, band: usize, lm: i32, pulses: usize) -> i32 {
 ///
 /// All amounts are in eighths of a bit. The bands up to `skip_start` are never skipped. Above them,
 /// the last band with shape bits reaches its `thresh`. `skip_rsv` pays for the end of the skipping.
-///
-/// Upstream C: celt/rate.c:interp_bits2pulses
+// Upstream C: celt/rate.c:interp_bits2pulses
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn interp_bits2pulses(
@@ -384,8 +372,7 @@ fn interp_bits2pulses(
 ///
 /// The encoder passes its `choices`. `None` reads them from the packet. `offsets` holds the boost
 /// of each band, `cap` the result of [`init_caps`], and all amounts are in eighths of a bit.
-///
-/// Upstream C: celt/rate.c:clt_compute_allocation
+// Upstream C: celt/rate.c:clt_compute_allocation
 pub(crate) fn compute_allocation(
     range: &BandRange<'_>,
     offsets: &[i32; MAX_BANDS],
@@ -512,25 +499,21 @@ pub(crate) fn compute_allocation(
 }
 
 /// Distribution of the depth after a depth of 0: 0, the cap, or another one.
-///
-/// Upstream C: celt/rate.c:last_zero
+// Upstream C: celt/rate.c:last_zero
 #[cfg(feature = "qext")]
 const LAST_ZERO: [u8; 3] = [64, 50, 0];
 /// Distribution of the depth after one at the cap: 0, the cap, or another one.
-///
-/// Upstream C: celt/rate.c:last_cap
+// Upstream C: celt/rate.c:last_cap
 #[cfg(feature = "qext")]
 const LAST_CAP: [u8; 3] = [110, 60, 0];
 /// Distribution of the depth after any other one: 0, the cap, the last one, or another one.
-///
-/// Upstream C: celt/rate.c:last_other
+// Upstream C: celt/rate.c:last_other
 #[cfg(feature = "qext")]
 const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 
 impl RangeCoder<'_> {
     /// Codes the depth of a band in quarters of a bit. The context is the depth in `last`.
-    ///
-    /// Upstream C: celt/rate.c:ec_enc_depth
+    // Upstream C: celt/rate.c:ec_enc_depth
     #[cfg(feature = "qext")]
     fn encode_depth(&mut self, depth: i32, cap: i32, last: &mut i32) {
         let mut sym = 3;
@@ -558,8 +541,7 @@ impl RangeCoder<'_> {
     }
 
     /// Reads a depth of [`Self::encode_depth`].
-    ///
-    /// Upstream C: celt/rate.c:ec_dec_depth
+    // Upstream C: celt/rate.c:ec_dec_depth
     #[cfg(feature = "qext")]
     fn decode_depth(&mut self, cap: i32, last: &mut i32) -> i32 {
         let sym = if *last == 0 {
@@ -616,8 +598,7 @@ pub struct ExtraAllocation {
 ///
 /// The encoder passes its `analysis`. `None` reads the depths from the packet.
 /// `total` is in eighths of a bit.
-///
-/// Upstream C: celt/rate.c:clt_compute_extra_allocation
+// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
 pub fn compute_extra_allocation(
     range: &BandRange<'_>,
@@ -794,8 +775,7 @@ pub fn compute_extra_allocation(
 }
 
 /// Returns the most bits each band can use, in eighths.
-///
-/// Upstream C: celt/celt.c:init_caps
+// Upstream C: celt/celt.c:init_caps
 #[must_use]
 pub(crate) fn init_caps(range: &BandRange<'_>) -> [i32; MAX_BANDS] {
     let &BandRange {

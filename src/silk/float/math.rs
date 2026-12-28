@@ -1,9 +1,8 @@
 //! Vector and scalar functions.
-//!
-//! Upstream C: `silk/float/inner_product_FLP.c`
-//! Upstream C: `silk/float/SigProc_FLP.h`
-//! Upstream C: `silk/float/autocorrelation_FLP.c`
-//! Upstream C: `silk/float/energy_FLP.c`
+// Upstream C: `silk/float/inner_product_FLP.c`
+// Upstream C: `silk/float/SigProc_FLP.h`
+// Upstream C: `silk/float/autocorrelation_FLP.c`
+// Upstream C: `silk/float/energy_FLP.c`
 
 use core::{array, f64::consts::LOG2_10};
 
@@ -12,8 +11,7 @@ use crate::silk::simd;
 use crate::{arch::Arch, celt::float_cast::float2int, float, silk::fixed_point::sat16};
 
 /// Returns the inner product, with AVX2 and FMA if the CPU has them.
-///
-/// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
+// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(feature = "simd")]
 #[must_use]
 pub fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
@@ -21,8 +19,7 @@ pub fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
 }
 
 /// Returns the inner product.
-///
-/// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
+// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(not(feature = "simd"))]
 #[must_use]
 pub fn inner_product(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 {
@@ -59,8 +56,7 @@ pub fn inner_product_scalar(data1: &[f32], data2: &[f32]) -> f64 {
 }
 
 /// Rounds to the nearest integers, and saturates them to `i16`.
-///
-/// Upstream C: silk/float/SigProc_FLP.h:silk_float2short_array
+// Upstream C: silk/float/SigProc_FLP.h:silk_float2short_array
 #[inline]
 pub(crate) fn float2short_array(out: &mut [i16], input: &[f32]) {
     let length = out.len();
@@ -71,7 +67,7 @@ pub(crate) fn float2short_array(out: &mut [i16], input: &[f32]) {
     }
 }
 
-/// Upstream C: silk/float/SigProc_FLP.h:silk_short2float_array
+// Upstream C: silk/float/SigProc_FLP.h:silk_short2float_array
 #[inline]
 pub(crate) fn short2float_array(out: &mut [f32], input: &[i16]) {
     let length = out.len();
@@ -82,14 +78,14 @@ pub(crate) fn short2float_array(out: &mut [f32], input: &[i16]) {
     }
 }
 
-/// Upstream C: silk/float/SigProc_FLP.h:silk_log2
+// Upstream C: silk/float/SigProc_FLP.h:silk_log2
 #[inline]
 #[must_use]
 pub(crate) fn log2(x: f64) -> f32 {
     (LOG2_10 * float::log10(x)) as f32
 }
 
-/// Upstream C: silk/float/SigProc_FLP.h:silk_sigmoid
+// Upstream C: silk/float/SigProc_FLP.h:silk_sigmoid
 #[inline]
 #[must_use]
 pub(crate) fn sigmoid(x: f32) -> f32 {
@@ -99,8 +95,7 @@ pub(crate) fn sigmoid(x: f32) -> f32 {
 /// Computes the autocorrelation at the lags 0 to `results.len() - 1`.
 ///
 /// The results for lags beyond the input keep their values.
-///
-/// Upstream C: silk/float/autocorrelation_FLP.c:silk_autocorrelation_FLP
+// Upstream C: silk/float/autocorrelation_FLP.c:silk_autocorrelation_FLP
 pub(crate) fn autocorrelation(results: &mut [f32], input: &[f32], arch: Arch) {
     let results = if results.len() > input.len() {
         &mut results[0..input.len()]
@@ -116,14 +111,13 @@ pub(crate) fn autocorrelation(results: &mut [f32], input: &[f32], arch: Arch) {
 }
 
 /// Returns the sum of squares, in the same order at every SIMD level.
-///
-/// Upstream C: silk/float/SigProc_FLP.h:silk_energy_FLP
+// Upstream C: silk/float/SigProc_FLP.h:silk_energy_FLP
 #[must_use]
 pub fn vector_energy(data: &[f32]) -> f64 {
     inner_product_scalar(data, data)
 }
 
-/// Upstream C: (Rust-specific helper, no direct C equivalent)
+// Upstream C: (Rust-specific helper, no direct C equivalent)
 #[must_use]
 pub(crate) fn exp2(x: f32) -> f32 {
     float::pow(2.0, f64::from(x)) as f32

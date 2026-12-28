@@ -30,8 +30,7 @@ pub(crate) mod neon;
 
 /// SIMD-accelerated short-term prediction for noise shaping quantizer.
 /// Dispatches to NEON on ARM, SSE4.1 on x86, with scalar fallback.
-///
-/// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
+// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[inline(always)]
 #[must_use]
 pub(crate) fn noise_shape_quantizer_short_prediction(
@@ -71,8 +70,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
 /// Dispatches to AVX2 on x86, with scalar fallback on other targets.
 ///
 /// Upstream only overrides this path on x86 AVX2.
-///
-/// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
+// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[inline]
 #[must_use]
 pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
@@ -104,8 +102,7 @@ pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
 
 /// SIMD-accelerated noise shape feedback loop.
 /// Dispatches to NEON on ARM, with scalar fallback.
-///
-/// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
+// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[inline(always)]
 pub(crate) fn nsq_noise_shape_feedback_loop(
     data0: i32,
@@ -132,8 +129,7 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
 
 /// SIMD-accelerated VQ_WMat_EC.
 /// Dispatches to SSE4.1 on x86, with scalar fallback.
-///
-/// Upstream C: silk/main.h:silk_VQ_WMat_EC
+// Upstream C: silk/main.h:silk_VQ_WMat_EC
 #[inline]
 #[must_use]
 pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
@@ -150,8 +146,7 @@ pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
 
 /// SIMD-accelerated LPC inverse prediction gain.
 /// Dispatches to NEON on ARM, with scalar fallback.
-///
-/// Upstream C: silk/SigProc_FIX.h:silk_LPC_inverse_pred_gain
+// Upstream C: silk/SigProc_FIX.h:silk_LPC_inverse_pred_gain
 #[inline]
 #[must_use]
 pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
@@ -187,8 +182,7 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
 }
 
 /// Full-function nsq-del-dec dispatch, matching upstream RTCD `nsq_del_dec`.
-///
-/// Upstream C: silk/main.h:silk_NSQ_del_dec
+// Upstream C: silk/main.h:silk_NSQ_del_dec
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn nsq_del_dec(
@@ -292,8 +286,7 @@ pub(crate) fn nsq_del_dec(
 }
 
 /// Scales the input and the states of the single-state quantizer with SSE4.1.
-///
-/// Upstream C: silk/x86/NSQ_sse4_1.c:silk_nsq_scale_states_sse4_1
+// Upstream C: silk/x86/NSQ_sse4_1.c:silk_nsq_scale_states_sse4_1
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -331,8 +324,7 @@ pub(crate) fn nsq_scale_states_sse4_1(
 }
 
 /// Run the SSE4.1 nsq del_dec scale_states.
-///
-/// Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_nsq_del_dec_scale_states_sse4_1
+// Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_nsq_del_dec_scale_states_sse4_1
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -386,8 +378,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
 }
 
 /// Run the SSE4.1 nsq del_dec inner quantizer.
-///
-/// Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_noise_shape_quantizer_del_dec_sse4_1
+// Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_noise_shape_quantizer_del_dec_sse4_1
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]

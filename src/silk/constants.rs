@@ -1,6 +1,5 @@
 //! Constants of the SILK codec.
-//!
-//! Upstream C: `silk/define.h`
+// Upstream C: `silk/define.h`
 
 pub(crate) const MAX_LPC_ORDER: usize = 16;
 pub(crate) const MIN_LPC_ORDER: usize = 10;

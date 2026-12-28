@@ -320,8 +320,7 @@ pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
 ///
 /// On aarch64 NEON (signed i8) and non-x86 scalar fallback, regular `bias` is
 /// used.
-///
-/// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
+// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[inline]
 #[must_use]
 pub(crate) fn has_su_kernels(arch: Arch) -> bool {

@@ -1,6 +1,5 @@
 //! DNN weights: arrays, the blob format and the built-in models.
-//!
-//! Upstream C: `dnn/nnet.h`, `dnn/parse_lpcnet_weights.c`
+// Upstream C: `dnn/nnet.h`, `dnn/parse_lpcnet_weights.c`
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
@@ -39,8 +38,7 @@ const VEC_ALIGN: usize = 32;
 // --- Weight data ---
 
 /// A named array of weight data from a model file.
-///
-/// Upstream C: dnn/nnet.h:WeightArray
+// Upstream C: dnn/nnet.h:WeightArray
 #[derive(Clone, derive_more::Debug)]
 pub struct WeightArray {
     pub name: String,
@@ -109,8 +107,7 @@ pub(super) fn find_array_check<'a>(
 }
 
 /// Find an optional named array and validate size when present.
-///
-/// Upstream C: dnn/parse_lpcnet_weights.c:opt_array_check
+// Upstream C: dnn/parse_lpcnet_weights.c:opt_array_check
 #[must_use]
 pub(super) fn opt_array_check<'a>(
     arrays: &'a [WeightArray],
@@ -140,8 +137,7 @@ fn bytes_as_i32(data: &[u8]) -> Vec<i32> {
 }
 
 /// Validate sparse index stream shape and bounds.
-///
-/// Upstream C: dnn/parse_lpcnet_weights.c:find_idx_check
+// Upstream C: dnn/parse_lpcnet_weights.c:find_idx_check
 #[must_use]
 pub(super) fn find_idx_check(
     arrays: &[WeightArray],
@@ -160,8 +156,7 @@ pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
 }
 
 /// Parse a binary weight blob into named arrays.
-///
-/// Upstream C: dnn/parse_lpcnet_weights.c:parse_weights
+// Upstream C: dnn/parse_lpcnet_weights.c:parse_weights
 #[must_use]
 pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
     let mut arrays = Vec::new();
@@ -227,8 +222,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
 ///
 /// This is the inverse of [`parse_weights`]. Each array is written as a 64-byte
 /// header followed by the data padded to a 64-byte boundary.
-///
-/// Upstream C: dnn/write_lpcnet_weights.c:write_weights
+// Upstream C: dnn/write_lpcnet_weights.c:write_weights
 #[cfg(any(feature = "internals", test))]
 #[must_use]
 pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {

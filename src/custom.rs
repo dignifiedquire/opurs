@@ -44,8 +44,7 @@ pub enum Header {
 ///
 /// Both sides need the same sample rate and the same [`Header`] setting. Every packet holds a
 /// single frame, and the transport has to deliver its length.
-///
-/// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
+// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
@@ -61,8 +60,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
+    // Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt = celt::Encoder::new(mode_rate(rate)? as u32, channels as usize, select_arch())?;
         Ok(Self {
@@ -75,8 +73,7 @@ impl Encoder {
     ///
     /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With the default settings, the packet
     /// fills `out` up to 1276 bytes.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode
+    // Upstream C: celt/celt_encoder.c:opus_custom_encode
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
         let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
@@ -94,8 +91,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `pcm` contains a NaN.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode_float
+    // Upstream C: celt/celt_encoder.c:opus_custom_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         // The encoder asserts that its spectrum holds no NaN.
         if pcm.iter().any(|x| x.is_nan()) {
@@ -105,8 +101,7 @@ impl Encoder {
     }
 
     /// Encodes a 24-bit `i32` frame as [`Encoder::encode`] does.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode24
+    // Upstream C: celt/celt_encoder.c:opus_custom_encode24
     pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
         let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
@@ -208,8 +203,7 @@ impl Encoder {
 }
 
 /// A CELT-only coder turning Opus Custom packets into PCM.
-///
-/// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
+// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
@@ -225,8 +219,7 @@ impl Decoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
+    // Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let mut celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
         // A libopus with custom decoders has no SIMD kernel for stereo.
@@ -244,8 +237,7 @@ impl Decoder {
     /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With [`Header::Enabled`] the TOC byte
     /// of a received packet sets the duration instead, and `pcm` may be longer. An empty `packet`
     /// conceals a lost frame.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode
+    // Upstream C: celt/celt_decoder.c:opus_custom_decode
     pub fn decode(&mut self, packet: &[u8], pcm: &mut [i16]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
@@ -262,16 +254,14 @@ impl Decoder {
     }
 
     /// Decodes into `f32` PCM as [`Decoder::decode`] does.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode_float
+    // Upstream C: celt/celt_decoder.c:opus_custom_decode_float
     pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         Self::decode_native(&mut self.celt, packet, frame_size, pcm)
     }
 
     /// Decodes into 24-bit `i32` PCM as [`Decoder::decode`] does.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode24
+    // Upstream C: celt/celt_decoder.c:opus_custom_decode24
     pub fn decode24(&mut self, packet: &[u8], pcm: &mut [i32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
@@ -322,8 +312,7 @@ impl Decoder {
     }
 
     /// Clears the state carried between packets, keeping the settings.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
+    // Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
     pub fn reset(&mut self) {
         self.celt.reset();
     }

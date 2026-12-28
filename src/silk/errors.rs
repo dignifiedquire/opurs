@@ -1,8 +1,7 @@
 //! Errors of the SILK encoder and decoder.
 
 /// Reason the SILK code rejects its input or its settings.
-///
-/// Upstream C: silk/errors.h:SILK_NO_ERROR
+// Upstream C: silk/errors.h:SILK_NO_ERROR
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum SilkError {
     #[error("invalid number of samples")]

@@ -23,9 +23,9 @@ use super::{
     set_or_reject, to_status,
 };
 
-/// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
+// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
 const CELT_GET_AND_CLEAR_ERROR_REQUEST: i32 = 10007;
-/// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
+// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
 const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;
 
 /// Custom encoder requests whose C handler reads one `opus_int32` argument, or none when C

@@ -1,6 +1,5 @@
 //! Opus integration layer — combines CELT and SILK, handles mode switching and packet framing.
-//!
-//! Upstream C: `src/`
+// Upstream C: `src/`
 
 #![forbid(unsafe_code)]
 #![warn(clippy::cast_sign_loss)]

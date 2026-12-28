@@ -1,6 +1,5 @@
 //! SILK encoder functions with floating-point arithmetic.
-//!
-//! Upstream C: `silk/float/`
+// Upstream C: `silk/float/`
 
 pub(crate) mod encoder_state;
 pub(crate) mod gains;

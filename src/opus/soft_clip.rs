@@ -1,6 +1,5 @@
 //! Soft clipping of float PCM.
-//!
-//! Upstream C: `src/opus.c`
+// Upstream C: `src/opus.c`
 
 use alloc::{vec, vec::Vec};
 
@@ -12,8 +11,7 @@ use crate::{
 /// Limits `frame_size` samples per channel of interleaved PCM smoothly to `[-1, 1]`.
 ///
 /// `softclip_mem` carries a value per channel from one frame to the next, and starts at zero.
-///
-/// Upstream C: src/opus.c:opus_pcm_soft_clip_impl
+// Upstream C: src/opus.c:opus_pcm_soft_clip_impl
 pub(crate) fn soft_clip(
     pcm: &mut [f32],
     frame_size: usize,
@@ -145,8 +143,7 @@ impl SoftClip {
     ///
     /// A signal within the range stays as it is, once the curve of the last call has ended. The
     /// clipper limits samples to `[-2, 2]` first, so louder peaks are distorted.
-    ///
-    /// Upstream C: include/opus.h:opus_pcm_soft_clip
+    // Upstream C: include/opus.h:opus_pcm_soft_clip
     pub fn apply(&mut self, pcm: &mut [f32]) {
         let channels = self.mem.len();
         let frame_size = pcm.len().checked_div(channels).unwrap_or(0);

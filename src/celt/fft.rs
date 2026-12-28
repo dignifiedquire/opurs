@@ -1,6 +1,5 @@
 //! FFT with stages of the radices 2 to 5.
-//!
-//! Upstream C: `celt/kiss_fft.c`
+// Upstream C: `celt/kiss_fft.c`
 
 #![forbid(unsafe_code)]
 
@@ -9,8 +8,7 @@ use core::{array, f32::consts::FRAC_1_SQRT_2};
 use num_complex::Complex32;
 
 /// Tables of a complex FFT with `nfft` points.
-///
-/// Upstream C: celt/kiss_fft.h:kiss_fft_state
+// Upstream C: celt/kiss_fft.h:kiss_fft_state
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct FftState<'a> {
     pub nfft: usize,
@@ -46,8 +44,7 @@ impl FftState<'_> {
     }
 
     /// Transforms inputs in the order of [`Self::bitrev`], without scaling.
-    ///
-    /// Upstream C: celt/kiss_fft.c:opus_fft_impl
+    // Upstream C: celt/kiss_fft.c:opus_fft_impl
     #[inline]
     pub fn transform_in_place(&self, fout: &mut [Complex32]) {
         debug_assert_eq!(self.nfft, fout.len());
@@ -85,8 +82,7 @@ impl FftState<'_> {
     }
 
     /// Computes the FFT of `fin`, scaled by `1 / nfft`.
-    ///
-    /// Upstream C: celt/kiss_fft.c:opus_fft_c
+    // Upstream C: celt/kiss_fft.c:opus_fft_c
     #[inline]
     pub fn transform(&self, fin: &[Complex32], fout: &mut [Complex32]) {
         let scale: f32 = self.scale;
@@ -108,7 +104,7 @@ const MAX_M5: usize = if cfg!(feature = "qext") { 192 } else { 96 };
 /// Largest `m` of the radix-3 and radix-5 stages in a 60-point transform.
 const SHORT_M: usize = 12;
 
-/// Upstream C: celt/kiss_fft.c:kf_bfly2
+// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
 fn butterfly2(fout: &mut [Complex32], m: usize, n: i32) {
     let tw: f32 = FRAC_1_SQRT_2;
@@ -141,7 +137,7 @@ fn butterfly2(fout: &mut [Complex32], m: usize, n: i32) {
         fout[3] += t;
     }
 }
-/// Upstream C: celt/kiss_fft.c:kf_bfly4
+// Upstream C: celt/kiss_fft.c:kf_bfly4
 #[inline]
 fn butterfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     if m == 1 {
@@ -201,7 +197,7 @@ fn butterfly4_group(
     }
 }
 
-/// Upstream C: celt/kiss_fft.c:kf_bfly3
+// Upstream C: celt/kiss_fft.c:kf_bfly3
 #[inline]
 fn butterfly3<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let epi3 = st.twiddles[fstride * m];
@@ -239,7 +235,7 @@ fn butterfly3_group<const N: usize>(
     }
 }
 
-/// Upstream C: celt/kiss_fft.c:kf_bfly5
+// Upstream C: celt/kiss_fft.c:kf_bfly5
 #[inline]
 fn butterfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let ya = st.twiddles[fstride * m];

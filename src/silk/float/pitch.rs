@@ -1,8 +1,7 @@
 //! Pitch analysis.
-//!
-//! Upstream C: `silk/float/pitch_analysis_core_FLP.c`
-//! Upstream C: `silk/float/find_pitch_lags_FLP.c`
-//! Upstream C: `silk/float/sort_FLP.c`
+// Upstream C: `silk/float/pitch_analysis_core_FLP.c`
+// Upstream C: `silk/float/find_pitch_lags_FLP.c`
+// Upstream C: `silk/float/sort_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -48,8 +47,7 @@ struct PitchIndices {
 /// lags with less than `search_thres1` times the best correlation. The
 /// normalized correlation of a voiced frame, averaged over the subframes, is
 /// above `search_thres2`. Both lie between 0 and 1.
-///
-/// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
+// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn pitch_analysis_core(
     frame: &[f32],
@@ -526,8 +524,7 @@ fn pitch_analysis_core(
 /// They are indexed by the subframe, the codebook entry and the lag relative to
 /// `start_lag`. The entries share lags within [`LAG_RANGE_STAGE3`], so each
 /// correlation is computed once and copied.
-///
-/// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
+// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
 fn calc_corr_st3(
     cross_corr_st3: &mut [[[f32; 5]; 34]; 4],
     frame: &[f32],
@@ -602,8 +599,7 @@ fn calc_corr_st3(
 }
 
 /// Computes the energies of the lagged signal, in the layout of [`calc_corr_st3`].
-///
-/// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_energy_st3
+// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_energy_st3
 fn calc_energy_st3(
     energies_st3: &mut [[[f32; 5]; 34]; 4],
     frame: &[f32],
@@ -674,7 +670,7 @@ fn calc_energy_st3(
 }
 
 impl EncoderState {
-    /// Upstream C: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
+    // Upstream C: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
     pub(crate) fn find_pitch_lags(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
@@ -780,8 +776,7 @@ impl EncoderState {
 /// Sorts the `k` largest of `l` values to the front of `a`, and writes their positions to `idx`.
 ///
 /// Values displaced from the front are lost.
-///
-/// Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
+// Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
 fn insertion_sort_decreasing(a: &mut [f32], idx: &mut [usize], l: usize, k: usize) {
     let mut value: f32;
     let mut _i: usize;

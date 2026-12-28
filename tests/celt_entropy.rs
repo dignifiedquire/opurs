@@ -2,8 +2,7 @@
 ///
 /// The upstream test is a single main() with multiple phases. We split it into
 /// focused #[test] functions while preserving the exact test logic.
-///
-/// Upstream C: celt/tests/test_unit_entropy.c
+// Upstream C: celt/tests/test_unit_entropy.c
 mod test_common;
 
 use std::f64::consts::LOG2_E;

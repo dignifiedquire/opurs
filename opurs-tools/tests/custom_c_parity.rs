@@ -24,7 +24,7 @@ use test_common::{
     signal::{Signal, render, signal},
 };
 
-/// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
+// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
 const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;
 
 /// The static modes as their rate and short MDCT size.

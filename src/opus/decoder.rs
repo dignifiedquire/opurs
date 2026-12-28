@@ -1,6 +1,5 @@
 //! Opus decoder.
-//!
-//! Upstream C: `src/opus_decoder.c`
+// Upstream C: `src/opus_decoder.c`
 
 use alloc::vec::Vec;
 use core::mem;
@@ -112,8 +111,7 @@ pub(crate) enum Clip {
 /// decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
 /// # Ok::<(), opurs::Error>(())
 /// ```
-///
-/// Upstream C: include/opus.h:OpusDecoder
+// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
     #[debug(skip)]
     pub(crate) celt_dec: celt::Decoder,
@@ -146,15 +144,13 @@ pub struct Decoder {
 
 impl Decoder {
     /// Returns the channel count of the output.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn channels(&self) -> Channels {
         self.channels
     }
     /// Creates a decoder producing audio at `sample_rate`.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_init
+    // Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = sample_rate as u32;
 
@@ -226,8 +222,7 @@ impl Decoder {
     ///
     /// Returns [`Error::InvalidPacket`] if the packet is malformed, [`Error::BufferTooSmall`] if it
     /// does not fit in `pcm`, and [`Error::BadArg`] if `pcm` has no valid frame size.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decode
+    // Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
@@ -263,8 +258,7 @@ impl Decoder {
     ///
     /// The frame size and the errors are as for [`decode`](Self::decode). Loud samples can exceed
     /// `[-1.0, 1.0]`, and [`SoftClip`](crate::packet::SoftClip) limits them.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decode_float
+    // Upstream C: src/opus_decoder.c:opus_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
@@ -288,8 +282,7 @@ impl Decoder {
     ///
     /// The frame size and the errors are as for [`decode`](Self::decode). Samples are limited to
     /// twice full scale, -16777216 to 16777216, so loud ones can exceed 24 bits.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decode24
+    // Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
@@ -338,8 +331,7 @@ impl Decoder {
     /// A `dred` without processed DRED data returns [`Error::BadArg`]: a new one, one parsed with
     /// [`Processing::Deferred`](crate::dred::Processing::Deferred) and not processed, and one parsed
     /// from a packet without DRED.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
+    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
     #[cfg(feature = "dred")]
     pub fn decode_dred(
         &mut self,
@@ -378,8 +370,7 @@ impl Decoder {
 
     /// Conceals lost audio from `dred` into interleaved 24-bit samples in `i32`, as
     /// [`decode_dred`](Self::decode_dred) does, with the same errors.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
+    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
     #[cfg(feature = "dred")]
     pub fn decode_dred24(
         &mut self,
@@ -417,8 +408,7 @@ impl Decoder {
 
     /// Conceals lost audio from `dred` into interleaved `f32` samples, as
     /// [`decode_dred`](Self::decode_dred) does, with the same errors.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
+    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
     #[cfg(feature = "dred")]
     pub fn decode_dred_float(
         &mut self,
@@ -469,15 +459,13 @@ impl Decoder {
     /// Sets the output gain in Q8 dB, so 256 raises the output by 1 dB (default 0).
     ///
     /// The gain comes before the clipping of [`decode`](Self::decode).
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_gain(&mut self, gain: i16) {
         self.decode_gain = i32::from(gain);
     }
 
     /// Returns the output gain in Q8 dB.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn gain(&self) -> i16 {
         // `set_gain` is the only writer, so the gain fits `i16`.
@@ -485,16 +473,14 @@ impl Decoder {
     }
 
     /// Returns the bandwidth of the last packet, or `None` before the first packet.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.bandwidth
     }
 
     /// Returns the sample rate of the output.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         self.fs
@@ -504,8 +490,7 @@ impl Decoder {
     ///
     /// [`Encoder::final_range`](crate::Encoder::final_range) returns the same value after it codes
     /// the packet, so a test can compare the two.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
@@ -514,8 +499,7 @@ impl Decoder {
     /// Returns the pitch period of the last frame in samples at 48 kHz, or 0 without a pitch.
     ///
     /// It serves programs stretching or shortening the audio in time.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn pitch(&self) -> usize {
         if self.prev_mode == Some(Mode::CeltOnly) {
@@ -526,23 +510,20 @@ impl Decoder {
     }
 
     /// Returns the samples per channel of the last packet decoded or concealed.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn last_packet_duration(&self) -> usize {
         self.last_packet_duration
     }
 
     /// Sets whether intensity stereo may invert the phase of a channel.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt_dec.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
     /// Returns the phase inversion setting.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt_dec.disable_inv {
@@ -558,31 +539,27 @@ impl Decoder {
     /// enables deep PLC for better concealment, 6 adds the speech enhancement LACE, and 7 replaces
     /// LACE with the stronger NoLACE. All of them cost CPU time. Without these features, the
     /// setting has no effect.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.complexity = complexity;
         self.celt_dec.complexity = complexity.get();
     }
 
     /// Returns the complexity.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.complexity
     }
 
     /// Sets whether the decoder reads the extensions in packet padding.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_extensions(&mut self, extensions: Extensions) {
         self.ignore_extensions = extensions == Extensions::Disabled;
     }
 
     /// Returns the extension setting.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn extensions(&self) -> Extensions {
         if self.ignore_extensions {
@@ -595,16 +572,14 @@ impl Decoder {
     /// Sets whether OSCE extends wideband SILK audio to fullband.
     ///
     /// The extension runs only at complexity 4 and above, with 48 kHz output.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
     pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
         self.dec_control.enable_osce_bwe = bwe == OsceBwe::Enabled;
     }
 
     /// Returns whether OSCE bandwidth extension is enabled.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
     #[must_use]
     pub fn osce_bwe(&self) -> OsceBwe {
@@ -618,8 +593,7 @@ impl Decoder {
     /// Loads the built-in deep PLC and OSCE models, replacing any loaded from a blob.
     ///
     /// [`Decoder::new`] already loads them, as upstream's decoder init does.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_init
+    // Upstream C: src/opus_decoder.c:opus_decoder_init
     #[cfg(all(
         feature = "builtin-weights",
         any(feature = "deep-plc", feature = "osce")
@@ -643,8 +617,7 @@ impl Decoder {
     /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model of `deep-plc` or
     /// `osce`, where enabled. Deep PLC then keeps the models loaded before, and OSCE is off unless
     /// `data` holds all of its models.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(any(feature = "deep-plc", feature = "osce"))]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
         let Some(arrays) = parse_weights(data) else {
@@ -657,7 +630,7 @@ impl Decoder {
         self.load_dnn_from_arrays(&arrays)
     }
 
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(any(feature = "deep-plc", feature = "osce"))]
     fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
         #[cfg(feature = "deep-plc")]
@@ -681,8 +654,7 @@ impl Decoder {
     /// Clears the state carried between packets, keeping the settings.
     ///
     /// The next packet can then start a new stream.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn reset(&mut self) {
         self.celt_dec.reset();
         self.silk_dec.reset();
@@ -705,8 +677,7 @@ impl Decoder {
     }
 
     /// Internal decoder invariant checks used in debug builds.
-    ///
-    /// Upstream C: src/opus_decoder.c:validate_opus_decoder
+    // Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
         debug_assert!(self.dec_control.api_sample_rate == self.fs as u32);
         debug_assert!(
@@ -730,7 +701,7 @@ impl Decoder {
         );
     }
 
-    /// Upstream C: src/opus_decoder.c:opus_decode_frame
+    // Upstream C: src/opus_decoder.c:opus_decode_frame
     fn decode_frame(
         &mut self,
         data: Option<&[u8]>,
@@ -1232,8 +1203,7 @@ impl Decoder {
     /// Core decode path shared by the typed decode entry points.
     ///
     /// Returns the samples per channel, and the bytes of `data` the packet takes.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decode_native
+    // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn decode_native(
         &mut self,
         data: &[u8],

@@ -129,8 +129,7 @@ fn exp8_approx(x: __m256) -> __m256 {
 /// Approximates tanh to within 5e-4.
 ///
 /// The rational function is accurate to 7e-5, and `_mm256_rcp_ps` adds the rest.
-///
-/// Upstream C: dnn/vec_avx.h:tanh8_approx
+// Upstream C: dnn/vec_avx.h:tanh8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn tanh8_approx(x: __m256) -> __m256 {
@@ -156,8 +155,7 @@ fn tanh8_approx(x: __m256) -> __m256 {
 ///
 /// The coefficients are those of [`tanh8_approx`], scaled for
 /// `0.5 + 0.5 * tanh(x / 2)`.
-///
-/// Upstream C: dnn/vec_avx.h:sigmoid8_approx
+// Upstream C: dnn/vec_avx.h:sigmoid8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn sigmoid8_approx(x: __m256) -> __m256 {
@@ -637,8 +635,7 @@ fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
 ///
 /// Computes: for each group of 4 bytes in a (unsigned) and b (signed),
 /// sum(a[k]*b[k]) and accumulate into src (i32x8).
-///
-/// Upstream C: dnn/vec_avx.h:opus_mm256_dpbusds_epi32
+// Upstream C: dnn/vec_avx.h:opus_mm256_dpbusds_epi32
 #[inline]
 #[target_feature(enable = "avx2")]
 fn dpbusds_avx2(src: __m256i, a: __m256i, b: __m256i) -> __m256i {

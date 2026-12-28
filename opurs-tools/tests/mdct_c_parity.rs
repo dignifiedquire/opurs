@@ -10,7 +10,7 @@ use opurs::internals::{Arch, CustomMode, select_arch};
 use rand_core::Rng;
 use test_common::TestRng;
 
-/// Upstream C: celt/mdct.h:mdct_lookup
+// Upstream C: celt/mdct.h:mdct_lookup
 #[repr(C)]
 struct CMdct {
     n: i32,
