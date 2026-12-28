@@ -21,6 +21,8 @@ cargo nextest run -p opurs --cargo-profile=release
 cargo nextest run --workspace --cargo-profile=release
 ```
 
+On aarch64 Linux, set `CC=clang` for the C parity tests, because gcc evaluates an overflowing sum in the SILK quantizer differently.
+
 ### Bit-exact vector tests
 
 These compare Rust encoder/decoder output against the C reference compiled from source in `libopus-sys/`. The suite runs the encoder at 9 bitrates and the decoder at 10 configurations across all IETF test vectors.
