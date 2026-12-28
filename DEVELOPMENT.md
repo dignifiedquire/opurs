@@ -260,12 +260,16 @@ Merge or split Opus packets.
 cargo run --release -p opurs-tools --bin repacketizer_demo -- input.opus output.opus
 ```
 
-### multistream_demo
+### Examples of the `opurs` crate
 
-Minimal in-memory multistream encode/decode example of the `opurs` crate.
+Each example checks its own result and fails if it is wrong.
 
 ```bash
-cargo run --release --example multistream_demo
+cargo run --release --example encode_decode
+cargo run --release --example ogg_opus
+cargo run --release --example packet_loss
+cargo run --release --example surround
+cargo run --release --example dred --features dred,builtin-weights
 ```
 
 ## Correctness

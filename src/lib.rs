@@ -158,7 +158,9 @@
 //! # Limits
 //!
 //! - **Packets only:** files such as Ogg and WebM, protocols such as RTP, and
-//!   jitter buffers need other crates.
+//!   jitter buffers need other crates. An
+//!   [example](https://github.com/dignifiedquire/opurs/blob/main/examples/ogg_opus.rs)
+//!   writes and reads an Ogg file with the crate `ogg`.
 //! - **No resampler:** audio at another sample rate, such as 44.1 kHz, has to
 //!   be converted before the encoder.
 //! - **No checksums:** the format has none, so a damaged packet can decode into
