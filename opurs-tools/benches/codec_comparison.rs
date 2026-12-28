@@ -1,6 +1,8 @@
 //! Compares opurs with the C reference end to end, on speech and music from the IETF vectors.
 //!
-//! The vectors come from `opus_newvectors/`. Both sides select their SIMD level at run time.
+//! The vectors come from `opus_newvectors/`. Both sides select their SIMD level at run time. The
+//! time covers coding the whole clip, without creating the codec. Both decoders get the packets of
+//! opurs.
 //!
 //! Run with: `cargo bench -p opurs-tools --bench codec_comparison`
 
@@ -8,12 +10,17 @@
 
 #[path = "common/clip.rs"]
 mod clip;
-
-use std::ptr::NonNull;
+#[path = "common/coding.rs"]
+mod coding;
+#[path = "common/libopus.rs"]
+#[expect(dead_code, reason = "no case changes a setting of the C decoder")]
+mod libopus;
 
 use clip::{mix_down, read_clip};
-use criterion::{BenchmarkId, Criterion, SamplingMode, black_box, criterion_group, criterion_main};
-use libopus_sys as c;
+use coding::{encode_packets, time_decode, time_encode};
+use criterion::{BenchmarkId, Criterion, SamplingMode, criterion_group, criterion_main};
+use libopus::{CDecoder, CEncoder};
+use libopus_sys::{OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST};
 use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, Input, Mode, SampleRate,
     packet::Packet,
@@ -97,18 +104,20 @@ impl Case {
         encoder
     }
 
+    fn create_c_encoder(&self, complexity: u8) -> CEncoder {
+        let mut encoder = CEncoder::new(SampleRate::Hz48000, self.channels, self.application);
+        encoder.set(OPUS_SET_BITRATE_REQUEST, self.bitrate);
+        encoder.set(OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
+        encoder
+    }
+
     /// Encodes the clip and checks that the encoder chose the expected mode.
     fn encode_packets(&self) -> Vec<Vec<u8>> {
         let mut encoder = self.create_encoder(10);
-        let mut out = vec![0; MAX_PACKET];
-        let packets: Vec<Vec<u8>> = self
-            .read_pcm()
-            .chunks_exact(self.frame_len())
-            .map(|frame| {
-                let len = encoder.encode(frame, &mut out).unwrap();
-                out[..len].to_vec()
-            })
-            .collect();
+        let pcm = self.read_pcm();
+        let packets = encode_packets(&pcm, self.frame_len(), MAX_PACKET, |frame, packet| {
+            encoder.encode(frame, packet).unwrap()
+        });
         let expected = packets
             .iter()
             .filter(|packet| Packet::parse(packet).unwrap().mode() == self.mode)
@@ -124,88 +133,6 @@ impl Case {
     }
 }
 
-struct CEncoder(NonNull<c::OpusEncoder>);
-
-impl CEncoder {
-    fn new(case: &Case, complexity: u8) -> Self {
-        let mut error = 0;
-        // SAFETY: the arguments are plain integers, and `error` outlives the call.
-        let encoder = unsafe {
-            c::opus_encoder_create(
-                48000,
-                case.channels as i32,
-                case.application as i32,
-                &raw mut error,
-            )
-        };
-        let encoder = NonNull::new(encoder).expect("the C encoder is created");
-        // SAFETY: `encoder` was just created, and each request takes one `opus_int32` by value.
-        unsafe {
-            c::opus_encoder_ctl(encoder.as_ptr(), c::OPUS_SET_BITRATE_REQUEST, case.bitrate);
-            c::opus_encoder_ctl(
-                encoder.as_ptr(),
-                c::OPUS_SET_COMPLEXITY_REQUEST,
-                i32::from(complexity),
-            );
-        }
-        Self(encoder)
-    }
-
-    fn encode(&mut self, frame: &[i16], out: &mut [u8]) -> i32 {
-        // SAFETY: the encoder is live, every caller passes `FRAME_SIZE` samples per channel in
-        // `frame`, and `out` is writable for the length given.
-        unsafe {
-            c::opus_encode(
-                self.0.as_ptr(),
-                frame.as_ptr(),
-                FRAME_SIZE as i32,
-                out.as_mut_ptr(),
-                out.len() as i32,
-            )
-        }
-    }
-}
-
-impl Drop for CEncoder {
-    fn drop(&mut self) {
-        // SAFETY: the pointer came from `opus_encoder_create` and is destroyed only here.
-        unsafe { c::opus_encoder_destroy(self.0.as_ptr()) }
-    }
-}
-
-struct CDecoder(NonNull<c::OpusDecoder>);
-
-impl CDecoder {
-    fn new(channels: Channels) -> Self {
-        let mut error = 0;
-        // SAFETY: the arguments are plain integers, and `error` outlives the call.
-        let decoder = unsafe { c::opus_decoder_create(48000, channels as i32, &raw mut error) };
-        Self(NonNull::new(decoder).expect("the C decoder is created"))
-    }
-
-    fn decode(&mut self, packet: &[u8], out: &mut [i16]) -> i32 {
-        // SAFETY: the decoder is live, `packet` is readable for the length given, and every caller
-        // passes room for `FRAME_SIZE` samples per channel in `out`.
-        unsafe {
-            c::opus_decode(
-                self.0.as_ptr(),
-                packet.as_ptr(),
-                packet.len() as i32,
-                out.as_mut_ptr(),
-                FRAME_SIZE as i32,
-                0,
-            )
-        }
-    }
-}
-
-impl Drop for CDecoder {
-    fn drop(&mut self) {
-        // SAFETY: the pointer came from `opus_decoder_create` and is destroyed only here.
-        unsafe { c::opus_decoder_destroy(self.0.as_ptr()) }
-    }
-}
-
 fn bench_encode(c: &mut Criterion) {
     let mut group = c.benchmark_group("opus_encode_cmp");
     group.sample_size(20).sampling_mode(SamplingMode::Flat);
@@ -214,22 +141,17 @@ fn bench_encode(c: &mut Criterion) {
         let pcm = case.read_pcm();
         for complexity in COMPLEXITIES {
             let label = format!("{}_c{complexity}", case.label);
-            let mut out = vec![0; MAX_PACKET];
 
             group.bench_function(BenchmarkId::new("rust", &label), |b| {
                 let mut encoder = case.create_encoder(complexity);
-                b.iter(|| {
-                    for frame in pcm.chunks_exact(case.frame_len()) {
-                        black_box(encoder.encode(frame, &mut out).unwrap());
-                    }
+                time_encode(b, &pcm, case.frame_len(), MAX_PACKET, |frame, packet| {
+                    encoder.encode(frame, packet).unwrap()
                 });
             });
             group.bench_function(BenchmarkId::new("c", &label), |b| {
-                let mut encoder = CEncoder::new(case, complexity);
-                b.iter(|| {
-                    for frame in pcm.chunks_exact(case.frame_len()) {
-                        assert!(black_box(encoder.encode(frame, &mut out)) > 0);
-                    }
+                let mut encoder = case.create_c_encoder(complexity);
+                time_encode(b, &pcm, case.frame_len(), MAX_PACKET, |frame, packet| {
+                    encoder.encode(frame, packet)
                 });
             });
         }
@@ -242,22 +164,18 @@ fn bench_decode(c: &mut Criterion) {
     group.sample_size(20).sampling_mode(SamplingMode::Flat);
     for case in &CASES {
         let packets = case.encode_packets();
-        let mut out = vec![0; case.frame_len()];
+        let channels = case.channels as usize;
 
         group.bench_function(BenchmarkId::new("rust", case.label), |b| {
             let mut decoder = Decoder::new(SampleRate::Hz48000, case.channels).unwrap();
-            b.iter(|| {
-                for packet in &packets {
-                    black_box(decoder.decode(Input::Packet(packet), &mut out).unwrap());
-                }
+            time_decode(b, &packets, channels, FRAME_SIZE, |packet, pcm| {
+                decoder.decode(Input::Packet(packet), pcm).unwrap()
             });
         });
         group.bench_function(BenchmarkId::new("c", case.label), |b| {
-            let mut decoder = CDecoder::new(case.channels);
-            b.iter(|| {
-                for packet in &packets {
-                    assert!(black_box(decoder.decode(packet, &mut out)) > 0);
-                }
+            let mut decoder = CDecoder::new(SampleRate::Hz48000, case.channels);
+            time_decode(b, &packets, channels, FRAME_SIZE, |packet, pcm| {
+                decoder.decode(Input::Packet(packet), pcm)
             });
         });
     }

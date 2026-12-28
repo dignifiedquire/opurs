@@ -185,10 +185,12 @@ fn limit_matches_c_for_every_length_and_peak() {
                 let found = assert_limit_matches_c(&samples, arch, level);
                 assert_eq!(found, Peaks::Absent);
                 for (i, peak) in peaks.iter().flat_map(|peak| [*peak, -peak]).enumerate() {
-                    let mut samples = samples.clone();
-                    samples[(i * 5 + len / 2) % len] = peak;
-                    let found = assert_limit_matches_c(&samples, arch, level);
-                    assert_eq!(found == Peaks::Found, peak.abs() > 1.0);
+                    for position in [(i * 5 + len / 2) % len, len - 1] {
+                        let mut samples = samples.clone();
+                        samples[position] = peak;
+                        let found = assert_limit_matches_c(&samples, arch, level);
+                        assert_eq!(found == Peaks::Found, peak.abs() > 1.0);
+                    }
                 }
             }
         }

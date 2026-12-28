@@ -20,7 +20,8 @@ fn setup_tiers() -> Vec<(Arch, Float2Int16Fn)> {
         .map(|level| {
             #[cfg(not(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"))))]
             let convert: Float2Int16Fn = celt_float2int16_c;
-            // SAFETY: C defines the table as a constant array that nothing writes.
+            // SAFETY: C defines the table as a constant array of 8 entries that nothing writes. Its
+            // first 5 entries are functions, and `level` is at most 4.
             #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm")))]
             let convert = unsafe { CELT_FLOAT2INT16_IMPL[level as usize] };
             (detected.capped(level), convert)

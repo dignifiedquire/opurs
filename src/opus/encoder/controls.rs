@@ -473,7 +473,8 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `data` is not a weight blob or holds no DRED model.
+    /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model of DRED, and the
+    /// loaded models stay.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {

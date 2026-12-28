@@ -7,7 +7,7 @@ use libopus_sys::{
     OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS,
     OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-use opurs::{Application, Extensions, PhaseInversion, SampleRate};
+use opurs::{Application, SampleRate};
 use opurs_tools::parity::{
     self, CMultistreamEncoder, ChannelMap, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
     MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat, StreamLayout,
@@ -15,7 +15,7 @@ use opurs_tools::parity::{
 use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 use test_common::{
     CONTROL_PROBES, encoder_controls,
-    signal::{Signal, render, signal},
+    signal::{Format, Signal, convert, format, raw_samples, render, repeats, signal},
 };
 
 #[cfg(not(feature = "qext"))]
@@ -36,13 +36,6 @@ const AMBISONICS_CHANNELS: &[i32] = &[1, 3, 4, 6, 9, 11, 16, 18];
 /// Bytes of the largest output buffer.
 const MAX_PACKET: u16 = 20_000;
 
-#[derive(Clone, Copy, Debug)]
-enum Format {
-    I16,
-    I24,
-    F32,
-}
-
 #[derive(Clone, Debug)]
 enum EncoderStep {
     Control(EncoderControl),
@@ -50,7 +43,11 @@ enum EncoderStep {
         signal: Signal,
         frame_units: usize,
         format: Format,
+        /// The bits of samples that replace those of the signal.
+        raw: Vec<(Index, u32)>,
         max_bytes: u16,
+        /// How often the encoder codes the frame.
+        repeats: usize,
     },
     Reset,
 }
@@ -212,8 +209,14 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
         Just(0),
     ];
     let control = prop_oneof![
-        4 => prop_oneof![Just(OPUS_AUTO), Just(OPUS_BITRATE_MAX), -10..=0i32, 500..=2_000_000i32]
-            .prop_map(EncoderControl::Bitrate),
+        4 => prop_oneof![
+            Just(OPUS_AUTO),
+            Just(OPUS_BITRATE_MAX),
+            -10..=0i32,
+            500..=2_000_000i32,
+            1..=i32::MAX
+        ]
+        .prop_map(EncoderControl::Bitrate),
         2 => (-1..=11i32).prop_map(EncoderControl::Complexity),
         1 => (-1..=2i32).prop_map(EncoderControl::Vbr),
         1 => (-1..=2i32).prop_map(EncoderControl::VbrConstraint),
@@ -246,10 +249,6 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
     control
 }
 
-fn format() -> impl Strategy<Value = Format> {
-    prop_oneof![Just(Format::I16), Just(Format::I24), Just(Format::F32)]
-}
-
 fn encoder_step() -> impl Strategy<Value = EncoderStep> {
     prop_oneof![
         2 => encoder_control().prop_map(EncoderStep::Control),
@@ -257,14 +256,20 @@ fn encoder_step() -> impl Strategy<Value = EncoderStep> {
             signal(),
             prop::sample::select(FRAME_UNITS),
             format(),
+            raw_samples(),
             prop_oneof![3 => Just(MAX_PACKET), 1 => 0u16..=600],
+            repeats(),
         )
-            .prop_map(|(signal, frame_units, format, max_bytes)| EncoderStep::Encode {
-                signal,
-                frame_units,
-                format,
-                max_bytes,
-            }),
+            .prop_map(
+                |(signal, frame_units, format, raw, max_bytes, repeats)| EncoderStep::Encode {
+                    signal,
+                    frame_units,
+                    format,
+                    raw,
+                    max_bytes,
+                    repeats,
+                },
+            ),
         1 => Just(EncoderStep::Reset),
     ]
 }
@@ -275,15 +280,23 @@ fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
         layout(),
         prop::sample::select(APPLICATIONS),
         prop::collection::vec(encoder_step(), 1..16),
+        dtx_setup(),
     )
-        .prop_map(
-            |(sample_rate, layout, application, steps)| EncoderScenario {
+        .prop_map(|(sample_rate, layout, application, mut steps, dtx)| {
+            steps.splice(0..0, dtx);
+            EncoderScenario {
                 sample_rate,
                 layout,
                 application,
                 steps,
-            },
-        )
+            }
+        })
+}
+
+/// Returns the control that enables DTX before the first frame in a third of the scenarios.
+fn dtx_setup() -> impl Strategy<Value = Option<EncoderStep>> {
+    let enable = EncoderStep::Control(EncoderControl::Dtx(1));
+    prop::option::weighted(1.0 / 3.0, Just(enable))
 }
 
 fn stream() -> impl Strategy<Value = Stream> {
@@ -317,16 +330,8 @@ fn decoder_step() -> impl Strategy<Value = DecoderStep> {
     let control = prop_oneof![
         (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
         (-1..=11i32).prop_map(DecoderOp::SetComplexity),
-        any::<bool>().prop_map(|disabled| DecoderOp::SetPhaseInversion(if disabled {
-            PhaseInversion::Disabled
-        } else {
-            PhaseInversion::Enabled
-        })),
-        any::<bool>().prop_map(|ignored| DecoderOp::SetExtensions(if ignored {
-            Extensions::Disabled
-        } else {
-            Extensions::Enabled
-        })),
+        (-1..=2i32).prop_map(DecoderOp::SetPhaseInversionDisabled),
+        (-1..=2i32).prop_map(DecoderOp::SetIgnoreExtensions),
         Just(DecoderOp::Reset),
     ];
     let reception = prop_oneof![
@@ -390,14 +395,6 @@ fn arch_level() -> impl Strategy<Value = i32> {
     prop::sample::select(parity::arch_levels())
 }
 
-fn convert(pcm: Vec<i16>, format: Format) -> Pcm {
-    match format {
-        Format::I16 => Pcm::I16(pcm),
-        Format::I24 => Pcm::I24(pcm.into_iter().map(|s| i32::from(s) << 8).collect()),
-        Format::F32 => Pcm::F32(pcm.into_iter().map(|s| f32::from(s) / 32768.0).collect()),
-    }
-}
-
 fn frame_size(frame_units: usize, rate: i32) -> usize {
     frame_units * usize::try_from(rate).unwrap_or(0) / 400
 }
@@ -417,25 +414,30 @@ fn run_encoder(scenario: &EncoderScenario) -> Result<(), TestCaseError> {
     let channels = usize::try_from(pair.layout().channels).expect("positive channels");
     let mut t = 0;
     for (index, step) in scenario.steps.iter().enumerate() {
-        let op = match step {
-            EncoderStep::Control(control) => EncoderOp::Set(*control),
-            EncoderStep::Reset => EncoderOp::Reset,
+        let (op, repeats) = match step {
+            EncoderStep::Control(control) => (EncoderOp::Set(*control), 1),
+            EncoderStep::Reset => (EncoderOp::Reset, 1),
             EncoderStep::Encode {
                 signal,
                 frame_units,
                 format,
+                raw,
                 max_bytes,
+                repeats,
             } => {
                 let size = frame_size(*frame_units, scenario.sample_rate);
                 let pcm = render(signal, size, channels, scenario.sample_rate, &mut t);
-                EncoderOp::Encode {
-                    pcm: convert(pcm, *format),
+                let encode = EncoderOp::Encode {
+                    pcm: convert(pcm, *format, raw),
                     max_bytes: *max_bytes,
-                }
+                };
+                (encode, *repeats)
             }
         };
-        pair.apply(&op)
-            .map_err(|d| fail(&format!("op {index}"), d))?;
+        for _ in 0..repeats {
+            pair.apply(&op)
+                .map_err(|d| fail(&format!("op {index}"), d))?;
+        }
     }
     Ok(())
 }
@@ -559,11 +561,15 @@ fn every_projection_order_matches_c() {
             let layout = EncoderLayout::Projection {
                 channels: (order + 1) * (order + 1) + non_diegetic_channels,
             };
-            let steps = [Format::I16, Format::I24, Format::F32].map(|format| EncoderStep::Encode {
-                signal: signal.clone(),
-                frame_units: 8,
-                format,
-                max_bytes: MAX_PACKET,
+            let steps = [Format::I16, Format::I24(256), Format::F32(1.0)].map(|format| {
+                EncoderStep::Encode {
+                    signal: signal.clone(),
+                    frame_units: 8,
+                    format,
+                    raw: Vec::new(),
+                    max_bytes: MAX_PACKET,
+                    repeats: 1,
+                }
             });
             run_encoder(&EncoderScenario {
                 sample_rate: 48_000,
@@ -690,7 +696,9 @@ fn surround_mask_after_a_mode_change_matches_c() {
         signal,
         frame_units,
         format: Format::I16,
+        raw: Vec::new(),
         max_bytes: MAX_PACKET,
+        repeats: 1,
     };
     let scenario = EncoderScenario {
         sample_rate: 8000,
