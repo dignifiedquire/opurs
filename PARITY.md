@@ -200,8 +200,9 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
 
 ## Not compared yet
 
-- aarch64 on Android, iOS and Windows. CI checks or builds these targets, and
-  compares aarch64 with C on macOS and Linux.
+- aarch64 on Android, iOS and Windows, and 32-bit ARM on Android. CI checks or
+  builds these targets. It compares aarch64 with C on macOS and Linux, and
+  32-bit ARM on Linux.
 - `custom::Encoder` and `custom::Decoder` on aarch64 without `qext`, because the
   reference has no custom API there.
 - Losses after a weight blob that lacks a deep PLC model. opurs then conceals
