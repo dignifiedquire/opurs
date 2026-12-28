@@ -476,12 +476,15 @@ impl RdovaeEncState {
         );
         output_index += ENC_DENSE1_OUT_SIZE;
 
+        let mut gru_scratch = [0.0; 6 * ENC_GRU1_STATE_SIZE];
+
         // GRU1 + Conv1
         compute_gru(
             &model.enc_gru1_input,
             &model.enc_gru1_recurrent,
             &mut self.gru1_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         buffer[output_index..output_index + ENC_GRU1_OUT_SIZE].copy_from_slice(&self.gru1_state);
@@ -514,6 +517,7 @@ impl RdovaeEncState {
             &model.enc_gru2_recurrent,
             &mut self.gru2_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         buffer[output_index..output_index + ENC_GRU2_OUT_SIZE].copy_from_slice(&self.gru2_state);
@@ -547,6 +551,7 @@ impl RdovaeEncState {
             &model.enc_gru3_recurrent,
             &mut self.gru3_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         buffer[output_index..output_index + ENC_GRU3_OUT_SIZE].copy_from_slice(&self.gru3_state);
@@ -580,6 +585,7 @@ impl RdovaeEncState {
             &model.enc_gru4_recurrent,
             &mut self.gru4_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         buffer[output_index..output_index + ENC_GRU4_OUT_SIZE].copy_from_slice(&self.gru4_state);
@@ -613,6 +619,7 @@ impl RdovaeEncState {
             &model.enc_gru5_recurrent,
             &mut self.gru5_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         buffer[output_index..output_index + ENC_GRU5_OUT_SIZE].copy_from_slice(&self.gru5_state);

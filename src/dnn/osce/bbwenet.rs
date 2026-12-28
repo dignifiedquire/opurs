@@ -343,6 +343,7 @@ impl BbweNetState {
         // GRU
         debug_assert_eq!(BBWENET_FNET_TCONV_STRIDE, 2);
         let num_subframes = BBWENET_FNET_TCONV_STRIDE * num_frames;
+        let mut gru_scratch = [0.0; 6 * BBWENET_FNET_GRU_STATE_SIZE];
         for i_subframe in 0..num_subframes {
             let in_offset = i_subframe * BBWENET_FNET_TCONV_OUT_CHANNELS;
             compute_gru(
@@ -350,6 +351,7 @@ impl BbweNetState {
                 &model.layers.fnet_gru_recurrent,
                 &mut self.feature_net_gru_state,
                 &input_buffer[in_offset..in_offset + BBWENET_FNET_TCONV_OUT_CHANNELS],
+                &mut gru_scratch,
                 arch,
             );
             let out_offset = i_subframe * BBWENET_FNET_GRU_STATE_SIZE;

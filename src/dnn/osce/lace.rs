@@ -412,12 +412,14 @@ impl LaceState {
 
         // GRU per subframe
         input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
+        let mut gru_scratch = [0.0; 6 * LACE_COND_DIM];
         for sf in 0..4 {
             compute_gru(
                 &lace.layers.fnet_gru_input,
                 &lace.layers.fnet_gru_recurrent,
                 &mut self.feature_net_gru_state,
                 &input_buffer[sf * LACE_COND_DIM..(sf + 1) * LACE_COND_DIM],
+                &mut gru_scratch,
                 arch,
             );
             output[sf * LACE_COND_DIM..(sf + 1) * LACE_COND_DIM]

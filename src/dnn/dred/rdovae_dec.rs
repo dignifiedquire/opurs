@@ -598,12 +598,15 @@ impl RdovaeDecState {
         );
         output_index += DEC_DENSE1_OUT_SIZE;
 
+        let mut gru_scratch = [0.0; 6 * DEC_GRU1_STATE_SIZE];
+
         // GRU1 + GLU + Conv1
         compute_gru(
             &model.dec_gru1_input,
             &model.dec_gru1_recurrent,
             &mut self.gru1_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         model.dec_glu1.compute_glu(
@@ -640,6 +643,7 @@ impl RdovaeDecState {
             &model.dec_gru2_recurrent,
             &mut self.gru2_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         model.dec_glu2.compute_glu(
@@ -676,6 +680,7 @@ impl RdovaeDecState {
             &model.dec_gru3_recurrent,
             &mut self.gru3_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         model.dec_glu3.compute_glu(
@@ -712,6 +717,7 @@ impl RdovaeDecState {
             &model.dec_gru4_recurrent,
             &mut self.gru4_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         model.dec_glu4.compute_glu(
@@ -748,6 +754,7 @@ impl RdovaeDecState {
             &model.dec_gru5_recurrent,
             &mut self.gru5_state,
             &buffer,
+            &mut gru_scratch,
             arch,
         );
         model.dec_glu5.compute_glu(

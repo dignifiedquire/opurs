@@ -733,12 +733,14 @@ impl NoLaceState {
         );
 
         input_buffer[..4 * NOLACE_COND_DIM].copy_from_slice(&output_buffer[..4 * NOLACE_COND_DIM]);
+        let mut gru_scratch = [0.0; 6 * NOLACE_COND_DIM];
         for sf in 0..4 {
             compute_gru(
                 &nolace.layers.fnet_gru_input,
                 &nolace.layers.fnet_gru_recurrent,
                 &mut self.feature_net_gru_state,
                 &input_buffer[sf * NOLACE_COND_DIM..(sf + 1) * NOLACE_COND_DIM],
+                &mut gru_scratch,
                 arch,
             );
             output[sf * NOLACE_COND_DIM..(sf + 1) * NOLACE_COND_DIM]

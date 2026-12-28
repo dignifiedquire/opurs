@@ -261,6 +261,7 @@ impl PitchDnnState {
             &model.gru_1_recurrent,
             &mut self.gru_state,
             &downsampler_out,
+            &mut [0.0; 6 * GRU_1_STATE_SIZE],
             arch,
         );
 
