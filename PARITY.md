@@ -199,6 +199,8 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
 - Output after a weight blob that lacks a layer of the deep PLC or DRED models,
   if complete models were loaded before. C replaces the layers up to the missing
   one, and opurs keeps all models loaded before.
+- DRED of an encoder that loaded a weight blob, after a reset without
+  `builtin-weights`. C clears its PitchDNN model, and opurs keeps both models.
 - 32-bit x86 without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness

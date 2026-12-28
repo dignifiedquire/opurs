@@ -110,7 +110,9 @@ impl DredEncoder {
         true
     }
 
-    /// Reset encoder state (preserves model weights).
+    /// Clears the encoder state, and keeps the models.
+    ///
+    /// Upstream's `USE_WEIGHTS_FILE` build clears its PitchDNN model.
     ///
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_reset
     pub fn reset(&mut self) {
@@ -123,7 +125,7 @@ impl DredEncoder {
         self.latents_buffer_fill = 0;
         self.state_buffer.fill(0.0);
         self.resample_mem.fill(0.0);
-        self.lpcnet_enc_state.reset_and_load_builtin();
+        self.lpcnet_enc_state.reset();
         self.rdovae_enc = RdovaeEncState::new();
     }
 
@@ -135,11 +137,7 @@ impl DredEncoder {
         self.channels = channels;
         self.loaded = false;
         #[cfg(feature = "builtin-weights")]
-        if let Some(model) = RdovaeEnc::builtin() {
-            self.model = model;
-            self.loaded = true;
-        }
-        // The reset installs the built-in PitchDNN model, as upstream's `pitchdnn_init` does.
+        self.load_builtin();
         self.reset();
     }
 

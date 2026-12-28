@@ -637,6 +637,19 @@ fn dred_restarted_after_silence_matches_c() {
     }
 }
 
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_after_a_reset_matches_c() {
+    for before in [0, 1, 10] {
+        let mut steps = repeat_frame(&TONE, 8, before + 10);
+        steps[before].before = vec![
+            EncoderOp::Reset,
+            EncoderOp::Set(EncoderControl::DredDuration(104)),
+        ];
+        assert_dred_matches_c(48000, 1, OPUS_APPLICATION_VOIP, OPUS_AUTO, steps);
+    }
+}
+
 #[test]
 fn dtx_packets_match_c() {
     let quiet_noise = Signal::Noise { amplitude: 2 };
