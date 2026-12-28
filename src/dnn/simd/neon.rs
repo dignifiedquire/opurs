@@ -16,9 +16,9 @@ use crate::dnn::kernels::MAX_INPUTS;
 #[cfg(target_arch = "aarch64")]
 use crate::float;
 
-/// Rounds toward zero, for magnitudes below 2^30.
+/// Rounds toward zero, as `vcvtq_s32_f32` does.
 ///
-/// LLVM compiles `vcvtq_s32_f32` to one scalar conversion per lane.
+/// LLVM compiles that intrinsic to one scalar conversion per lane.
 #[cfg(target_arch = "arm")]
 #[inline]
 #[target_feature(enable = "neon,v7")]
