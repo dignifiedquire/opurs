@@ -9,7 +9,7 @@ use clap::Args;
 
 use crate::{
     build::{object, repository},
-    data::{Data, Run},
+    data::{Data, Run, drift},
     error::Error,
     fetch::origin,
     measure::{RESULTS, path},
@@ -48,7 +48,8 @@ impl Report {
         let mut machines = Vec::new();
         for folder in folders {
             let machine = Machine::read(&folder)?;
-            for warning in machine.compare_sources(|path| object(&root, "HEAD", path))? {
+            let object = |revision: &str, path: &str| object(&root, revision, path);
+            for warning in machine.compare_sources(object)? {
                 eprintln!("warning: {warning}");
             }
             machines.push(machine);
@@ -57,6 +58,11 @@ impl Report {
         if !self.check && !self.write {
             for table in tables {
                 println!("{}\n\n{}", table.key, table.text);
+            }
+            for machine in &machines {
+                let key = machine.platform.key();
+                println!("{key} controls, C in each file divided by C in opurs.csv\n");
+                println!("{}", machine.controls());
             }
             return Ok(());
         }
@@ -74,8 +80,14 @@ impl Report {
 struct Machine {
     platform: Platform,
     opurs: Data,
-    /// The runs of C, in the order of [`Machine::c_builds`].
-    c: Vec<Data>,
+    c: Vec<Compared>,
+}
+
+/// The runs of a build of C, compared with the file of opurs.
+struct Compared {
+    data: Data,
+    /// The result of [`Data::compare_controls`].
+    controls: Vec<f64>,
 }
 
 impl Machine {
@@ -84,7 +96,14 @@ impl Machine {
         let files = opurs.platform()?.files().into_iter();
         let c = files
             .filter(|file| file != OPURS_FILE)
-            .map(|file| Data::read(&path(folder, &file)))
+            .map(|file| {
+                let path = path(folder, &file);
+                if !path.exists() {
+                    let step = "measure";
+                    return Err(Error::Missing { path, step });
+                }
+                Data::read(&path)
+            })
             .collect::<Result<Vec<_>, Error>>()?;
         Self::new(opurs, c)
     }
@@ -97,102 +116,121 @@ impl Machine {
     /// package or release than in the plan.
     fn new(opurs: Data, c: Vec<Data>) -> Result<Self, Error> {
         let platform = opurs.platform()?;
-        let machine = Self { platform, opurs, c };
-        machine.opurs.check()?;
-        for (build, c) in machine.c_builds() {
-            c.check()?;
-            let file = || c.file.clone();
+        opurs.check()?;
+        let mut compared = Vec::new();
+        for data in c {
+            data.check()?;
             for key in ["target", "cpu", "core"] {
-                if c.setting(key)? != machine.opurs.setting(key)? {
-                    return Err(Error::OtherMachine { file: file(), key });
+                if data.setting(key)? != opurs.setting(key)? {
+                    let file = data.file;
+                    return Err(Error::OtherMachine { file, key });
                 }
             }
-            c.check_control(&machine.opurs)?;
-            let source = match build.codec {
-                Codec::Library(library) => Some(("package", origin(library).unwrap_or_default())),
-                _ if build.program.libopus == Libopus::Release => Some(("tag", RELEASE_TAG)),
-                _ => None,
+            let controls = data.compare_controls(&opurs)?;
+            compared.push(Compared { data, controls });
+        }
+        let machine = Self {
+            platform,
+            opurs,
+            c: compared,
+        };
+        for (build, c) in machine.c_builds() {
+            let (fact, new) = match build.codec {
+                Codec::Library(library) => ("package", origin(library).unwrap_or_default()),
+                _ if build.program.libopus == Libopus::Release => ("tag", RELEASE_TAG),
+                _ => continue,
             };
-            if let Some((key, new)) = source {
-                let old = c.setting(key)?;
-                if old != new {
-                    let new = new.to_owned();
-                    let file = file();
-                    return Err(Error::OtherSource {
-                        file,
-                        key,
-                        old,
-                        new,
-                    });
-                }
-            }
-            let mut cases = platform.cases();
-            let other = cases.find(|case| {
-                let [opurs, c] = machine.runs(build, c, case).map(|mut runs| runs.next());
-                c.is_some_and(|c| opurs.is_none_or(|opurs| opurs.input != c.input))
-            });
-            if let Some(case) = other {
-                let case = case.arguments.to_owned();
-                return Err(Error::OtherInput { file: file(), case });
+            let key = build.setup_key(fact);
+            let old = c.data.setting(&key)?;
+            if old != new {
+                return Err(Error::OtherSource {
+                    file: c.data.file.clone(),
+                    old: old.to_owned(),
+                    new: new.to_owned(),
+                    key,
+                });
             }
         }
         Ok(machine)
     }
 
-    /// Returns a warning for each build of C whose sources in the repository have changed.
+    /// Returns a warning for each build of C from other sources than those of the repository.
     ///
-    /// `object` returns the Git object of a path in the last commit.
+    /// `object` returns the Git object of a path in a revision.
     fn compare_sources(
         &self,
-        object: impl Fn(&str) -> Result<String, Error>,
+        object: impl Fn(&str, &str) -> Result<String, Error>,
     ) -> Result<Vec<String>, Error> {
         let mut warnings = Vec::new();
         for (build, c) in self.c_builds() {
             if build.codec != Codec::Linked {
                 continue;
             }
+            let file = &c.data.file;
             let mut changed = Vec::new();
             for (revision, path) in build.program.libopus.sources() {
-                if revision == "HEAD" && c.setting(path)? != object(path)? {
-                    changed.push(path);
+                let old = c.data.setting(&build.setup_key(path))?;
+                match object(revision, path) {
+                    Ok(new) if old == new => {}
+                    Ok(_) => changed.push(path),
+                    Err(_) => warnings.push(format!(
+                        "this clone has no {revision}:{path} to compare with {file}.csv"
+                    )),
                 }
             }
             if !changed.is_empty() {
-                let (changed, label, file) = (changed.join(", "), build.label, &c.file);
                 warnings.push(format!(
-                    "{changed} changed after {label} was measured on {}, repeat it with \
-                     `benchmark build c --only {file}` and `benchmark measure c --only {file} --new`",
+                    "{file}.csv of {} has other sources than this clone: {}. If the clone is \
+                     newer, run `benchmark build c --only {file}` and `benchmark measure c --only \
+                     {file} --new`",
                     self.platform.key(),
+                    changed.join(", "),
                 ));
             }
         }
         Ok(warnings)
     }
 
-    fn c_builds(&self) -> impl Iterator<Item = (&'static Build, &Data)> {
+    fn c_builds(&self) -> impl Iterator<Item = (&'static Build, &Compared)> {
         let builds = self.platform.builds().iter();
-        builds.filter_map(|build| Some((build, self.c.iter().find(|c| c.file == build.file())?)))
+        builds.filter_map(|build| {
+            let c = self.c.iter().find(|c| c.data.file == build.file())?;
+            Some((build, c))
+        })
     }
 
     /// Returns the runs of opurs and C to compare.
     fn runs<'a>(
         &'a self,
         build: &'a Build,
-        c: &'a Data,
+        c: &'a Compared,
         case: &'a Case,
     ) -> [impl Iterator<Item = &'a Run>; 2] {
         let opurs = self.platform.opurs(build, case);
         let opurs = opurs.map_or("", |opurs| opurs.label);
-        [(&self.opurs, opurs), (c, build.label)]
+        [(&self.opurs, opurs), (&c.data, build.label)]
             .map(|(data, label)| data.runs_of(label, case.arguments))
     }
 
     /// Compares opurs with a build of C. Returns `None` if the build does not have the case.
-    fn ratio(&self, build: &Build, c: &Data, case: &Case) -> Option<Ratio> {
-        let [opurs, c] = self
-            .runs(build, c, case)
-            .map(|runs| runs.map(|run| run.cycles).collect::<Vec<_>>());
-        Ratio::new(&opurs, &c)
+    fn ratio(&self, build: &Build, c: &Compared, case: &Case) -> Option<Ratio> {
+        let runs = self.runs(build, c, case);
+        let cycles = runs.map(|runs| runs.map(|run| run.cycles).collect::<Vec<_>>());
+        let [opurs_cycles, c_cycles] = cycles;
+        let ratio = Ratio::new(&opurs_cycles, &c_cycles)?;
+        Some(ratio.widen(drift(&c.controls)))
+    }
+
+    /// Returns a table with a row for each file of C and a column for each control.
+    fn controls(&self) -> String {
+        let mut header = vec!["File".to_owned()];
+        let controls = self.platform.controls();
+        header.extend(controls.map(|(build, case)| format!("{}, {}", build.label, case.arguments)));
+        let rows = self.c.iter().map(|c| {
+            let ratios = c.controls.iter().map(|ratio| format!("{ratio:.4}"));
+            [c.data.file.clone()].into_iter().chain(ratios).collect()
+        });
+        format_table(header, rows)
     }
 
     /// Returns a table with a row for each case and a column for each build of C that has any.
@@ -214,15 +252,18 @@ impl Machine {
     /// Returns the machine and how opurs was built.
     fn describe(&self) -> Result<Vec<(String, String)>, Error> {
         let keys = ["cpu", "system", "rustc"];
-        let line = |key: &'static str| Ok((key.to_owned(), self.opurs.setting(key)?));
+        let line = |key: &'static str| Ok((key.to_owned(), self.opurs.setting(key)?.to_owned()));
         keys.into_iter().map(line).collect()
     }
 
     /// Returns a row for each file: where it comes from, and which rounds were measured again.
     fn sources(&self) -> Result<Vec<Vec<String>>, Error> {
         let c = self.c_builds();
-        let c = c.map(|(build, c)| Ok((build.label, c.setting("version")?, c)));
-        let opurs = [Ok((OPURS_FILE, "-".to_owned(), &self.opurs))];
+        let c = c.map(|(build, c)| {
+            let version = c.data.setting(&build.setup_key("version"))?;
+            Ok((build.label, version, &c.data))
+        });
+        let opurs = [Ok((OPURS_FILE, "-", &self.opurs))];
         let files = opurs.into_iter().chain(c);
         let row = files.map(|file: Result<_, Error>| {
             let (label, version, data) = file?;
@@ -234,8 +275,8 @@ impl Machine {
             Ok(vec![
                 self.platform.key().to_owned(),
                 label.to_owned(),
-                version,
-                data.setting("commit")?,
+                version.to_owned(),
+                data.setting("commit")?.to_owned(),
                 data.rounds().to_string(),
                 again,
             ])
@@ -268,7 +309,7 @@ impl Machine {
 
     /// Counts the cases with equal output of opurs and each build.
     fn equal_outputs(&self) -> Vec<(String, String)> {
-        let count = |build: &Build, c: &Data| {
+        let count = |build: &Build, c: &Compared| {
             let cases = self.platform.cases().filter(|case| (build.covers)(case));
             let is_equal = cases.map(|case| {
                 let [opurs, c] = self.runs(build, c, case).map(|mut runs| runs.next());
@@ -444,7 +485,7 @@ fn compare(old: &str, new: &str) -> Result<(), Error> {
 mod tests {
     use super::*;
     use crate::{
-        data::tests::{setup_data, setup_round},
+        data::tests::{change_setting, setup_data, setup_round},
         plan::ORDERS,
     };
 
@@ -511,9 +552,7 @@ mod tests {
 
     fn setup_changed(key: &str) -> Result<Machine, Error> {
         let mut c = setup_data("chromium");
-        for (_, value) in c.setup.iter_mut().filter(|(other, _)| other == key) {
-            *value = "other".into();
-        }
+        change_setting(&mut c, key);
         Machine::new(setup_data(OPURS_FILE), vec![c])
     }
 
@@ -529,23 +568,67 @@ mod tests {
         assert!(matches!(cpu, Err(Error::OtherMachine { key: "cpu", .. })));
         let core = setup_changed("core");
         assert!(matches!(core, Err(Error::OtherMachine { key: "core", .. })));
-        let tag = setup_changed("tag");
-        assert!(matches!(tag, Err(Error::OtherSource { key: "tag", .. })));
+        let tag = setup_changed("Chromium tag");
+        assert!(matches!(tag, Err(Error::OtherSource { .. })));
     }
 
     #[test]
-    fn machine_rejects_c_with_other_input() {
-        let mut c = setup_data("chromium");
-        for run in &mut c.runs {
-            if run.case == "decode voice12k 0" {
-                run.input = "other packets".into();
+    fn machine_rejects_an_incomplete_file() {
+        let incomplete = |file: &str, round| {
+            let mut data = setup_data(file);
+            data.runs.retain(|run| run.round != round);
+            data
+        };
+        for round in [1, ORDERS - 1] {
+            let opurs = incomplete(OPURS_FILE, round);
+            let c = incomplete("chromium", round);
+            assert!(Machine::new(opurs, vec![setup_data("chromium")]).is_err());
+            assert!(Machine::new(setup_data(OPURS_FILE), vec![c]).is_err());
+        }
+    }
+
+    #[test]
+    fn range_covers_the_speed_of_the_machine_in_another_session() {
+        let scale = |data: &mut Data, build: &str, parts: [u64; 8]| {
+            for run in data.runs.iter_mut().filter(|run| run.build == build) {
+                run.cycles = run.cycles * parts[run.round as usize] / 1000;
+            }
+        };
+        let rounds = [1000, 1001, 999, 1002, 1000, 998, 1001, 999];
+        let ratios = |factor: u64| {
+            let [mut opurs, mut c] = [OPURS_FILE, "chromium"].map(setup_data);
+            scale(&mut opurs, "Chromium", rounds);
+            scale(&mut opurs, OPURS_FILE, rounds);
+            scale(&mut c, "Chromium", rounds.map(|part| part * factor / 1000));
+            let machine = Machine::new(opurs, vec![c]).unwrap();
+            let (build, c) = machine.c_builds().next().unwrap();
+            let cases = machine.platform.cases();
+            cases
+                .map(|case| machine.ratio(build, c, case).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let old = ratios(1000);
+        for factor in [991, 1009] {
+            for (old, new) in old.iter().zip(ratios(factor)) {
+                assert!((new.value / old.value - 1.0).abs() > 0.008);
+                assert!((new.low..=new.high).contains(&old.value), "{old:?} {new:?}");
             }
         }
-        let result = Machine::new(setup_data(OPURS_FILE), vec![c]);
-        let Err(Error::OtherInput { file, case }) = result else {
-            panic!("no error");
-        };
-        assert_eq!((&*file, &*case), ("chromium", "decode voice12k 0"));
+    }
+
+    #[test]
+    fn range_of_a_single_session_stays() {
+        let machine = setup_machine();
+        let (build, c) = machine.c_builds().next().unwrap();
+        for case in machine.platform.cases() {
+            let ratio = machine.ratio(build, c, case).unwrap();
+            assert_eq!((ratio.low, ratio.high), (0.75, 0.75));
+        }
+        assert!(
+            machine
+                .controls()
+                .contains("| chromium | 1.0000 | 1.0000 |")
+        );
     }
 
     #[test]
@@ -561,12 +644,31 @@ mod tests {
     #[test]
     fn compare_sources_lists_builds_from_other_sources() {
         let machine = setup_machine();
-        let same = machine.compare_sources(|_| Ok("blob".to_owned())).unwrap();
-        assert!(same.is_empty());
-        let warnings = machine.compare_sources(|_| Ok("other".to_owned())).unwrap();
-        assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("scripts/shipped_flags.sh"));
-        assert!(warnings[0].contains("measure c --only chromium --new"));
+        let compare = |changed| {
+            let object = |_: &str, path: &str| {
+                let is_changed = path == changed;
+                Ok(if is_changed { "other" } else { "blob" }.to_owned())
+            };
+            machine.compare_sources(object).unwrap()
+        };
+        assert!(compare("none").is_empty());
+        for path in ["libopus-sys/opus", "scripts/shipped_flags.sh"] {
+            let warnings = compare(path);
+            assert_eq!(warnings.len(), 1);
+            assert!(warnings[0].contains(path));
+            assert!(warnings[0].contains("measure c --only chromium --new"));
+        }
+    }
+
+    #[test]
+    fn compare_sources_lists_what_the_clone_does_not_have() {
+        let no_tag = |revision: &str, _: &str| match revision {
+            RELEASE_TAG => Err(Error::NoBuild(String::new())),
+            _ => Ok("blob".to_owned()),
+        };
+        let warnings = setup_machine().compare_sources(no_tag).unwrap();
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("no v0.3.0:libopus-sys/opus"));
     }
 
     #[test]

@@ -43,16 +43,36 @@ pub(crate) enum CounterError {
 /// Runs `pass` a number of times and returns what that took. With 0 it opens no counters.
 pub(crate) fn count(
     passes: u32,
-    mut pass: impl FnMut() -> Result<(), Error>,
+    pass: impl FnMut() -> Result<(), Error>,
 ) -> Result<Option<Count>, Error> {
     if passes == 0 {
         return Ok(None);
     }
     let mut counter = Counter::new()?;
     let start = counter.read()?;
-    for _ in 0..passes {
-        pass()?;
-    }
+    repeat(passes, pass)?;
     let count = counter.read()?.since(start)?;
     Ok(Some(count))
+}
+
+fn repeat(passes: u32, mut pass: impl FnMut() -> Result<(), Error>) -> Result<(), Error> {
+    (0..passes).try_for_each(|_| pass())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeat_runs_every_pass() {
+        for passes in [1, 60] {
+            let mut done = 0;
+            repeat(passes, || {
+                done += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(done, passes);
+        }
+    }
 }

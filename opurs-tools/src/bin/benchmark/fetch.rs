@@ -202,3 +202,37 @@ pub(crate) fn sha256(path: &Path) -> Result<String, Error> {
     let sum = output.split(' ').next().unwrap_or_default();
     Ok(sum.to_owned())
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::process;
+
+    use super::*;
+
+    #[test]
+    fn fetch_keeps_only_an_archive_with_the_right_checksum() {
+        let dir = env::temp_dir().join(format!("opurs-fetch-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("library"), "a library").unwrap();
+        let mut tar = Command::new("tar");
+        run(tar.current_dir(&dir).args(["-cf", "package", "library"])).unwrap();
+        let sum = sha256(&dir.join("package")).unwrap();
+        let fetch = |sha256: String, dir: &Path| {
+            let url = format!("file://{}/package", dir.display());
+            let package = Package {
+                url: Box::leak(url.into_boxed_str()),
+                sha256: Box::leak(sha256.into_boxed_str()),
+                archive: Archive::Tar,
+                libraries: &[("library", "copy.so")],
+            };
+            package.fetch(dir)
+        };
+        let copy = dir.join(LIBRARIES).join("copy.so");
+        let result = fetch(sum.replace(|c: char| c != '0', "0"), &dir);
+        assert!(matches!(result, Err(Error::Checksum { .. })));
+        assert!(!copy.exists());
+        fetch(sum, &dir).unwrap();
+        assert_eq!(fs::read_to_string(copy).unwrap(), "a library");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

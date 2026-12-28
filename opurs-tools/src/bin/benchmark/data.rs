@@ -8,19 +8,18 @@ use std::{
 
 use crate::{
     error::{Error, Problem},
-    plan::{Build, CONTROL, CONTROL_CASES, Case, OPURS_FILE, ORDERS, Platform},
+    plan::{Build, Case, ORDERS, Platform},
     statistics::median,
 };
 
 const COLUMNS: &str = "round,build,case,passes,input,cycles,instructions,output";
-/// The highest difference of the medians of a control.
-///
-/// Two medians of eight rounds on the same machine differ by up to 0.6 percent.
-const MAX_DRIFT: f64 = 0.01;
+/// The highest factor between the medians of a control in two files.
+const MAX_DRIFT: f64 = 1.01;
 
 /// The runs of a build, and lines that describe how they were made.
 ///
-/// The file of opurs has all its builds. Every file also has the runs of the control.
+/// The file of opurs has all its builds. Every file also has the runs of the controls. A round is
+/// measured as a whole, so its controls ran in the same session as its other runs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Data {
     /// The file, without its extension.
@@ -49,6 +48,12 @@ impl Data {
             } else if let Some((key, value)) =
                 line.strip_prefix("# ").and_then(|l| l.split_once(": "))
             {
+                if data.setting(key).is_ok() {
+                    return Err(Error::RepeatedHeader {
+                        file: file.to_owned(),
+                        key: key.to_owned(),
+                    });
+                }
                 data.setup.push((key.to_owned(), value.to_owned()));
             } else if line != COLUMNS {
                 let run = Run::parse(line).ok_or_else(|| Error::Row {
@@ -68,53 +73,33 @@ impl Data {
         fs::rename(&new, path).map_err(Error::file(path))
     }
 
-    /// Returns the values of a line, joined if the runs were made in more than one way.
-    pub(crate) fn setting(&self, key: &'static str) -> Result<String, Error> {
-        let lines = self.setup.iter().filter(|(other, _)| other == key);
-        let values: Vec<_> = lines.map(|(_, value)| value.as_str()).collect();
-        if values.is_empty() {
-            return Err(Error::Header {
-                file: self.file.clone(),
-                key,
-            });
-        }
-        Ok(values.join(", "))
+    pub(crate) fn setting(&self, key: &str) -> Result<&str, Error> {
+        let line = self.setup.iter().find(|(other, _)| other == key);
+        let value = line.map(|(_, value)| value.as_str());
+        value.ok_or_else(|| Error::Header {
+            file: self.file.clone(),
+            key: key.to_owned(),
+        })
     }
 
     pub(crate) fn platform(&self) -> Result<Platform, Error> {
-        Platform::new(&self.setting("target")?)
+        Platform::new(self.setting("target")?)
     }
 
-    /// Compares the setup with that of new runs.
-    ///
-    /// Later runs of C may come from another commit or kernel, for example for a new case. The
-    /// setup then lists both.
-    ///
-    /// # Errors
-    ///
-    /// If something else differs, or anything for opurs.
-    pub(crate) fn merge_setup(&mut self, new: Vec<(String, String)>) -> Result<(), Error> {
+    /// Checks that new runs have the setup of the file.
+    pub(crate) fn check_setup(&self, new: &[(String, String)]) -> Result<(), Error> {
         for (key, new) in new {
-            let mut old = self.setup.iter().filter(|(other, _)| *other == key);
-            if old.clone().any(|(_, old)| *old == new) {
-                continue;
-            }
-            if self.file == OPURS_FILE || !matches!(key.as_str(), "commit" | "system") {
+            let old = self.setting(key).unwrap_or_default();
+            if old != new {
                 return Err(Error::OtherSetup {
                     file: self.file.clone(),
-                    old: old.next().map(|(_, old)| old.clone()).unwrap_or_default(),
-                    key,
-                    new,
+                    key: key.clone(),
+                    old: old.to_owned(),
+                    new: new.clone(),
                 });
             }
-            self.setup.push((key, new));
         }
         Ok(())
-    }
-
-    /// Returns the cycles of a build in each round of a case.
-    pub(crate) fn cycles(&self, build: &str, case: &str) -> Vec<u64> {
-        self.runs_of(build, case).map(|run| run.cycles).collect()
     }
 
     pub(crate) fn runs_of(&self, build: &str, case: &str) -> impl Iterator<Item = &Run> {
@@ -122,20 +107,15 @@ impl Data {
         self.runs.iter().filter(is_same)
     }
 
-    /// Returns true if the plan has a run and the file does not.
-    pub(crate) fn lacks(&self, round: u32, build: &Build, case: &Case) -> bool {
-        let mut runs = self.runs_of(build.label, case.arguments);
-        build.is_in(&self.file, case) && runs.all(|run| run.round != round)
+    pub(crate) fn has_round(&self, round: u32) -> bool {
+        self.runs.iter().any(|run| run.round == round)
     }
 
-    /// Adds the runs missing in the file.
-    pub(crate) fn add(&mut self, platform: Platform, runs: &[Run]) {
-        let is_missing = |run: &&Run| {
-            let mut plan = self.plan(platform);
-            plan.any(|(build, case)| run.is(build, case) && self.lacks(run.round, build, case))
-        };
-        let missing: Vec<_> = runs.iter().filter(is_missing).cloned().collect();
-        self.runs.extend(missing);
+    /// Adds the runs of a round, except for those of other files.
+    pub(crate) fn add(&mut self, platform: Platform, round: &[Run]) {
+        let plan: Vec<_> = self.plan(platform).collect();
+        let is_planned = |run: &&Run| plan.iter().any(|(build, case)| run.is(build, case));
+        self.runs.extend(round.iter().filter(is_planned).cloned());
         self.runs.sort_by_key(|run| run.round);
     }
 
@@ -152,19 +132,8 @@ impl Data {
         Ok(())
     }
 
-    /// Removes runs outside of the plan, or with other input than opurs.
-    pub(crate) fn remove_stale(&mut self, platform: Platform, opurs: Option<&Self>) {
-        let plan: Vec<_> = self.plan(platform).collect();
-        self.runs.retain(|run| {
-            let mut others = opurs.iter().flat_map(|opurs| &opurs.runs);
-            let other = others.find(|other| other.case == run.case);
-            let has_input = other.is_none_or(|other| other.input == run.input);
-            has_input && plan.iter().any(|(build, case)| run.is(build, case))
-        });
-    }
-
-    /// Checks the rows: each one is planned, exists once, and has the input and output of the
-    /// other rounds.
+    /// Checks that the rounds have all runs of the plan and no others, and that each run has the
+    /// input and output of the other rounds.
     pub(crate) fn check_rows(&self) -> Result<(), Error> {
         let plan: Vec<_> = self.plan(self.platform()?).collect();
         let mut first = HashMap::new();
@@ -173,7 +142,7 @@ impl Data {
             let first = first.entry((&run.build, &run.case)).or_insert(run);
             let problem = if !plan.iter().any(|(build, case)| run.is(build, case)) {
                 Problem::Unplanned
-            } else if !rows.insert((run.round, &run.build, &run.case)) {
+            } else if !rows.insert((run.round, run.build.as_str(), run.case.as_str())) {
                 Problem::Repeated
             } else if run.input != first.input {
                 Problem::ChangedInput
@@ -182,36 +151,33 @@ impl Data {
             } else {
                 continue;
             };
-            return Err(Error::Run {
-                file: self.file.clone(),
-                round: run.round,
-                build: run.build.clone(),
-                case: run.case.clone(),
-                problem,
-            });
+            return Err(self.problem(run.round, &run.build, &run.case, problem));
+        }
+        for round in 0..self.rounds() {
+            let mut plan = plan.iter();
+            let is_missing = |(build, case): &&(&Build, &Case)| {
+                !rows.contains(&(round, build.label, case.arguments))
+            };
+            if let Some((build, case)) = plan.find(is_missing) {
+                return Err(self.problem(round, build.label, case.arguments, Problem::Missing));
+            }
         }
         Ok(())
     }
 
-    /// Checks the rows, and that every round is complete.
-    ///
-    /// # Errors
-    ///
-    /// Also if the rounds do not use each function order equally often.
+    fn problem(&self, round: u32, build: &str, case: &str, problem: Problem) -> Error {
+        Error::Run {
+            file: self.file.clone(),
+            round,
+            build: build.to_owned(),
+            case: case.to_owned(),
+            problem,
+        }
+    }
+
+    /// Checks the rows, and that the rounds use each function order equally often.
     pub(crate) fn check(&self) -> Result<(), Error> {
         self.check_rows()?;
-        for round in 0..self.rounds() {
-            let mut plan = self.plan(self.platform()?);
-            if let Some((build, case)) = plan.find(|(build, case)| self.lacks(round, build, case)) {
-                return Err(Error::Run {
-                    file: self.file.clone(),
-                    round,
-                    build: build.label.to_owned(),
-                    case: case.arguments.to_owned(),
-                    problem: Problem::Missing,
-                });
-            }
-        }
         if !self.has_all_orders() {
             return Err(Error::Rounds {
                 file: self.file.clone(),
@@ -226,24 +192,54 @@ impl Data {
         self.rounds() > 0 && self.rounds().is_multiple_of(ORDERS)
     }
 
-    /// Compares the runs of the control with those in another file.
+    /// Returns the median of each control divided by its median in the file of opurs.
+    ///
+    /// Files from the same session have the same runs of the controls, so each ratio is 1.
     ///
     /// # Errors
     ///
-    /// If the medians of a case differ by more than a percent.
-    pub(crate) fn check_control(&self, opurs: &Self) -> Result<(), Error> {
-        for case in CONTROL_CASES {
-            let of = |data: &Self| median(data.cycles(CONTROL, case)).unwrap_or(f64::NAN);
-            let drift = of(self) / of(opurs) - 1.0;
-            if drift.is_nan() || drift.abs() > MAX_DRIFT {
-                return Err(Error::Drift {
+    /// If the files have runs with other input or from other builds of a control, or if the
+    /// medians of a control differ by more than 1 percent.
+    pub(crate) fn compare_controls(&self, opurs: &Self) -> Result<Vec<f64>, Error> {
+        let inputs: HashMap<_, _> = opurs.runs.iter().map(|r| (&r.case, &r.input)).collect();
+        let is_other = |run: &&Run| inputs.get(&run.case) != Some(&&run.input);
+        if let Some(run) = self.runs.iter().find(is_other) {
+            return Err(Error::OtherInput {
+                file: self.file.clone(),
+                case: run.case.clone(),
+            });
+        }
+        let controls = self.platform()?.controls();
+        controls
+            .map(|(build, case)| self.compare_control(opurs, build, case))
+            .collect()
+    }
+
+    fn compare_control(&self, opurs: &Self, build: &Build, case: &Case) -> Result<f64, Error> {
+        for fact in build.facts() {
+            let key = build.setup_key(fact);
+            if self.setting(&key)? != opurs.setting(&key)? {
+                return Err(Error::OtherControl {
                     file: self.file.clone(),
-                    case: case.to_owned(),
-                    percent: 100.0 * drift.abs(),
+                    key,
                 });
             }
         }
-        Ok(())
+        let median = |data: &Self| {
+            let runs = data.runs_of(build.label, case.arguments);
+            let median = median(runs.map(|run| run.cycles));
+            median.ok_or_else(|| data.problem(0, build.label, case.arguments, Problem::Missing))
+        };
+        let ratio = median(self)? / median(opurs)?;
+        if drift(&[ratio]) > MAX_DRIFT {
+            return Err(Error::Drift {
+                file: self.file.clone(),
+                build: build.label.to_owned(),
+                case: case.arguments.to_owned(),
+                percent: 100.0 * (drift(&[ratio]) - 1.0),
+            });
+        }
+        Ok(ratio)
     }
 
     /// Returns the number of rounds, from the last one in the file.
@@ -251,14 +247,10 @@ impl Data {
         self.runs.iter().map(|run| run.round + 1).max().unwrap_or(0)
     }
 
-    /// Returns the runs of each round.
+    /// Returns the builds and cases of each round.
     fn plan(&self, platform: Platform) -> impl Iterator<Item = (&'static Build, &'static Case)> {
-        platform.cases().flat_map(move |case| {
-            let builds = platform.builds().iter();
-            builds
-                .filter(|build| build.is_in(&self.file, case))
-                .map(move |build| (build, case))
-        })
+        let plan = platform.plan();
+        plan.filter(|(build, case)| build.is_in(&self.file, case))
     }
 }
 
@@ -273,6 +265,17 @@ impl fmt::Display for Data {
         writeln!(f, "{COLUMNS}")?;
         self.runs.iter().try_for_each(|run| writeln!(f, "{run}"))
     }
+}
+
+/// Returns the largest factor between the speeds of the machine that the controls show.
+pub(crate) fn drift(controls: &[f64]) -> f64 {
+    let factors = controls.iter().map(|ratio| ratio.max(1.0 / ratio));
+    factors.fold(1.0, f64::max)
+}
+
+/// Reads a count of cycles or instructions, or returns `None` if it is zero.
+pub(crate) fn parse_count(text: &str) -> Option<u64> {
+    text.parse().ok().filter(|count| *count > 0)
 }
 
 /// A single process of `codec_cycles`.
@@ -299,8 +302,8 @@ impl Run {
             case: fields.next()?.to_owned(),
             passes: fields.next()?.parse().ok()?,
             input: fields.next()?.to_owned(),
-            cycles: fields.next()?.parse().ok()?,
-            instructions: fields.next()?.parse().ok()?,
+            cycles: parse_count(fields.next()?)?,
+            instructions: parse_count(fields.next()?)?,
             output: fields.next()?.to_owned(),
         };
         fields.next().is_none().then_some(run)
@@ -344,9 +347,13 @@ pub(crate) mod tests {
             ("core", "2"),
             ("commit", "first"),
             ("rustc", "a compiler"),
-            ("version", "libopus 1.6.1"),
-            ("tag", RELEASE_TAG),
-            ("scripts/shipped_flags.sh", "blob"),
+            ("Chromium version", "libopus 1.6.1"),
+            ("Chromium tag", RELEASE_TAG),
+            ("Chromium compiler", "clang 1"),
+            ("Chromium flags", "-O2"),
+            ("Chromium libopus-sys/opus", "blob"),
+            ("Chromium libopus-sys/build.rs", "blob"),
+            ("Chromium scripts/shipped_flags.sh", "blob"),
         ];
         let lines = lines.map(|(key, value)| (key.to_owned(), value.to_owned()));
         let mut data = Data {
@@ -443,64 +450,109 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn check_control_rejects_a_changed_machine() {
+    fn compare_controls_rejects_a_changed_machine() {
         let opurs = setup_data("opurs");
-        let with_control = |cycles| {
+        let compare = |case, cycles| {
             let mut c = setup_data("chromium");
-            for run in c.runs.iter_mut().filter(|run| run.case == CONTROL_CASES[1]) {
+            for run in c.runs.iter_mut().filter(|run| run.case == case) {
                 run.cycles = cycles;
             }
-            c
+            c.compare_controls(&opurs)
         };
-        for cycles in [3961, 4039] {
-            with_control(cycles).check_control(&opurs).unwrap();
-        }
-        for cycles in [3950, 4050] {
-            let result = with_control(cycles).check_control(&opurs);
-            assert!(matches!(result, Err(Error::Drift { .. })), "{cycles}");
+        let ratios = compare("encode voice32k 5", 4020).unwrap();
+        assert_eq!(ratios, [1.0, 1.005, 1.0, 1.0]);
+        assert_eq!(drift(&ratios), 1.005);
+        assert_eq!(drift(&[1.0, 0.5, 1.5]), 2.0);
+        for case in ["encode voice32k 5", "decode voice32k 0"] {
+            for cycles in [3961, 4040] {
+                compare(case, cycles).unwrap();
+            }
+            for cycles in [3960, 4041] {
+                let result = compare(case, cycles);
+                assert!(matches!(result, Err(Error::Drift { .. })), "{cycles}");
+            }
         }
     }
 
     #[test]
-    fn remove_stale_keeps_the_cases_with_the_input_of_opurs() {
+    fn compare_controls_rejects_a_control_without_runs() {
+        let complete = setup_data("opurs");
+        let mut empty = complete.clone();
+        empty
+            .runs
+            .retain(|run| run.case != "decode voice32k 0" || run.build == "opurs");
+        for result in [
+            empty.compare_controls(&complete),
+            complete.compare_controls(&empty),
+        ] {
+            let Err(Error::Run { problem, case, .. }) = result else {
+                panic!("{result:?}");
+            };
+            assert_eq!((problem, &*case), (Problem::Missing, "decode voice32k 0"));
+        }
+    }
+
+    #[test]
+    fn compare_controls_rejects_other_input() {
         let mut opurs = setup_data("opurs");
         for run in &mut opurs.runs {
             if run.case == "decode voice12k 0" {
                 run.input = "other packets".into();
             }
         }
-        let old = setup_data("chromium");
-        let mut c = old.clone();
-        c.remove_stale(Platform::I686, Some(&opurs));
-        let mut expected = old.clone();
-        expected.runs.retain(|run| run.case != "decode voice12k 0");
-        assert_eq!(c, expected);
+        let result = setup_data("chromium").compare_controls(&opurs);
+        let Err(Error::OtherInput { file, case }) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!((&*file, &*case), ("chromium", "decode voice12k 0"));
     }
 
     #[test]
-    fn add_fills_a_new_case_without_changing_other_rows() {
-        let complete = setup_data("chromium");
-        let mut data = complete.clone();
-        data.runs.retain(|run| run.case != "encode music-cbr 5");
-        let old = data.runs.clone();
-        for round in 0..ORDERS {
-            data.add(Platform::I686, &setup_round(round));
+    fn compare_controls_rejects_another_build_of_a_control() {
+        for key in ["Chromium version", "Chromium compiler", "Chromium flags"] {
+            let mut c = setup_data("chromium");
+            change_setting(&mut c, key);
+            let result = c.compare_controls(&setup_data("opurs"));
+            assert!(matches!(result, Err(Error::OtherControl { .. })), "{key}");
         }
-        data.check().unwrap();
-        data.runs.retain(|run| run.case != "encode music-cbr 5");
-        assert_eq!(data.runs, old);
+    }
+
+    pub(crate) fn change_setting(data: &mut Data, key: &str) {
+        let line = data.setup.iter_mut().find(|(other, _)| other == key);
+        line.unwrap().1 = "other".into();
     }
 
     #[test]
-    fn merge_setup_adds_a_commit_only_to_c() {
-        let commit = vec![("commit".to_owned(), "second".to_owned())];
-        let mut c = setup_data("chromium");
-        c.merge_setup(commit.clone()).unwrap();
-        assert_eq!(c.setting("commit").unwrap(), "first, second");
-        let result = setup_data("opurs").merge_setup(commit);
+    fn check_setup_rejects_every_change() {
+        let data = setup_data("chromium");
+        data.check_setup(&data.setup).unwrap();
+        for key in ["commit", "system", "core", "Chromium compiler"] {
+            let mut new = data.clone();
+            change_setting(&mut new, key);
+            let result = data.check_setup(&new.setup);
+            assert!(matches!(result, Err(Error::OtherSetup { .. })), "{key}");
+        }
+        let new = [("Debian version".to_owned(), "libopus 1.6.1".to_owned())];
+        let result = data.check_setup(&new);
         assert!(matches!(result, Err(Error::OtherSetup { .. })));
-        let tag = vec![("tag".to_owned(), "other".to_owned())];
-        assert!(matches!(c.merge_setup(tag), Err(Error::OtherSetup { .. })));
+    }
+
+    #[test]
+    fn parse_rejects_a_second_line_for_a_setting() {
+        let text = setup_data("opurs").to_string();
+        let result = Data::parse("opurs", &format!("# commit: second\n{text}"));
+        assert!(matches!(result, Err(Error::RepeatedHeader { .. })));
+    }
+
+    #[test]
+    fn parse_rejects_a_count_of_zero() {
+        let run = |cycles, instructions| {
+            let line = format!("0,opurs,encode voice12k 5,20,in,{cycles},{instructions},out");
+            Run::parse(&line)
+        };
+        assert!(run(1, 1).is_some());
+        assert_eq!(run(0, 1), None);
+        assert_eq!(run(1, 0), None);
     }
 
     #[test]

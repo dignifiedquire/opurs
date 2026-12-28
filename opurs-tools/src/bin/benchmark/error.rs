@@ -9,6 +9,8 @@ use std::{
 
 use thiserror::Error;
 
+use crate::plan::OPURS_FILE;
+
 #[derive(Debug, Error)]
 pub(crate) enum Error {
     #[error("{path}")]
@@ -40,40 +42,61 @@ pub(crate) enum Error {
         text: String,
     },
     #[error("{file}.csv has no line `# {key}`")]
-    Header { file: String, key: &'static str },
+    Header { file: String, key: String },
+    #[error("{file}.csv has more than one line `# {key}`")]
+    RepeatedHeader { file: String, key: String },
     #[error("there is no build `{0}` to select")]
     NoBuild(String),
-    #[error("{key} is `{new}`, but {file}.csv has `{old}`, `--new` starts the file again")]
+    #[error(
+        "the setup changed since {file}.csv was measured, {key} is `{new}` and was `{old}`: {}",
+        measure_again(.file)
+    )]
     OtherSetup {
         file: String,
         key: String,
         old: String,
         new: String,
     },
-    #[error("{key} is `{new}` in the plan, but {file}.csv has `{old}`")]
+    #[error(
+        "the plan changed since {file}.csv was measured, {key} is `{new}` and was `{old}`: {}",
+        measure_again(.file)
+    )]
     OtherSource {
         file: String,
-        key: &'static str,
+        key: String,
         old: String,
         new: String,
     },
-    #[error("{file}.csv and opurs.csv do not have the same {key}")]
+    #[error(
+        "{file}.csv and opurs.csv do not have the same {key}: {}",
+        measure_older("c")
+    )]
     OtherMachine { file: String, key: &'static str },
     #[error(
-        "{file}.csv has other input than opurs.csv in `{case}`, `benchmark measure c` measures \
-         such cases again"
+        "opurs codes other samples or packets than for {file}.csv, for example in `{case}`: {}",
+        measure_older("c")
     )]
     OtherInput { file: String, case: String },
     #[error(
-        "C in {file}.csv and opurs.csv differs by {percent:.1} percent in the control `{case}`, so \
-         the machine or a compiler changed: measure the older file again with `--new`"
+        "{file}.csv and opurs.csv have the same control, but another `{key}`: {}",
+        measure_older("c")
+    )]
+    OtherControl { file: String, key: String },
+    #[error(
+        "the speed of the machine changed between {file}.csv and opurs.csv, {build}'s libopus \
+         differs by {percent:.1} percent in `{case}`: {}",
+        measure_older(&format!("c --only {file}"))
     )]
     Drift {
         file: String,
+        build: String,
         case: String,
         percent: f64,
     },
-    #[error("{file}.csv, round {round}, {build}, {case}: {problem}")]
+    #[error(
+        "{file}.csv, round {round}, {build}, {case}: {problem}: {}",
+        measure_again(.file)
+    )]
     Run {
         file: String,
         round: u32,
@@ -88,7 +111,7 @@ pub(crate) enum Error {
     Rounds { file: String, rounds: u32 },
     #[error("{file}.csv has no round {round}")]
     NoRound { file: String, round: u32 },
-    #[error("codec_cycles printed no `{0}`")]
+    #[error("codec_cycles printed no `{0}`, or zero")]
     NoCount(&'static str),
     #[error("the document has no place for the table `{0}`")]
     MissingTable(String),
@@ -108,14 +131,32 @@ impl Error {
     }
 }
 
+/// Returns the advice to start a file again.
+fn measure_again(file: &str) -> String {
+    let selection = if file == OPURS_FILE {
+        OPURS_FILE.to_owned()
+    } else {
+        format!("c --only {file}")
+    };
+    format!("run `benchmark measure {selection} --new`")
+}
+
+/// Returns the advice to start the older one of opurs.csv and the selected files again.
+fn measure_older(selection: &str) -> String {
+    format!(
+        "run `benchmark measure {selection} --new`, or `benchmark measure opurs --new` if \
+         opurs.csv is older"
+    )
+}
+
 /// What is wrong with the rows of a run.
 #[derive(Clone, Copy, Debug, Error, PartialEq)]
 pub(crate) enum Problem {
-    #[error("the row is missing")]
+    #[error("the plan has this run, but the file does not")]
     Missing,
     #[error("there is more than one row")]
     Repeated,
-    #[error("the plan has no such run")]
+    #[error("the plan does not have this run any more")]
     Unplanned,
     #[error("the output differs from that of an earlier round")]
     ChangedOutput,

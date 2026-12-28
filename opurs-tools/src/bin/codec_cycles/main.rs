@@ -61,8 +61,11 @@ const LOST_PERCENT: u8 = 20;
 /// Samples by which the channels of a mix are delayed.
 const MIX_DELAY: usize = 576;
 
+/// Codes 5 seconds of audio with opurs or libopus, and counts the CPU cycles.
+///
+/// Linux counts the cycles in user mode. On macOS the cycles are an estimate, with those of the
+/// kernel: the cycles for each instruction on the performance cores, times all instructions.
 #[derive(Parser)]
-#[command(about = "Codes 5 seconds of audio with opurs or libopus, and counts the CPU cycles")]
 struct Cli {
     #[command(subcommand)]
     implementation: Implementation,
@@ -770,16 +773,21 @@ fn run(implementation: Implementation) -> Result<(), Error> {
         Operation::EncodeDred => encode_passes(&run, libopus, &pcm)?,
         _ => decode_passes(&run, libopus, &pcm)?,
     };
-    let settings = run.signal.settings();
-    if coding.frames * settings.frame_size != CLIP_SECONDS * settings.sample_rate as usize {
-        return Err(Error::FrameCount(coding.frames));
-    }
+    check_frames(&run.signal.settings(), coding.frames)?;
     println!("frames {}", coding.frames);
     println!("input {:016x}", coding.input.0);
     println!("output {:016x}", coding.output.0);
     if let Some(count) = coding.count {
         println!("cycles {}", count.cycles);
         println!("instructions {}", count.instructions);
+    }
+    Ok(())
+}
+
+/// Checks that the frames have the length of the clip.
+fn check_frames(settings: &Settings, frames: usize) -> Result<(), Error> {
+    if frames * settings.frame_size != CLIP_SECONDS * settings.sample_rate as usize {
+        return Err(Error::FrameCount(frames));
     }
     Ok(())
 }
@@ -882,10 +890,6 @@ fn encode_clip(run: &Run, encode: &mut Encode, pcm: &[i16]) -> Result<Vec<Vec<u8
 }
 
 /// Decodes the packets of the clip once for the output, and `passes` times while it counts.
-///
-/// # Errors
-///
-/// If FEC data does not change the output.
 fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Coding, Error> {
     let (mut encode, format) = opurs_encoder(run, 10)?;
     let packets = encode_clip(run, &mut encode, pcm)?;
@@ -898,8 +902,8 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
     let mut decode = decoder()?;
     let output = decode_clip(&settings, &mut decode, &inputs)?;
     let concealed = list_inputs(run, &packets, InbandFec::Disabled);
-    if inputs != concealed && output == decode_clip(&settings, &mut decoder()?, &concealed)? {
-        return Err(Error::UnusedFec);
+    if inputs != concealed {
+        check_fec(&settings, &output, &mut decoder()?, &concealed)?;
     }
     let mut input = run.signal.input();
     for frame in &inputs {
@@ -923,6 +927,19 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
         output,
         count,
     })
+}
+
+/// Checks that the output changes if a new decoder conceals the losses.
+fn check_fec(
+    settings: &Settings,
+    output: &Digest,
+    decode: &mut Decode,
+    concealed: &[Input<'_>],
+) -> Result<(), Error> {
+    if *output == decode_clip(settings, decode, concealed)? {
+        return Err(Error::UnusedFec);
+    }
+    Ok(())
 }
 
 /// Returns what the decoder gets for each frame.
@@ -970,4 +987,92 @@ fn decode_frame(
         return Err(Error::SampleCount(samples));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encode_as(signal: Signal, packet: &'static [u8]) -> Result<Vec<Vec<u8>>, Error> {
+        let run = Run {
+            operation: Operation::Encode,
+            signal,
+            complexity: 5,
+            passes: 0,
+            vectors: PathBuf::new(),
+        };
+        let mut encode: Encode = Box::new(|_, buffer| {
+            buffer[..packet.len()].copy_from_slice(packet);
+            Ok(packet.len())
+        });
+        encode_clip(&run, &mut encode, &[0; 10 * 960])
+    }
+
+    #[test]
+    fn encode_clip_rejects_another_mode() {
+        let [silk, hybrid, celt] = [&[0x48, 0], &[0x78, 0], &[0xf8, 0]];
+        encode_as(Signal::Voice12k, silk).unwrap();
+        encode_as(Signal::Voice32k, hybrid).unwrap();
+        for (signal, packet) in [
+            (Signal::Voice12k, hybrid),
+            (Signal::Voice32k, celt),
+            (Signal::Voice32k, silk),
+        ] {
+            let result = encode_as(signal, packet);
+            assert!(matches!(result, Err(Error::Mode(_))));
+        }
+    }
+
+    #[test]
+    fn encode_clip_rejects_packets_without_fec() {
+        encode_as(Signal::VoiceFec, &[0x78, 0x40]).unwrap();
+        let result = encode_as(Signal::VoiceFec, &[0x78, 0x80]);
+        assert!(matches!(result, Err(Error::NoFec)));
+    }
+
+    /// Returns a decoder with the first byte of a packet as each sample, and 0 for losses.
+    fn setup_decoder(samples: usize) -> Decode {
+        Box::new(move |input, pcm| {
+            pcm.fill(match input {
+                Input::Packet(packet) | Input::Fec(packet) => packet[0].into(),
+                Input::Lost => 0,
+            });
+            Ok(samples)
+        })
+    }
+
+    #[test]
+    fn check_fec_rejects_unused_data() {
+        let settings = Signal::VoiceFec.settings();
+        let concealed = [Input::Packet(&[1]), Input::Lost];
+        let check = |fec: &'static [u8]| {
+            let inputs = [Input::Packet(&[1]), Input::Fec(fec)];
+            let output = decode_clip(&settings, &mut setup_decoder(960), &inputs)?;
+            check_fec(&settings, &output, &mut setup_decoder(960), &concealed)
+        };
+        check(&[1]).unwrap();
+        let result = check(&[0]);
+        assert!(matches!(result, Err(Error::UnusedFec)));
+    }
+
+    #[test]
+    fn decode_clip_rejects_a_frame_of_another_length() {
+        let settings = Signal::Voice32k.settings();
+        let decode = |samples| decode_clip(&settings, &mut setup_decoder(samples), &[Input::Lost]);
+        assert!(decode(960).is_ok());
+        for samples in [0, 480, 1920] {
+            let result = decode(samples);
+            assert!(matches!(result, Err(Error::SampleCount(_))));
+        }
+    }
+
+    #[test]
+    fn check_frames_rejects_a_part_of_the_clip() {
+        check_frames(&Signal::Voice16khz.settings(), 250).unwrap();
+        check_frames(&Signal::MusicLowDelay.settings(), 1000).unwrap();
+        for frames in [0, 249, 251] {
+            let result = check_frames(&Signal::Voice32k.settings(), frames);
+            assert!(matches!(result, Err(Error::FrameCount(_))));
+        }
+    }
 }

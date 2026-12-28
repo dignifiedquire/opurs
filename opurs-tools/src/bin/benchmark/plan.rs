@@ -8,13 +8,14 @@ use crate::error::Error;
 pub(crate) const ORDERS: u32 = 8;
 /// The file with the runs of all opurs builds, without its extension.
 pub(crate) const OPURS_FILE: &str = "opurs";
-/// The build whose [`CONTROL_CASES`] are in every file.
-pub(crate) const CONTROL: &str = "Chromium";
-/// Cases that show whether a machine still has the speed at which C was measured.
-pub(crate) const CONTROL_CASES: [&str; 3] = [
-    "encode voice12k 5",
-    "encode voice32k 5",
-    "encode music64k 5",
+/// Runs of C in every file, as a build and a case. They show how much the speed of the machine
+/// differs between the sessions of two files.
+const CONTROLS: [(&str, &str); 5] = [
+    ("Chromium", "encode voice12k 5"),
+    ("Chromium", "encode voice32k 5"),
+    ("Chromium", "encode music64k 5"),
+    ("Chromium", "decode voice32k 0"),
+    ("Debian", "decode-lossy voice12k 5"),
 ];
 /// The tag of this repository whose `libopus-sys` has libopus 1.6.1.
 pub(crate) const RELEASE_TAG: &str = "v0.3.0";
@@ -68,6 +69,20 @@ impl Platform {
                 .any(|case| files.iter().any(|file| build.is_in(file, case)))
         };
         self.builds().iter().filter(is_in_any).collect()
+    }
+
+    /// Returns all builds with each of their cases.
+    pub(crate) fn plan(self) -> impl Iterator<Item = (&'static Build, &'static Case)> {
+        self.cases().flat_map(move |case| {
+            let builds = self.builds().iter();
+            let builds = builds.filter(|build| (build.covers)(case));
+            builds.map(move |build| (build, case))
+        })
+    }
+
+    /// Returns the controls, except for builds that the platform does not have.
+    pub(crate) fn controls(self) -> impl Iterator<Item = (&'static Build, &'static Case)> {
+        self.plan().filter(|(build, case)| build.is_control(case))
     }
 
     pub(crate) fn cases(self) -> impl Iterator<Item = &'static Case> {
@@ -242,8 +257,24 @@ impl Build {
 
     /// Returns true if a file has runs of this build and `case`.
     pub(crate) fn is_in(&self, file: &str, case: &Case) -> bool {
-        let is_control = self.label == CONTROL && CONTROL_CASES.contains(&case.arguments);
-        (self.covers)(case) && (is_control || self.file() == file)
+        (self.covers)(case) && (self.is_control(case) || self.file() == file)
+    }
+
+    fn is_control(&self, case: &Case) -> bool {
+        CONTROLS.contains(&(self.label, case.arguments))
+    }
+
+    /// Returns the start of a line in a setup, for a fact about this build of C.
+    pub(crate) fn setup_key(&self, fact: &str) -> String {
+        format!("{} {fact}", self.label)
+    }
+
+    /// Returns the facts that are equal in all files with runs of this build of C.
+    pub(crate) fn facts(&self) -> &'static [&'static str] {
+        match self.codec {
+            Codec::Library(_) => &["version", "SHA-256"],
+            Codec::Opurs | Codec::Linked => &["version", "compiler", "flags"],
+        }
     }
 
     pub(crate) fn has_dnn_features(&self) -> bool {
@@ -519,18 +550,32 @@ mod tests {
         let builds = Platform::X86_64.builds_in(&[OPURS_FILE.to_owned()]);
         let c = builds.iter().filter(|build| build.codec != Codec::Opurs);
         let c: Vec<_> = c.map(|build| build.label).collect();
-        assert_eq!(c, [CONTROL]);
+        assert_eq!(c, ["Chromium", "Debian"]);
+    }
+
+    #[test]
+    fn controls_cover_every_kind_of_case() {
+        for platform in [Platform::X86_64, Platform::Aarch64, Platform::I686] {
+            let kinds = |cases: Vec<&Case>| {
+                let is_plain = |operation| {
+                    let mut plain = cases.iter().filter(|case| !case.is_dnn());
+                    plain.any(|case| case.arguments.starts_with(operation))
+                };
+                let is_dnn = cases.iter().any(|case| case.is_dnn());
+                [is_plain("encode"), is_plain("decode"), is_dnn]
+            };
+            let controls = platform.controls().map(|(_, case)| case).collect();
+            assert_eq!(kinds(controls), kinds(platform.cases().collect()));
+        }
     }
 
     #[test]
     fn every_file_has_the_controls() {
         for platform in [Platform::X86_64, Platform::Aarch64, Platform::I686] {
-            let mut builds = platform.builds().iter();
-            let control = builds.find(|build| build.label == CONTROL).unwrap();
             for file in platform.files() {
-                let cases = platform.cases().filter(|case| control.is_in(&file, case));
-                let controls = cases.filter(|case| CONTROL_CASES.contains(&case.arguments));
-                assert_eq!(controls.count(), CONTROL_CASES.len(), "{file}");
+                for (build, case) in platform.controls() {
+                    assert!(build.is_in(&file, case), "{file}: {}", case.arguments);
+                }
             }
         }
     }

@@ -33,8 +33,21 @@ enum Cli {
     /// Builds `codec_cycles` with opurs and libopus, from the last commit.
     Build(build::Build),
     /// Runs all builds in turn and writes a row for each run.
+    ///
+    /// Every file also gets a few cases of C as controls. They show how much the speed of the
+    /// machine differs between two sessions.
+    ///
+    /// Linux counts the cycles in user mode. On macOS the cycles are an estimate, with those of
+    /// the kernel: the cycles for each instruction on the performance cores, times all
+    /// instructions. A run stops if less than 90 percent of its instructions ran on performance
+    /// cores.
     Measure(measure::Measure),
-    /// Prints the tables of BENCHMARKS.md for measured runs.
+    /// Prints the tables of BENCHMARKS.md for measured runs, and their controls.
+    ///
+    /// Each ratio has a 95 percent range for the differences between the rounds. If opurs and C
+    /// were measured in two sessions, both ends are wider by the largest difference of a control
+    /// between the sessions. The range does not cover other machines, other audio, the position of
+    /// the codec's state on the heap or a difference between the sessions that no control shows.
     Report(report::Report),
 }
 

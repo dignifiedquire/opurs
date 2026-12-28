@@ -7,6 +7,10 @@ use crate::random::Random;
 const RESAMPLES: usize = 2000;
 
 /// The median of opurs divided by the median of C, with its 95 percent range.
+///
+/// The range covers the differences between the rounds. [`widen`](Self::widen) adds the difference
+/// between the sessions of opurs and C, as far as the controls show it. Other machines, other audio
+/// and the position of the codec's state on the heap are not covered.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ratio {
     pub(crate) value: f64,
@@ -35,6 +39,15 @@ impl Ratio {
             low: *resampled.get(outside)?,
             high: *resampled.get(RESAMPLES - 1 - outside)?,
         })
+    }
+
+    /// Widens the range for a speed of the machine that differs by `factor` between opurs and C.
+    pub(crate) fn widen(self, factor: f64) -> Self {
+        Self {
+            low: self.low / factor,
+            high: self.high * factor,
+            ..self
+        }
     }
 }
 
@@ -88,10 +101,19 @@ mod tests {
     }
 
     #[test]
-    fn range_leaves_out_draws_that_are_too_rare() {
-        // Nine of ten rounds are 1/2. Another median needs the tenth round in five or more of ten
-        // draws, with a chance of 0.16 percent.
-        let ratio = Ratio::new(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 9], &[2; 10]).unwrap();
-        assert_eq!((ratio.low, ratio.high), (0.5, 0.5));
+    fn range_leaves_out_the_rarest_draws_at_each_end() {
+        // The median of a draw is 1 or 9 if at least half of its rounds are. With 2 of 9 rounds
+        // that has a chance of 3.0 percent, and with 3 of 13 rounds 1.6 percent.
+        let range = |rare: usize, rounds: usize| {
+            let ends = [1, 9].map(|value| {
+                let opurs = [vec![value; rare], vec![3; rounds - rare]].concat();
+                let ratio = Ratio::new(&opurs, &[3]).unwrap();
+                assert_eq!(ratio.value, 1.0);
+                (ratio.low, ratio.high)
+            });
+            (ends[0].0, ends[1].1)
+        };
+        assert_eq!(range(2, 9), (1.0 / 3.0, 3.0));
+        assert_eq!(range(3, 13), (1.0, 1.0));
     }
 }
