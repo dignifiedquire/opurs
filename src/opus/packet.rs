@@ -221,7 +221,8 @@ impl<'a> Packet<'a> {
     /// Parses `data` as a single Opus packet, laid out as RFC 6716 section 3 describes.
     ///
     /// `data` ends with the packet, because the last frame has no coded length. A
-    /// multistream packet with more than one stream has another layout.
+    /// multistream packet with more than one stream has another layout, and
+    /// [`count_samples`] returns its duration.
     ///
     /// # Errors
     ///
@@ -349,15 +350,23 @@ pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
     }
 }
 
-/// Returns the samples per channel `packet` decodes to at `fs` Hz.
+/// Returns the samples per channel of `packet` at `rate`.
 ///
-/// Reads only the first two bytes, and rejects packets longer than 120 ms.
+/// `packet` can also be a multistream packet, because all its streams have the same
+/// duration. Only the first two bytes are read, so the rest can be invalid. A packet with a
+/// frame count of 0 has 0 samples, and a decoder rejects it.
+///
+/// # Errors
+///
+/// Returns [`Error::BadArg`] if `packet` is empty, and [`Error::InvalidPacket`] if the frame count
+/// is missing or the duration exceeds 120 ms.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn count_samples(packet: &[u8], fs: u32) -> Result<usize> {
+pub fn count_samples(packet: &[u8], rate: SampleRate) -> Result<usize> {
     let count = count_frames(packet)?;
-    let samples = count * Toc(packet[0]).samples_per_frame(fs);
-    if samples * 25 > fs as usize * 3 {
+    let rate = rate as u32;
+    let samples = count * Toc(packet[0]).samples_per_frame(rate);
+    if samples * 25 > rate as usize * 3 {
         Err(Error::InvalidPacket)
     } else {
         Ok(samples)

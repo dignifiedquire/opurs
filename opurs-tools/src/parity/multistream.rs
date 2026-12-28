@@ -25,13 +25,14 @@ use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
     Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, SampleRate, Signal, internals,
     multistream::{self, Layout, MappingFamily},
+    packet::count_samples,
     projection::{self, DemixingMatrix},
 };
 
 use super::{
-    DecoderOp, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp, PacketPart, Pcm,
-    SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow, saturate,
-    set_or_reject, to_option, to_status,
+    DecoderOp, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp, PacketPart, Pcm, Query,
+    SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, compare_query, narrow,
+    saturate, set_or_reject, to_option, to_status,
 };
 
 /// The mapping family of an ambisonics projection.
@@ -270,6 +271,7 @@ impl MultistreamEncoderPair {
 pub struct MultistreamDecoderPair {
     rust: RustDecoder,
     c: CDecoder,
+    sample_rate: SampleRate,
     channels: usize,
 }
 
@@ -306,6 +308,7 @@ impl MultistreamDecoderPair {
             (Ok(rust), Ok(c)) => Ok(Some(Self {
                 rust,
                 c,
+                sample_rate,
                 channels: usize::try_from(layout.channels).unwrap_or(0),
             })),
             (Err(rust), Err(c)) if i32::from(rust) == c => Ok(None),
@@ -376,6 +379,8 @@ impl MultistreamDecoderPair {
 
     /// Decodes on both sides and compares return values and output samples.
     ///
+    /// Also compares the samples decoded from a packet with `count_samples`.
+    ///
     /// The C decoder writes up to `frame_size * channels` samples, so every output buffer
     /// holds that many. They start at one, so a silent channel left unwritten differs from C.
     fn decode(
@@ -394,7 +399,7 @@ impl MultistreamDecoderPair {
             PacketPart::Audio => Input::Packet(packet),
         };
         let channels = self.channels;
-        match format {
+        let samples = match format {
             SampleFormat::I16 => {
                 let mut rust = vec![1i16; len];
                 let mut c = vec![1i16; len];
@@ -402,23 +407,32 @@ impl MultistreamDecoderPair {
                 let c_ret = self.c.decode_i16(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, |s| {
                     u32::from(s.cast_unsigned())
-                })
+                })?;
+                rust_ret
             }
             SampleFormat::I24 => {
                 let mut rust = vec![1i32; len];
                 let mut c = vec![1i32; len];
                 let rust_ret = self.rust.decode_i24(input, &mut rust);
                 let c_ret = self.c.decode_i24(packet, &mut c, frame_size, fec);
-                compare_output(rust_ret, c_ret, &rust, &c, channels, i32::cast_unsigned)
+                compare_output(rust_ret, c_ret, &rust, &c, channels, i32::cast_unsigned)?;
+                rust_ret
             }
             SampleFormat::F32 => {
                 let mut rust = vec![1f32; len];
                 let mut c = vec![1f32; len];
                 let rust_ret = self.rust.decode_f32(input, &mut rust);
                 let c_ret = self.c.decode_f32(packet, &mut c, frame_size, fec);
-                compare_output(rust_ret, c_ret, &rust, &c, channels, f32::to_bits)
+                compare_output(rust_ret, c_ret, &rust, &c, channels, f32::to_bits)?;
+                rust_ret
             }
+        };
+        if samples > 0 && matches!(input, Input::Packet(_)) {
+            let query = Query::SampleCount(i32::from(self.sample_rate));
+            let counted = to_status(count_samples(packet, self.sample_rate));
+            compare_query(query, counted, samples)?;
         }
+        Ok(())
     }
 }
 
