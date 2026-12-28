@@ -444,7 +444,7 @@ fn build_opus() {
     let mut config = CONFIG_H.to_string();
     // Without the custom API and QEXT, C decodes stereo with a NEON kernel on aarch64, and opurs
     // follows that build.
-    let custom_modes = stock_flags || qext || !arm_may_have_neon_intr;
+    let custom_modes = stock_flags || qext || !arm_presume_aarch64_neon_intr;
     if custom_modes && env::var_os(NO_CUSTOM_MODES_ENV).is_none() {
         config.push_str("#define ENABLE_OPUS_CUSTOM_API 1\n");
     }
