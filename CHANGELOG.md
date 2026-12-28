@@ -47,8 +47,8 @@ changes since 1.6.1, how the two are compared, and the few exceptions.
 
 ### Platforms
 
-- **Compared with libopus in CI:** Linux on x86_64, i686 and ARMv7, macOS on aarch64 and x86_64,
-  and Windows on x86_64 and i686.
+- **Compared with libopus in CI:** Linux on x86_64, aarch64, i686 and ARMv7, macOS on aarch64 and
+  x86_64, and Windows on x86_64 and i686.
 - **Compiled in CI:** Android, iOS, Windows on aarch64, Linux on riscv64, WebAssembly, and bare
   metal on Cortex-M, aarch64 and RISC-V.
 - **Rust:** 1.89 or newer.
