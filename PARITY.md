@@ -190,6 +190,11 @@ code random audio at one level, and keep a state of their own on each side:
 - `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
   coefficients and gains of every SILK frame, one step at a time.
 
+With the feature `hot-functions`, which these tests need, the encoder and multistream harnesses also
+compare the state that each encoder keeps between packets. It holds the memories of the filters, the
+band energies, the decisions of the last frame, the VBR values and the memories of the surround
+analysis.
+
 An error in the last digit can still pass them if the value only decides a comparison or is rounded.
 
 On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
