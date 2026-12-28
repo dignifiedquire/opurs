@@ -198,6 +198,68 @@ pub mod frame_analysis {
     };
 }
 
+/// Access to the state that the encoders keep between packets.
+#[cfg(feature = "hot-functions")]
+pub mod encoder_state {
+    use crate::{Bandwidth, Channels, Encoder, Mode, multistream};
+    pub use crate::{celt::encoder::Encoder as CeltEncoder, opus::stereo_width::StereoWidthState};
+
+    /// The state of an Opus encoder without its SILK and CELT encoders.
+    #[derive(Debug)]
+    pub struct OpusState<'a> {
+        pub voice_ratio: Option<u8>,
+        pub detected_bandwidth: Option<Bandwidth>,
+        pub peak_signal_energy: f32,
+        pub width_mem: StereoWidthState,
+        pub stream_channels: Channels,
+        pub mode: Mode,
+        pub bandwidth: Bandwidth,
+        pub auto_bandwidth: Option<Bandwidth>,
+        pub variable_hp_smth2_q15: i32,
+        pub hp_mem: [f32; 4],
+        pub delay_buffer: &'a [f32],
+        pub prev_hb_gain: f32,
+        pub hybrid_stereo_width_q14: i16,
+        pub nb_no_activity_ms_q1: u32,
+    }
+
+    /// Returns the CELT encoder, which exists for every application.
+    #[must_use]
+    pub fn celt_encoder(encoder: &Encoder) -> &CeltEncoder {
+        &encoder.celt_enc
+    }
+
+    /// Returns the overlap and the pre-emphasis memory of the surround analysis.
+    ///
+    /// Both are empty without surround masking.
+    #[must_use]
+    pub fn surround_state(encoder: &multistream::Encoder) -> (&[f32], &[f32]) {
+        (&encoder.window_mem, &encoder.preemph_mem)
+    }
+
+    /// Returns the state of the Opus encoder.
+    #[must_use]
+    pub fn opus_state(encoder: &Encoder) -> OpusState<'_> {
+        let delay_len = encoder.encoder_buffer * encoder.channels as usize;
+        OpusState {
+            voice_ratio: encoder.voice_ratio,
+            detected_bandwidth: encoder.detected_bandwidth,
+            peak_signal_energy: encoder.peak_signal_energy,
+            width_mem: encoder.width_mem,
+            stream_channels: encoder.stream_channels,
+            mode: encoder.mode,
+            bandwidth: encoder.bandwidth,
+            auto_bandwidth: encoder.auto_bandwidth,
+            variable_hp_smth2_q15: encoder.variable_hp_smth2_q15,
+            hp_mem: encoder.hp_mem,
+            delay_buffer: &encoder.delay_buffer[..delay_len],
+            prev_hb_gain: encoder.prev_hb_gain,
+            hybrid_stereo_width_q14: encoder.hybrid_stereo_width_q14,
+            nb_no_activity_ms_q1: encoder.nb_no_activity_ms_q1,
+        }
+    }
+}
+
 /// Functions the `hot_functions` benchmark times.
 // Exporting a private function can stop the compiler from inlining it in the codec. These exports
 // therefore have a feature of their own.
@@ -209,7 +271,13 @@ pub mod hot_functions {
 
     use crate::{
         arch::{Arch, select_arch},
-        celt::{encoder, encoder::Encoder, prefilter::PitchSearch, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
+        celt::{
+            encoder, encoder::Encoder, mode::CustomMode, prefilter::PitchSearch, vq,
+            vq::PVQ_SEARCH_SCRATCH_LEN,
+        },
+        error::Error,
+        multistream,
+        opus::multistream::encoder::ChannelSource,
     };
     pub use crate::{
         celt::{
@@ -219,7 +287,7 @@ pub mod hot_functions {
             encoder::InputClipping,
             pulses::{decode_pulses, encode_pulses},
             range_coder::Direction,
-            tone::Tone,
+            tone::{TONE_PADDING, Tone, tone_detect},
             transient::{TransientAnalysis, WeakTransients, transient_analysis},
         },
         opus::filters::{dc_reject, hp_cutoff},
@@ -243,6 +311,23 @@ pub mod hot_functions {
         clipping: InputClipping,
     ) {
         encoder::preemphasis(pcm, out, channels, upsample, coef, mem, clipping);
+    }
+
+    /// Computes the band energies of each channel relative to the masking of its side.
+    ///
+    /// `band_log_e` holds 21 bands per channel, and `encoder` has surround masking.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for a bad mixing matrix, which plain samples never have.
+    pub fn surround_analysis(
+        encoder: &mut multistream::Encoder,
+        mode: &CustomMode,
+        pcm: &[f32],
+        frame_size: usize,
+        band_log_e: &mut [f32],
+    ) -> Result<(), Error> {
+        encoder.surround_analysis(mode, &ChannelSource::Float(pcm), frame_size, band_log_e)
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.

@@ -189,7 +189,8 @@ pub struct MultistreamEncoderPair {
 }
 
 impl MultistreamEncoderPair {
-    /// Creates both encoders, or returns `None` if both reject the configuration alike.
+    /// Creates both encoders and compares their state, or returns `None` if both reject the
+    /// configuration alike.
     pub fn new(
         sample_rate: SampleRate,
         layout: &EncoderLayout,
@@ -245,13 +246,15 @@ impl MultistreamEncoderPair {
                         c: Box::new(c_layout),
                     });
                 }
-                Ok(Some(Self {
+                let mut pair = Self {
                     rust,
                     c,
                     channels: usize::try_from(c_layout.channels).unwrap_or(0),
                     layout: c_layout,
                     vbr: VbrFlags::new(1),
-                }))
+                };
+                pair.compare_state()?;
+                Ok(Some(pair))
             }
             (Err(rust), Err(c)) if i32::from(rust) == c => Ok(None),
             (rust, c) => Err(Divergence::Creation {
@@ -280,6 +283,26 @@ impl MultistreamEncoderPair {
                 self.rust.reset();
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
+        }
+        self.compare_state()
+    }
+
+    /// Compares the state as the getters report it, and the private state of every stream if it is
+    /// accessible.
+    fn compare_state(&mut self) -> Result<(), Divergence> {
+        #[cfg(feature = "hot-functions")]
+        for stream in 0..self.layout.streams {
+            let index = usize::try_from(stream).unwrap_or(usize::MAX);
+            if let (Some(rust), Some(c)) = (self.rust.stream(index), self.c.stream(stream)) {
+                // SAFETY: `c` is a stream's encoder in `self.c`, which lives until drop, and
+                // nothing changes it during the call.
+                unsafe { super::encoder_state::compare(rust, c) }?;
+            }
+        }
+        #[cfg(feature = "hot-functions")]
+        if let (RustEncoder::Multistream(rust), CEncoder::Multistream(c)) = (&self.rust, &self.c) {
+            // SAFETY: the encoder lives until drop, and nothing changes it during the call.
+            unsafe { super::encoder_state::compare_surround(rust, *c) }?;
         }
         let rust = self.rust.state(self.vbr);
         let c = self.c.state();
@@ -654,6 +677,14 @@ impl RustEncoder {
         }
     }
 
+    #[cfg(feature = "hot-functions")]
+    fn stream(&self, stream: usize) -> Option<&opurs::Encoder> {
+        match self {
+            Self::Multistream(encoder) => encoder.stream(stream),
+            Self::Projection(encoder) => encoder.stream(stream),
+        }
+    }
+
     fn state(&self, vbr: VbrFlags) -> MultistreamEncoderState {
         match self {
             Self::Multistream(encoder) => encoder_state!(encoder, vbr),
@@ -904,27 +935,38 @@ impl CEncoder {
     ///
     /// C has no multistream request for it, so this asks the encoder of the stream.
     fn max_bandwidth(&self) -> i32 {
-        let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
-        let mut stream = ptr::null_mut::<c::OpusEncoder>();
-        match self {
-            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `stream`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_ctl(state.as_ptr(), request, 0, &raw mut stream)
-            },
-            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `stream`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_ctl(state.as_ptr(), request, 0, &raw mut stream)
-            },
-        };
         let mut value = i32::MIN;
-        if !stream.is_null() {
-            // SAFETY: C pointed `stream` at an encoder inside this one, which lives until drop, and
-            // this request's handler writes one `opus_int32` through the pointer to `value`.
-            unsafe { c::opus_encoder_ctl(stream, OPUS_GET_MAX_BANDWIDTH_REQUEST, &raw mut value) };
+        if let Some(stream) = self.stream(0) {
+            // SAFETY: `stream` is an encoder inside this one, which lives until drop, and this
+            // request's handler writes one `opus_int32` through the pointer to `value`.
+            unsafe {
+                c::opus_encoder_ctl(
+                    stream.as_ptr(),
+                    OPUS_GET_MAX_BANDWIDTH_REQUEST,
+                    &raw mut value,
+                )
+            };
         }
         value
+    }
+
+    /// Returns the encoder of `stream`, or `None` if the control fails.
+    fn stream(&self, stream: i32) -> Option<NonNull<c::OpusEncoder>> {
+        let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
+        let mut encoder = ptr::null_mut::<c::OpusEncoder>();
+        match self {
+            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `encoder`.
+            Self::Multistream(state) => unsafe {
+                c::opus_multistream_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
+            },
+            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `encoder`.
+            Self::Projection(state) => unsafe {
+                c::opus_projection_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
+            },
+        };
+        NonNull::new(encoder)
     }
 
     /// Encodes `pcm` into `output` and returns the C return value.

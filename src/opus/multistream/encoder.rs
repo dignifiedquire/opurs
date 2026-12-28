@@ -184,10 +184,10 @@ pub struct Encoder {
     pub(super) arch: Arch,
     /// The MDCT overlap of each channel's surround analysis.
     #[debug(skip)]
-    pub(super) window_mem: Vec<f32>,
+    pub(crate) window_mem: Vec<f32>,
     /// The pre-emphasis filter state of each channel's surround analysis.
     #[debug(skip)]
-    pub(super) preemph_mem: Vec<f32>,
+    pub(crate) preemph_mem: Vec<f32>,
     /// Two channels of the longest frame, the input of a single stream.
     #[debug(skip)]
     buf: Vec<f32>,

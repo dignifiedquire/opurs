@@ -7,6 +7,8 @@ use std::ptr::{self, NonNull};
 use libopus_sys as c;
 
 mod custom;
+#[cfg(feature = "hot-functions")]
+mod encoder_state;
 mod multistream;
 
 pub use custom::{
@@ -314,6 +316,18 @@ pub enum Divergence {
         rust: Box<EncoderState>,
         /// The C state.
         c: Box<EncoderState>,
+    },
+    /// The first differing value of the state an encoder keeps between packets, as raw bits.
+    #[cfg(feature = "hot-functions")]
+    PrivateEncoderState {
+        /// The field.
+        field: &'static str,
+        /// The index in the field.
+        index: usize,
+        /// The opurs value.
+        rust: u32,
+        /// The C value.
+        c: u32,
     },
     /// A packet query returned different values.
     Query {
@@ -1190,7 +1204,7 @@ pub struct EncoderPair {
 }
 
 impl EncoderPair {
-    /// Creates both encoders.
+    /// Creates both encoders and compares their state.
     pub fn new(
         sample_rate: SampleRate,
         channels: Channels,
@@ -1199,14 +1213,18 @@ impl EncoderPair {
         let rust = Encoder::new(sample_rate, channels, application).map(Box::new);
         let c = CEncoder::new(sample_rate.into(), channels.into(), application.into());
         match (rust, c) {
-            (Ok(rust), Ok(c)) => Ok(Self {
-                rust,
-                c,
-                vbr: VbrFlags::new(1),
-                last_packet: Vec::new(),
-                #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
-                dnn_blobs: Vec::new(),
-            }),
+            (Ok(rust), Ok(c)) => {
+                let mut pair = Self {
+                    rust,
+                    c,
+                    vbr: VbrFlags::new(1),
+                    last_packet: Vec::new(),
+                    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+                    dnn_blobs: Vec::new(),
+                };
+                pair.compare_state()?;
+                Ok(pair)
+            }
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(i32::from, |_| OPUS_OK),
                 c: c.map_or_else(|code| code, |_| OPUS_OK),
@@ -1254,6 +1272,14 @@ impl EncoderPair {
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
         }
+        self.compare_state()
+    }
+
+    /// Compares the state as the getters report it, and the private state if it is accessible.
+    fn compare_state(&mut self) -> Result<(), Divergence> {
+        #[cfg(feature = "hot-functions")]
+        // SAFETY: the encoder lives until drop, and nothing changes it during the call.
+        unsafe { encoder_state::compare(&self.rust, self.c.encoder) }?;
         let rust = EncoderState::from_rust(&self.rust, self.vbr);
         let c = EncoderState::from_c(&mut self.c);
         if rust == c {

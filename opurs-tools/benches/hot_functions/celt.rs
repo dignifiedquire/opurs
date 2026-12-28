@@ -318,6 +318,7 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
         let inputs = interleave_windows(&signal.preemphasize());
         let [n, channels] = black_box([FRAME_SIZE + OVERLAP, signal.channels]);
         let mut scratch = [0.0; FRAME_SIZE + OVERLAP];
+        let mut is_weak = 0;
         compare(
             c,
             "transient_analysis",
@@ -341,7 +342,7 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
                 *tf_chan = analysis.tf_chan as i32;
             },
             // SAFETY: `input` holds `n` samples of each channel, one channel after the other, and
-            // both outputs are single values.
+            // the outputs are single values.
             |input, (is_transient, tf_estimate, tf_chan)| unsafe {
                 *is_transient = c::opurs_hot_transient_analysis(
                     input.as_ptr(),
@@ -349,6 +350,10 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
                     channels as i32,
                     tf_estimate,
                     tf_chan,
+                    0,
+                    &raw mut is_weak,
+                    -1.0,
+                    0.0,
                 );
             },
         );
