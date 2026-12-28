@@ -5,8 +5,7 @@
 ///
 /// The Rust port does not have `opus_fft_alloc` for custom sizes, so we only
 /// test sizes available from the standard mode: 480, 240, 120, 60.
-///
-/// Upstream C: celt/tests/test_unit_dft.c
+// Upstream C: celt/tests/test_unit_dft.c
 mod test_common;
 
 use std::f64::consts::PI;

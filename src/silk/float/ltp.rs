@@ -1,9 +1,8 @@
 //! Long-term prediction.
-//!
-//! Upstream C: `silk/float/corrMatrix_FLP.c`
-//! Upstream C: `silk/float/find_LTP_FLP.c`
-//! Upstream C: `silk/float/LTP_analysis_filter_FLP.c`
-//! Upstream C: `silk/float/LTP_scale_ctrl_FLP.c`
+// Upstream C: `silk/float/corrMatrix_FLP.c`
+// Upstream C: `silk/float/find_LTP_FLP.c`
+// Upstream C: `silk/float/LTP_analysis_filter_FLP.c`
+// Upstream C: `silk/float/LTP_scale_ctrl_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -24,8 +23,7 @@ use crate::{
 /// Correlates `t` with `x` at the lags 0 to `xt.len() - 1`.
 ///
 /// `x` starts `xt.len() - 1` samples before the window at lag 0.
-///
-/// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrVector_FLP
+// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrVector_FLP
 pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     let len = t.len();
     let order = xt.len();
@@ -40,8 +38,7 @@ pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
 ///
 /// A window has `len` samples, and `x` starts `order - 1` samples before the
 /// one at lag 0. `xx` receives a symmetric matrix of `order * order` values.
-///
-/// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrMatrix_FLP
+// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrMatrix_FLP
 pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Arch) {
     assert_eq!(x.len(), len + order - 1);
     assert_eq!(xx.len(), order * order);
@@ -77,8 +74,7 @@ pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Ar
 /// subframe at `r_ptr`, and reaches [`LTP_ORDER`] samples past the last one.
 /// The correlations are divided by the energy of the subframe, or by a lower
 /// limit from the matrix.
-///
-/// Upstream C: silk/float/find_LTP_FLP.c:silk_find_LTP_FLP
+// Upstream C: silk/float/find_LTP_FLP.c:silk_find_LTP_FLP
 pub(crate) fn find_ltp(
     xx: &mut [f32],
     x_x: &mut [f32],
@@ -120,8 +116,7 @@ pub(crate) fn find_ltp(
 /// `x_offset` is the position in `x` of the samples before the first subframe.
 /// The longest lag plus `LTP_ORDER / 2` samples have to precede it. `b` holds
 /// [`LTP_ORDER`] coefficients per subframe, and `inv_gains` scales the result.
-///
-/// Upstream C: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
+// Upstream C: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
 pub(crate) fn ltp_analysis_filter(
     ltp_res: &mut [f32],
     x: &[f32],
@@ -157,7 +152,7 @@ pub(crate) fn ltp_analysis_filter(
 }
 
 impl EncoderState {
-    /// Upstream C: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
+    // Upstream C: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
     pub(crate) fn control_ltp_scale(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,

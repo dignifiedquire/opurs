@@ -1,6 +1,5 @@
 //! Encoder state of a single channel in floating point.
-//!
-//! Upstream C: `silk/float/encode_frame_FLP.c`
+// Upstream C: `silk/float/encode_frame_FLP.c`
 
 use crate::{
     celt::range_coder::{RangeCoder, RangeCoderSnapshot},
@@ -22,7 +21,7 @@ use crate::{
     },
 };
 
-/// Upstream C: silk/float/structs_FLP.h:silk_encoder_state_FLP
+// Upstream C: silk/float/structs_FLP.h:silk_encoder_state_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct EncoderState {
@@ -36,7 +35,7 @@ pub struct EncoderState {
 }
 
 impl EncoderState {
-    /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
+    // Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
     pub fn detect_voice_activity(&mut self, activity: OpusActivity) {
         let activity_threshold: i32 = fix_const!(f64::from(SPEECH_ACTIVITY_DTX_THRES), 8);
         let mut vad_input = [0i16; 321];
@@ -72,8 +71,7 @@ impl EncoderState {
     /// `max_bits` limits the bits in the range coder, including those of
     /// earlier frames. Without a range coder, only the input buffers are filled
     /// and the result is 0.
-    ///
-    /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
+    // Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
     pub fn encode_frame(
         &mut self,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
@@ -456,8 +454,7 @@ impl EncoderState {
     }
 
     /// Codes the frame again at a lower bitrate, as redundancy for the next packet.
-    ///
-    /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
+    // Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
     #[inline]
     fn encode_lbrr(
         &mut self,
@@ -522,7 +519,7 @@ impl Default for EncoderState {
     }
 }
 
-/// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
+// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct ShapeState {
@@ -531,7 +528,7 @@ pub struct ShapeState {
     pub tilt_smth: f32,
 }
 
-/// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
+// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct EncoderFrameParams {

@@ -1,9 +1,8 @@
 //! Encoder state of a single channel, without the floating-point part.
-//!
-//! Upstream C: `silk/control_codec.c`
-//! Upstream C: `silk/control_audio_bandwidth.c`
-//! Upstream C: `silk/control_SNR.c`
-//! Upstream C: `silk/init_encoder.c`
+// Upstream C: `silk/control_codec.c`
+// Upstream C: `silk/control_audio_bandwidth.c`
+// Upstream C: `silk/control_SNR.c`
+// Upstream C: `silk/init_encoder.c`
 
 use crate::{
     arch::Arch,
@@ -75,8 +74,7 @@ const TARGET_RATE_WB_21: [u8; 191] = [
 /// The part of a channel's state without floating-point values.
 ///
 /// Lengths, lags and lookaheads are in samples at the internal rate `fs_khz`.
-///
-/// Upstream C: silk/structs.h:silk_encoder_state
+// Upstream C: silk/structs.h:silk_encoder_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct CommonEncoderState {
@@ -188,7 +186,7 @@ impl CommonEncoderState {
         }
     }
 
-    /// Upstream C: silk/control_codec.c:silk_setup_complexity
+    // Upstream C: silk/control_codec.c:silk_setup_complexity
     fn setup_complexity(&mut self, complexity: u8) {
         debug_assert!(complexity <= 10);
         if complexity < 1 {
@@ -274,7 +272,7 @@ impl CommonEncoderState {
         debug_assert!(self.shape_win_length <= 15 * 16);
     }
 
-    /// Upstream C: silk/control_codec.c:silk_setup_LBRR
+    // Upstream C: silk/control_codec.c:silk_setup_LBRR
     #[inline]
     fn setup_lbrr(&mut self, enc_control: &EncoderControl) {
         let lbrr_in_previous_packet = self.lbrr_enabled;
@@ -291,7 +289,7 @@ impl CommonEncoderState {
         }
     }
 
-    /// Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
+    // Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
     fn control_audio_bandwidth(&mut self, enc_control: &mut EncoderControl) -> usize {
         let mut fs_khz: usize;
         let mut orig_khz: usize;
@@ -368,8 +366,7 @@ impl CommonEncoderState {
     }
 
     /// Sets the SNR of the residual quantizer for a target bitrate.
-    ///
-    /// Upstream C: silk/control_SNR.c:silk_control_SNR
+    // Upstream C: silk/control_SNR.c:silk_control_SNR
     pub fn control_snr(&mut self, mut target_rate_bps: i32) {
         self.target_rate_bps = target_rate_bps;
         if self.nb_subfr == 2 {
@@ -475,7 +472,7 @@ impl Default for CommonEncoderState {
 }
 
 impl EncoderState {
-    /// Upstream C: silk/control_codec.c:silk_control_encoder
+    // Upstream C: silk/control_codec.c:silk_control_encoder
     pub fn apply_control(
         &mut self,
         enc_control: &mut EncoderControl,
@@ -514,7 +511,7 @@ impl EncoderState {
         resamplers.and(rates)
     }
 
-    /// Upstream C: silk/control_codec.c:silk_setup_resamplers
+    // Upstream C: silk/control_codec.c:silk_setup_resamplers
     fn setup_resamplers(&mut self, fs_khz: usize) -> Result<(), SilkError> {
         // Two 20 ms frames and the shaping lookahead.
         const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS;
@@ -576,7 +573,7 @@ impl EncoderState {
         result
     }
 
-    /// Upstream C: silk/control_codec.c:silk_setup_fs
+    // Upstream C: silk/control_codec.c:silk_setup_fs
     fn setup_fs(&mut self, fs_khz: usize, packet_size_ms: u32) -> Result<(), SilkError> {
         let mut result = Ok(());
         if packet_size_ms != self.common.packet_size_ms {
@@ -667,7 +664,7 @@ impl EncoderState {
         result
     }
 
-    /// Upstream C: silk/init_encoder.c:silk_init_encoder
+    // Upstream C: silk/init_encoder.c:silk_init_encoder
     pub fn reset(&mut self, arch: Arch) {
         *self = Default::default();
         self.common.arch = arch;

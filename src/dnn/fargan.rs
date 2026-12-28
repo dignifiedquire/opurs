@@ -2,8 +2,7 @@
 //!
 //! Generates audio from LPCNet features using a conditioning network
 //! followed by a signal network with GRU layers and gated linear units.
-//!
-//! Upstream C: `dnn/fargan.c`, `dnn/fargan.h`, `dnn/fargan_data.h`
+// Upstream C: `dnn/fargan.c`, `dnn/fargan.h`, `dnn/fargan_data.h`
 
 use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(feature = "builtin-weights")]
@@ -57,8 +56,7 @@ const SIG_NET_INPUT_SIZE: usize = FARGAN_COND_SIZE + 2 * FARGAN_SUBFRAME_SIZE + 
 // --- Model ---
 
 /// FARGAN model: conditioning + signal network layers.
-///
-/// Upstream C: dnn/fargan_data.h:FARGAN
+// Upstream C: dnn/fargan_data.h:FARGAN
 #[derive(Clone, Debug, Default)]
 pub struct Fargan {
     pub cond_net_pembed: LinearLayer,
@@ -85,8 +83,7 @@ pub struct Fargan {
 
 impl Fargan {
     /// Initialize FARGAN model from weight arrays.
-    ///
-    /// Upstream C: dnn/fargan_data.c:init_fargan
+    // Upstream C: dnn/fargan_data.c:init_fargan
     #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
@@ -334,8 +331,7 @@ impl Fargan {
     }
 
     /// Returns the shared built-in FARGAN model.
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_init
+    // Upstream C: dnn/fargan.c:fargan_init
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<Fargan>>> = OnceLock::new();
@@ -346,8 +342,7 @@ impl Fargan {
 // --- State ---
 
 /// FARGAN synthesizer state.
-///
-/// Upstream C: dnn/fargan.h:FARGANState
+// Upstream C: dnn/fargan.h:FARGANState
 #[derive(Clone, derive_more::Debug)]
 pub struct FarganState {
     #[debug(skip)]
@@ -393,8 +388,7 @@ impl FarganState {
     }
 
     /// Initialize state like upstream `fargan_init` (including builtin auto-load when enabled).
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_init
+    // Upstream C: dnn/fargan.c:fargan_init
     pub fn reset_and_load_builtin(&mut self) -> bool {
         self.reset();
         #[cfg(feature = "builtin-weights")]
@@ -414,8 +408,7 @@ impl FarganState {
     }
 
     /// Replaces the model and keeps the synthesis state.
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_load_model
+    // Upstream C: dnn/fargan.c:fargan_load_model
     #[cfg(feature = "internals")]
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match Fargan::from_weights(arrays) {
@@ -441,8 +434,7 @@ impl FarganState {
     }
 
     /// Compute conditioning vector from features and pitch period.
-    ///
-    /// Upstream C: dnn/fargan.c:compute_fargan_cond
+    // Upstream C: dnn/fargan.c:compute_fargan_cond
     fn compute_cond(&mut self, cond: &mut [f32], features: &[f32], period: usize, arch: Arch) {
         let model = &self.model;
 
@@ -476,8 +468,7 @@ impl FarganState {
     }
 
     /// Run signal network for one subframe (40 samples).
-    ///
-    /// Upstream C: dnn/fargan.c:run_fargan_subframe
+    // Upstream C: dnn/fargan.c:run_fargan_subframe
     fn synthesize_subframe(&mut self, pcm: &mut [f32], cond: &[f32], period: usize, arch: Arch) {
         debug_assert!(self.cont_initialized);
         let model = &self.model;
@@ -653,8 +644,7 @@ impl FarganState {
     }
 
     /// Initialize FARGAN from continuation context (5 feature frames + PCM).
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_cont
+    // Upstream C: dnn/fargan.c:fargan_cont
     pub fn continue_from(&mut self, pcm0: &[f32], features0: &[f32], arch: Arch) {
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
         let mut period = 0;
@@ -700,8 +690,7 @@ impl FarganState {
     }
 
     /// Synthesize one frame (160 samples) of float PCM from features.
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_synthesize
+    // Upstream C: dnn/fargan.c:fargan_synthesize
     pub(crate) fn synthesize(&mut self, pcm: &mut [f32], features: &[f32], arch: Arch) {
         debug_assert!(self.cont_initialized);
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
@@ -719,8 +708,7 @@ impl FarganState {
     }
 
     /// Synthesize one frame (160 samples) of int16 PCM from features.
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_synthesize_int
+    // Upstream C: dnn/fargan.c:fargan_synthesize_int
     pub fn synthesize_i16(&mut self, pcm: &mut [i16], features: &[f32], arch: Arch) {
         let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];
         self.synthesize(&mut fpcm, features, arch);
@@ -739,8 +727,7 @@ impl Default for FarganState {
 // --- Conditioning network ---
 
 /// Returns the pitch period a feature frame selects, limited to the periods `pitch_buf` holds.
-///
-/// Upstream C: dnn/fargan.c:fargan_period
+// Upstream C: dnn/fargan.c:fargan_period
 fn pitch_period(features: &[f32]) -> usize {
     let octaves = (1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0);
     let period = float::floor(0.5 + 256.0 / float::pow(2.0, octaves));
@@ -749,7 +736,7 @@ fn pitch_period(features: &[f32]) -> usize {
 
 // --- De-emphasis ---
 
-/// Upstream C: dnn/fargan.c:fargan_deemphasis
+// Upstream C: dnn/fargan.c:fargan_deemphasis
 fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
     for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
         *sample += FARGAN_DEEMPHASIS * *deemph_mem;

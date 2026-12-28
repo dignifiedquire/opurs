@@ -8,8 +8,7 @@ use std::{
 /// This is the floating-point (non-FIXED_POINT) variant. The upstream C test
 /// conditionally compiles different test bodies; we test the float path since
 /// this Rust port uses f32 throughout.
-///
-/// Upstream C: celt/tests/test_unit_mathops.c
+// Upstream C: celt/tests/test_unit_mathops.c
 use opurs::internals::bitexact_cos;
 use opurs::internals::{
     atan2p_norm, bitexact_log2tan, cos_norm2, exp2, float2int16, float2int16_slice, log2,
@@ -19,7 +18,7 @@ use opurs::internals::{
 ///
 /// Validates the bitexact_cos() lookup/interpolation table by computing a
 /// running checksum and tracking min/max deltas between consecutive outputs.
-/// Upstream C: testbitexactcos()
+// Upstream C: testbitexactcos()
 #[test]
 fn test_bitexact_cos() {
     let mut chk: i32 = 0;
@@ -63,7 +62,7 @@ fn test_bitexact_cos() {
 ///
 /// Validates bitexact_log2tan() using cos/sin pairs and checks symmetry,
 /// running checksum, and min/max deltas.
-/// Upstream C: testbitexactlog2tan()
+// Upstream C: testbitexactlog2tan()
 #[test]
 fn test_bitexact_log2tan() {
     let mut chk: i32 = 0;
@@ -120,7 +119,7 @@ fn test_bitexact_log2tan() {
 ///
 /// Tests sqrt() accuracy over a wide range with adaptive step sizes.
 /// Allows up to 0.05% relative error or 2 unit absolute error.
-/// Upstream C: testsqrt() (float path)
+// Upstream C: testsqrt() (float path)
 #[test]
 fn test_celt_sqrt() {
     let mut i: i64 = 1;
@@ -139,7 +138,7 @@ fn test_celt_sqrt() {
 
 ///
 /// Tests log2() against reference log2 over a wide positive range.
-/// Upstream C: testlog2() (float path)
+// Upstream C: testlog2() (float path)
 #[test]
 fn test_celt_log2() {
     let mut x: f32 = 0.001;
@@ -157,7 +156,7 @@ fn test_celt_log2() {
 
 ///
 /// Tests exp2() by verifying log2(exp2(x)) ≈ x.
-/// Upstream C: testexp2() (float path)
+// Upstream C: testexp2() (float path)
 #[test]
 fn test_celt_exp2() {
     let mut x: f32 = -11.0;
@@ -174,7 +173,7 @@ fn test_celt_exp2() {
 
 ///
 /// Tests roundtrip: log2(exp2(x)) ≈ x.
-/// Upstream C: testexp2log2() (float path)
+// Upstream C: testexp2log2() (float path)
 #[test]
 fn test_celt_exp2_log2_roundtrip() {
     let mut x: f32 = -11.0;
@@ -188,7 +187,7 @@ fn test_celt_exp2_log2_roundtrip() {
     }
 }
 
-/// Upstream C: test_cos()
+// Upstream C: test_cos()
 #[test]
 fn celt_cos_norm2_approximates_cos_of_half_pi_x() {
     let mut x: f32 = -4.0;
@@ -203,7 +202,7 @@ fn celt_cos_norm2_approximates_cos_of_half_pi_x() {
     }
 }
 
-/// Upstream C: test_atan2()
+// Upstream C: test_atan2()
 #[test]
 fn celt_atan2p_norm_approximates_two_over_pi_atan2() {
     let mut x: f32 = 0.0;
@@ -224,7 +223,7 @@ fn celt_atan2p_norm_approximates_two_over_pi_atan2() {
     }
 }
 
-/// Upstream C: testcelt_float2int16()
+// Upstream C: testcelt_float2int16()
 #[test]
 fn float2int16_slice_converts_like_float2int16_and_writes_only_cnt_samples() {
     const MAX_BUFFER_SIZE: usize = 2080;

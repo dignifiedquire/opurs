@@ -1,8 +1,7 @@
 //! Deep packet loss concealment.
 //!
 //! A small network predicts the features of a lost frame, and FARGAN synthesizes the frame.
-//!
-//! Upstream C: `dnn/lpcnet_plc.c`, `dnn/lpcnet_private.h`
+// Upstream C: `dnn/lpcnet_plc.c`, `dnn/lpcnet_private.h`
 
 use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(feature = "builtin-weights")]
@@ -35,8 +34,7 @@ const PLC_GRU2_STATE_SIZE: usize = 192;
 // --- PLC Model ---
 
 /// PLC prediction model (small NN).
-///
-/// Upstream C: dnn/plc_data.h:PLCModel
+// Upstream C: dnn/plc_data.h:PLCModel
 #[derive(Clone, Debug, Default)]
 pub struct PlcModel {
     pub plc_dense_in: LinearLayer,
@@ -49,8 +47,7 @@ pub struct PlcModel {
 
 impl PlcModel {
     /// Initialize PLC model from weight arrays.
-    ///
-    /// Upstream C: dnn/plc_data.c:init_plcmodel
+    // Upstream C: dnn/plc_data.c:init_plcmodel
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
@@ -130,8 +127,7 @@ impl PlcModel {
     }
 
     /// Returns the shared built-in PLC model.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<PlcModel>>> = OnceLock::new();
@@ -142,8 +138,7 @@ impl PlcModel {
 // --- PLC model state ---
 
 /// GRU states of the PLC model.
-///
-/// Upstream C: dnn/lpcnet_private.h:PLCNetState
+// Upstream C: dnn/lpcnet_private.h:PLCNetState
 #[derive(Clone, derive_more::Debug)]
 struct PlcModelState {
     #[debug(skip)]
@@ -164,8 +159,7 @@ impl PlcModelState {
 // --- PLC State ---
 
 /// LPCNet PLC state: combines encoder, FARGAN, and PLC model.
-///
-/// Upstream C: dnn/lpcnet_private.h:LPCNetPLCState
+// Upstream C: dnn/lpcnet_private.h:LPCNetPLCState
 #[derive(Clone, derive_more::Debug)]
 pub struct PlcState {
     #[debug(skip)]
@@ -223,8 +217,7 @@ impl PlcState {
     }
 
     /// Clears the queued FEC features and the concealment state, and keeps the models.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
     pub fn reset(&mut self) {
         for row in &mut self.fec {
             row.fill(0.0);
@@ -236,8 +229,7 @@ impl PlcState {
     }
 
     /// Clears the concealment state, and keeps the models and the queued FEC features.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset_state
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset_state
     pub(crate) fn reset_state(&mut self) {
         self.analysis_gap = true;
         self.analysis_pos = PLC_BUF_SIZE;
@@ -256,8 +248,7 @@ impl PlcState {
     /// Replaces the PLC, FARGAN and PitchDNN models, and keeps the concealment state.
     ///
     /// Keeps the models too if `arrays` lacks one of them.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         let (Some(model), Some(pitchdnn), Some(fargan)) = (
             PlcModel::from_weights(arrays),
@@ -275,8 +266,7 @@ impl PlcState {
 
     /// Installs the shared built-in PLC, FARGAN and PitchDNN models, as [`Self::load_model`]
     /// does for parsed arrays.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
         let (Some(model), Some(pitchdnn), Some(fargan)) =
@@ -292,8 +282,7 @@ impl PlcState {
     }
 
     /// Add FEC features to the PLC state.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
     #[cfg(feature = "dred")]
     pub(crate) fn add_fec(&mut self, features: Option<&[f32]>) {
         match features {
@@ -313,8 +302,7 @@ impl PlcState {
     }
 
     /// Clear FEC buffer.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
     #[cfg(feature = "dred")]
     pub(crate) fn clear_fec(&mut self) {
         self.fec_read_pos = 0;
@@ -323,8 +311,7 @@ impl PlcState {
     }
 
     /// Compute PLC prediction from features.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:compute_plc_pred
+    // Upstream C: dnn/lpcnet_plc.c:compute_plc_pred
     fn predict_features(&mut self, out: &mut [f32], input: &[f32], arch: Arch) {
         debug_assert!(self.loaded);
         let mut tmp = [0.0f32; PLC_DENSE_IN_OUT_SIZE];
@@ -356,8 +343,7 @@ impl PlcState {
     /// Try to get FEC features, or fall back to prediction.
     ///
     /// Returns true if FEC was available.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:get_fec_or_pred
+    // Upstream C: dnn/lpcnet_plc.c:get_fec_or_pred
     fn read_fec_or_predict(&mut self, out: &mut [f32], arch: Arch) -> bool {
         if self.fec_read_pos != self.fec_fill_pos && self.fec_skip == 0 {
             out[..NB_FEATURES].copy_from_slice(&self.fec[self.fec_read_pos][..NB_FEATURES]);
@@ -381,8 +367,7 @@ impl PlcState {
     }
 
     /// Update PLC state with a good (received) frame.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
     pub fn update(&mut self, pcm: &[i16]) {
         if self.analysis_pos >= FRAME_SIZE {
             self.analysis_pos -= FRAME_SIZE;
@@ -404,8 +389,7 @@ impl PlcState {
     }
 
     /// Conceal a lost frame using neural PLC.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
+    // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
     pub fn conceal(&mut self, pcm: &mut [i16], arch: Arch) {
         debug_assert!(self.loaded);
 

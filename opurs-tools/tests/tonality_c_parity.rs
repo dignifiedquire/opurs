@@ -18,7 +18,7 @@ use test_common::{
     sound::{Sound, SoundRenderer, sound},
 };
 
-/// Upstream C: celt/celt.h:AnalysisInfo
+// Upstream C: celt/celt.h:AnalysisInfo
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CInfo {
@@ -36,7 +36,7 @@ struct CInfo {
     leak_boost: [u8; 19],
 }
 
-/// Upstream C: src/analysis.h:TonalityAnalysisState
+// Upstream C: src/analysis.h:TonalityAnalysisState
 #[repr(C)]
 struct CState {
     arch: i32,

@@ -67,13 +67,12 @@ const SETTINGS: [&str; 37] = [
 /// Room for the residual of the pitch analysis, the longest history, frame and lookahead.
 const RESIDUAL_LEN: usize = 2 * 320 + 32;
 /// The lookahead of the noise shaping analysis in ms.
-///
-/// Upstream C: silk/define.h:LA_SHAPE_MS
+// Upstream C: silk/define.h:LA_SHAPE_MS
 const LA_SHAPE_MS: usize = 5;
 const LTP_ORDER: usize = 5;
 const MAX_PACKET: usize = 1275;
 
-/// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
+// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CFrameParams {
@@ -97,7 +96,7 @@ struct CFrameParams {
     last_gain_index_prev: i8,
 }
 
-/// Upstream C: silk/structs.h:SideInfoIndices
+// Upstream C: silk/structs.h:SideInfoIndices
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct CIndices {
@@ -114,7 +113,7 @@ struct CIndices {
     seed: i8,
 }
 
-/// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
+// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct CShape {

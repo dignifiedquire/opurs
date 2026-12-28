@@ -1,6 +1,5 @@
 //! Quantization of the normalized spectrum, band by band.
-//!
-//! Upstream C: `celt/bands.c`
+// Upstream C: `celt/bands.c`
 
 use core::f32::consts::FRAC_1_SQRT_2;
 
@@ -59,8 +58,7 @@ enum ThetaRounding {
 /// State shared by the functions coding a band.
 ///
 /// Amounts of bits are in eighths of a bit.
-///
-/// Upstream C: celt/bands.c:band_ctx
+// Upstream C: celt/bands.c:band_ctx
 #[derive(derive_more::Debug)]
 struct BandCtx<'a, 'b> {
     encode: bool,
@@ -158,8 +156,7 @@ impl BandCtx<'_, '_> {
     /// it uses from `b`, and clears the blocks of a silent vector in `fill`.
     /// When it encodes stereo, it replaces `x` and `y` by mid and side, or `x`
     /// by the downmix of intensity stereo.
-    ///
-    /// Upstream C: celt/bands.c:compute_theta
+    // Upstream C: celt/bands.c:compute_theta
     #[inline(never)]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn compute_theta(
@@ -454,8 +451,7 @@ impl BandCtx<'_, '_> {
     }
 
     /// Codes the sign of each channel in a band with a single sample, while bits are left.
-    ///
-    /// Upstream C: celt/bands.c:quant_band_n1
+    // Upstream C: celt/bands.c:quant_band_n1
     #[inline]
     fn quant_band_n1(
         &mut self,
@@ -507,8 +503,7 @@ impl BandCtx<'_, '_> {
     ///
     /// `lm` falls by 1 with each split, down to -1. The other parameters and
     /// the result are those of [`Self::quant_band`].
-    ///
-    /// Upstream C: celt/bands.c:quant_partition
+    // Upstream C: celt/bands.c:quant_partition
     #[inline]
     fn quant_partition(
         &mut self,
@@ -822,8 +817,7 @@ impl BandCtx<'_, '_> {
     ///
     /// Splits the band in halves down to `lm` 0, while it has more than 2 bits
     /// per sample.
-    ///
-    /// Upstream C: celt/bands.c:cubic_quant_partition
+    // Upstream C: celt/bands.c:cubic_quant_partition
     #[cfg(feature = "qext")]
     fn cubic_quant_partition(
         &mut self,
@@ -897,8 +891,7 @@ impl BandCtx<'_, '_> {
     ///
     /// The norm of the band becomes `gain`. `lowband_out` receives a copy to
     /// fold from, scaled to an RMS of `gain`.
-    ///
-    /// Upstream C: celt/bands.c:quant_band
+    // Upstream C: celt/bands.c:quant_band
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band(
@@ -1049,8 +1042,7 @@ impl BandCtx<'_, '_> {
     ///
     /// The norm of each channel becomes 1. The other parameters and the result
     /// are those of [`Self::quant_band`].
-    ///
-    /// Upstream C: celt/bands.c:quant_band_stereo
+    // Upstream C: celt/bands.c:quant_band_stereo
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band_stereo(
         &mut self,
@@ -1358,8 +1350,7 @@ struct BandCtxSnapshot {
 /// Gains and bits of mid and side, or of the two halves of a band.
 ///
 /// The squares of the gains add up to 1, so the angle gives both.
-///
-/// Upstream C: celt/bands.c:split_ctx
+// Upstream C: celt/bands.c:split_ctx
 #[derive(Copy, Clone, Debug)]
 struct SplitCtx {
     /// Set if intensity stereo inverts the right channel.
@@ -1383,8 +1374,7 @@ struct SplitCtx {
 ///
 /// The bit allocation depends on the result, so it has to be the same on every
 /// platform.
-///
-/// Upstream C: celt/bands.c:bitexact_cos
+// Upstream C: celt/bands.c:bitexact_cos
 #[inline]
 #[must_use]
 pub fn bitexact_cos(x: i16) -> i16 {
@@ -1408,8 +1398,7 @@ pub fn bitexact_cos(x: i16) -> i16 {
 }
 
 /// Approximates `log2(isin / icos)` in Q11, with the same result on every platform.
-///
-/// Upstream C: celt/bands.c:bitexact_log2tan
+// Upstream C: celt/bands.c:bitexact_log2tan
 #[must_use]
 pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
     let lc = ilog(icos as u32);
@@ -1432,8 +1421,7 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
 }
 
 /// Computes the weights of two channels with the amplitudes `ex` and `ey` for adding distortions.
-///
-/// Upstream C: celt/bands.c:compute_channel_weights
+// Upstream C: celt/bands.c:compute_channel_weights
 fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
     // Amplitudes roughly match the masking between the ears. Squares would minimize the error of
     // the signal. The smaller amplitude raises both weights, to bring them closer together.
@@ -1445,8 +1433,7 @@ fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
 }
 
 /// Replaces `x` by the sum of both channels, weighted by their amplitudes.
-///
-/// Upstream C: celt/bands.c:intensity_stereo
+// Upstream C: celt/bands.c:intensity_stereo
 #[inline]
 fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i: usize) {
     let left = band_e[i];
@@ -1463,8 +1450,7 @@ fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i:
 /// Replaces left and right by mid and side, scaled by `sqrt(0.5)`.
 ///
 /// The side is right minus left.
-///
-/// Upstream C: celt/bands.c:stereo_split
+// Upstream C: celt/bands.c:stereo_split
 #[inline]
 fn stereo_split(x: &mut [f32], y: &mut [f32]) {
     for (xv, yv) in x.iter_mut().zip(y) {
@@ -1478,8 +1464,7 @@ fn stereo_split(x: &mut [f32], y: &mut [f32]) {
 /// Replaces mid and side by left and right, with a norm of 1 each.
 ///
 /// `mid` is the gain of the mid. The one of the side is already applied.
-///
-/// Upstream C: celt/bands.c:stereo_merge
+// Upstream C: celt/bands.c:stereo_merge
 #[inline]
 fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
     let (xp, side) = dual_inner_prod(y, x, y, x.len(), _arch);
@@ -1505,8 +1490,7 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
 /// Returns the steps of the angle, an even number up to 256, or 1 if the angle is not coded.
 ///
 /// `b`, `offset` and `pulse_cap` are in eighths of a bit.
-///
-/// Upstream C: celt/bands.c:compute_qn
+// Upstream C: celt/bands.c:compute_qn
 #[inline]
 fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 {
     const EXP2_TABLE8: [i16; 8] = [16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048];
@@ -1535,8 +1519,7 @@ fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 
 
 /// Extends the first band of a hybrid frame in `norm`, and in `norm2` for dual stereo, so that the
 /// second band has enough values to fold from.
-///
-/// Upstream C: celt/bands.c:special_hybrid_folding
+// Upstream C: celt/bands.c:special_hybrid_folding
 #[inline]
 fn special_hybrid_folding(
     m: &CustomMode,
@@ -1644,8 +1627,7 @@ pub enum StereoCoding {
 /// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, or
 /// [`BAND_ENCODE_SCRATCH_LEN`] to encode, and its contents never affect the
 /// result.
-///
-/// Upstream C: celt/bands.c:quant_all_bands
+// Upstream C: celt/bands.c:quant_all_bands
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn quant_all_bands<'a>(

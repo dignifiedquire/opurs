@@ -1,7 +1,6 @@
 //! Voice activity detection.
-//!
-//! Upstream C: `silk/VAD.c`
-//! Upstream C: `silk/ana_filt_bank_1.c`
+// Upstream C: `silk/VAD.c`
+// Upstream C: `silk/ana_filt_bank_1.c`
 
 #[cfg(not(feature = "simd"))]
 use crate::arch::Arch;
@@ -26,8 +25,7 @@ const A_FB1_20: i16 = ((5394) << 1) as i16;
 const A_FB1_21: i16 = -24290_i16;
 
 /// Decision of the voice activity detector of the Opus encoder.
-///
-/// Upstream C: silk/define.h:VAD_NO_DECISION
+// Upstream C: silk/define.h:VAD_NO_DECISION
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(i8)]
 pub enum OpusActivity {
@@ -42,7 +40,7 @@ impl From<bool> for OpusActivity {
     }
 }
 
-/// Upstream C: silk/structs.h:silk_VAD_state
+// Upstream C: silk/structs.h:silk_VAD_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub struct VadState {
@@ -72,7 +70,7 @@ pub struct VadState {
 }
 
 impl VadState {
-    /// Upstream C: silk/VAD.c:silk_VAD_Init
+    // Upstream C: silk/VAD.c:silk_VAD_Init
     pub(crate) fn reset(&mut self) {
         *self = Default::default();
         // The noise levels fall from band to band, roughly as in pink noise.
@@ -90,7 +88,7 @@ impl VadState {
         }
     }
 
-    /// Upstream C: silk/VAD.c:silk_VAD_GetNoiseLevels
+    // Upstream C: silk/VAD.c:silk_VAD_GetNoiseLevels
     #[inline]
     fn update_noise_levels(&mut self, p_x: &[i32; 4]) {
         let mut nl: i32;
@@ -150,7 +148,7 @@ fn vad_energy(x: &[i16], _arch: Arch) -> i32 {
 }
 
 impl CommonEncoderState {
-    /// Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
+    // Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
     pub(crate) fn estimate_speech_activity(&mut self, p_in: &[i16]) {
         let mut sa_q15: i32;
 
@@ -323,8 +321,7 @@ impl CommonEncoderState {
 /// Splits the signal into two bands at half the sample rate, with first-order allpass filters.
 ///
 /// `s` holds the state in Q10.
-///
-/// Upstream C: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1
+// Upstream C: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1
 fn ana_filt_bank_1(in_0: &[i16], s: &mut [i32], out_l: &mut [i16], out_h: &mut [i16]) {
     let (mut s0, mut s1) = (s[0], s[1]);
     for ((pair, out_l), out_h) in in_0.chunks_exact(2).zip(out_l).zip(out_h) {

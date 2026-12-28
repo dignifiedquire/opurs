@@ -1,6 +1,5 @@
 //! aarch64 NEON kernels of the pitch post-filter and the de-emphasis.
-//!
-//! Upstream C: `celt/arm/celt_neon_aarch64.S`
+// Upstream C: `celt/arm/celt_neon_aarch64.S`
 
 // Copyright (c) 2026 Lynne
 // Ported and relicensed from FFmpeg, libavcodec/aarch64/opusdsp_neon.S
@@ -60,8 +59,7 @@ fn sum_taps(
 }
 
 /// NEON implementation of `comb_filter_const`.
-///
-/// Upstream C: celt/arm/pitch_arm.h:comb_filter_const_neon
+// Upstream C: celt/arm/pitch_arm.h:comb_filter_const_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn comb_filter_const_neon(
     y: &mut [f32],
@@ -94,8 +92,7 @@ pub(crate) fn comb_filter_const_neon(
 }
 
 /// NEON implementation of `comb_filter_const_inplace`.
-///
-/// Upstream C: celt/arm/pitch_arm.h:comb_filter_const_neon
+// Upstream C: celt/arm/pitch_arm.h:comb_filter_const_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn comb_filter_const_inplace_neon(
     buf: &mut [f32],
@@ -188,8 +185,7 @@ fn deemphasize_block(
 }
 
 /// NEON implementation of `deemphasis_mono`.
-///
-/// Upstream C: celt/arm/pitch_arm.h:celt_deemphasis_neon
+// Upstream C: celt/arm/pitch_arm.h:celt_deemphasis_neon
 #[target_feature(enable = "neon")]
 #[must_use]
 pub(crate) fn deemphasis_mono_neon(x: &[f32], y: &mut [f32], coef0: f32, m: f32) -> f32 {
@@ -213,8 +209,7 @@ pub(crate) fn deemphasis_mono_neon(x: &[f32], y: &mut [f32], coef0: f32, m: f32)
 }
 
 /// NEON implementation of `deemphasis_stereo`.
-///
-/// Upstream C: celt/arm/pitch_arm.h:deemphasis_stereo_simple_neon
+// Upstream C: celt/arm/pitch_arm.h:deemphasis_stereo_simple_neon
 #[cfg(not(feature = "qext"))]
 #[target_feature(enable = "neon")]
 pub(crate) fn deemphasis_stereo_neon(

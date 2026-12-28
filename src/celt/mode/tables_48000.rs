@@ -1,6 +1,5 @@
 //! Static mode tables for floating-point operation.
-//!
-//! Upstream C: `celt/static_modes_float.h`
+// Upstream C: `celt/static_modes_float.h`
 
 #[rustfmt::skip]
 static WINDOW120: [f32; 120] = [

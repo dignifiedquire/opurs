@@ -1,8 +1,7 @@
 //! Filters with a variable cutoff frequency.
-//!
-//! Upstream C: `silk/LP_variable_cutoff.c`
-//! Upstream C: `silk/HP_variable_cutoff.c`
-//! Upstream C: `silk/biquad_alt.c`
+// Upstream C: `silk/LP_variable_cutoff.c`
+// Upstream C: `silk/HP_variable_cutoff.c`
+// Upstream C: `silk/biquad_alt.c`
 
 use crate::silk::{
     constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB},
@@ -38,7 +37,7 @@ const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
     [35497197, 57401098],
 ];
 
-/// Upstream C: silk/structs.h:silk_LP_state
+// Upstream C: silk/structs.h:silk_LP_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub struct LowPassState {
@@ -59,8 +58,7 @@ impl LowPassState {
     ///
     /// The cutoff frequency moves with each frame, by linear interpolation
     /// between elliptic filters.
-    ///
-    /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
+    // Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
     pub fn filter(&mut self, frame: &mut [i16]) {
         assert!(
             self.transition_frame_no >= 0 && self.transition_frame_no <= TRANSITION_FRAMES as i32
@@ -85,8 +83,7 @@ impl LowPassState {
 }
 
 /// Interpolates the filter coefficients between the points `ind` and `ind + 1`.
-///
-/// Upstream C: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
+// Upstream C: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
 #[inline]
 fn lp_interpolate_filter_taps(
     b_q28: &mut [i32; 3],
@@ -145,8 +142,7 @@ fn lp_interpolate_filter_taps(
 }
 
 /// Adapts the cutoff frequency of the high-pass filter to the low end of the pitch range.
-///
-/// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
+// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
 pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let quality_q15: i32;
     let pitch_freq_hz_q16: i32;
@@ -186,8 +182,7 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
 /// Filters `signal` in place with a second-order ARMA filter.
 ///
 /// The length of `signal` must be even.
-///
-/// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
+// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
 fn biquad_alt_stride1(b_q28: &[i32; 3], a_q28: &[i32; 2], s: &mut [i32; 2], signal: &mut [i16]) {
     /* DIRECT FORM II TRANSPOSED (uses 2 element state vector) */
 

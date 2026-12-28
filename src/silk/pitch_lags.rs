@@ -1,8 +1,7 @@
 //! Pitch lags and their contours.
-//!
-//! Upstream C: `silk/decode_pitch.c`
-//! Upstream C: `silk/tables_pitch_lag.c`
-//! Upstream C: `silk/pitch_est_tables.c`
+// Upstream C: `silk/decode_pitch.c`
+// Upstream C: `silk/tables_pitch_lag.c`
+// Upstream C: `silk/pitch_est_tables.c`
 
 use crate::silk::fixed_point::limit;
 
@@ -83,8 +82,7 @@ pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PitchComplexity::COUNT] = [
 ];
 
 /// Effort of the pitch search.
-///
-/// Upstream C: silk/pitch_est_defines.h:SILK_PE_MIN_COMPLEX
+// Upstream C: silk/pitch_est_defines.h:SILK_PE_MIN_COMPLEX
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
 pub enum PitchComplexity {
@@ -102,8 +100,7 @@ impl PitchComplexity {
 ///
 /// `lag_index` counts from a lag of 2 ms. `contour_index` selects the offsets of
 /// the subframes from the common lag.
-///
-/// Upstream C: silk/decode_pitch.c:silk_decode_pitch
+// Upstream C: silk/decode_pitch.c:silk_decode_pitch
 pub(crate) fn decode_pitch(
     lag_index: i16,
     contour_index: i8,
