@@ -1,6 +1,9 @@
-//! Codes a test clip with opurs or libopus, for a profiler that counts the cycles of the process.
+//! Codes a test clip with opurs or libopus, and counts the cycles.
 
-#![allow(unsafe_code, reason = "calls the C reference library")]
+#![allow(
+    unsafe_code,
+    reason = "calls the C reference library and counters of the system"
+)]
 #![deny(
     clippy::expect_used,
     clippy::panic,
@@ -10,12 +13,13 @@
     clippy::unwrap_used
 )]
 
+mod counter;
+
 use std::{
     error::Error as _,
     f32::consts::TAU,
     ffi::{CStr, c_char, c_int, c_void},
     fs::File,
-    hint::black_box,
     io::{self, Read, Seek, SeekFrom},
     iter,
     path::{Path, PathBuf},
@@ -41,15 +45,18 @@ use opurs::{
 };
 use thiserror::Error;
 
+use crate::counter::{Count, CounterError, count};
+
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960;
 const MAX_PACKET: usize = 4000;
-const CLIP_START: u64 = 5 * SAMPLE_RATE as u64;
+const CLIP_START: usize = 5 * SAMPLE_RATE as usize;
 const CLIP_LEN: usize = 5 * SAMPLE_RATE as usize;
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+/// Samples by which the channels of a mix are delayed.
+const MIX_DELAY: usize = 576;
 
 #[derive(Parser)]
-#[command(about = "Codes 5 seconds of audio with opurs or libopus, to count the CPU cycles")]
+#[command(about = "Codes 5 seconds of audio with opurs or libopus, and counts the CPU cycles")]
 struct Cli {
     #[command(subcommand)]
     implementation: Implementation,
@@ -75,12 +82,10 @@ struct Run {
     signal: Signal,
     /// Complexity of the encoder or decoder. A decoder's packets come from opurs at 10.
     complexity: u8,
-    /// Times the clip is coded. With 0 the program only prepares.
+    /// Times the clip is coded while the cycles are counted, after a pass for the output. With 0
+    /// the program needs no counters.
     #[arg(long, default_value_t = 20)]
     passes: u32,
-    /// Bytes allocated before the codec, to move its state on the heap.
-    #[arg(long, default_value_t = 0)]
-    heap_offset: usize,
     /// Directory of the IETF test vectors.
     #[arg(long, default_value = "opus_newvectors")]
     vectors: PathBuf,
@@ -164,14 +169,15 @@ impl Signal {
             _ => "testvector01.dec",
         };
         let path = vectors.join(vector);
-        let clip = read_clip(&path).map_err(|source| Error::Clip { path, source })?;
+        let source = read_clip(&path).map_err(|source| Error::Clip { path, source })?;
+        let clip = source.iter().skip(2 * MIX_DELAY);
         let pcm = match self {
-            Self::Voice12k | Self::Voice32k => clip.iter().map(|[l, r]| l.midpoint(*r)).collect(),
-            Self::Music64k | Self::Music128k => clip.into_flattened(),
-            Self::Surround => mix(&clip, |m| {
+            Self::Voice12k | Self::Voice32k => clip.map(|[l, r]| l.midpoint(*r)).collect(),
+            Self::Music64k | Self::Music128k => clip.flatten().copied().collect(),
+            Self::Surround => mix(&source, |m| {
                 [m.left, 0.7 * m.mid, m.right, m.side[0], m.side[1], m.low]
             }),
-            Self::Ambisonics => mix(&clip, |m| {
+            Self::Ambisonics => mix(&source, |m| {
                 [
                     m.mid,
                     0.5 * (m.left - m.right),
@@ -196,12 +202,20 @@ enum Error {
     Libopus(c_int),
     #[error(transparent)]
     Library(#[from] libloading::Error),
+    #[error("a frame decodes to {0} samples per channel")]
+    SampleCount(usize),
+    #[error("the clip has {0} frames")]
+    FrameCount(usize),
+    #[error(transparent)]
+    Counter(#[from] CounterError),
 }
 
+/// Reads the clip and the samples that [`mix`] needs before it.
 fn read_clip(path: &Path) -> io::Result<Vec<[i16; 2]>> {
     let mut file = File::open(path)?;
-    file.seek(SeekFrom::Start(4 * CLIP_START))?;
-    let mut bytes = vec![0; 4 * CLIP_LEN];
+    let history = 2 * MIX_DELAY;
+    file.seek(SeekFrom::Start(4 * (CLIP_START - history) as u64))?;
+    let mut bytes = vec![0; 4 * (history + CLIP_LEN)];
     file.read_exact(&mut bytes)?;
     let (samples, _) = bytes.as_chunks();
     let clip = samples
@@ -224,13 +238,13 @@ struct Mix {
     low: f32,
 }
 
+/// Mixes `N` channels, for all samples of `clip` except the first `2 * MIX_DELAY`.
 fn mix<const N: usize>(clip: &[[i16; 2]], channels: impl Fn(Mix) -> [f32; N]) -> Vec<i16> {
-    const DELAY: usize = 576;
     let smoothing = 1.0 - f32::exp(-TAU * 120.0 / SAMPLE_RATE as f32);
     let (mut once, mut twice) = (0.0, 0.0);
-    let delayed = clip.iter().skip(DELAY).zip(clip);
+    let delayed = clip.iter().skip(MIX_DELAY).zip(clip);
     clip.iter()
-        .skip(2 * DELAY)
+        .skip(2 * MIX_DELAY)
         .zip(delayed)
         .flat_map(|(now, (side, back))| {
             let [left, right] = now.map(f32::from);
@@ -252,8 +266,8 @@ fn mix<const N: usize>(clip: &[[i16; 2]], channels: impl Fn(Mix) -> [f32; N]) ->
 
 /// Encodes a frame and returns the length of its packet.
 type Encode = Box<dyn FnMut(&[i16], &mut [u8]) -> Result<usize, Error>>;
-/// Decodes a packet or conceals a lost one.
-type Decode = Box<dyn FnMut(Option<&[u8]>, &mut [i16]) -> Result<(), Error>>;
+/// Decodes a packet or conceals a lost one, and returns the samples per channel.
+type Decode = Box<dyn FnMut(Option<&[u8]>, &mut [i16]) -> Result<usize, Error>>;
 
 /// The streams of a signal, as its decoder needs them.
 enum Format {
@@ -312,17 +326,17 @@ fn opurs_decoder(run: &Run, format: &Format) -> Result<Decode, Error> {
             if run.operation == Operation::DecodeBwe {
                 decoder.set_osce_bwe(opurs::OsceBwe::Enabled);
             }
-            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm).map(drop)?))
+            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm)?))
         }
         Format::Multistream(layout) => {
             let mut decoder = multistream::Decoder::new(SampleRate::Hz48000, layout)?;
             decoder.set_complexity(complexity);
-            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm).map(drop)?))
+            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm)?))
         }
         Format::Projection(layout, matrix) => {
             let mut decoder = projection::Decoder::new(SampleRate::Hz48000, layout, matrix)?;
             decoder.set_complexity(complexity);
-            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm).map(drop)?))
+            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm)?))
         }
     };
     Ok(decode)
@@ -580,7 +594,7 @@ unsafe fn start_decoder<S: 'static>(
         // SAFETY: the caller gave this closure the only use of a live decoder. `data` is null with
         // length 0 or a whole packet, and `pcm` has room for `frame_size` samples for each channel.
         let samples = unsafe { decode(state, data, len, pcm.as_mut_ptr(), frame_size, 0) };
-        check(samples).map(drop)
+        Ok(check(samples)? as usize)
     }))
 }
 
@@ -610,7 +624,7 @@ fn run(implementation: Implementation) -> Result<(), Error> {
         Implementation::Opurs(run) => (run, None),
         Implementation::Libopus { library, run } => {
             let libopus = library.map_or(Ok(Libopus(None)), |path| Libopus::load(&path))?;
-            println!("{}", libopus.version()?);
+            println!("version {}", libopus.version()?);
             (run, Some(libopus))
         }
     };
@@ -618,67 +632,117 @@ fn run(implementation: Implementation) -> Result<(), Error> {
         return Err(Error::MultistreamSignal);
     }
     let pcm = run.signal.read(&run.vectors)?;
-    black_box(vec![0u8; run.heap_offset].leak());
-    let hash = match run.operation {
+    let (output, count) = match run.operation {
         Operation::Encode => encode_passes(&run, libopus, &pcm)?,
         #[cfg(feature = "dred")]
         Operation::EncodeDred => encode_passes(&run, libopus, &pcm)?,
         _ => decode_passes(&run, libopus, &pcm)?,
     };
-    println!("output {hash:016x}");
+    if output.frames * FRAME_SIZE != CLIP_LEN {
+        return Err(Error::FrameCount(output.frames));
+    }
+    println!("frames {}", output.frames);
+    println!("output {:016x}", output.hash);
+    if let Some(count) = count {
+        println!("cycles {}", count.cycles);
+        println!("instructions {}", count.instructions);
+    }
     Ok(())
 }
 
-/// Encodes the clip `passes` times, and returns a hash of the packets.
-fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64, Error> {
+/// The packets or samples of the clip, as an FNV-1a hash.
+struct Output {
+    frames: usize,
+    hash: u64,
+}
+
+impl Output {
+    fn new() -> Self {
+        Self {
+            frames: 0,
+            hash: 0xcbf2_9ce4_8422_2325,
+        }
+    }
+
+    fn add_frame(&mut self, len: usize, bytes: impl IntoIterator<Item = u8>) {
+        self.frames += 1;
+        self.hash = (len as u64)
+            .to_le_bytes()
+            .into_iter()
+            .chain(bytes)
+            .fold(self.hash, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+            });
+    }
+}
+
+/// Encodes the clip once for its output, and `passes` times while it counts.
+fn encode_passes(
+    run: &Run,
+    libopus: Option<Libopus>,
+    pcm: &[i16],
+) -> Result<(Output, Option<Count>), Error> {
     let mut encode = match libopus {
         Some(libopus) => libopus.encoder(run)?,
         None => opurs_encoder(run, run.complexity)?.0,
     };
     let mut packet = vec![0; MAX_PACKET];
-    let mut hash = FNV_OFFSET;
-    for _ in 0..run.passes {
-        for frame in pcm.chunks_exact(FRAME_SIZE * run.signal.channels()) {
-            let len = encode(frame, &mut packet)?;
-            hash = add_to_hash(hash, packet.iter().take(len));
-        }
+    let frames = pcm.chunks_exact(FRAME_SIZE * run.signal.channels());
+    let mut output = Output::new();
+    for frame in frames.clone() {
+        let len = encode(frame, &mut packet)?;
+        output.add_frame(len, packet.iter().copied().take(len));
     }
-    Ok(hash)
+    let count = count(run.passes, || {
+        for frame in frames.clone() {
+            encode(frame, &mut packet)?;
+        }
+        Ok(())
+    })?;
+    Ok((output, count))
 }
 
-/// Decodes the packets of the clip `passes` times, and returns a hash of every 37th sample.
-fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<u64, Error> {
+/// Decodes the packets of the clip once for the output, and `passes` times while it counts.
+fn decode_passes(
+    run: &Run,
+    libopus: Option<Libopus>,
+    pcm: &[i16],
+) -> Result<(Output, Option<Count>), Error> {
     let (mut encode, format) = opurs_encoder(run, 10)?;
     let mut packet = vec![0; MAX_PACKET];
     let frame_len = FRAME_SIZE * run.signal.channels();
     let packets = pcm
         .chunks_exact(frame_len)
-        .map(|frame| {
+        .enumerate()
+        .map(|(i, frame)| {
             let len = encode(frame, &mut packet)?;
-            Ok(packet.iter().copied().take(len).collect())
+            let lost = run.operation == Operation::DecodeLossy && i % 5 == 4;
+            Ok((!lost).then(|| packet.iter().copied().take(len).collect()))
         })
-        .collect::<Result<Vec<Vec<u8>>, Error>>()?;
+        .collect::<Result<Vec<Option<Vec<u8>>>, Error>>()?;
     let mut decode = match libopus {
         Some(libopus) => libopus.decoder(run, &format)?,
         None => opurs_decoder(run, &format)?,
     };
-    let mut decoded = vec![0; frame_len];
-    let mut hash = FNV_OFFSET;
-    for _ in 0..run.passes {
-        for (i, packet) in packets.iter().enumerate() {
-            let lost = run.operation == Operation::DecodeLossy && i % 5 == 4;
-            decode((!lost).then_some(packet), &mut decoded)?;
-            for sample in decoded.iter().step_by(37) {
-                hash = add_to_hash(hash, &sample.to_le_bytes());
-            }
+    let mut decode_frame = |packet: &Option<Vec<u8>>, pcm: &mut [i16]| {
+        let samples = decode(packet.as_deref(), pcm)?;
+        if samples == FRAME_SIZE {
+            Ok(samples)
+        } else {
+            Err(Error::SampleCount(samples))
         }
+    };
+    let mut decoded = vec![0; frame_len];
+    let mut output = Output::new();
+    for packet in &packets {
+        let samples = decode_frame(packet, &mut decoded)?;
+        output.add_frame(samples, decoded.iter().flat_map(|x| x.to_le_bytes()));
     }
-    Ok(hash)
-}
-
-/// Continues an FNV-1a hash.
-fn add_to_hash<'a>(hash: u64, bytes: impl IntoIterator<Item = &'a u8>) -> u64 {
-    bytes.into_iter().fold(hash, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
-    })
+    let count = count(run.passes, || {
+        for packet in &packets {
+            decode_frame(packet, &mut decoded)?;
+        }
+        Ok(())
+    })?;
+    Ok((output, count))
 }

@@ -152,23 +152,41 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 
 `--backend c` runs the C reference instead of opurs. The options are upstream's as `--` long options, so `-max_payload` is `--max-payload`, and `-16`, `-24` and `-f32` are `--format 16`, `--format 24` and `--format f32`.
 
+### benchmark
+
+Compare the CPU cycles of opurs with those of the libopus builds in [BENCHMARKS.md](BENCHMARKS.md).
+
+```bash
+cargo build --release -p opurs-tools --bin benchmark
+benchmark=target/release/benchmark
+$benchmark fetch                     # Shipped libraries, test vectors and DNN models
+$benchmark build                     # Programs with opurs and libopus, from the last commit
+$benchmark measure runs.csv --core 2 # 8 rounds, and 8 more if the file exists
+$benchmark report runs.csv           # The tables, with a 95 percent range for each ratio
+```
+
+- It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the tag `v0.3.0`, whose `libopus-sys` has libopus 1.6.1.
+- `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
+- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. `--core` works only on Linux.
+- `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs a compiler for that target, such as Debian's `gcc-multilib`.
+- `report --write` puts the tables of the files in `opurs-tools/benchmarks` into `BENCHMARKS.md`, and `report --check` fails if they differ.
+
 ### codec_cycles
 
-Code 5 seconds of a test vector with opurs or libopus, for a tool that counts the CPU cycles of the process. The same run with `--passes 0` gives the cycles of the preparation, to subtract.
+Code 5 seconds of a test vector with opurs or libopus, and count the CPU cycles. `benchmark` starts it for each run.
 
 ```bash
 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
   ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_cycles
-cd target/bench-chromium/release
+cycles=target/bench-chromium/release/codec_cycles
 
-# Linux
-perf stat -e cycles:u ./codec_cycles opurs encode music64k 10 --vectors ../../../opus_newvectors
-perf stat -e cycles:u ./codec_cycles libopus encode music64k 10 --vectors ../../../opus_newvectors
-
-# macOS, with a shared library in place of the libopus built above
-/usr/bin/time -l ./codec_cycles libopus --library /opt/homebrew/lib/libopus.dylib \
-  encode music64k 10 --vectors ../../../opus_newvectors
+$cycles opurs encode music64k 10
+$cycles libopus encode music64k 10
+# With a shared library in place of the libopus built above
+$cycles libopus --library /opt/homebrew/lib/libopus.dylib encode music64k 10
 ```
+
+Linux counts the cycles in user mode, and `/proc/sys/kernel/perf_event_paranoid` must be 2 or less. macOS counts those of the kernel as well.
 
 ### opus_multistream_demo
 
