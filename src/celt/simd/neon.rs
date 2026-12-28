@@ -181,15 +181,18 @@ pub(crate) fn float2int16_blocks_neon(input: &[[f32; 16]], output: &mut [[i16; 1
 
 /// Limits samples to `[-2, 2]`, and searches them for peaks first.
 ///
-/// Subnormal samples become zero if a sample is outside of `[-2, 2]`, as in C.
+/// Subnormal samples become zero if a sample is outside of `[-2, 2]`, as in C. If a sample is NaN,
+/// the function returns `None` and changes nothing.
 // Upstream C: celt/arm/celt_neon_intr.c:opus_limit2_checkwithin1_neon
 #[cfg(target_arch = "arm")]
 #[target_feature(enable = "neon,v7")]
-pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Peaks {
-    if !has_peaks_above(blocks, 1.0) {
-        return Peaks::Absent;
+pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Option<Peaks> {
+    let largest = max_magnitude(blocks);
+    // A NaN sample hides the peaks.
+    if largest.is_nan() {
+        return None;
     }
-    if has_peaks_above(blocks, 2.0) {
+    if largest > 2.0 {
         let (min, max) = (vdupq_n_f32(-2.0), vdupq_n_f32(2.0));
         for block in blocks {
             for i in [0, 4, 8, 12] {
@@ -198,22 +201,27 @@ pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Peak
             }
         }
     }
-    Peaks::Found
+    let peaks = if largest > 1.0 {
+        Peaks::Found
+    } else {
+        Peaks::Absent
+    };
+    Some(peaks)
 }
 
-/// Returns true if the magnitude of a sample is above `limit`.
+/// Returns the largest magnitude of the samples, or NaN if one of them is NaN.
 #[cfg(target_arch = "arm")]
 #[inline]
 #[target_feature(enable = "neon,v7")]
-fn has_peaks_above(blocks: &[[f32; 16]], limit: f32) -> bool {
-    let limit = vdupq_n_f32(limit);
-    let mut found = vdupq_n_u32(0);
+fn max_magnitude(blocks: &[[f32; 16]]) -> f32 {
+    let mut max = [vdupq_n_f32(0.0); 4];
     for block in blocks {
-        // The maximum of the samples would let a NaN sample hide a peak.
-        for i in [0, 4, 8, 12] {
-            found = vorrq_u32(found, vcagtq_f32(ld1q(block, i), limit));
+        for (i, max) in max.iter_mut().enumerate() {
+            *max = vmaxq_f32(*max, vabsq_f32(ld1q(block, 4 * i)));
         }
     }
-    let found = vorr_u32(vget_low_u32(found), vget_high_u32(found));
-    vget_lane_u32(vpmax_u32(found, found), 0) != 0
+    let [a, b, c, d] = max;
+    let max = vmaxq_f32(vmaxq_f32(a, b), vmaxq_f32(c, d));
+    let max = vpmax_f32(vget_low_f32(max), vget_high_f32(max));
+    vget_lane_f32(vpmax_f32(max, max), 0)
 }
