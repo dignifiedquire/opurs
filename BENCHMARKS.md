@@ -26,9 +26,9 @@ without an active DNN feature.
 | --- | --- | --- | --- |
 | Chromium | 0.650 [0.649, 0.651] to 0.872 [0.869, 0.874] | 0.554 [0.531, 0.570] to 0.870 [0.868, 0.872] | 0.677 [0.676, 0.679] to 0.923 [0.920, 0.925] |
 | Firefox | 0.465 [0.464, 0.465] to 0.859 [0.858, 0.861] | 0.568 [0.541, 0.582] to 0.796 [0.795, 0.798] | - |
-| Debian, voice decoding and loss | 0.335 [0.335, 0.335] to 0.703 [0.702, 0.704] | - | - |
+| Debian, decoding of voice or with loss | 0.335 [0.335, 0.335] to 0.703 [0.702, 0.704] | - | - |
 | Debian, other cases | 0.574 [0.573, 0.575] to 0.763 [0.760, 0.765] | - | - |
-| Arch, voice decoding and loss | 0.338 [0.336, 0.338] to 0.712 [0.711, 0.713] | - | - |
+| Arch, decoding of voice or with loss | 0.338 [0.336, 0.338] to 0.712 [0.711, 0.713] | - | - |
 | Arch, other cases | 0.578 [0.577, 0.579] to 0.774 [0.771, 0.776] | - | - |
 | Homebrew | 0.579 [0.578, 0.581] to 0.802 [0.801, 0.803] | 0.549 [0.549, 0.550] to 0.801 [0.800, 0.803] | - |
 | Upstream | 0.588 [0.587, 0.589] to 0.862 [0.861, 0.864] | 0.693 [0.659, 0.713] to 0.959 [0.957, 0.961] | - |
@@ -417,6 +417,8 @@ Measured with `codec_memory` over 50 frames of 20 ms, with Chromium's flags for 
 stack is the most either side used in one call. C allocates no heap memory after
 creating a codec. The opurs Opus encoder and decoder allocate only on the first call at
 a larger frame size, where they grow their scratch to that size and keep it.
+
+opurs has Cargo's default release profile here. Another profile changes its stack.
 
 opurs uses less stack than C, except to encode voice at 16 kbps and, on x86_64, to
 decode mono audio.

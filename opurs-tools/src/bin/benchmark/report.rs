@@ -310,7 +310,7 @@ impl Machine {
             if with_features.is_empty() {
                 rows.push((build.label.to_owned(), format_extremes(&other)));
             } else {
-                let label = format!("{}, voice decoding and loss", build.label);
+                let label = format!("{}, decoding of voice or with loss", build.label);
                 rows.push((label, format_extremes(&with_features)));
                 let label = format!("{}, other cases", build.label);
                 rows.push((label, format_extremes(&other)));
