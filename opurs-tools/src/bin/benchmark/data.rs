@@ -336,7 +336,7 @@ impl fmt::Display for Run {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::plan::RELEASE_TAG;
+    use crate::plan::RELEASE_COMMIT;
 
     /// Returns complete rounds for i686, where opurs takes 3 cycles for 4 of C.
     pub(crate) fn setup_data(file: &str) -> Data {
@@ -348,7 +348,7 @@ pub(crate) mod tests {
             ("commit", "first"),
             ("rustc", "a compiler"),
             ("Chromium version", "libopus 1.6.1"),
-            ("Chromium tag", RELEASE_TAG),
+            ("Chromium commit", RELEASE_COMMIT),
             ("Chromium compiler", "clang 1"),
             ("Chromium flags", "-O2"),
             ("Chromium libopus-sys/opus", "blob"),

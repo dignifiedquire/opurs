@@ -197,7 +197,7 @@ $benchmark measure --output runs
 $benchmark report runs
 ```
 
-- It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the tag `v0.3.0`, whose `libopus-sys` has libopus 1.6.1.
+- It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the full history, because the commit `8cb57a93` has libopus 1.6.1 in `libopus-sys`.
 - `build` and `measure` take `opurs`, `c` or `all`, and `--only upstream` selects a single build of C.
 - `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
 - `measure` makes the rounds that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement. A file has only complete rounds from the same programs, libraries, machine and system. For anything else, `--new` starts the file again.
@@ -297,3 +297,57 @@ cargo make format-check
 `scripts/check_internal_lints.sh` runs the lints for exported items on the crate-private ones too: `Debug`, `Copy` and `must_use`.
 
 `cargo make format` formats the workspace and the fuzz crate with the project's rustfmt options. Plain `cargo fmt` does not apply them.
+
+## Release
+
+`opurs` is the only crate of the workspace on crates.io. An upload is final, because crates.io never replaces a version. A release needs [`cargo-release`](https://github.com/crate-ci/cargo-release), [`git-cliff`](https://git-cliff.org) and a login with `cargo login`.
+
+**Version 0.1.0 is released by hand,** because `cargo release` would add the whole history to the changelog. The date in `CHANGELOG.md` has to be the day of the upload. After steps 1 to 3, run these commands in place of steps 4 and 5:
+
+```bash
+cargo publish -p opurs
+git tag -a v0.1.0 -m "chore: Release opurs version 0.1.0"
+git push origin v0.1.0
+```
+
+The next release needs this tag to find its commits.
+
+1. Check out the head of `main` without local changes. Its nightly run of CI has more jobs and more random cases than a pull request. Go on only if this prints `completed` and `success`:
+
+   ```bash
+   gh run list --workflow ci.yml --event schedule --commit "$(git rev-parse HEAD)" \
+     --json status,conclusion,url
+   ```
+
+2. Try the upload with the default features and with all codec features:
+
+   ```bash
+   cargo publish -p opurs --dry-run
+   cargo publish -p opurs --dry-run --features dnn,builtin-weights,qext
+   ```
+
+3. Run the tests of the package. A published crate cannot depend on itself, so its tests need `internals` as an argument:
+
+   ```bash
+   VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+   (cd "${CARGO_TARGET_DIR:-target}/package/opurs-$VERSION" && cargo nextest run --release --features internals)
+   ```
+
+4. Look at what the release would do. `LEVEL` is `patch`, `minor` or `major`:
+
+   ```bash
+   cargo release LEVEL
+   ```
+
+5. Release with the same level:
+
+   ```bash
+   cargo release LEVEL --execute
+   ```
+
+   This sets the version, and adds the commits since the last release to `CHANGELOG.md`. It then commits, uploads the crate, tags the commit, and pushes `main` and the tag.
+
+If a release stops in the middle, do not run `cargo release` again at once, because it would take the next version:
+
+- **The upload failed:** only the release commit exists, and only locally. If crates.io does not have the version, remove the commit with `git reset --hard HEAD~1` before the next try.
+- **The push failed after the upload:** the version is on crates.io, and the commit and the tag exist only locally. Push both with `git push --atomic origin main vVERSION`.

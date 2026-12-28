@@ -7,7 +7,7 @@
 # rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
 # dependencies: bytemuck v1.25.2, cpufeatures v0.3.2, derive_more v2.1.1, num-complex v0.4.6, thiserror v2.0.27
 # Chromium version: libopus 1.6.1
-# Chromium tag: v0.3.0
+# Chromium commit: 8cb57a937d74f59f197e6803d92cfef7f03b9373
 # Chromium compiler: Homebrew clang version 23.1.8
 # Chromium flags: -O3 -ffp-contract=off -fvisibility=hidden -DOPUS_ARM_PRESUME_NEON_INTR=1 -DUSE_ALLOCA -DHAVE_ALLOCA_H -fstack-protector -ftrivial-auto-var-init=zero -fmerge-all-constants -fno-math-errno -fno-strict-aliasing -fno-strict-overflow -fno-delete-null-pointer-checks -fno-omit-frame-pointer
 # Chromium libopus-sys/opus: 93af3ab08b35bb976c6379bbab51d4b3946ba7af

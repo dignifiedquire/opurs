@@ -216,7 +216,9 @@ On 32-bit ARM, the compiler decides which output of C opurs matches:
 | stable compiler | C with NEON hidden, on every CPU |
 | nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON, on a CPU with DOTPROD too |
 
-On 32-bit ARM, opurs matches the DNN features of C built for NEON without an FMA unit. With one, as for VFPv4, ARMv8 or DOTPROD, C fuses the multiply-adds of float layers, and with DOTPROD built by clang it also rounds ties of 8-bit inputs to even. Such builds return slightly different samples.
+On 32-bit ARM, opurs matches the DNN features of C built for NEON without an FMA unit. With one, as for VFPv4, ARMv8 or DOTPROD, C fuses the multiply-adds of float layers, and with DOTPROD built by clang it also rounds 8-bit inputs to the nearest, ties to even. Such builds return slightly different samples.
+
+With a flag such as `-C target-cpu=cortex-a9`, opurs can return 0 for a subnormal sample that C keeps.
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 

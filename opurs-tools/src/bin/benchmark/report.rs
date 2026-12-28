@@ -15,7 +15,7 @@ use crate::{
     measure::{RESULTS, path},
     plan::{
         Build, CASES, Case, Codec, DNN_CASES, Libopus, MORE_CASES, OPURS_FILE, Platform,
-        RELEASE_TAG,
+        RELEASE_COMMIT,
     },
     statistics::Ratio,
 };
@@ -136,7 +136,7 @@ impl Machine {
         for (build, c) in machine.c_builds() {
             let (fact, new) = match build.codec {
                 Codec::Library(library) => ("package", origin(library).unwrap_or_default()),
-                _ if build.program.libopus == Libopus::Release => ("tag", RELEASE_TAG),
+                _ if build.program.libopus == Libopus::Release => ("commit", RELEASE_COMMIT),
                 _ => continue,
             };
             let key = build.setup_key(fact);
@@ -310,7 +310,7 @@ impl Machine {
             if with_features.is_empty() {
                 rows.push((build.label.to_owned(), format_extremes(&other)));
             } else {
-                let label = format!("{}, voice decoding and loss", build.label);
+                let label = format!("{}, decoding of voice or with loss", build.label);
                 rows.push((label, format_extremes(&with_features)));
                 let label = format!("{}, other cases", build.label);
                 rows.push((label, format_extremes(&other)));
@@ -584,8 +584,8 @@ mod tests {
         assert!(matches!(cpu, Err(Error::OtherMachine { key: "cpu", .. })));
         let core = setup_changed("core");
         assert!(matches!(core, Err(Error::OtherMachine { key: "core", .. })));
-        let tag = setup_changed("Chromium tag");
-        assert!(matches!(tag, Err(Error::OtherSource { .. })));
+        let commit = setup_changed("Chromium commit");
+        assert!(matches!(commit, Err(Error::OtherSource { .. })));
     }
 
     #[test]
@@ -678,13 +678,13 @@ mod tests {
 
     #[test]
     fn compare_sources_lists_what_the_clone_does_not_have() {
-        let no_tag = |revision: &str, _: &str| match revision {
-            RELEASE_TAG => Err(Error::NoBuild(String::new())),
+        let no_commit = |revision: &str, _: &str| match revision {
+            RELEASE_COMMIT => Err(Error::NoBuild(String::new())),
             _ => Ok("blob".to_owned()),
         };
-        let warnings = setup_machine().compare_sources(no_tag).unwrap();
+        let warnings = setup_machine().compare_sources(no_commit).unwrap();
         assert_eq!(warnings.len(), 2);
-        assert!(warnings[0].contains("no v0.3.0:libopus-sys/opus"));
+        assert!(warnings[0].contains(&format!("no {RELEASE_COMMIT}:libopus-sys/opus")));
     }
 
     #[test]

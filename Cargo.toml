@@ -1,7 +1,7 @@
 [package]
 name = "opurs"
 authors = ["DCNick3", "Friedel Ziegelmayer"]
-version = "0.3.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 
@@ -9,6 +9,25 @@ repository = "https://github.com/dignifiedquire/opurs"
 description = "Pure Rust port of the Opus audio codec, bit-exact with libopus"
 
 license = "BSD-3-Clause"
+keywords = ["opus", "audio", "codec", "libopus", "voip"]
+categories = ["multimedia::audio", "multimedia::encoding", "no-std"]
+
+# Files for work in the repository. The package keeps the tests and benchmarks.
+exclude = [
+    "/.config",
+    "/.gitattributes",
+    "/.github",
+    "/.gitignore",
+    "/.typos.toml",
+    "/DEVELOPMENT.md",
+    "/Makefile.toml",
+    "/cliff.toml",
+    "/clippy.toml",
+    "/codecov.yml",
+    "/deny.toml",
+    "/release.toml",
+    "/scripts",
+]
 
 [package.metadata.docs.rs]
 features = ["dnn", "builtin-weights", "qext"]

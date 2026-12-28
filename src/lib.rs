@@ -153,7 +153,8 @@
 //! neural features. They use a floating-point build of a version after the last
 //! release, so the output of a released libopus can differ.
 //! [PARITY.md](https://github.com/dignifiedquire/opurs/blob/main/PARITY.md)
-//! lists the version, the differences and the parts without a comparison.
+//! lists the version, the changes, the few exceptions and the parts without a
+//! comparison.
 //!
 //! # Limits
 //!
@@ -202,9 +203,8 @@
 //! program then has to provide a global allocator. Packets and samples stay the same, and
 //! [PARITY.md] lists the systems where this was checked.
 //!
-//! ```toml
-//! [dependencies]
-//! opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = false, features = ["libm"] }
+//! ```sh
+//! cargo add opurs --no-default-features --features libm
 //! ```
 //!
 //! On aarch64 and x86_64, the feature `simd` needs a target with hardware floating point. The DNN

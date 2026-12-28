@@ -33,8 +33,7 @@ quality extension.
 
 The tests use a version after libopus 1.6.1. Some of its changes affect the
 output, so the packets of opurs can differ from those of 1.6.1.
-[`PARITY.md`](PARITY.md) lists the version and the changes. The tag `v0.3.0` is
-the last version of opurs with the output of 1.6.1.
+[`PARITY.md`](PARITY.md) lists the version, the changes and the few exceptions.
 
 The reference is a float build without `FLOAT_APPROX`, as Meson, CMake and
 Chromium build libopus, and its compiler fuses no multiply-adds. Debian, Fedora
@@ -43,12 +42,11 @@ further.
 
 ## Install
 
-opurs is not on crates.io yet, so depend on the repository:
-
-```toml
-[dependencies]
-opurs = { git = "https://github.com/dignifiedquire/opurs" }
+```bash
+cargo add opurs
 ```
+
+[CHANGELOG.md](CHANGELOG.md) lists the changes of each version.
 
 Cargo's default release profile is fine. `codegen-units = 1` in the profile of
 the final program saves up to 4 percent of the CPU cycles. Avoid `lto = "off"`
@@ -111,9 +109,8 @@ its SSE2 or NEON kernels for them, so their output can differ in the last bits.
 opurs also runs without std, for example on bare metal. The program then provides
 a global allocator:
 
-```toml
-[dependencies]
-opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = false, features = ["libm"] }
+```bash
+cargo add opurs --no-default-features --features libm
 ```
 
 The packets and samples stay those of a build with std.

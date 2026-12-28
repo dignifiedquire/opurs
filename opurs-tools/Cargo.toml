@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 
+[package.metadata.release]
+release = false
+
 [dependencies]
 opurs = { path = "..", default-features = false, features = ["internals"] }
 libopus-sys = { path = "../libopus-sys" }
