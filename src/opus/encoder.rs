@@ -129,20 +129,101 @@ enum DredData {
 #[repr(C)]
 /// A codec state compressing mono or stereo audio into Opus packets.
 ///
+/// # Creating an encoder
+///
+/// [`Encoder::new`] takes the sample rate and the channels of the input, and
+/// the [`Application`] to tune for. Stereo at 48 kHz is safe for any bitrate,
+/// because the encoder lowers the bandwidth and the channel count itself when
+/// bits are scarce.
+///
+/// An encoder remembers the audio before each frame. Each stream therefore
+/// needs an encoder of its own, from its first frame to its last one.
+/// [`Encoder::reset`] starts a new stream and keeps the settings, except for
+/// the DRED duration.
+///
+/// # Settings
+///
+/// The defaults suit most uses, and every setting of this list can change
+/// between any two frames. Most programs set only the bitrate. Calls over a
+/// network with losses also need the expected packet loss and forward error
+/// correction (FEC). With FEC, a packet of speech also holds a second copy of
+/// the packet before it.
+///
+/// | Setting | Default |
+/// |---|---|
+/// | [Bitrate](Encoder::set_bitrate) | 51 kb/s for mono and 99 kb/s for stereo, at 48 kHz with 20 ms frames |
+/// | [Complexity](Encoder::set_complexity) | 9 of 10 |
+/// | [Signal type](Encoder::set_signal) | Detected |
+/// | [Rate control](Encoder::set_rate_control) | Variable bitrate with a constraint |
+/// | [In-band FEC](Encoder::set_inband_fec) | Off |
+/// | [Expected packet loss](Encoder::set_packet_loss) | 0 percent |
+/// | [Discontinuous transmission](Encoder::set_dtx) | Off |
+/// | [Widest bandwidth](Encoder::set_max_bandwidth) | 20 kHz |
+/// | [Fixed bandwidth](Encoder::set_bandwidth) | None, the encoder chooses |
+/// | [Fixed channel count](Encoder::set_force_channels) | None, the encoder chooses |
+/// | [Frame duration](Encoder::set_frame_duration) | That of the input |
+/// | [Input bit depth](Encoder::set_lsb_depth) | 24 bits |
+/// | [Prediction between frames](Encoder::set_prediction) | On |
+/// | [Phase inversion](Encoder::set_phase_inversion) | On |
+/// | Quality extension (feature `qext`) | Off |
+/// | DRED duration (feature `dred`) | 0, without DRED |
+///
+/// [`Encoder::set_application`] works only before the first frame.
+///
+/// # Encoding
+///
+/// Each call of [`Encoder::encode`] takes exactly one frame of interleaved
+/// samples and writes one packet. A frame has one of these sizes:
+///
+/// | Duration in ms | 2.5 | 5 | 10 | 20 | 40 | 60 | 80 | 100 | 120 |
+/// |---|---|---|---|---|---|---|---|---|---|
+/// | Samples per channel at 48 kHz | 120 | 240 | 480 | 960 | 1920 | 2880 | 3840 | 4800 | 5760 |
+///
+/// 20 ms suits most uses. Below 10 ms the encoder has no speech modes, so
+/// speech sounds worse at low bitrates. [`Encoder::encode_float`] and
+/// [`Encoder::encode24`] take other sample formats.
+///
+/// # Packets
+///
+/// The call returns the length of the packet. The receiver needs this length,
+/// and the packets in their order.
+///
+/// An output buffer of 4000 bytes has room for 60 ms at any bitrate, except
+/// with the quality extension. The encoder lowers the quality to fit a shorter
+/// buffer, so the length of the buffer also limits the bitrate. The better
+/// control for the bitrate is [`Encoder::set_bitrate`].
+///
+/// A packet of 1 or 2 bytes holds no audio, and need not be sent. The encoder
+/// returns such packets during silence with
+/// [`Dtx::Enabled`](crate::Dtx::Enabled). The receiver fills their time with
+/// [`Input::Lost`](crate::Input::Lost).
+///
+/// # The end of a stream
+///
+/// The codec delays the audio by [`Encoder::lookahead`] samples per channel. A
+/// recording therefore needs as many samples of silence after its end, and then
+/// zeros up to a full frame.
+///
 /// # Examples
 ///
 /// ```
-/// use opurs::{Application, Bitrate, Channels, Encoder, InbandFec, PacketLoss, SampleRate};
+/// use opurs::{Application, Bitrate, Channels, Encoder, SampleRate};
 ///
-/// let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)?;
-/// encoder.set_bitrate(Bitrate::try_from(16_000)?);
-/// encoder.set_inband_fec(InbandFec::Enabled);
-/// encoder.set_packet_loss(PacketLoss::try_from(10)?);
+/// let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
+/// encoder.set_bitrate(Bitrate::try_from(96_000)?);
 ///
-/// // A 20 ms frame is 320 samples per channel at 16 kHz.
-/// let mut packet = [0u8; 1500];
-/// let len = encoder.encode(&[0i16; 320], &mut packet)?;
-/// assert!(len > 0);
+/// // A second of audio, with the left sample before the right one.
+/// let mut pcm = vec![0i16; 2 * 48_000];
+/// pcm.resize(pcm.len() + 2 * encoder.lookahead(), 0);
+/// pcm.resize(pcm.len().next_multiple_of(2 * 960), 0);
+///
+/// let mut packets = Vec::new();
+/// let mut output = [0u8; 4000];
+/// for frame in pcm.chunks_exact(2 * 960) {
+///     let len = encoder.encode(frame, &mut output)?;
+///     packets.push(output[..len].to_vec());
+/// }
+/// assert_eq!(packets.len(), 51);
 /// # Ok::<(), opurs::Error>(())
 /// ```
 // Upstream C: include/opus.h:OpusEncoder
@@ -287,6 +368,14 @@ fn set_celt_bitrate(celt_enc: &mut celt::Encoder, bitrate: i32) {
 
 impl Encoder {
     /// Creates an encoder for audio at `sample_rate`, tuned for `application`.
+    ///
+    /// [`Application::Voip`] is for speech in calls, [`Application::Audio`] for
+    /// music and mixed content, and [`Application::RestrictedLowDelay`] for the
+    /// lowest delay. The choice changes the sound and the delay, and
+    /// [`Encoder::set_application`] can correct it only before the first frame.
+    ///
+    /// `sample_rate` and `channels` describe the input. The decoder can use
+    /// others.
     // Upstream C: src/opus_encoder.c:opus_encoder_init
     pub fn new(
         sample_rate: SampleRate,
@@ -416,14 +505,20 @@ impl Encoder {
 
     /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
     ///
-    /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
-    /// size at the encoder's sample rate. [`FrameDuration`] lists the durations. The encoder fits
-    /// the packet to `output`, and lowers the quality if it is short.
+    /// `pcm` holds exactly one frame. Its length is the frame size times the
+    /// channel count, such as 1920 samples for 20 ms of stereo at 48 kHz. The
+    /// frame lasts 2.5, 5, 10, 20, 40, 60, 80, 100 or 120 ms. Below 10 ms, the
+    /// encoder cannot use its speech modes.
+    ///
+    /// `output` receives a single packet, and 4000 bytes have room for 60 ms at
+    /// any bitrate. The encoder lowers the quality to fit a shorter `output`. A
+    /// result of 1 or 2 bytes is a packet without audio, and need not be sent.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `pcm` holds no valid frame or `output` is empty, and
-    /// [`Error::BufferTooSmall`] for a 100 ms frame with a single byte of `output`.
+    /// Returns [`Error::BadArg`] if `pcm` holds no valid frame or `output` is
+    /// empty, and [`Error::BufferTooSmall`] for a 100 ms frame with a single
+    /// byte of `output`.
     // Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;
@@ -456,10 +551,12 @@ impl Encoder {
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
-    /// The frame size and the errors are as for [`encode`](Self::encode). Samples are nominally in
-    /// `[-1.0, 1.0]`. SILK and hybrid frames clip louder ones at 1.0, and CELT frames keep them. A
-    /// decoder with `i16` output clips them in any case. A frame with a NaN, or with a sum of
-    /// squares of 1e9 or more, is coded as silence.
+    /// The frame size and the errors are as for [`encode`](Self::encode).
+    /// Samples are nominally in `[-1.0, 1.0]`. Frames of the speech modes
+    /// ([`Mode::SilkOnly`] and [`Mode::Hybrid`]) clip louder ones at 1.0, and
+    /// frames of [`Mode::CeltOnly`] keep them. A decoder with `i16` output clips
+    /// them in any case. A frame with a NaN, or with a sum of squares of 1e9 or
+    /// more, is coded as silence.
     // Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;

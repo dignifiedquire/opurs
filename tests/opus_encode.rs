@@ -9,11 +9,12 @@
 
 mod test_common;
 
-use std::env;
+use std::{collections::HashSet, env};
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, FrameDuration,
-    InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal, internals,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
+    FrameDuration, InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    internals,
     packet::{Packet, pad, unpad},
 };
 use rand_core::Rng;
@@ -293,6 +294,103 @@ fn test_regression_silk_gain_assert() {
         data_len > 0,
         "silk_gain_assert: second encode returned zero"
     );
+}
+
+#[test]
+fn dtx_codes_a_frame_after_20_short_packets() {
+    let mut encoder = Encoder::new(
+        SampleRate::Hz48000,
+        Channels::Mono,
+        Application::RestrictedCelt,
+    )
+    .unwrap();
+    encoder.set_dtx(Dtx::Enabled);
+    let lengths: Vec<_> = (0..200)
+        .map(|_| encoder.encode(&[0; 960], &mut [0; 1500]).unwrap())
+        .collect();
+    let coded: Vec<_> = (0..200).filter(|&i| lengths[i] > 2).collect();
+    assert_eq!(coded[..10], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(coded[10..], [30, 51, 72, 93, 114, 135, 156, 177, 198]);
+    assert_eq!(lengths[30], 3);
+}
+
+#[test]
+fn default_bitrate_assumes_short_frames_before_the_first_one() {
+    for (channels, before, after) in [
+        (Channels::Mono, 72_000, 51_000),
+        (Channels::Stereo, 120_000, 99_000),
+    ] {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, channels, Application::Audio).unwrap();
+        assert_eq!(encoder.bitrate(), before);
+        encoder
+            .encode(&vec![0; 960 * channels as usize], &mut [0; 1500])
+            .unwrap();
+        assert_eq!(encoder.bitrate(), after);
+        encoder.reset();
+        assert_eq!(encoder.bitrate(), before);
+    }
+}
+
+#[test]
+fn rejected_calls_leave_the_encoder_as_it_was() {
+    let mut encoder =
+        Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+    encoder.set_dtx(Dtx::Enabled);
+    encoder.set_inband_fec(InbandFec::Enabled);
+    encoder.set_packet_loss(PacketLoss::try_from(5).unwrap());
+    let mut undisturbed = encoder.clone();
+    let mut rng = TestRng::from_iseed(TEST_SEED);
+    let mut music = vec![0; 2 * 48_000];
+    generate_music(&mut music, 48_000, &mut rng);
+    let silence = vec![0; 2 * 48_000];
+    let (mut modes, mut bandwidths, mut channels) =
+        (HashSet::new(), HashSet::new(), HashSet::new());
+    for (kbps, signal, samples, pcm) in [
+        (12, Signal::Voice, 960, &music),
+        (40, Signal::Voice, 480, &music),
+        (20, Signal::Voice, 960, &music),
+        (8, Signal::Voice, 960, &music),
+        (14, Signal::Voice, 960, &music),
+        (96, Signal::Music, 960, &music),
+        (24, Signal::Voice, 960, &music),
+        (24, Signal::Voice, 960, &silence),
+        (64, Signal::Music, 120, &music),
+        (9, Signal::Voice, 2880, &music),
+        (20, Signal::Music, 960, &music),
+    ] {
+        for frame in pcm.chunks_exact(2 * samples).take(40) {
+            for (samples, bytes, error) in [
+                (961, 1500, Error::BadArg),
+                (0, 1500, Error::BadArg),
+                (960, 0, Error::BadArg),
+                (4800, 1, Error::BufferTooSmall),
+            ] {
+                let result = encoder.encode(&music[..2 * samples], &mut [0; 1500][..bytes]);
+                assert_eq!(result, Err(error));
+            }
+            let state = format!("{undisturbed:?}").replace(
+                &format!("range_final: {}", undisturbed.final_range()),
+                "range_final: 0",
+            );
+            assert_eq!(format!("{encoder:?}"), state);
+
+            let (mut packet, mut expected) = ([0; 1500], [0; 1500]);
+            for encoder in [&mut encoder, &mut undisturbed] {
+                encoder.set_bitrate(Bitrate::try_from(kbps * 1000).unwrap());
+                encoder.set_signal(Some(signal));
+            }
+            let len = undisturbed.encode(frame, &mut expected).unwrap();
+            assert_eq!(encoder.encode(frame, &mut packet), Ok(len));
+            assert_eq!(packet, expected, "{kbps} kb/s, {signal:?}, {samples}");
+            assert_eq!(encoder.final_range(), undisturbed.final_range());
+            let packet = Packet::parse(&packet[..len]).unwrap();
+            modes.insert(packet.mode());
+            bandwidths.insert(packet.bandwidth());
+            channels.insert(packet.channels());
+        }
+    }
+    assert_eq!((modes.len(), channels.len()), (3, 2));
+    assert!(bandwidths.len() >= 3, "{bandwidths:?}");
 }
 
 // ---------------------------------------------------------------------------

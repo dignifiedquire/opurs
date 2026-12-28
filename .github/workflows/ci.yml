@@ -15,6 +15,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   fuzz:
     name: Fuzz (${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
@@ -23,13 +26,17 @@ jobs:
     env:
       FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@nightly
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
           key: fuzz-${{ github.event_name }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-fuzz
       - name: Fetch DNN weight data
@@ -68,7 +75,7 @@ jobs:
       # The log shows a failing input only if it has at most 256 bytes.
       - name: Upload the failing input
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts/
@@ -78,11 +85,13 @@ jobs:
     name: MSRV (1.89.0)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.89.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: msrv-1-89
       - run: cargo check -p opurs --lib
@@ -91,24 +100,48 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Check the unsafe count of the library
         run: ./scripts/check_unsafe_count.sh
       - name: Compare the vendored libopus with upstream
         run: ./scripts/check_vendored_opus.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           components: rustfmt
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-make
       - run: cargo make format-check
+
+  audit:
+    name: Spelling, dependencies and workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: typos,cargo-deny,zizmor
+      - name: Spelling
+        run: typos
+      - name: Licenses, advisories and sources of the dependencies
+        run: cargo deny --workspace check
+      - name: Dependencies of the fuzzers
+        run: cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml check
+      - name: Workflows
+        run: zizmor --offline .github
 
   upstream-refs:
     name: Upstream References
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install ripgrep
         run: |
           sudo apt-get update
@@ -120,12 +153,15 @@ jobs:
     name: Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
           targets: aarch64-unknown-linux-gnu
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The test targets enable `internals` through a dev-dependency, so the library is also linted on its own.
       - run: cargo clippy -p opurs --lib -- -D warnings
@@ -154,11 +190,14 @@ jobs:
             cache-key: dnn-builtin-weights
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-dnn-${{ matrix.cache-key }}
       - run: cargo clippy -p opurs --all-targets --features "${{ matrix.features }}" -- -D warnings
@@ -184,11 +223,14 @@ jobs:
             cargo-args: --features qext,osce
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-features-${{ matrix.cache-key }}
       - run: cargo clippy -p opurs --all-targets ${{ matrix.cargo-args }} -- -D warnings
@@ -198,11 +240,14 @@ jobs:
     name: Clippy tools-dnn
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-tools-dnn
       - name: Fetch DNN weight data
@@ -243,9 +288,13 @@ jobs:
     env:
       RUSTFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: check-features-${{ matrix.name }}
       - name: Fetch DNN weight data
@@ -268,11 +317,14 @@ jobs:
     env:
       RUSTFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: thumbv7em-none-eabihf, aarch64-unknown-none, riscv32imac-unknown-none-elf
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: no-std
       - name: Check the library for bare metal, and with the x86 kernels
@@ -293,9 +345,13 @@ jobs:
     name: Bench smoke (linux-x86_64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench-smoke
       - name: Build function-level benches (pitch, silk, vq, codec)
@@ -334,7 +390,7 @@ jobs:
           cat target/criterion/projection-smoke-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload benchmark artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bench-smoke-criterion
           path: |
@@ -348,9 +404,13 @@ jobs:
     name: Examples smoke (linux-x86_64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: examples-smoke
       - name: Check opus_demo top-level help
@@ -368,9 +428,13 @@ jobs:
     name: Tools tests smoke (linux-x86_64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-tools-smoke
       - name: Fetch test vectors
@@ -403,14 +467,18 @@ jobs:
             os: windows-latest
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
       - name: Setup clang
         if: runner.os != 'macos'
-        uses: aminya/setup-cpp@v1
+        uses: aminya/setup-cpp@3006fc52cbd7f8c3cfe211a20e77b9c096d0a010 # v1.11.0
         with:
           compiler: llvm
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-projection-parity-${{ matrix.name }}
       - name: Run projection decoder API parity tests
@@ -464,14 +532,19 @@ jobs:
             major_platform: false
       fail-fast: false
     steps: &test-steps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}-${{ matrix.profile }}
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Install multilib (Linux i686)
         if: matrix.packages
         run: |
@@ -525,12 +598,18 @@ jobs:
             features: osce
       fail-fast: false
     steps: &test-dnn-steps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-dnn-${{ matrix.name }}-${{ matrix.features }}
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Run tests
         run: cargo nextest run -p opurs --cargo-profile=release --features "${{ matrix.features }}"
 
@@ -576,12 +655,18 @@ jobs:
             cargo-args: --features qext,osce
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-features-${{ matrix.cache-key }}
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Run tests
         run: cargo nextest run -p opurs --cargo-profile=release ${{ matrix.cargo-args }}
 
@@ -589,12 +674,18 @@ jobs:
     name: Test DNN weights
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-dnn-weights
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -634,14 +725,19 @@ jobs:
             cc: gcc
       fail-fast: false
     steps: &parity-steps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: parity-harness-${{ matrix.name }}
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Install multilib (Linux i686)
         if: matrix.packages
         run: |
@@ -649,7 +745,7 @@ jobs:
           sudo apt-get install -y ${{ matrix.packages }}
       - name: Setup clang
         if: runner.os != 'macos' && matrix.cc != 'gcc'
-        uses: aminya/setup-cpp@v1
+        uses: aminya/setup-cpp@3006fc52cbd7f8c3cfe211a20e77b9c096d0a010 # v1.11.0
         with:
           compiler: llvm
       - name: Fetch DNN weight data
@@ -657,7 +753,7 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # On aarch64, stereo has a NEON de-emphasis only without QEXT.
       - name: Run the C parity harnesses of the decoders without QEXT
         if: matrix.name == 'macos-arm64'
@@ -666,14 +762,14 @@ jobs:
       # side has a model before a weights file is loaded, because built-in weights need std.
       - name: Run the C parity harnesses and the demo without std and built-in weights
         if: matrix.name == 'linux-x86_64' || matrix.name == 'windows-x86_64' || (matrix.name == 'macos-arm64' && github.event_name != 'pull_request')
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --no-default-features --features libm,simd,dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --no-default-features --features libm,simd,dred,osce,hot-functions --lib --test "*c_parity*" --test opus_demo_backends
       # The release profile wraps on overflow, so a wrong index can go unnoticed without the checks.
       - name: Run the C parity harnesses with overflow checks
         if: matrix.name == 'linux-x86_64'
         env:
           CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: true
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*"
 
   parity-harness-arm32:
     # Some of these runners have a CPU that also runs 32-bit programs. The others need QEMU.
@@ -687,19 +783,24 @@ jobs:
       # The NEON intrinsics can change with any nightly compiler.
       NIGHTLY: nightly-2026-12-18
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ env.NIGHTLY }}
           targets: armv7-unknown-linux-gnueabihf
       # The last toolchain becomes the default one.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           targets: armv7-unknown-linux-gnueabihf
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: parity-harness-linux-armv7
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Install the cross compiler and QEMU
         run: |
           sudo apt-get update
@@ -723,7 +824,7 @@ jobs:
       - name: Check that opurs and C detect NEON
         run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
       - name: Run the C parity harnesses with NEON on both sides
-        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly,dnn,qext --test arm_detection --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly,dnn,qext,hot-functions --test arm_detection --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # With a stable compiler opurs has no NEON kernels, so C must not use its own.
       - name: Hide NEON
         run: |
@@ -735,7 +836,7 @@ jobs:
             echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
           fi
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # QEMU is too slow for the vectors.
       - name: Run the quick vectors
         if: env.NATIVE == 'true'
@@ -794,11 +895,14 @@ jobs:
             major_platform: false
       fail-fast: false
     steps: &vectors-steps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-${{ matrix.target }}
       - name: Fetch test vectors
@@ -811,7 +915,7 @@ jobs:
           sudo apt-get install -y ${{ matrix.packages }}
       - name: Setup clang
         if: runner.os != 'macos'
-        uses: aminya/setup-cpp@v1
+        uses: aminya/setup-cpp@3006fc52cbd7f8c3cfe211a20e77b9c096d0a010 # v1.11.0
         with:
           compiler: llvm
       - name: Build (release)
@@ -881,11 +985,14 @@ jobs:
             target: x86_64-pc-windows-msvc
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-qext-${{ matrix.target }}
       - name: Fetch test vectors
@@ -893,7 +1000,7 @@ jobs:
         run: ./scripts/fetch_test_files.sh vectors
       - name: Setup clang
         if: runner.os != 'macos'
-        uses: aminya/setup-cpp@v1
+        uses: aminya/setup-cpp@3006fc52cbd7f8c3cfe211a20e77b9c096d0a010 # v1.11.0
         with:
           compiler: llvm
       - name: Run test vectors with qext (full matrix)
@@ -930,11 +1037,14 @@ jobs:
             target: x86_64-pc-windows-msvc
       fail-fast: false
     steps: &vectors-dnn-steps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-dnn-${{ matrix.target }}
       - name: Fetch test vectors
@@ -942,7 +1052,7 @@ jobs:
         run: ./scripts/fetch_test_files.sh vectors
       - name: Setup clang
         if: runner.os != 'macos'
-        uses: aminya/setup-cpp@v1
+        uses: aminya/setup-cpp@3006fc52cbd7f8c3cfe211a20e77b9c096d0a010 # v1.11.0
         with:
           compiler: llvm
       - name: Fetch DNN weight data
@@ -971,12 +1081,18 @@ jobs:
     name: Test no-simd (linux-x86_64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: no-simd
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Run tests (no default features)
         run: cargo nextest run -p opurs --no-default-features
       - name: Run DNN tests (scalar-only, no SIMD)
@@ -1017,11 +1133,14 @@ jobs:
             target: wasm32-unknown-unknown
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: cross-${{ matrix.target }}
       - name: Build (release)
@@ -1035,10 +1154,37 @@ jobs:
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --no-deps -p opurs --features dnn
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Documentation with the default features
+        run: cargo doc --no-deps -p opurs
+      - name: Documentation with every codec feature
+        run: cargo doc --no-deps -p opurs --features dnn,qext,builtin-weights
+      # The install action has no checksum for lychee, and would take its latest version.
+      - name: Install lychee
+        env:
+          URL: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz
+          SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/lychee.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/lychee.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/lychee"
+          tar -xzf "$RUNNER_TEMP/lychee.tar.gz" -C "$RUNNER_TEMP/lychee" --strip-components=1
+      - name: Links between the files of the repository
+        run: git ls-files -z '*.md' ':!libopus-sys/opus' | xargs -0 "$RUNNER_TEMP/lychee/lychee" --offline --include-fragments
+      # A new nightly can break this without a change here, so pull requests skip it.
+      - name: Documentation as docs.rs builds it
+        if: github.event_name == 'schedule'
+        env:
+          RUSTDOCFLAGS: --cfg docsrs -D warnings
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly doc --no-deps -p opurs --features dnn,builtin-weights,qext
       - name: Doctests
         run: cargo test --doc -p opurs --features dnn,builtin-weights
 
@@ -1046,7 +1192,9 @@ jobs:
     name: Unsafe audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Count unsafe in src/
         run: |
           echo "## Unsafe audit" >> $GITHUB_STEP_SUMMARY

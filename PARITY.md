@@ -182,6 +182,16 @@ The inverse of opurs runs at every level, and C runs at its highest level each t
 build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
+Two tests compare intermediate values, because a small error in them seldom changes a packet. Both
+code random audio at one level, and keep a state of their own on each side:
+
+- `opurs-tools/tests/tonality_c_parity.rs`: the state and the result of the tonality analysis after
+  every call.
+- `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
+  coefficients and gains of every SILK frame, one step at a time.
+
+An error in the last digit can still pass them if the value only decides a comparison or is rounded.
+
 On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
 without the custom API, as it is by default. The scalar loop of other builds returns slightly
 different samples. opurs has the kernel without `qext`, except in `custom::Decoder`, and the reference
