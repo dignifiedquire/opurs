@@ -76,18 +76,18 @@ impl Report {
     }
 }
 
+/// The runs of a build of C, compared with the file of opurs.
+struct Comparison {
+    data: Data,
+    /// The result of [`Data::compare_controls`].
+    controls: Vec<f64>,
+}
+
 /// The checked runs of a machine.
 struct Machine {
     platform: Platform,
     opurs: Data,
-    c: Vec<Compared>,
-}
-
-/// The runs of a build of C, compared with the file of opurs.
-struct Compared {
-    data: Data,
-    /// The result of [`Data::compare_controls`].
-    controls: Vec<f64>,
+    c: Vec<Comparison>,
 }
 
 impl Machine {
@@ -117,7 +117,7 @@ impl Machine {
     fn new(opurs: Data, c: Vec<Data>) -> Result<Self, Error> {
         let platform = opurs.platform()?;
         opurs.check()?;
-        let mut compared = Vec::new();
+        let mut comparisons = Vec::new();
         for data in c {
             data.check()?;
             for key in ["target", "cpu", "core"] {
@@ -127,12 +127,12 @@ impl Machine {
                 }
             }
             let controls = data.compare_controls(&opurs)?;
-            compared.push(Compared { data, controls });
+            comparisons.push(Comparison { data, controls });
         }
         let machine = Self {
             platform,
             opurs,
-            c: compared,
+            c: comparisons,
         };
         for (build, c) in machine.c_builds() {
             let (fact, new) = match build.codec {
@@ -191,7 +191,7 @@ impl Machine {
         Ok(warnings)
     }
 
-    fn c_builds(&self) -> impl Iterator<Item = (&'static Build, &Compared)> {
+    fn c_builds(&self) -> impl Iterator<Item = (&'static Build, &Comparison)> {
         let builds = self.platform.builds().iter();
         builds.filter_map(|build| {
             let c = self.c.iter().find(|c| c.data.file == build.file())?;
@@ -203,7 +203,7 @@ impl Machine {
     fn runs<'a>(
         &'a self,
         build: &'a Build,
-        c: &'a Compared,
+        c: &'a Comparison,
         case: &'a Case,
     ) -> [impl Iterator<Item = &'a Run>; 2] {
         let opurs = self.platform.opurs(build, case);
@@ -213,7 +213,7 @@ impl Machine {
     }
 
     /// Compares opurs with a build of C. Returns `None` if the build does not have the case.
-    fn ratio(&self, build: &Build, c: &Compared, case: &Case) -> Option<Ratio> {
+    fn ratio(&self, build: &Build, c: &Comparison, case: &Case) -> Option<Ratio> {
         let runs = self.runs(build, c, case);
         let cycles = runs.map(|runs| runs.map(|run| run.cycles).collect::<Vec<_>>());
         let [opurs_cycles, c_cycles] = cycles;
@@ -309,7 +309,7 @@ impl Machine {
 
     /// Counts the cases with equal output of opurs and each build.
     fn equal_outputs(&self) -> Vec<(String, String)> {
-        let count = |build: &Build, c: &Compared| {
+        let count = |build: &Build, c: &Comparison| {
             let cases = self.platform.cases().filter(|case| (build.covers)(case));
             let is_equal = cases.map(|case| {
                 let [opurs, c] = self.runs(build, c, case).map(|mut runs| runs.next());
