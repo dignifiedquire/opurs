@@ -14,6 +14,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The NEON intrinsics for 32-bit ARM can change with any nightly compiler, and a new compiler finds
+  # no build cache.
+  NIGHTLY: nightly-2026-12-18
 
 permissions:
   contents: read
@@ -35,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: nightly
+          toolchain: ${{ env.NIGHTLY }}
       # GitHub deletes the oldest caches above 10 GB, so pull requests must not add their own.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -832,8 +835,6 @@ jobs:
       CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
       AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
       CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
-      # The NEON intrinsics can change with any nightly compiler.
-      NIGHTLY: nightly-2026-12-18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
