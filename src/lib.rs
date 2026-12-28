@@ -67,6 +67,21 @@
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
 //! - [`custom`]: the CELT-only Opus Custom codec.
 //!
+//! # Without std
+//!
+//! The crate works without std when the feature `libm` replaces the default feature `std`. The
+//! program then has to provide a global allocator. Packets and samples stay the same, and
+//! [PARITY.md] lists the systems where this was checked.
+//!
+//! ```toml
+//! [dependencies]
+//! opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = false, features = ["libm"] }
+//! ```
+//!
+//! On aarch64 and x86_64, the feature `simd` needs a target with hardware floating point. The DNN
+//! features `deep-plc`, `dred` and `osce` need pointer-width atomics. Their models come from
+//! `set_dnn_blob`, because the feature `builtin-weights` turns on `std`.
+//!
 //! # 32-bit ARM
 //!
 //! The NEON kernels need the feature `nightly`, a nightly compiler and a target with ARMv7.
@@ -74,8 +89,11 @@
 //! includes NEON, because it cannot ask Linux for the features of the CPU. A stable compiler
 //! rejects the feature on this target, also as part of `--all-features`. A crate that enables it
 //! does so for the whole program.
+//!
+//! [PARITY.md]: https://github.com/dignifiedquire/opurs/blob/main/PARITY.md#builds-without-std
 
 #![no_std]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(
     all(feature = "nightly", target_arch = "arm"),
     feature(arm_target_feature, stdarch_arm_neon_intrinsics)

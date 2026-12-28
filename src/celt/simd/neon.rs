@@ -41,6 +41,7 @@ fn scale_to_i32(x: float32x4_t) -> int32x4_t {
 /// Loads `v[i..i + 4]`.
 #[cfg_attr(target_arch = "aarch64", inline(always))]
 #[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
+#[must_use]
 pub(super) fn ld1q(v: &[f32], i: usize) -> float32x4_t {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 floats the load reads.

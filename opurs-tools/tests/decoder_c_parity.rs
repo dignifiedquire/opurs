@@ -19,9 +19,7 @@ use libopus_sys::{
     OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
     OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-#[cfg(feature = "osce")]
-use opurs::OsceBwe;
-use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
+use opurs::{Channels, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs::{
     dred::{Dred, DredDecoder, Processing},
@@ -297,16 +295,8 @@ fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     prop_oneof![
         1 => (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
         1 => (-1..=11i32).prop_map(DecoderOp::SetComplexity),
-        1 => any::<bool>().prop_map(|disabled| DecoderOp::SetPhaseInversion(if disabled {
-            PhaseInversion::Disabled
-        } else {
-            PhaseInversion::Enabled
-        })),
-        1 => any::<bool>().prop_map(|ignored| DecoderOp::SetExtensions(if ignored {
-            Extensions::Disabled
-        } else {
-            Extensions::Enabled
-        })),
+        1 => (-1..=2i32).prop_map(DecoderOp::SetPhaseInversionDisabled),
+        1 => (-1..=2i32).prop_map(DecoderOp::SetIgnoreExtensions),
         1 => Just(DecoderOp::Reset),
         osce_bwe_weight() => osce_bwe_control(),
     ]
@@ -324,9 +314,7 @@ fn osce_bwe_weight() -> u32 {
 
 #[cfg(feature = "osce")]
 fn osce_bwe_control() -> BoxedStrategy<DecoderOp> {
-    prop_oneof![Just(OsceBwe::Disabled), Just(OsceBwe::Enabled)]
-        .prop_map(DecoderOp::SetOsceBwe)
-        .boxed()
+    (-1..=2i32).prop_map(DecoderOp::SetOsceBwe).boxed()
 }
 
 #[cfg(not(feature = "osce"))]
@@ -354,7 +342,7 @@ fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
         (4..=10i32, wideband_cap).prop_map(|(complexity, encoder_controls)| OsceBweSetup {
             decoder_ops: vec![
                 DecoderOp::SetComplexity(complexity),
-                DecoderOp::SetOsceBwe(OsceBwe::Enabled),
+                DecoderOp::SetOsceBwe(1),
             ],
             encoder_controls,
         });
@@ -552,8 +540,8 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
         DecoderOp::SetOsceBwe(_) => false,
         DecoderOp::SetGain(_)
         | DecoderOp::SetComplexity(_)
-        | DecoderOp::SetPhaseInversion(_)
-        | DecoderOp::SetExtensions(_)
+        | DecoderOp::SetPhaseInversionDisabled(_)
+        | DecoderOp::SetIgnoreExtensions(_)
         | DecoderOp::Reset => false,
     }
 }
@@ -1646,7 +1634,7 @@ fn decode_fullband_op(packet: &[u8]) -> DecoderOp {
 fn compare_bandwidth_extension_with_c(context: &str, complexity: i32, ops: &[DecoderOp]) {
     let setup = [
         DecoderOp::SetComplexity(complexity),
-        DecoderOp::SetOsceBwe(OsceBwe::Enabled),
+        DecoderOp::SetOsceBwe(1),
     ];
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
