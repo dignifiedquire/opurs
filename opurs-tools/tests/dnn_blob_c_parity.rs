@@ -558,6 +558,32 @@ mod dred {
         );
     }
 
+    /// Returns a blob whose floats are half of those of the built-in weights.
+    fn setup_halved_blob() -> Vec<u8> {
+        let mut arrays = read_c_weights();
+        for array in arrays.iter_mut().filter(|a| a.type_id == WEIGHT_TYPE_FLOAT) {
+            for value in array.data.as_chunks_mut().0 {
+                *value = (f32::from_ne_bytes(*value) / 2.0).to_ne_bytes();
+            }
+        }
+        write_weights(&arrays)
+    }
+
+    #[test]
+    fn a_blob_replaces_both_dred_models_like_c() {
+        let blob = setup_halved_blob();
+        let quantizer = Quantizer {
+            q0: 4,
+            dq: 3,
+            qmax: 15,
+        };
+        let expected = encode_with_c(&blob, &[0], quantizer);
+        assert_eq!(
+            encode_with_rust(Weights::Blob(&blob), &[0], quantizer),
+            expected
+        );
+    }
+
     fn setup_encoder() -> Encoder {
         let mut encoder =
             Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).unwrap();
@@ -584,14 +610,8 @@ mod dred {
 
     #[test]
     fn an_encoder_with_a_blob_codes_like_a_new_one_after_a_reset() {
-        let mut arrays = read_c_weights();
-        for array in arrays.iter_mut().filter(|a| a.type_id == WEIGHT_TYPE_FLOAT) {
-            for value in array.data.as_chunks_mut().0 {
-                *value = (f32::from_ne_bytes(*value) / 2.0).to_ne_bytes();
-            }
-        }
         let mut encoder = setup_encoder();
-        encoder.set_dnn_blob(&write_weights(&arrays)).unwrap();
+        encoder.set_dnn_blob(&setup_halved_blob()).unwrap();
         let expected = encode_with_dred(&mut encoder);
         encoder.reset();
         assert_eq!(encode_with_dred(&mut encoder), expected);

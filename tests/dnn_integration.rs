@@ -446,6 +446,7 @@ fn encoder_replaces_all_dred_models_or_none() {
     let expected = encode(new_encoder());
     let models = [rdovaeenc_arrays(), pitchdnn_arrays()].concat();
     let (complete, incomplete) = setup_halved_blobs(&models);
+    assert_eq!(incomplete.len(), 32);
     let mut replaced = new_encoder();
     replaced.set_dnn_blob(&complete).unwrap();
     assert_ne!(encode(replaced), expected);
@@ -492,6 +493,7 @@ fn dred_decoder_replaces_the_whole_model_or_nothing() {
     };
     let expected = play(DredDecoder::new().unwrap());
     let (complete, incomplete) = setup_halved_blobs(&rdovaedec_arrays());
+    assert_eq!(incomplete.len(), 29);
     let mut replaced = DredDecoder::new().unwrap();
     replaced.set_dnn_blob(&complete).unwrap();
     assert_ne!(play(replaced), expected);

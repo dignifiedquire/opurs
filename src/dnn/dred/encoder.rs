@@ -112,7 +112,7 @@ impl DredEncoder {
 
     /// Clears the encoder state, and keeps the models.
     ///
-    /// Upstream's `USE_WEIGHTS_FILE` build clears its PitchDNN model.
+    /// Upstream replaces PitchDNN by its built-in model, or clears it in a `USE_WEIGHTS_FILE` build.
     ///
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_reset
     pub fn reset(&mut self) {
