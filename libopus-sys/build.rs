@@ -355,10 +355,14 @@ fn build_opus() {
             sources.retain(|source| source != included);
             headers.push(included.to_owned());
         }
-        extra_sources.push((
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/hot_functions.c"),
-            PathBuf::from("hot_functions.c"),
-        ));
+        for file in ["hot_functions.c", "analysis_harness.c", "silk_harness.c"] {
+            extra_sources.push((
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("src")
+                    .join(file),
+                PathBuf::from(file),
+            ));
+        }
     }
 
     // DNN sources and headers (feature-gated)

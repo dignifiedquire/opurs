@@ -69,7 +69,7 @@ pub(crate) fn float2short_array(out: &mut [i16], input: &[f32]) {
 
 // Upstream C: silk/float/SigProc_FLP.h:silk_short2float_array
 #[inline]
-pub(crate) fn short2float_array(out: &mut [f32], input: &[i16]) {
+pub fn short2float_array(out: &mut [f32], input: &[i16]) {
     let length = out.len();
     assert_eq!(length, input.len());
 
