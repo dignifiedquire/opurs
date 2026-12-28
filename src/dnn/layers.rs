@@ -436,22 +436,24 @@ fn normalize_softmax(y: &mut [f32]) {
 
 /// GRU layer: standard z/r/h gated recurrent unit.
 ///
-/// `state` is both input (previous state) and output (new state). `scratch` holds at least 6 values
-/// per neuron, and they need no initial values.
+/// `state` is both input (previous state) and output (new state).
 // Upstream C: dnn/nnet.c:compute_generic_gru
 pub fn compute_gru(
     input_weights: &LinearLayer,
     recurrent_weights: &LinearLayer,
     state: &mut [f32],
     input: &[f32],
-    scratch: &mut [f32],
     arch: Arch,
 ) {
     debug_assert!(3 * recurrent_weights.nb_inputs == recurrent_weights.nb_outputs);
     debug_assert!(input_weights.nb_outputs == recurrent_weights.nb_outputs);
 
     let n = recurrent_weights.nb_inputs;
-    let (zrh, recur) = scratch[..6 * n].split_at_mut(3 * n);
+    debug_assert!(n <= MAX_RNN_NEURONS_ALL);
+    let mut zrh = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
+    let zrh = &mut zrh[..3 * n];
+    let mut recur = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
+    let recur = &mut recur[..3 * n];
 
     input_weights.compute(zrh, input, arch);
     recurrent_weights.compute(recur, state, arch);
@@ -477,6 +479,9 @@ pub fn compute_gru(
 /// The most inputs of a dilated convolution, in the DRED encoder.
 #[cfg(feature = "dred")]
 const MAX_DILATED_INPUTS: usize = 128;
+
+/// The widest GRU, the PLC model's.
+const MAX_RNN_NEURONS_ALL: usize = 192;
 
 // --- Conv2D ---
 

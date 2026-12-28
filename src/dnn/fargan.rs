@@ -469,14 +469,7 @@ impl FarganState {
 
     /// Run signal network for one subframe (40 samples).
     // Upstream C: dnn/fargan.c:run_fargan_subframe
-    fn synthesize_subframe(
-        &mut self,
-        pcm: &mut [f32],
-        cond: &[f32],
-        period: usize,
-        gru_scratch: &mut [f32],
-        arch: Arch,
-    ) {
+    fn synthesize_subframe(&mut self, pcm: &mut [f32], cond: &[f32], period: usize, arch: Arch) {
         debug_assert!(self.cont_initialized);
         let model = &self.model;
 
@@ -553,7 +546,6 @@ impl FarganState {
             &model.sig_net_gru1_recurrent,
             &mut self.gru1_state,
             &gru1_in,
-            gru_scratch,
             arch,
         );
 
@@ -576,7 +568,6 @@ impl FarganState {
             &model.sig_net_gru2_recurrent,
             &mut self.gru2_state,
             &gru2_in,
-            gru_scratch,
             arch,
         );
 
@@ -599,7 +590,6 @@ impl FarganState {
             &model.sig_net_gru3_recurrent,
             &mut self.gru3_state,
             &gru3_in,
-            gru_scratch,
             arch,
         );
 
@@ -682,14 +672,12 @@ impl FarganState {
         self.cont_initialized = true;
 
         // Run subframes with the real continuation data
-        let mut gru_scratch = [0.0; 6 * SIG_NET_GRU1_STATE_SIZE];
         for i in 0..FARGAN_NB_SUBFRAMES {
             let mut dummy = [0.0f32; FARGAN_SUBFRAME_SIZE];
             self.synthesize_subframe(
                 &mut dummy,
                 &cond[i * FARGAN_COND_SIZE..],
                 self.last_period,
-                &mut gru_scratch,
                 arch,
             );
             // Override pitch buffer with actual continuation data
@@ -708,13 +696,11 @@ impl FarganState {
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
         let period = pitch_period(features);
         self.compute_cond(&mut cond, features, period, arch);
-        let mut gru_scratch = [0.0; 6 * SIG_NET_GRU1_STATE_SIZE];
         for subframe in 0..FARGAN_NB_SUBFRAMES {
             self.synthesize_subframe(
                 &mut pcm[subframe * FARGAN_SUBFRAME_SIZE..],
                 &cond[subframe * FARGAN_COND_SIZE..],
                 self.last_period,
-                &mut gru_scratch,
                 arch,
             );
         }

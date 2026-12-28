@@ -318,13 +318,11 @@ impl PlcState {
         self.model
             .plc_dense_in
             .compute_dense(&mut tmp, input, Activation::Tanh, arch);
-        let mut gru_scratch = [0.0; 6 * PLC_GRU1_STATE_SIZE];
         compute_gru(
             &self.model.plc_gru1_input,
             &self.model.plc_gru1_recurrent,
             &mut self.plc_net.gru1_state,
             &tmp,
-            &mut gru_scratch,
             arch,
         );
         compute_gru(
@@ -332,7 +330,6 @@ impl PlcState {
             &self.model.plc_gru2_recurrent,
             &mut self.plc_net.gru2_state,
             &self.plc_net.gru1_state,
-            &mut gru_scratch,
             arch,
         );
         self.model.plc_dense_out.compute_dense(
