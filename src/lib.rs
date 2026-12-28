@@ -16,7 +16,8 @@
 //! - Variable and constant bitrate, and almost no data during silence
 //! - Concealment of lost packets, and redundant data to recover them
 //! - Up to 255 channels, with layouts for surround sound and Ambisonics
-//! - SIMD code for x86, x86_64 and aarch64, selected at run time
+//! - SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also for
+//!   [32-bit ARM](#32-bit-arm), selected at run time
 //! - Optional Cargo features for 96 kHz audio, neural concealment of losses and
 //!   neural enhancement of speech
 //!
@@ -158,7 +159,9 @@
 //! # Limits
 //!
 //! - **Packets only:** files such as Ogg and WebM, protocols such as RTP, and
-//!   jitter buffers need other crates.
+//!   jitter buffers need other crates. An
+//!   [example](https://github.com/dignifiedquire/opurs/blob/main/examples/ogg_opus.rs)
+//!   writes and reads an Ogg file with the crate `ogg`.
 //! - **No resampler:** audio at another sample rate, such as 44.1 kHz, has to
 //!   be converted before the encoder.
 //! - **No checksums:** the format has none, so a damaged packet can decode into

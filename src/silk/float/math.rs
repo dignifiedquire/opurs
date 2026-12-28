@@ -29,6 +29,7 @@ pub fn inner_product(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 {
 /// Returns the inner product as C's scalar code sums it, four products at a time.
 ///
 /// The encoder's output depends on this order.
+#[cfg_attr(all(target_arch = "arm", feature = "nightly"), inline(always))]
 #[must_use]
 pub fn inner_product_scalar(data1: &[f32], data2: &[f32]) -> f64 {
     let len = data1.len().min(data2.len());

@@ -115,6 +115,7 @@ workspace = true
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
+ogg = "0.9.2"
 # The crate's own tests and benchmarks use std and `opurs::internals` in every feature
 # configuration.
 opurs = { path = ".", default-features = false, features = ["internals", "std"] }
@@ -145,6 +146,10 @@ required-features = ["deep-plc"]
 name = "dnn_codec"
 harness = false
 required-features = ["dnn", "builtin-weights"]
+
+[[example]]
+name = "dred"
+required-features = ["dred", "builtin-weights"]
 
 [features]
 default = ["simd", "std"]

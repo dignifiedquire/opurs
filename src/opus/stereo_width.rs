@@ -7,7 +7,7 @@ use crate::celt::math::{EPSILON, Q15ONE, sqrt};
 #[repr(C)]
 /// Helper state for stereo width tracking during analysis.
 // Upstream C: src/opus_encoder.c:StereoWidthState
-pub(crate) struct StereoWidthState {
+pub struct StereoWidthState {
     pub xx: f32,
     pub xy: f32,
     pub yy: f32,

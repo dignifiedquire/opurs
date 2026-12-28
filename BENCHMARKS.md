@@ -475,7 +475,13 @@ The kernels of the DNN features:
 - **DOTPROD**: cgemv8x4, sparse_cgemv8x4
 
 ### 32-bit ARM
-- **NEON**: celt_inner_prod, dual_inner_prod, celt_pitch_xcorr, celt_float2int16, opus_limit2_checkwithin1. They need the `nightly` feature and a nightly compiler.
+All of them need the `nightly` feature and a nightly compiler.
+
+- **NEON**: celt_inner_prod, dual_inner_prod, celt_pitch_xcorr, celt_float2int16, opus_limit2_checkwithin1, silk_noise_shape_quantizer_short_prediction, silk_NSQ_noise_shape_feedback_loop, silk_NSQ_del_dec (full quantizer, 4-state parallel, for 3 or 4 states)
+
+The kernels of the DNN features:
+
+- **NEON**: sgemv, sparse_sgemv8x4, cgemv8x4, sparse_cgemv8x4, vec_tanh, vec_sigmoid, softmax
 
 ### Dispatch Hierarchy (x86/x86_64)
 

@@ -65,6 +65,10 @@ required-features = ["libm"]
 
 # With `--test "*c_parity*"`, Cargo reports an error if the feature of these tests is missing.
 [[test]]
+name = "celt_analysis_c_parity"
+required-features = ["hot-functions"]
+
+[[test]]
 name = "silk_frame_c_parity"
 required-features = ["hot-functions"]
 

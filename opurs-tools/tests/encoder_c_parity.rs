@@ -79,6 +79,8 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
             Just(OPUS_AUTO),
             Just(OPUS_BITRATE_MAX),
             -10..=0i32,
+            // C raises these to 500.
+            1..=499i32,
             500..=2_000_000i32,
             1..=i32::MAX
         ]
@@ -225,6 +227,41 @@ fn dtx_setup() -> impl Strategy<Value = Option<EncoderOp>> {
     prop::option::weighted(1.0 / 3.0, Just(EncoderOp::Set(EncoderControl::Dtx(1))))
 }
 
+/// Generates frames 15 to 30 dB below the first one, coded by CELT with DTX.
+///
+/// The encoder codes a frame as a pause only if it is 25 dB below the peak. Below complexity 7, the
+/// limit is 22 dB, and only DRED uses it.
+fn quiet_scenario() -> impl Strategy<Value = Scenario> {
+    (
+        scenario(),
+        5..=10i32,
+        prop::collection::vec(15.0..30.0f32, 1..24),
+    )
+        .prop_map(|(mut scenario, complexity, levels)| {
+            let mut loud = scenario.steps.swap_remove(0);
+            let quiet: Vec<_> = levels
+                .into_iter()
+                .map(|decibels| {
+                    let mut step = Step {
+                        before: Vec::new(),
+                        repeats: 1,
+                        ..loud.clone()
+                    };
+                    step.signal.attenuate(decibels);
+                    step
+                })
+                .collect();
+            let setup = [
+                EncoderControl::Dtx(1),
+                EncoderControl::Complexity(complexity),
+                EncoderControl::ForceMode(MODE_CELT_ONLY),
+            ];
+            loud.before.extend(setup.map(EncoderOp::Set));
+            scenario.steps = iter::once(loud).chain(quiet).collect();
+            scenario
+        })
+}
+
 /// Turns the scenario's steps into encoder operations.
 fn build_encoder_ops(scenario: &Scenario) -> Vec<EncoderOp> {
     let channels = usize::try_from(scenario.channels).expect("1 or 2 channels");
@@ -291,7 +328,10 @@ fn arch_level() -> impl Strategy<Value = i32> {
 
 proptest! {
     #[test]
-    fn encoder_matches_c(scenario in scenario(), level in arch_level()) {
+    fn encoder_matches_c(
+        scenario in prop_oneof![8 => scenario(), 1 => quiet_scenario()],
+        level in arch_level(),
+    ) {
         parity::set_arch_cap(level);
         run(&scenario)?;
     }

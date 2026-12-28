@@ -1,9 +1,108 @@
-//! Ambisonics coded as multistream Opus through mixing and demixing matrices.
+//! Encodes and decodes Ambisonics, with its channels mixed by a matrix.
+//!
+//! Ambisonics describes the sound from all directions around a listener, for
+//! example for virtual reality. A player turns its channels into the signals of
+//! headphones or speakers.
+//!
+//! Most sounds are in many of the channels at once. This module multiplies the
+//! channels by a matrix before it codes them in stereo streams, and the decoder
+//! multiplies them by a second matrix to undo this.
+//!
+//! [`multistream`](crate::multistream) can code Ambisonics too. It codes each
+//! channel alone, so its receiver needs no matrix, and it supports orders above
+//! 5. Its page also explains streams, output buffers and losses, because they
+//! work the same here.
+//!
+//! # Example
+//!
+//! ```
+//! use opurs::{
+//!     Application, Input, SampleRate,
+//!     multistream::{Layout, MappingFamily},
+//!     projection::{Decoder, DemixingMatrix, Encoder},
+//! };
+//!
+//! let rate = SampleRate::Hz48000;
+//! let family = MappingFamily::AmbisonicsProjection;
+//! let mut encoder = Encoder::new(rate, 4, family, Application::Audio)?;
+//!
+//! // The receiver needs these values before the first packet.
+//! let streams = encoder.layout().streams() as u8;
+//! let coupled = encoder.layout().coupled_streams() as u8;
+//! let matrix = encoder.demixing_matrix();
+//! let (bytes, gain) = (matrix.as_bytes(), matrix.gain());
+//!
+//! let layout = Layout::new(streams, coupled, &[0, 1, 2, 3])?;
+//! let mut decoder = Decoder::new(rate, &layout, &DemixingMatrix::new(bytes, gain))?;
+//! decoder.set_gain(gain);
+//!
+//! let mut packet = [0u8; 4000];
+//! let mut pcm = [0f32; 4 * 960];
+//! for _ in 0..5 {
+//!     // 20 ms of a sound from the front, only in the channels W and X.
+//!     let mut frame = [0f32; 4 * 960];
+//!     for (i, samples) in frame.chunks_exact_mut(4).enumerate() {
+//!         let sound = if i % 96 < 48 { 0.25 } else { -0.25 };
+//!         samples.copy_from_slice(&[sound, 0.0, 0.0, sound]);
+//!     }
+//!     let len = encoder.encode_float(&frame, &mut packet)?;
+//!     decoder.decode_float(Input::Packet(&packet[..len]), &mut pcm)?;
+//! }
+//!
+//! let peak = |channel: usize| {
+//!     pcm.iter()
+//!         .skip(channel)
+//!         .step_by(4)
+//!         .fold(0f32, |a, x| a.max(x.abs()))
+//! };
+//! assert!(peak(0) > 0.2 && peak(3) > 0.2);
+//! assert!(peak(1) < 0.05 && peak(2) < 0.05);
+//! # Ok::<(), opurs::Error>(())
+//! ```
+//!
+//! # Channels
+//!
+//! A higher order describes directions more exactly, and needs more channels:
+//!
+//! | Order | Channels | Streams | With extra stereo sound | Streams |
+//! |---|---|---|---|---|
+//! | 1 | 4 | 2 | 6 | 3 |
+//! | 2 | 9 | 5 | 11 | 6 |
+//! | 3 | 16 | 8 | 18 | 9 |
+//! | 4 | 25 | 13 | 27 | 14 |
+//! | 5 | 36 | 18 | 38 | 19 |
+//!
+//! The channels have the order ACN, starting with W, Y, Z and X, and the
+//! normalization SN3D. The extra stereo sound stays in place when the listener
+//! turns, such as narration. Its two channels come last.
+//!
+//! The default bitrate is about 60 kb/s for each channel, and
+//! [`Encoder::set_bitrate`] sets the bitrate of all channels together.
+//!
+//! # Decoding
+//!
+//! The receiver needs the number of streams, the number of stereo streams and
+//! the matrix. An Ogg Opus file has them in its header, as section 3.2 of [RFC
+//! 8486](https://www.rfc-editor.org/rfc/rfc8486) describes. The matrix has the
+//! same bytes there as in [`DemixingMatrix::as_bytes`].
+//!
+//! - **The order of the channels is fixed.** The mapping of the
+//!   [`Layout`](crate::multistream::Layout) has to be 0, 1, 2 and so on.
+//! - **The decoder ignores the gain of the matrix.** [`Decoder::set_gain`] has
+//!   to apply it. The gain is 0 with the matrices of this module, but other
+//!   encoders can use another one.
+//! - **Loud audio needs [`Decoder::decode_float`] or [`Decoder::decode24`].**
+//!   Samples beyond full scale wrap around in the `i16` output of
+//!   [`Decoder::decode`], and this sounds like loud clicks.
+//!   [`SoftClip`](crate::packet::SoftClip) brings `f32` samples back into the
+//!   range.
 
 pub use crate::opus::projection::{decoder::Decoder, encoder::Encoder, matrix::DemixingMatrix};
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
+
     use super::*;
     use crate::{
         Application, Error, Input, SampleRate,
@@ -90,5 +189,98 @@ mod tests {
             create(49, MappingFamily::AmbisonicsProjection),
             Some(Error::Unimplemented)
         );
+    }
+
+    #[test]
+    fn encoder_has_the_streams_of_each_order() {
+        let family = MappingFamily::AmbisonicsProjection;
+        for (channels, streams) in [
+            (4, 2),
+            (6, 3),
+            (9, 5),
+            (11, 6),
+            (16, 8),
+            (18, 9),
+            (25, 13),
+            (27, 14),
+            (36, 18),
+            (38, 19),
+        ] {
+            let enc =
+                Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio).unwrap();
+            assert_eq!(enc.layout().streams(), streams);
+            assert_eq!(enc.demixing_matrix().gain(), 0);
+        }
+    }
+
+    /// Decodes a tone of full scale from the upper left with each decoder.
+    fn decode_loud(decoders: &mut [Decoder], enc: &mut Encoder) -> Vec<(Vec<i16>, Vec<f32>)> {
+        let mut output = vec![(Vec::new(), Vec::new()); decoders.len()];
+        let mut packet = [0u8; 4000];
+        for frame in 0..20 {
+            let mut pcm = [0f32; 4 * 960];
+            for (i, samples) in pcm.chunks_exact_mut(4).enumerate() {
+                let tone = ((frame * 960 + i) as f32 * 0.05).sin();
+                samples.copy_from_slice(&[tone, 0.59 * tone, 0.56 * tone, 0.58 * tone]);
+            }
+            let len = enc.encode_float(&pcm, &mut packet).unwrap();
+            for (dec, (short, float)) in decoders.iter_mut().zip(&mut output) {
+                let (mut pcm16, mut pcm) = ([0i16; 4 * 960], [0f32; 4 * 960]);
+                let mut dec16 = dec.clone();
+                dec16
+                    .decode(Input::Packet(&packet[..len]), &mut pcm16)
+                    .unwrap();
+                dec.decode_float(Input::Packet(&packet[..len]), &mut pcm)
+                    .unwrap();
+                short.extend_from_slice(&pcm16);
+                float.extend_from_slice(&pcm);
+            }
+        }
+        output
+    }
+
+    #[test]
+    fn decode_wraps_beyond_full_scale_and_decode_float_does_not() {
+        let rate = SampleRate::Hz48000;
+        let family = MappingFamily::AmbisonicsProjection;
+        let mut enc = Encoder::new(rate, 4, family, Application::Audio).unwrap();
+        let dec = Decoder::new(rate, enc.layout(), &enc.demixing_matrix()).unwrap();
+        let output = decode_loud(&mut [dec], &mut enc);
+        let (short, float) = &output[0];
+        let loudest = float.iter().fold(0f32, |peak, x| peak.max(x.abs()));
+        assert!(loudest > 1.0 && loudest < 1.5, "{loudest}");
+        let wrapped = |(&x, &y): (&i16, &f32)| (f32::from(x) / 32768.0 - y).abs() > 1.0;
+        assert!(short.iter().zip(float).any(wrapped));
+    }
+
+    #[test]
+    fn decoder_ignores_the_gain_of_its_matrix() {
+        let rate = SampleRate::Hz48000;
+        let family = MappingFamily::AmbisonicsProjection;
+        let mut enc = Encoder::new(rate, 4, family, Application::Audio).unwrap();
+        let louder = DemixingMatrix::new(enc.demixing_matrix().as_bytes(), 1536);
+        let plain = Decoder::new(rate, enc.layout(), &enc.demixing_matrix()).unwrap();
+        let ignored = Decoder::new(rate, enc.layout(), &louder).unwrap();
+        let mut applied = ignored.clone();
+        applied.set_gain(louder.gain());
+        let output = decode_loud(&mut [plain, ignored, applied], &mut enc);
+        assert_eq!(output[0], output[1]);
+        assert_ne!(output[0], output[2]);
+    }
+
+    #[test]
+    fn default_bitrate_is_about_60_kbps_per_channel() {
+        let family = MappingFamily::AmbisonicsProjection;
+        for channels in [4, 9, 16, 25, 36] {
+            let mut enc =
+                Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio).unwrap();
+            let pcm = vec![0; usize::from(channels) * 960];
+            enc.encode(&pcm, &mut [0; 40_000]).unwrap();
+            let bitrate = enc.bitrate() / u32::from(channels);
+            assert!(
+                (55_000..=65_000).contains(&bitrate),
+                "{channels}: {bitrate}"
+            );
+        }
     }
 }

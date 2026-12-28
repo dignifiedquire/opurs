@@ -417,9 +417,8 @@ bounded_u8!(
     /// An encoder starts at 0, without DRED. A longer duration covers longer losses. The
     /// redundancy takes its bits from the bitrate, and more of them as [`PacketLoss`] rises.
     ///
-    /// Packets lack DRED if its share of the bitrate is too small. Mono speech needs about
-    /// 24 kb/s at an expected loss of 5 percent, 94 kb/s at 1 percent, and more with
-    /// [`InbandFec`].
+    /// Packets cover less than this duration, or carry no DRED, if its share of the bitrate is
+    /// too small. The module [`dred`](crate::dred) has a table of the speech they cover.
     DredDuration,
     0..=104
 );

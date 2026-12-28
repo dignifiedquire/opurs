@@ -2,7 +2,8 @@
 //!
 //! This module provides SIMD dispatch for performance-critical SILK functions.
 //! On x86/x86_64, runtime CPU feature detection selects SSE4.1/AVX2 paths.
-//! On aarch64, NEON is always available and selected at compile time.
+//! On aarch64, NEON is always available and selected at compile time. On 32-bit ARM, runtime
+//! detection selects it, and the kernels need the feature `nightly`.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 
 #![allow(
@@ -22,10 +23,17 @@ use crate::{
 pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
-pub(crate) mod aarch64;
+mod aarch64;
+#[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+mod arm;
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+))]
+pub(crate) mod neon;
 
 /// SIMD-accelerated short-term prediction for noise shaping quantizer.
-/// Dispatches to NEON on aarch64, SSE4.1 on x86, with scalar fallback.
+/// Dispatches to NEON on ARM, SSE4.1 on x86, with scalar fallback.
 // Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[inline(always)]
 #[must_use]
@@ -35,12 +43,17 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
     order: usize,
     arch: Arch,
 ) -> i32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
     if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
+        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
         return unsafe {
-            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, &coefs.reversed_q27, order)
+            neon::noise_shape_quantizer_short_prediction_neon(buf32, &coefs.reversed_q27, order)
         };
     }
 
@@ -58,7 +71,8 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
 }
 
 /// SIMD-accelerated f32→f64 inner product.
-/// Dispatches to AVX2 on x86, with scalar fallback on other targets.
+/// Dispatches to AVX2 on x86, with scalar fallback on other targets. On 32-bit ARM, the scalar
+/// code is also compiled for NEON.
 ///
 /// Upstream only overrides this path on x86 AVX2.
 // Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
@@ -72,8 +86,43 @@ pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
         return unsafe { x86::inner_product_avx2(data1, data2) };
     }
 
+    #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+    if arch.has_neon() {
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        return unsafe { arm::inner_product_neon(data1, data2) };
+    }
+
     let _ = arch;
     super::float::math::inner_product_scalar(data1, data2)
+}
+
+/// Computes LPC coefficients with Burg's method, compiled for NEON if the CPU has it.
+// Upstream C: silk/float/SigProc_FLP.h:silk_burg_modified_FLP
+#[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+#[inline]
+pub fn burg_modified(
+    a: &mut [f32],
+    x: &[f32],
+    min_inv_gain: f32,
+    subfr_length: usize,
+    nb_subfr: usize,
+    d: usize,
+    arch: Arch,
+) -> f32 {
+    if arch.has_neon() {
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        return unsafe {
+            arm::burg_modified_neon(a, x, min_inv_gain, subfr_length, nb_subfr, d, arch)
+        };
+    }
+
+    super::float::lpc::burg_modified_scalar(a, x, min_inv_gain, subfr_length, nb_subfr, d, arch)
 }
 
 /// Returns the sum of `(sample >> 3)^2`, with SSE2 on x86.
@@ -92,7 +141,7 @@ pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
 }
 
 /// SIMD-accelerated noise shape feedback loop.
-/// Dispatches to NEON on aarch64, with scalar fallback.
+/// Dispatches to NEON on ARM, with scalar fallback.
 // Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[inline(always)]
 pub(crate) fn nsq_noise_shape_feedback_loop(
@@ -102,11 +151,16 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
     order: usize,
     arch: Arch,
 ) -> i32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
     if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
-        return unsafe { aarch64::nsq_noise_shape_feedback_loop_neon(data0, data1, coef, order) };
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
+        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        return unsafe { neon::nsq_noise_shape_feedback_loop_neon(data0, data1, coef, order) };
     }
 
     let _ = arch;
@@ -136,6 +190,7 @@ pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
 #[inline]
 #[must_use]
 pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
+    // On 32-bit ARM, voice decoding takes 1 percent more cycles with the NEON kernel.
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
@@ -213,13 +268,19 @@ pub(crate) fn nsq_del_dec(
         }
     }
 
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
     {
         if use_neon_nsq_del_dec(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
-            // SAFETY: every aarch64 target includes NEON, and `use_neon_nsq_del_dec` returns true
-            // only when `arch.has_neon()` confirms the NEON tier was selected.
+            // SAFETY: the function needs NEON, and `use_neon_nsq_del_dec` returns true only when
+            // `arch.has_neon()` does, which needs a detection that found it. Other crates cannot
+            // construct a NEON tier of `Arch`, and `Arch::capped` never raises one. Detection
+            // returns it if the target includes NEON, and on 32-bit ARM also if Linux reports NEON
+            // for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
             unsafe {
-                aarch64::nsq_del_dec_neon(
+                neon::nsq_del_dec_neon(
                     ps_enc_c,
                     nsq,
                     ps_indices,
@@ -423,9 +484,12 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     }
 }
 
-/// Returns true if the aarch64 NEON nsq del_dec path should be used.
+/// Returns true if the NEON nsq del_dec path should be used.
 /// Requires NEON and n_states_delayed_decision == 3 or 4.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(
+    target_arch = "aarch64",
+    all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+))]
 #[inline]
 #[must_use]
 fn use_neon_nsq_del_dec(arch: Arch, n_states: usize) -> bool {

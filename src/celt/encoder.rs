@@ -107,9 +107,9 @@ pub(crate) struct SilkInfo {
 // Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct Encoder {
-    pub(crate) mode: &'static CustomMode,
-    pub(crate) channels: usize,
+pub struct Encoder {
+    pub mode: &'static CustomMode,
+    pub channels: usize,
     /// Coded channels, 1 for a stereo input that becomes mono.
     pub(crate) stream_channels: usize,
     /// Codes the band energies without prediction from earlier frames.
@@ -137,39 +137,39 @@ pub(crate) struct Encoder {
     pub(crate) disable_inv: bool,
     pub(crate) arch: Arch,
     /// Final range of the last frame, and the seed of the noise in the next one.
-    pub(crate) rng: u32,
-    pub(crate) spread_decision: Spread,
-    pub(crate) delayed_intra: f32,
-    pub(crate) tonal_average: i32,
+    pub rng: u32,
+    pub spread_decision: Spread,
+    pub delayed_intra: f32,
+    pub tonal_average: i32,
     /// Number of coded bands. The value follows the count of each frame in steps of 1.
-    pub(crate) last_coded_bands: usize,
-    pub(crate) hf_average: i32,
+    pub last_coded_bands: usize,
+    pub hf_average: i32,
     /// Taps for the prefilter of the next frame.
-    pub(crate) tapset_decision: Tapset,
-    pub(crate) prefilter_period: usize,
-    pub(crate) prefilter_gain: f32,
-    pub(crate) prefilter_tapset: Tapset,
+    pub tapset_decision: Tapset,
+    pub prefilter_period: usize,
+    pub prefilter_gain: f32,
+    pub prefilter_tapset: Tapset,
     /// Consecutive frames with short blocks, or without a choice of the block size.
-    pub(crate) consec_transient: usize,
+    pub consec_transient: usize,
     pub(crate) analysis: AnalysisInfo,
     pub(crate) silk_info: SilkInfo,
     /// State of the pre-emphasis filter of each channel.
     #[debug(skip)]
-    pub(crate) preemph_mem_e: [f32; 2],
+    pub preemph_mem_e: [f32; 2],
     /// Bits that earlier frames took beyond the target of constrained VBR, in eighths.
-    pub(crate) vbr_reservoir: i32,
+    pub vbr_reservoir: i32,
     /// Average miss of the target without `vbr_offset`, in eighths of a bit for the longest frame.
-    pub(crate) vbr_drift: i32,
+    pub vbr_drift: i32,
     /// Correction of the target in the unit of `vbr_drift`.
-    pub(crate) vbr_offset: i32,
+    pub vbr_offset: i32,
     /// Frames in the average of `vbr_drift`, at most 970.
-    pub(crate) vbr_count: usize,
+    pub vbr_count: usize,
     /// Largest magnitude at the end of the last frame, in the part that overlaps the next one.
-    pub(crate) overlap_max: f32,
+    pub overlap_max: f32,
     /// Bits that the channel correlation saves for each stereo degree of freedom.
-    pub(crate) stereo_saving: f32,
+    pub stereo_saving: f32,
     /// First band in intensity stereo.
-    pub(crate) intensity: usize,
+    pub intensity: usize,
     /// Band energies relative to the masking by the other surround channels.
     ///
     /// `energy_mask_len` is 0 without masking.
@@ -177,20 +177,20 @@ pub(crate) struct Encoder {
     pub(crate) energy_mask: [f32; 2 * 21],
     pub(crate) energy_mask_len: usize,
     /// Slow average of the level of the frames, in the unit of the band energies.
-    pub(crate) spec_avg: f32,
+    pub spec_avg: f32,
     /// The last `overlap` samples of each channel after the prefilter.
     #[debug(skip)]
-    pub(crate) in_mem: [f32; 2 * 240],
+    pub in_mem: [f32; 2 * 240],
     /// For each channel, the last QEXT_SCALE(COMBFILTER_MAXPERIOD) samples before the prefilter
     /// and room for a frame after them.
     #[debug(skip)]
-    pub(crate) prefilter_mem: Vec<f32>,
+    pub prefilter_mem: Vec<f32>,
     /// Coded band energies of the last frame.
     #[debug(skip)]
-    pub(crate) old_band_e: [f32; 2 * 21],
+    pub old_band_e: [f32; 2 * 21],
     /// Errors of the coded energies in the last frame, at most half a step.
     #[debug(skip)]
-    pub(crate) energy_error: [f32; 2 * 21],
+    pub energy_error: [f32; 2 * 21],
     /// Scratch for a frame's input and its analysis, and then for its spectrum and the coding of
     /// its bands. Every user writes the values it reads.
     #[debug(skip)]
@@ -203,7 +203,7 @@ pub(crate) struct Encoder {
     /// Energies of the QEXT bands in the last frame.
     #[cfg(feature = "qext")]
     #[debug(skip)]
-    pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
+    pub qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
 impl Encoder {

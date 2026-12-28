@@ -417,12 +417,16 @@ jobs:
         run: cargo run --release -p opurs-tools --bin opus_demo -- --help
       - name: Check opus_multistream_demo help
         run: cargo run --release -p opurs-tools --bin opus_multistream_demo -- enc-dec --help
-      - name: Run multistream demo example
-        run: cargo run --release --example multistream_demo
       - name: Run encode and decode example
         run: cargo run --release --example encode_decode
       - name: Run packet loss example
         run: cargo run --release --example packet_loss
+      - name: Run Ogg Opus file example
+        run: cargo run --release --example ogg_opus
+      - name: Run surround sound example
+        run: cargo run --release --example surround
+      - name: Run DRED example
+        run: cargo run --release --example dred --features dred,builtin-weights
 
   test-tools-smoke:
     name: Tools tests smoke (linux-x86_64)
@@ -823,8 +827,8 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       - name: Check that opurs and C detect NEON
         run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
-      - name: Compare the NEON kernels with C
-        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly --test arm_detection --test arm_kernels_c_parity --test float2int16_c_parity
+      - name: Run the C parity harnesses with NEON on both sides
+        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly,dnn,qext,hot-functions --test arm_detection --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # With a stable compiler opurs has no NEON kernels, so C must not use its own.
       - name: Hide NEON
         run: |

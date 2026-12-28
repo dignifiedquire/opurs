@@ -20,10 +20,13 @@ cargo nextest run -p opurs --cargo-profile=release
 # Everything, including the C parity tests in opurs-tools
 cargo nextest run --workspace --cargo-profile=release
 
-# Intermediate values of the encoders against C
+# Intermediate values of the encoders against C, and their state after every packet
 cargo nextest run -p opurs-tools --cargo-profile=release --features hot-functions \
-  --test tonality_c_parity --test silk_frame_c_parity
+  --test celt_analysis_c_parity --test tonality_c_parity --test silk_frame_c_parity \
+  --test encoder_c_parity --test multistream_c_parity
 ```
+
+On aarch64 Linux, set `CC=clang` for the C parity tests, because gcc evaluates an overflowing sum in the SILK quantizer differently.
 
 ### Bit-exact vector tests
 
@@ -257,12 +260,16 @@ Merge or split Opus packets.
 cargo run --release -p opurs-tools --bin repacketizer_demo -- input.opus output.opus
 ```
 
-### multistream_demo
+### Examples of the `opurs` crate
 
-Minimal in-memory multistream encode/decode example of the `opurs` crate.
+Each example checks its own result and fails if it is wrong.
 
 ```bash
-cargo run --release --example multistream_demo
+cargo run --release --example encode_decode
+cargo run --release --example ogg_opus
+cargo run --release --example packet_loss
+cargo run --release --example surround
+cargo run --release --example dred --features dred,builtin-weights
 ```
 
 ## Correctness

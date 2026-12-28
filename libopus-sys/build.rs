@@ -350,6 +350,7 @@ fn build_opus() {
             "celt/celt_encoder.c",
             "celt/celt_decoder.c",
             "src/opus_encoder.c",
+            "src/opus_multistream_encoder.c",
             "src/analysis.c",
         ] {
             sources.retain(|source| source != included);

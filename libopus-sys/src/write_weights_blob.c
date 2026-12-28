@@ -175,6 +175,20 @@ void opus_dnn_compute_float_layer(float *out, const float *weights, const int *i
     compute_linear(&layer, out, in, arch);
 }
 
+/* Runs a layer with 8-bit weights through the kernel for `arch`. A null `idx` makes it dense. */
+void opus_dnn_compute_int8_layer(float *out, const opus_int8 *weights, const float *scale,
+                                 const int *idx, const float *in, int nb_inputs, int nb_outputs,
+                                 int arch)
+{
+    LinearLayer layer = {0};
+    layer.weights = weights;
+    layer.scale = scale;
+    layer.weights_idx = idx;
+    layer.nb_inputs = nb_inputs;
+    layer.nb_outputs = nb_outputs;
+    compute_linear(&layer, out, in, arch);
+}
+
 /* -----------------------------------------------------------------------
  * Per-model blob accessors for codegen tools.
  * Each model has _size, _count, and _write functions.
