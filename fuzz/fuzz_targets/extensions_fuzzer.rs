@@ -8,7 +8,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use opurs::{Channels, Extensions, SampleRate, packet::unpad};
+use opurs::{Channels, SampleRate, packet::unpad};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat};
 
 const MAX_FRAMES: u8 = 48;
@@ -36,11 +36,11 @@ fuzz_target!(|data: &[u8]| {
     let levels = parity::arch_levels();
     parity::set_arch_cap(levels[usize::from(first / MAX_FRAMES) % levels.len()]);
     for candidate in [payload, &unpadded[..]] {
-        for extensions in [Extensions::Enabled, Extensions::Disabled] {
+        for ignored in [0, 1] {
             let mut pair = DecoderPair::new(SampleRate::Hz96000, Channels::Stereo)
                 .unwrap_or_else(|divergence| panic!("decoder creation diverged: {divergence:?}"));
             for op in [
-                DecoderOp::SetExtensions(extensions),
+                DecoderOp::SetIgnoreExtensions(ignored),
                 DecoderOp::Decode {
                     packet: candidate.to_vec(),
                     part: PacketPart::Audio,

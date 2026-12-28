@@ -2,7 +2,8 @@
 
 use std::f64::consts::TAU;
 
-use proptest::prelude::*;
+use opurs_tools::parity::Pcm;
+use proptest::{prelude::*, sample::Index};
 
 /// A test signal the encoder compresses.
 #[derive(Clone, Debug)]
@@ -12,6 +13,84 @@ pub(crate) enum Signal {
     Square { hz: u16, amplitude: i16 },
     Noise { amplitude: i16 },
     Impulses { period: u16, amplitude: i16 },
+}
+
+/// A sample format of the encode API.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Format {
+    I16,
+    /// 16-bit samples times the given factor, at most 65536. A factor of 256 gives 24-bit samples.
+    I24(i32),
+    /// Samples from -1 to 1 times the given factor.
+    F32(f32),
+}
+
+/// Generates a sample format, with samples of any size in a part of the 24-bit and float input.
+pub(crate) fn format() -> impl Strategy<Value = Format> {
+    prop_oneof![
+        3 => Just(Format::I16),
+        2 => Just(Format::I24(256)),
+        1 => (1..=65536i32).prop_map(Format::I24),
+        2 => prop_oneof![Just(1.0f32), Just(4.0f32)].prop_map(Format::F32),
+        // From subnormal samples to those near `f32::MAX`.
+        1 => (-149..=127i32).prop_map(|exponent| Format::F32(2f64.powi(exponent) as f32)),
+    ]
+}
+
+/// Generates the bits of samples and the places where they replace the samples of a signal.
+///
+/// Most frames have none.
+pub(crate) fn raw_samples() -> impl Strategy<Value = Vec<(Index, u32)>> {
+    let bits = prop_oneof![
+        any::<u32>(),
+        prop::sample::select(vec![
+            f32::NAN,
+            -f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN_POSITIVE,
+            f32::from_bits(1),
+            -0.0,
+        ])
+        .prop_map(f32::to_bits),
+        // C clears a frame whose energy reaches 1e9, which a sample of 2^15 does.
+        (-24..=16i32, any::<bool>()).prop_map(|(exponent, is_negative)| {
+            let sample = 2f32.powi(exponent);
+            (if is_negative { -sample } else { sample }).to_bits()
+        }),
+    ];
+    prop_oneof![
+        4 => Just(Vec::new()),
+        1 => prop::collection::vec((any::<Index>(), bits), 1..=8),
+    ]
+}
+
+/// Converts 16-bit samples to `format`, and puts the samples of `raw` over them.
+pub(crate) fn convert(samples: Vec<i16>, format: Format, raw: &[(Index, u32)]) -> Pcm {
+    let mut pcm = match format {
+        Format::I16 => Pcm::I16(samples),
+        Format::I24(factor) => {
+            Pcm::I24(samples.into_iter().map(|s| i32::from(s) * factor).collect())
+        }
+        Format::F32(factor) => Pcm::F32(
+            samples
+                .into_iter()
+                .map(|s| f32::from(s) / 32768.0 * factor)
+                .collect(),
+        ),
+    };
+    if !pcm.is_empty() {
+        for (index, bits) in raw {
+            pcm.set_bits(index.index(pcm.len()), *bits);
+        }
+    }
+    pcm
+}
+
+/// Generates how often an encoder codes a frame, with a part of the frames often enough for DTX.
+pub(crate) fn repeats() -> impl Strategy<Value = usize> {
+    prop_oneof![12 => Just(1), 1 => 2..=40usize]
 }
 
 /// Generates a test signal.

@@ -34,6 +34,14 @@ CONTROLS = [
     b"\0\2\1",  # CBR
     b"\0\1\1",  # complexity 0
 ]
+# Sample formats of encode_fuzzer.
+FORMATS = [
+    b"\0",  # 16-bit integers
+    b"\1",  # 24-bit integers
+    b"\2",  # floats
+    b"\4\x7f\xff",  # integers up to 128 times full scale
+    b"\5\0\xa4",  # floats up to 2^15
+]
 
 
 def read_records(path):
@@ -83,11 +91,12 @@ def encode_seeds(recordings):
         # The samples stay as they are at any rate, which only shifts the pitch.
         recording = recordings[i % len(recordings)].read_bytes()
         pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
-        seed = bytes([i % 5, rate, stereo, application])
+        sample_format = FORMATS[(i + i // 5) % len(FORMATS)]
+        seed = bytes([i % 5, rate, stereo, application, i % 8, i % 7])
         for n, (index, units) in enumerate(DURATIONS):
             samples = RATES[rate] // 400 * units * (1 + stereo)
             seed += CONTROLS[(3 * i + n) % len(CONTROLS)]
-            seed += bytes([4, 1, index, 3]) + pcm.read(2 * samples) + bytes([i % 3, 1])
+            seed += bytes([4, 1, index, 3]) + pcm.read(2 * samples) + sample_format + b"\1\1"
         yield seed
 
 
