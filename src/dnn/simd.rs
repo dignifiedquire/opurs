@@ -2,7 +2,8 @@
 //!
 //! This module provides SIMD dispatch for performance-critical DNN functions.
 //! On x86/x86_64, the arch tier selects the AVX2+FMA, SSE4.1 or SSE2 path, as C's RTCD tables do.
-//! On aarch64, NEON is always available and selected at compile time.
+//! On aarch64, NEON is always available and selected at compile time. On 32-bit ARM, runtime
+//! detection selects it, and the kernels need the feature `nightly`.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 //!
 //! Each kernel matches the C kernel of its tier bit for bit. A fused multiply-add therefore stands
@@ -23,6 +24,28 @@ mod x86;
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod aarch64;
+
+#[cfg(any(
+    all(target_arch = "aarch64", target_feature = "neon"),
+    all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+))]
+mod neon;
+
+/// Returns whether the target or the CPU has NEON, the condition for the NEON kernels.
+#[cfg(any(
+    all(target_arch = "aarch64", target_feature = "neon"),
+    all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+))]
+#[inline]
+fn has_neon_kernels(arch: Arch) -> bool {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let _ = arch;
+        true
+    }
+    #[cfg(target_arch = "arm")]
+    arch.has_neon()
+}
 
 /// Returns whether the target or the CPU has SSE2, the condition for the SSE2 kernels.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -64,31 +87,37 @@ pub(crate) fn sgemv(
         cols.checked_mul(col_stride)
             .is_some_and(|n| n <= weights.len())
     );
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::sgemv_neon(out, weights, rows, cols, col_stride, x) };
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
+    if has_neon_kernels(_arch) {
+        // SAFETY: the function needs NEON. This code compiles only for aarch64 targets that enable
+        // it and for 32-bit ARM, where `has_neon_kernels` holds only when detection found it. Other
+        // crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::sgemv_neon(out, weights, rows, cols, col_stride, x) };
+        return;
     }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::sgemv_avx2(out, weights, rows, cols, col_stride, x) };
-                return;
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::sgemv_sse2(out, weights, rows, cols, col_stride, x) };
-                return;
-            }
-        }
 
-        super::kernels::sgemv_scalar(out, weights, rows, cols, col_stride, x);
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if _arch.has_avx2() {
+            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+            // crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::sgemv_avx2(out, weights, rows, cols, col_stride, x) };
+            return;
+        }
+        if has_sse2_kernels(_arch) {
+            // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::sgemv_sse2(out, weights, rows, cols, col_stride, x) };
+            return;
+        }
     }
+
+    super::kernels::sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
 /// SIMD-accelerated sparse float matrix-vector multiply (8x4 block sparse).
@@ -109,7 +138,7 @@ pub(crate) fn sparse_sgemv8x4(
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::sparse_sgemv8x4_neon(out, w, idx, rows, x) };
+        unsafe { neon::sparse_sgemv8x4_neon(out, w, idx, rows, x) };
     }
     #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
@@ -150,46 +179,52 @@ pub(crate) fn cgemv8x4(
     assert!(x.len() >= cols && out.len() >= rows && scale.len() >= rows);
     assert!(rows.checked_mul(cols).is_some_and(|n| n <= w.len()));
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        if _arch.has_dotprod() {
-            // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
-            // other crates cannot construct a SIMD tier of `Arch`.
-            unsafe { aarch64::cgemv8x4_dotprod(out, w, scale, rows, cols, x) };
-        } else {
-            // SAFETY: this code compiles only for targets that enable NEON.
-            unsafe { aarch64::cgemv8x4_neon(out, w, scale, rows, cols, x) };
-        }
+    if _arch.has_dotprod() {
+        // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
+        // other crates cannot construct a SIMD tier of `Arch`.
+        unsafe { aarch64::cgemv8x4_dotprod(out, w, scale, rows, cols, x) };
+        return;
+    }
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
+    if has_neon_kernels(_arch) {
+        // SAFETY: the function needs NEON. This code compiles only for aarch64 targets that enable
+        // it and for 32-bit ARM, where `has_neon_kernels` holds only when detection found it. Other
+        // crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::cgemv8x4_neon(out, w, scale, rows, cols, x) };
+        return;
     }
 
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
-                return;
-            }
-            if has_sse4_1_kernels(_arch) {
-                // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::cgemv8x4_sse4_1(out, w, scale, rows, cols, x) };
-                return;
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::cgemv8x4_sse2(out, w, scale, rows, cols, x) };
-                return;
-            }
-            // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
-            super::kernels::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
+        if _arch.has_avx2() {
+            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+            // crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
+            return;
         }
-
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-        super::kernels::cgemv8x4_scalar(out, w, scale, rows, cols, x);
+        if has_sse4_1_kernels(_arch) {
+            // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::cgemv8x4_sse4_1(out, w, scale, rows, cols, x) };
+            return;
+        }
+        if has_sse2_kernels(_arch) {
+            // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::cgemv8x4_sse2(out, w, scale, rows, cols, x) };
+            return;
+        }
+        // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
+        super::kernels::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
     }
+
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    super::kernels::cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
 /// SIMD-accelerated sparse int8 matrix-vector multiply (8x4 block sparse).
@@ -210,106 +245,124 @@ pub(crate) fn sparse_cgemv8x4(
     assert!(idx.blocks().checked_mul(32).is_some_and(|n| n <= w.len()));
     let idx = idx.as_slice();
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        if _arch.has_dotprod() {
-            // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
-            // other crates cannot construct a SIMD tier of `Arch`.
-            unsafe { aarch64::sparse_cgemv8x4_dotprod(out, w, idx, scale, rows, cols, x) };
-        } else {
-            // SAFETY: this code compiles only for targets that enable NEON.
-            unsafe { aarch64::sparse_cgemv8x4_neon(out, w, idx, scale, rows, cols, x) };
-        }
+    if _arch.has_dotprod() {
+        // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
+        // other crates cannot construct a SIMD tier of `Arch`.
+        unsafe { aarch64::sparse_cgemv8x4_dotprod(out, w, idx, scale, rows, cols, x) };
+        return;
+    }
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
+    if has_neon_kernels(_arch) {
+        // SAFETY: the function needs NEON. This code compiles only for aarch64 targets that enable
+        // it and for 32-bit ARM, where `has_neon_kernels` holds only when detection found it. Other
+        // crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::sparse_cgemv8x4_neon(out, w, idx, scale, rows, cols, x) };
+        return;
     }
 
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) };
-                return;
-            }
-            if has_sse4_1_kernels(_arch) {
-                // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::sparse_cgemv8x4_sse4_1(out, w, idx, scale, rows, cols, x) };
-                return;
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::sparse_cgemv8x4_sse2(out, w, idx, scale, rows, cols, x) };
-                return;
-            }
-            // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
-            super::kernels::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
+        if _arch.has_avx2() {
+            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+            // crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) };
+            return;
         }
-
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-        super::kernels::sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x);
+        if has_sse4_1_kernels(_arch) {
+            // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::sparse_cgemv8x4_sse4_1(out, w, idx, scale, rows, cols, x) };
+            return;
+        }
+        if has_sse2_kernels(_arch) {
+            // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::sparse_cgemv8x4_sse2(out, w, idx, scale, rows, cols, x) };
+            return;
+        }
+        // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
+        super::kernels::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
     }
+
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    super::kernels::sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x);
 }
 
 /// SIMD-accelerated batch tanh approximation.
 #[inline]
 pub(crate) fn vec_tanh(x: &mut [f32], _arch: Arch) {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::vec_tanh_neon(x) };
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
+    if has_neon_kernels(_arch) {
+        // SAFETY: the function needs NEON. This code compiles only for aarch64 targets that enable
+        // it and for 32-bit ARM, where `has_neon_kernels` holds only when detection found it. Other
+        // crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::vec_tanh_neon(x) };
+        return;
     }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::vec_tanh_avx2(x) };
-                return;
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::vec_tanh_sse2(x) };
-                return;
-            }
-        }
 
-        super::kernels::vec_tanh_scalar(x);
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if _arch.has_avx2() {
+            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+            // crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::vec_tanh_avx2(x) };
+            return;
+        }
+        if has_sse2_kernels(_arch) {
+            // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::vec_tanh_sse2(x) };
+            return;
+        }
     }
+
+    super::kernels::vec_tanh_scalar(x);
 }
 
 /// SIMD-accelerated batch sigmoid approximation.
 #[inline]
 pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::vec_sigmoid_neon(x) };
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
+    if has_neon_kernels(_arch) {
+        // SAFETY: the function needs NEON. This code compiles only for aarch64 targets that enable
+        // it and for 32-bit ARM, where `has_neon_kernels` holds only when detection found it. Other
+        // crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::vec_sigmoid_neon(x) };
+        return;
     }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::vec_sigmoid_avx2(x) };
-                return;
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::vec_sigmoid_sse2(x) };
-                return;
-            }
-        }
 
-        super::kernels::vec_sigmoid_scalar(x);
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if _arch.has_avx2() {
+            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+            // crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::vec_sigmoid_avx2(x) };
+            return;
+        }
+        if has_sse2_kernels(_arch) {
+            // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::vec_sigmoid_sse2(x) };
+            return;
+        }
     }
+
+    super::kernels::vec_sigmoid_scalar(x);
 }
 
 /// Returns `true` when the active int8 GEMV path uses unsigned u8 quantization.
@@ -346,32 +399,38 @@ pub(crate) fn has_su_kernels(arch: Arch) -> bool {
 /// SIMD-accelerated batch softmax (unnormalized exp).
 #[inline]
 pub(crate) fn softmax(x: &mut [f32], _arch: Arch) {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::softmax_neon(x) };
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
+    ))]
+    if has_neon_kernels(_arch) {
+        // SAFETY: the function needs NEON. This code compiles only for aarch64 targets that enable
+        // it and for 32-bit ARM, where `has_neon_kernels` holds only when detection found it. Other
+        // crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        unsafe { neon::softmax_neon(x) };
+        return;
     }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::softmax_avx2(x) };
-                return;
-            }
-            // C's SSE4.1 build computes the SSE2 exponential.
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::softmax_sse2(x) };
-                return;
-            }
-        }
 
-        super::kernels::softmax_scalar(x);
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if _arch.has_avx2() {
+            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+            // crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::softmax_avx2(x) };
+            return;
+        }
+        // C's SSE4.1 build computes the SSE2 exponential.
+        if has_sse2_kernels(_arch) {
+            // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+            // found it, because other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { x86::softmax_sse2(x) };
+            return;
+        }
     }
+
+    super::kernels::softmax_scalar(x);
 }
 
 /// Adds `x` to `out`.
