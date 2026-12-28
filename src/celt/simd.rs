@@ -316,11 +316,12 @@ pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
         // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
         // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
         // Only CPUs with ARMv7 or later have it, so `v7` holds too.
-        let peaks = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) };
-        return match super::math::limit_and_find_peaks_scalar(tail) {
-            Peaks::Absent => peaks,
-            Peaks::Found => Peaks::Found,
-        };
+        if let Some(peaks) = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) } {
+            return match super::math::limit_and_find_peaks_scalar(tail) {
+                Peaks::Absent => peaks,
+                Peaks::Found => Peaks::Found,
+            };
+        }
     }
 
     let _ = arch;
