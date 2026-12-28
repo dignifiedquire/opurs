@@ -129,7 +129,7 @@ jobs:
       - name: Spelling
         run: typos
       - name: Licenses, advisories and sources of the dependencies
-        run: cargo deny check
+        run: cargo deny --workspace check
       - name: Dependencies of the fuzzers
         run: cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml check
       - name: Workflows
@@ -1157,7 +1157,7 @@ jobs:
         with:
           tool: lychee
       - name: Links between the files of the repository
-        run: lychee --offline --include-fragments '*.md'
+        run: git ls-files -z '*.md' ':!libopus-sys/opus' | xargs -0 lychee --offline --include-fragments
       # A new nightly can break this without a change here, so pull requests skip it.
       - name: Documentation as docs.rs builds it
         if: github.event_name == 'schedule'

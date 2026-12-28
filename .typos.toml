@@ -1,5 +1,6 @@
 [files]
-extend-exclude = ["libopus-sys/opus/", "libopus-sys/src/lib.rs", "*_data.rs"]
+extend-exclude = [".git", "libopus-sys/opus/", "libopus-sys/src/lib.rs", "*_data.rs"]
+ignore-hidden = false
 
 [default.extend-words]
 # Identifiers of libopus, and its commit hash.
