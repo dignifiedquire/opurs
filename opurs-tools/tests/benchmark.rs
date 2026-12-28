@@ -236,6 +236,16 @@ fn report_asks_for_the_missing_rounds() {
 }
 
 #[test]
+fn the_document_has_the_tables_of_its_runs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut benchmark = Command::new(env!("CARGO_BIN_EXE_benchmark"));
+    let report = benchmark.current_dir(root).args(["report", "--check"]);
+    let output = report.output().unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{error}");
+}
+
+#[test]
 fn changed_packets_need_new_runs_of_c() {
     let benchmark = setup_benchmark("packets");
     benchmark.measure(&["all", "--rounds", "8"]).unwrap();

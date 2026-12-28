@@ -182,8 +182,6 @@ $benchmark measure opurs --new         # 16 rounds, prints the seconds of each
 $benchmark report --write              # The tables of BENCHMARKS.md
 ```
 
-These commands need the runs of C in `opurs-tools/benchmarks` and the marks for the tables in `BENCHMARKS.md`. The repository does not have them yet, so for now `report --write` stops, and only the commands for another machine work.
-
 On another machine, measure C too, and print the tables without changing the document:
 
 ```bash
@@ -198,11 +196,11 @@ $benchmark report runs
 - `measure` makes the rounds that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement. A file has only complete rounds from the same programs, libraries, machine and system. For anything else, `--new` starts the file again.
 - Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. On Linux, `--core 2` runs everything on one CPU. Take the same `--core` as the line `# core` in the files of C, or `report` stops.
 - `report` gives each ratio with a 95 percent range. The range covers the differences between the rounds, and the difference between the sessions if opurs and C were not measured together. It does not cover other machines, other audio, the position of the codec's state on the heap or a difference between the sessions that no control shows.
-- The difference between the sessions comes from the controls: four cases of Chromium's C, and on x86_64 also deep PLC with Debian's library. They run in every round of every file, also with `measure opurs`. The largest difference of a control between `opurs.csv` and a file of C makes both ends of the range wider. Below the tables, `report` prints the differences of all controls.
+- The difference between the sessions comes from the controls: four cases of Chromium's C, and on x86_64 also deep PLC with Debian's library. They run in every round of every file, also with `measure opurs`. The largest difference of a control between `opurs.csv` and a file of C makes both ends of the range wider. Below the tables, `report` prints the differences of all controls. It compares only the cycles of controls, so a wrong count of another build, such as Firefox, passes all checks.
 - On macOS the cycles are an estimate. The system tells the cycles and instructions on the performance cores, and their quotient times all instructions gives the cycles. A run stops if less than 90 percent of its instructions ran on performance cores.
 - `report` warns if a build of C has other sources or flags than the clone, for example after a port of upstream commits. The old runs stay valid for the commit in their file.
 - `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs x86_64 Linux with `gcc-multilib` and `rustup target add i686-unknown-linux-gnu`.
-- `report --check` fails if `BENCHMARKS.md` does not have the tables of the files.
+- `report --check` fails if `BENCHMARKS.md` does not have the tables of the files. A test of `opurs-tools` runs it.
 
 A change to opurs alone does not need new runs of C. Measure C again with `measure c --new` in these cases. `measure` or `report` stops in all but the last one, and prints the command:
 
