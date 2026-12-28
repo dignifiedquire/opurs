@@ -249,8 +249,9 @@ opurs reproduces these upstream behaviors so that its output stays identical:
 - The projection encoder's 24-bit entry point analyzes its input through
   `downmix_int`, which reads 32-bit samples as 16-bit halves.
 - The NEON delayed-decision quantizer sums two harmonic shaping taps with
-  `silk_ADD32`; the overflow is evaluated in 64 bits, as clang's optimized
-  builds do. gcc wraps to 32 bits, so its output can differ there on aarch64.
+  `silk_ADD32`. On aarch64, opurs evaluates an overflow in 64 bits, as clang's
+  optimized builds do. gcc wraps to 32 bits, so its output can differ there. On
+  32-bit ARM, opurs wraps as gcc does.
 - Where upstream's 32-bit arithmetic overflows (for example the CBR budget at
   96 kHz), opurs wraps, as optimized C builds do.
 - On crafted QEXT payloads, upstream's decoder uses a band of its output as
