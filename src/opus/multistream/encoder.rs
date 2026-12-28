@@ -560,15 +560,13 @@ impl Encoder {
             .fold(0u32, |acc, enc| acc ^ enc.final_range())
     }
 
-    /// Returns the samples per channel the encoder delays its input by.
+    /// Returns the samples per channel the first stream delays its input by.
+    ///
+    /// The other streams have the same delay, except after [`Encoder::set_application`] failed.
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
-        self.encoders
-            .iter()
-            .map(opus::Encoder::lookahead)
-            .max()
-            .unwrap_or(0)
+        self.encoders.first().map_or(0, opus::Encoder::lookahead)
     }
 
     /// Returns the complexity of the first stream.
