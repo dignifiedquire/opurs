@@ -32,9 +32,8 @@ fn main() -> opurs::Result<()> {
         .zip(&decoded[delay..])
         .map(|(x, y)| (x - y).powi(2))
         .sum();
-    println!(
-        "{bytes} bytes for 1 s of audio, SNR {:.1} dB",
-        10.0 * (signal / noise).log10()
-    );
+    let snr = 10.0 * (signal / noise).log10();
+    println!("{bytes} bytes for 1 s of audio, SNR {snr:.1} dB");
+    assert!(snr > 20.0);
     Ok(())
 }
