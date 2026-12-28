@@ -1,7 +1,7 @@
 //! The performance events of Linux.
 
 use std::{
-    ffi::c_int,
+    ffi::{c_int, c_ulong},
     fs::File,
     io::{self, Read as _},
     os::fd::{AsRawFd as _, FromRawFd as _},
@@ -79,7 +79,7 @@ fn open_event(event: u64, leader: Option<&File>) -> Result<File, CounterError> {
     const EXCLUDE_HYPERVISOR: u64 = 1 << 6;
     const THIS_THREAD: c_int = 0;
     const ANY_CPU: c_int = -1;
-    const NO_FLAGS: c_int = 0;
+    const NO_FLAGS: c_ulong = 0;
     let pinned = if leader.is_none() { PINNED } else { 0 };
     let group = leader.map_or(-1, File::as_raw_fd);
     let attributes = EventAttributes {

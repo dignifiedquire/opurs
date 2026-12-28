@@ -167,6 +167,7 @@ $benchmark report runs.csv           # The tables, with a 95 percent range for e
 
 - It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the tag `v0.3.0`, whose `libopus-sys` has libopus 1.6.1.
 - `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
+- `measure` adds rounds only to a file from the same programs, libraries, machine and system. After an update of the system or a compiler, start a new file.
 - Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. `--core` works only on Linux.
 - `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs a compiler for that target, such as Debian's `gcc-multilib`.
 - `report --write` puts the tables of the files in `opurs-tools/benchmarks` into `BENCHMARKS.md`, and `report --check` fails if they differ.

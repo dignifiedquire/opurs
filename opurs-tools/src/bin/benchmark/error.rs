@@ -50,8 +50,10 @@ pub(crate) enum Error {
         case: String,
         problem: Problem,
     },
-    #[error("{0} rounds are too few for a range, each program needs all its function orders")]
-    FewRounds(u32),
+    #[error(
+        "the file has {0} rounds, but only a multiple of 8 has each function order equally often"
+    )]
+    Rounds(u32),
     #[error("the file has no round {0}")]
     NoRound(u32),
     #[error("codec_cycles printed no cycles or no output")]

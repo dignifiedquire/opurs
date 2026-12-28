@@ -66,8 +66,8 @@ struct Machine {
 impl Machine {
     fn new(data: Data) -> Result<Self, Error> {
         data.check()?;
-        if data.rounds() < ORDERS {
-            return Err(Error::FewRounds(data.rounds()));
+        if data.rounds() == 0 || !data.rounds().is_multiple_of(ORDERS) {
+            return Err(Error::Rounds(data.rounds()));
         }
         let platform = data.platform()?;
         Ok(Self { platform, data })
@@ -251,11 +251,9 @@ fn format_extremes(ratios: &[(&Case, Ratio)]) -> String {
     extremes.collect::<Vec<_>>().join(" to ")
 }
 
-/// Rounds the ends of the range outward, so that the text never claims a narrower range.
 fn format_ratio(ratio: Ratio) -> String {
-    let low = (ratio.low * 100.0).floor() / 100.0;
-    let high = (ratio.high * 100.0).ceil() / 100.0;
-    format!("{:.2} [{low:.2}, {high:.2}]", ratio.value)
+    let Ratio { value, low, high } = ratio;
+    format!("{value:.3} [{low:.3}, {high:.3}]")
 }
 
 /// Replaces the text between the marks of each table.
@@ -306,7 +304,7 @@ fn compare(old: &str, new: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::tests::setup_data;
+    use crate::data::{Run, tests::setup_data};
 
     fn setup_tables() -> Vec<Table> {
         tables(&[Machine::new(setup_data()).unwrap()])
@@ -322,7 +320,7 @@ mod tests {
     fn tables_have_the_ratios_of_the_runs() {
         let tables = setup_tables();
         let texts: Vec<_> = tables.iter().map(|table| table.text.as_str()).collect();
-        let ratio = "0.75 [0.75, 0.75]";
+        let ratio = "0.750 [0.750, 0.750]";
         assert!(texts[0].contains("| rounds | 8 |"));
         assert!(texts[1].contains(&format!("| Chromium | {ratio} to {ratio} |")));
         assert!(texts[2].contains("| Chromium | 0 of 14 |"));
@@ -330,10 +328,23 @@ mod tests {
     }
 
     #[test]
-    fn machine_rejects_rounds_without_every_function_order() {
-        let mut data = setup_data();
-        data.runs.retain(|run| run.round != ORDERS - 1);
-        assert!(matches!(Machine::new(data), Err(Error::FewRounds(7))));
+    fn machine_rejects_unequal_use_of_the_function_orders() {
+        let data = setup_data();
+        let first = data.runs.iter().filter(|run| run.round < ORDERS / 2);
+        let more = first.cloned().map(|run| Run {
+            round: run.round + ORDERS,
+            ..run
+        });
+        let mut longer = data.clone();
+        longer.runs.extend(more);
+        assert!(matches!(Machine::new(longer), Err(Error::Rounds(12))));
+        assert!(matches!(
+            Machine::new(Data {
+                runs: vec![],
+                ..data
+            }),
+            Err(Error::Rounds(0))
+        ));
     }
 
     #[test]
@@ -345,16 +356,6 @@ mod tests {
     }
 
     #[test]
-    fn format_ratio_rounds_the_range_outward() {
-        let ratio = Ratio {
-            value: 0.756,
-            low: 0.7599,
-            high: 0.7601,
-        };
-        assert_eq!(format_ratio(ratio), "0.76 [0.75, 0.77]");
-    }
-
-    #[test]
     fn compare_accepts_the_tables_of_the_runs() {
         let document = setup_document();
         let new = replace_tables(&document, &setup_tables()).unwrap();
@@ -363,7 +364,7 @@ mod tests {
 
     #[test]
     fn compare_rejects_a_changed_table() {
-        let document = setup_document().replacen("0.75", "0.74", 1);
+        let document = setup_document().replacen("0.750", "0.749", 1);
         let new = replace_tables(&document, &setup_tables()).unwrap();
         assert!(matches!(compare(&document, &new), Err(Error::Stale { .. })));
     }
