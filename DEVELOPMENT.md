@@ -91,6 +91,10 @@ cargo nextest run --cargo-profile=release -p opurs-tools --no-default-features -
 
 # Compare the libm crate with std, for every f32 argument. This takes about 6 minutes on 16 cores
 cargo run --release -p opurs-tools --features libm --bin libm_sweep
+
+# The same without FMA instructions, as on older x86-64 CPUs, with glibc and on Windows
+GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA,-FMA4,-AVX2,-AVX target/release/libm_sweep
+target/release/libm_sweep --without-fma
 ```
 
 `scripts/check_float_symbols.sh` fails in CI when opurs calls a float function that `libm_sweep` does not compare. Then add the expression to the tool, and the function to the script.
