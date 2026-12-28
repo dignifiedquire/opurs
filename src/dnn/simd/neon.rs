@@ -51,6 +51,17 @@ fn vpaddq_s16(a: int16x8_t, b: int16x8_t) -> int16x8_t {
 #[cfg(target_arch = "arm")]
 #[inline]
 #[target_feature(enable = "neon,v7")]
+fn vpaddq_s32(a: int32x4_t, b: int32x4_t) -> int32x4_t {
+    vcombine_s32(
+        vpadd_s32(vget_low_s32(a), vget_high_s32(a)),
+        vpadd_s32(vget_low_s32(b), vget_high_s32(b)),
+    )
+}
+
+/// Stands in for the intrinsic of aarch64.
+#[cfg(target_arch = "arm")]
+#[inline]
+#[target_feature(enable = "neon,v7")]
 fn vmull_high_s8(a: int8x16_t, b: int8x16_t) -> int16x8_t {
     vmull_s8(vget_high_s8(a), vget_high_s8(b))
 }
@@ -433,6 +444,46 @@ fn vdotprod_emulated(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
     )
 }
 
+/// Returns whether an input is -128.
+///
+/// Only then can the 16-bit sum of two products overflow. C adds the products of neighboring
+/// inputs, so [`add_products`] is exact for all other inputs.
+#[inline]
+#[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+fn has_minimum(x: &[i8]) -> bool {
+    let (blocks, tail) = x.as_chunks::<16>();
+    let mut found = vdupq_n_u8(0);
+    for block in blocks {
+        found = vorrq_u8(found, vceqq_s8(ld1q_s8(block, 0), vdupq_n_s8(i8::MIN)));
+    }
+    let found = vreinterpret_u64_u8(vorr_u8(vget_low_u8(found), vget_high_u8(found)));
+    vget_lane_u64::<0>(found) != 0 || tail.contains(&i8::MIN)
+}
+
+/// Adds the products of two blocks of 4 inputs with 8 rows of weights to `sums`.
+///
+/// Each vector of `sums` holds two rows, with two sums for each. The products of two inputs must
+/// add up to 16 bits, so one of them must be above -128.
+#[inline]
+#[target_feature(enable = "neon")]
+#[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+fn add_products(sums: [int32x4_t; 4], w64: &[i8], x: [int8x16_t; 2]) -> [int32x4_t; 4] {
+    let [x0, x1] = x.map(|x| vget_low_s8(x));
+    let (a0, a1) = (ld1q_s8(w64, 0), ld1q_s8(w64, 16));
+    let (b0, b1) = (ld1q_s8(w64, 32), ld1q_s8(w64, 48));
+    let products0 = vmlal_s8(vmull_s8(vget_low_s8(a0), x0), vget_low_s8(b0), x1);
+    let products1 = vmlal_s8(vmull_s8(vget_high_s8(a0), x0), vget_high_s8(b0), x1);
+    let products2 = vmlal_s8(vmull_s8(vget_low_s8(a1), x0), vget_low_s8(b1), x1);
+    let products3 = vmlal_s8(vmull_s8(vget_high_s8(a1), x0), vget_high_s8(b1), x1);
+    [
+        vpadalq_s16(sums[0], products0),
+        vpadalq_s16(sums[1], products1),
+        vpadalq_s16(sums[2], products2),
+        vpadalq_s16(sums[3], products3),
+    ]
+}
+
 /// Quantizes an input as upstream's NEON loop does, tail included: `127*x` rounded to
 /// nearest-even, then narrowed by truncation.
 #[cfg(target_arch = "aarch64")]
@@ -493,33 +544,22 @@ pub(super) fn cgemv8x4_neon(
     };
     quantize_inputs(xq, &_x[..cols]);
 
+    let paired = if has_minimum(xq) { 0 } else { cols / 8 * 8 };
+    let (x_pairs, x_rest) = xq.split_at(paired);
+
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
         let (wrow, rest) = w.split_at(8 * cols);
         w = rest;
-        let mut acc0 = vdupq_n_s32(0);
-        let mut acc1 = vdupq_n_s32(0);
-        let mut acc2 = vdupq_n_s32(0);
-        let mut acc3 = vdupq_n_s32(0);
-
-        // Unrolled by 2
-        let xs = xq.chunks_exact(8);
-        let ws = wrow.chunks_exact(64);
-        let (xr, wr) = (xs.remainder(), ws.remainder());
-        for (x8, w64) in xs.zip(ws) {
-            let vx0 = dup_s8x4(x8, 0);
-            acc0 = vdotprod_emulated(acc0, ld1q_s8(w64, 0), vx0);
-            acc1 = vdotprod_emulated(acc1, ld1q_s8(w64, 16), vx0);
-
-            let vx1 = dup_s8x4(x8, 4);
-            acc2 = vdotprod_emulated(acc2, ld1q_s8(w64, 32), vx1);
-            acc3 = vdotprod_emulated(acc3, ld1q_s8(w64, 48), vx1);
+        let (w_pairs, w_rest) = wrow.split_at(8 * paired);
+        let mut sums = [vdupq_n_s32(0); 4];
+        for (x8, w64) in x_pairs.chunks_exact(8).zip(w_pairs.chunks_exact(64)) {
+            sums = add_products(sums, w64, [dup_s8x4(x8, 0), dup_s8x4(x8, 4)]);
         }
+        let mut acc0 = vpaddq_s32(sums[0], sums[1]);
+        let mut acc1 = vpaddq_s32(sums[2], sums[3]);
 
-        acc0 = vaddq_s32(acc0, acc2);
-        acc1 = vaddq_s32(acc1, acc3);
-
-        for (x4, w32) in xr.chunks_exact(4).zip(wr.chunks_exact(32)) {
+        for (x4, w32) in x_rest.chunks_exact(4).zip(w_rest.chunks_exact(32)) {
             let vx = dup_s8x4(x4, 0);
             acc0 = vdotprod_emulated(acc0, ld1q_s8(w32, 0), vx);
             acc1 = vdotprod_emulated(acc1, ld1q_s8(w32, 16), vx);
@@ -552,6 +592,7 @@ pub(super) fn sparse_cgemv8x4_neon(
     let mut x = [0i8; MAX_INPUTS + 4];
     quantize_inputs(&mut x, &_x[..cols]);
     let at = |pos: i32| pos as usize & (MAX_INPUTS - 1);
+    let is_paired = !has_minimum(&x[..cols]);
 
     let (mut idx, mut w) = (idx, w);
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
@@ -561,10 +602,18 @@ pub(super) fn sparse_cgemv8x4_neon(
         let (ids, rest) = rest.split_at(colblocks as usize);
         let (wg, wrest) = w.split_at(32 * colblocks as usize);
         (idx, w) = (rest, wrest);
-        let mut acc0 = vdupq_n_s32(0);
-        let mut acc1 = vdupq_n_s32(0);
+        let paired = if is_paired { ids.len() / 2 * 2 } else { 0 };
+        let (id_pairs, id_rest) = ids.split_at(paired);
+        let (w_pairs, w_rest) = wg.split_at(32 * paired);
+        let mut sums = [vdupq_n_s32(0); 4];
+        for (pos, w64) in id_pairs.chunks_exact(2).zip(w_pairs.chunks_exact(64)) {
+            let x_pair = [dup_s8x4(&x, at(pos[0])), dup_s8x4(&x, at(pos[1]))];
+            sums = add_products(sums, w64, x_pair);
+        }
+        let mut acc0 = vpaddq_s32(sums[0], sums[1]);
+        let mut acc1 = vpaddq_s32(sums[2], sums[3]);
 
-        for (&pos, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+        for (&pos, w32) in id_rest.iter().zip(w_rest.chunks_exact(32)) {
             let vx = dup_s8x4(&x, at(pos));
             acc0 = vdotprod_emulated(acc0, ld1q_s8(w32, 0), vx);
             acc1 = vdotprod_emulated(acc1, ld1q_s8(w32, 16), vx);
