@@ -28,6 +28,8 @@ use crate::{
 };
 
 /// A codec state mixing Ambisonics channels into the streams of multistream Opus packets.
+///
+/// The page of [`projection`](crate::projection) has a guide.
 // Upstream C: include/opus_projection.h:OpusProjectionEncoder
 #[derive(Clone, Debug)]
 pub struct Encoder {
@@ -168,101 +170,129 @@ impl Encoder {
         )
     }
 
-    /// Sets the application of every stream.
+    /// Sets the application of every stream, as [`crate::Encoder::set_application`] does.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] where [`crate::Encoder::set_application`] does.
+    /// Returns [`Error::BadArg`] where [`crate::Encoder::set_application`]
+    /// does.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_application(&mut self, application: Application) -> Result<(), Error> {
         self.encoder.set_application(application)
     }
 
     /// Sets the total bitrate the next encode splits across the streams.
+    ///
+    /// The default is [`Bitrate::Auto`]. Explicit bitrates are limited to at
+    /// least 500 b/s and at most 750 kb/s for each channel.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
         self.encoder.set_bitrate(bitrate);
     }
 
-    /// Sets the complexity of every stream.
+    /// Sets the complexity of every stream, as [`crate::Encoder::set_complexity`] does.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.encoder.set_complexity(complexity);
     }
 
-    /// Sets the bitrate control mode of every stream.
+    /// Sets the bitrate control mode of every stream, as [`crate::Encoder::set_rate_control`] does.
+    ///
+    /// With [`RateControl::Cbr`], all packets have the same length. The last
+    /// stream fills the bytes that the others leave.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
         self.encoder.set_rate_control(rate_control);
     }
 
-    /// Sets the coded bandwidth of every stream, or lets each choose with `None`.
+    /// Sets the coded bandwidth of every stream, or lets each choose with `None` (default).
+    ///
+    /// [`crate::Encoder::set_bandwidth`] describes the effect on a stream.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_bandwidth(&mut self, bandwidth: Option<Bandwidth>) {
         self.encoder.set_bandwidth(bandwidth);
     }
 
-    /// Sets the widest bandwidth every stream may choose.
+    /// Sets the widest bandwidth every stream may choose, [`Bandwidth::Fullband`] by default.
+    ///
+    /// [`crate::Encoder::set_max_bandwidth`] describes the effect on a stream.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_max_bandwidth(&mut self, bandwidth: Bandwidth) {
         self.encoder.set_max_bandwidth(bandwidth);
     }
 
     /// Sets the signal type hint of every stream, or lets each detect it with `None` (default).
+    ///
+    /// [`crate::Encoder::set_signal`] describes the effect on a stream.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_signal(&mut self, signal: Option<Signal>) {
         self.encoder.set_signal(signal);
     }
 
-    /// Sets in-band forward error correction on every stream.
+    /// Sets in-band FEC on every stream, as [`crate::Encoder::set_inband_fec`] does.
+    ///
+    /// Only streams with speech carry FEC data.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_inband_fec(&mut self, fec: InbandFec) {
         self.encoder.set_inband_fec(fec);
     }
 
-    /// Sets the expected packet loss percentage of every stream.
+    /// Sets the expected packet loss of every stream, as [`crate::Encoder::set_packet_loss`] does.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         self.encoder.set_packet_loss(loss);
     }
 
-    /// Sets discontinuous transmission on every stream.
+    /// Sets discontinuous transmission on every stream, as [`crate::Encoder::set_dtx`] does.
+    ///
+    /// Each stream stops by itself, but the packet still has a part for it.
+    /// With silence in all channels, a packet has about two bytes for each
+    /// stream.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_dtx(&mut self, dtx: Dtx) {
         self.encoder.set_dtx(dtx);
     }
 
-    /// Forces mono or stereo coding on every stream, or lets each choose with `None`.
+    /// Forces mono or stereo coding on every stream, or lets each choose with `None` (default).
     ///
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Channels::Stereo`] if a stream is mono.
+    /// The coupled streams have the new setting even then.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         self.encoder.set_force_channels(channels)
     }
 
-    /// Sets the bit depth of the input signal.
+    /// Sets the bit depth of the input signal, as [`crate::Encoder::set_lsb_depth`] does.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         self.encoder.set_lsb_depth(depth);
     }
 
     /// Sets the duration of each coded frame, or follows the input with `None` (default).
+    ///
+    /// [`crate::Encoder::set_frame_duration`] describes how much input an
+    /// encode then takes.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.encoder.set_frame_duration(duration);
     }
 
-    /// Sets whether frames of every stream may depend on earlier frames.
+    /// Sets whether frames of every stream may depend on earlier frames, as they do by default.
+    ///
+    /// [`crate::Encoder::set_prediction`] describes the effect on losses and
+    /// bitrate.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_prediction(&mut self, prediction: Prediction) {
         self.encoder.set_prediction(prediction);
     }
 
-    /// Sets whether intensity stereo may invert the phase of a channel.
+    /// Sets whether intensity stereo may invert the phase of a channel, as it does by default.
     ///
-    /// An encoder created with [`Application::RestrictedSilk`] ignores the setting.
+    /// [`crate::Encoder::set_phase_inversion`] describes when to switch it off.
+    /// An encoder created with [`Application::RestrictedSilk`] ignores the
+    /// setting.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.encoder.set_phase_inversion(phase_inversion);
@@ -289,6 +319,8 @@ impl Encoder {
     }
 
     /// Returns the encoder of stream `index` to change, or `None` past the last stream.
+    ///
+    /// Each encode sets the bitrate of all streams again. Other settings stay.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder> {
         self.encoder.stream_mut(index)

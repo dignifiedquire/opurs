@@ -16,6 +16,8 @@ use crate::{
 };
 
 /// A codec state decoding multistream Opus packets into the channels of a [`Layout`].
+///
+/// The page of [`multistream`](crate::multistream) has a guide.
 // Upstream C: include/opus_multistream.h:OpusMSDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
@@ -276,7 +278,7 @@ impl Decoder {
         }
     }
 
-    /// Sets the complexity of every stream.
+    /// Sets the complexity of every stream, as [`crate::Decoder::set_complexity`] does.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         for decoder in &mut self.decoders {
@@ -285,6 +287,9 @@ impl Decoder {
     }
 
     /// Sets whether intensity stereo may invert the phase of a channel.
+    ///
+    /// By default, it may in coupled streams.
+    /// [`crate::Decoder::set_phase_inversion`] describes when to switch it off.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         for decoder in &mut self.decoders {

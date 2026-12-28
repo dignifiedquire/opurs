@@ -1,4 +1,87 @@
-//! The Opus Custom codec: CELT frames without the Opus layer.
+//! Encodes and decodes Opus Custom packets, for programs with a peer that uses
+//! Opus Custom.
+//!
+//! Opus Custom uses only CELT, the part of Opus for music and low delay. **All
+//! other programs are better off with [`crate::Encoder`].** Its application
+//! [`RestrictedLowDelay`](crate::Application::RestrictedLowDelay) uses CELT
+//! too, and has the same delay of 2.5 ms besides the frame. This module lacks
+//! the modes for speech, FEC, DTX, a bandwidth that follows the bitrate, and
+//! frames above 20 ms.
+//!
+//! # Example
+//!
+//! ```
+//! use opurs::{
+//!     Bitrate, Channels, SampleRate,
+//!     custom::{Decoder, Encoder, Header},
+//! };
+//!
+//! let rate = SampleRate::Hz48000;
+//! let mut encoder = Encoder::new(rate, Channels::Mono)?;
+//! encoder.set_header(Header::Disabled);
+//! encoder.set_bitrate(Bitrate::try_from(64_000)?)?;
+//! let mut decoder = Decoder::new(rate, Channels::Mono)?;
+//! decoder.set_header(Header::Disabled);
+//!
+//! // 100 ms of a tone in frames of 5 ms, coded in 40 bytes each.
+//! let tone: Vec<i16> = (0..4800)
+//!     .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16)
+//!     .collect();
+//! let mut packet = [0u8; 1500];
+//! let mut output = Vec::new();
+//! for frame in tone.chunks(240) {
+//!     let len = encoder.encode(frame, &mut packet)?;
+//!     assert_eq!(len, 40);
+//!     let mut pcm = [0i16; 240];
+//!     decoder.decode(&packet[..len], &mut pcm)?;
+//!     output.extend_from_slice(&pcm);
+//! }
+//!
+//! // The output starts with `lookahead` extra samples.
+//! let delay = decoder.lookahead();
+//! assert!(
+//!     tone[2400..4000]
+//!         .iter()
+//!         .zip(&output[2400 + delay..])
+//!         .all(|(a, b)| a.abs_diff(*b) < 1000)
+//! );
+//! # Ok::<(), opurs::Error>(())
+//! ```
+//!
+//! # Settings of both sides
+//!
+//! With [`Header::Enabled`], the default, each packet starts with the first
+//! byte of an Opus packet. Any Opus decoder plays these packets,
+//! [`crate::Decoder`] too. With [`Header::Disabled`], packets lack this byte,
+//! and say nothing about their settings.
+//!
+//! Both sides have to agree on these points:
+//!
+//! | | With header | Without header |
+//! |---|---|---|
+//! | Sample rate | Yes | Yes |
+//! | [`Encoder::set_header`] and [`Decoder::set_header`] | Yes | Yes |
+//! | Frame duration, the length of `pcm` | No | Yes |
+//! | [`Encoder::set_stream_channels`] | No | Yes |
+//! | [`Encoder::set_end_band`] | No, always 21 | Yes |
+//!
+//! **Without a header, the decoder cannot detect a difference.** It returns
+//! noise without an error.
+//!
+//! # Packets
+//!
+//! With the default settings, each packet fills the whole output buffer, up to
+//! 1276 bytes. [`Encoder::set_bitrate`] or a shorter buffer sets the size. The
+//! transport has to deliver the length of each packet.
+//!
+//! A frame has 2.5, 5, 10 or 20 ms. An empty packet conceals a lost frame, and
+//! the length of `pcm` sets the duration of that frame.
+//!
+//! # Limits
+//!
+//! The sample rate has to be 48 kHz, or 96 kHz with the feature `qext`. Peers
+//! with other rates or other frame sizes, such as 256 samples, use modes that
+//! this module does not support.
 
 use alloc::{vec, vec::Vec};
 #[cfg(feature = "internals")]
@@ -67,13 +150,8 @@ c_enum! {
 
 /// A CELT-only coder turning PCM into Opus Custom packets.
 ///
-/// This type is for programs with a peer that uses Opus Custom. [`crate::Encoder`] suits others
-/// better. Its [`RestrictedLowDelay`](crate::Application::RestrictedLowDelay) application adds the
-/// same delay of 2.5 ms, and this type has no speech modes, FEC, DTX, adaptive bandwidth, frames
-/// above 20 ms or custom frame sizes.
-///
-/// Both sides need the same sample rate and the same [`Header`] setting. Every packet holds a
-/// single frame, and the transport has to deliver its length.
+/// Every packet holds a single frame. The page of [`custom`](crate::custom) has a guide, and lists
+/// the settings that both sides have to share.
 // Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
@@ -597,6 +675,61 @@ mod tests {
             Err(Error::BadArg)
         );
         assert_eq!(encoder.stream_channels(), Channels::Mono);
+    }
+
+    #[test]
+    fn packets_with_a_header_decode_as_opus_packets() {
+        let rate = SampleRate::Hz48000;
+        for (frame, bitrate, bytes) in [(960, None, 1276), (240, Some(64_000), 40)] {
+            let mut encoder = Encoder::new(rate, Channels::Mono).unwrap();
+            if let Some(bitrate) = bitrate {
+                encoder
+                    .set_bitrate(Bitrate::try_from(bitrate).unwrap())
+                    .unwrap();
+            }
+            let mut decoder = Decoder::new(rate, Channels::Mono).unwrap();
+            let mut opus = crate::Decoder::new(rate, Channels::Mono).unwrap();
+            let pcm: Vec<i16> = (0..10 * frame).map(|i| 50 * (i % 320) as i16).collect();
+            for pcm in pcm.chunks(frame) {
+                let mut packet = [0; 4000];
+                assert_eq!(encoder.encode(pcm, &mut packet), Ok(bytes));
+                let (mut out, mut opus_out) = (vec![0.0; frame], vec![0.0; frame]);
+                decoder.decode_float(&packet[..bytes], &mut out).unwrap();
+                opus.decode_float(crate::Input::Packet(&packet[..bytes]), &mut opus_out)
+                    .unwrap();
+                assert_eq!(out, opus_out);
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_accepts_wrong_settings_without_a_header() {
+        let rate = SampleRate::Hz48000;
+        let mut encoder = Encoder::new(rate, Channels::Mono).unwrap();
+        encoder.set_header(Header::Disabled);
+        encoder.set_end_band(EndBand(17));
+        let mut decoder = Decoder::new(rate, Channels::Mono).unwrap();
+        decoder.set_header(Header::Disabled);
+        decoder.set_end_band(EndBand(17));
+        let mut other_band = decoder.clone();
+        other_band.set_end_band(EndBand(21));
+        let mut other_channels = decoder.clone();
+        other_channels.set_stream_channels(Channels::Stereo);
+        let mut other_frame = decoder.clone();
+
+        let pcm: Vec<i16> = (0..960).map(|i| 50 * (i % 320)).collect();
+        let mut packet = [0; 160];
+        encoder.encode(&pcm, &mut packet).unwrap();
+        let mut expected = [0; 960];
+        decoder.decode(&packet, &mut expected).unwrap();
+        for mut decoder in [other_band, other_channels] {
+            let mut out = [0; 960];
+            assert_eq!(decoder.decode(&packet, &mut out), Ok(960));
+            assert_ne!(out, expected);
+        }
+        let mut out = [0; 480];
+        assert_eq!(other_frame.decode(&packet, &mut out), Ok(480));
+        assert_ne!(out, expected[..480]);
     }
 
     #[test]

@@ -9,7 +9,10 @@ use std::{
 
 use thiserror::Error;
 
-use crate::plan::OPURS_FILE;
+use crate::{
+    build::SETUP,
+    plan::{OPURS_FILE, ORDERS},
+};
 
 #[derive(Debug, Error)]
 pub(crate) enum Error {
@@ -35,15 +38,15 @@ pub(crate) enum Error {
         ordered: usize,
         all: usize,
     },
-    #[error("{file}, line {line} is not a run: {text}")]
+    #[error("{file}, line {line} is not a run: {text}: {}", write_again(.file))]
     Row {
         file: String,
         line: usize,
         text: String,
     },
-    #[error("{file}.csv has no line `# {key}`")]
+    #[error("the file {file} has no line `# {key}`: {}", write_again(.file))]
     Header { file: String, key: String },
-    #[error("{file}.csv has more than one line `# {key}`")]
+    #[error("the file {file} has more than one line `# {key}`: {}", write_again(.file))]
     RepeatedHeader { file: String, key: String },
     #[error("there is no build `{0}` to select")]
     NoBuild(String),
@@ -106,7 +109,9 @@ pub(crate) enum Error {
     },
     #[error(
         "{file}.csv has {rounds} rounds, but only a multiple of 8 has each function order equally \
-         often"
+         often: run `benchmark measure {} --rounds {}`",
+        selection(.file),
+        (*.rounds).max(1).next_multiple_of(ORDERS)
     )]
     Rounds { file: String, rounds: u32 },
     #[error("{file}.csv has no round {round}")]
@@ -131,14 +136,27 @@ impl Error {
     }
 }
 
-/// Returns the advice to start a file again.
-fn measure_again(file: &str) -> String {
-    let selection = if file == OPURS_FILE {
+/// Returns the arguments to select a file.
+fn selection(file: &str) -> String {
+    if file == OPURS_FILE {
         OPURS_FILE.to_owned()
     } else {
         format!("c --only {file}")
-    };
-    format!("run `benchmark measure {selection} --new`")
+    }
+}
+
+/// Returns the advice to start a file again.
+fn measure_again(file: &str) -> String {
+    format!("run `benchmark measure {} --new`", selection(file))
+}
+
+/// Returns the advice to write a damaged file again, also for the description of the programs.
+fn write_again(file: &str) -> String {
+    if Path::new(SETUP).file_stem() == Some(file.as_ref()) {
+        "run `benchmark build`".to_owned()
+    } else {
+        measure_again(file)
+    }
 }
 
 /// Returns the advice to start the older one of opurs.csv and the selected files again.
