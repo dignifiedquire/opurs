@@ -295,6 +295,16 @@ cargo make format-check
 
 `opurs` is the only crate of the workspace on crates.io. An upload is final, because crates.io never replaces a version. A release needs [`cargo-release`](https://github.com/crate-ci/cargo-release), [`git-cliff`](https://git-cliff.org) and a login with `cargo login`.
 
+**Version 0.1.0 is released by hand,** because `cargo release` would add the whole history to the changelog. The date in `CHANGELOG.md` has to be the day of the upload. After steps 1 to 3, run these commands in place of steps 4 and 5:
+
+```bash
+cargo publish -p opurs
+git tag -a v0.1.0 -m "chore: Release opurs version 0.1.0"
+git push origin v0.1.0
+```
+
+The next release needs this tag to find its commits.
+
 1. Check out the head of `main` without local changes. Its nightly run of CI has more jobs and more random cases than a pull request. Go on only if this prints `completed` and `success`:
 
    ```bash
@@ -313,7 +323,7 @@ cargo make format-check
 
    ```bash
    VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
-   (cd "target/package/opurs-$VERSION" && cargo nextest run --release --features internals)
+   (cd "${CARGO_TARGET_DIR:-target}/package/opurs-$VERSION" && cargo nextest run --release --features internals)
    ```
 
 4. Look at what the release would do. `LEVEL` is `patch`, `minor` or `major`:
@@ -329,3 +339,8 @@ cargo make format-check
    ```
 
    This sets the version, and adds the commits since the last release to `CHANGELOG.md`. It then commits, uploads the crate, tags the commit, and pushes `main` and the tag.
+
+If a release stops in the middle, do not run `cargo release` again at once, because it would take the next version:
+
+- **The upload failed:** only the release commit exists, and only locally. If crates.io does not have the version, remove the commit with `git reset --hard HEAD~1` before the next try.
+- **The push failed after the upload:** the version is on crates.io, and the commit and the tag exist only locally. Push both with `git push --atomic origin main vVERSION`.
