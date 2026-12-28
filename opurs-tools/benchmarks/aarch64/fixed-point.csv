@@ -7,14 +7,14 @@
 # rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
 # dependencies: bytemuck v1.25.2, cpufeatures v0.3.2, derive_more v2.1.1, num-complex v0.4.6, thiserror v2.0.27
 # Chromium version: libopus 1.6.1
-# Chromium tag: v0.3.0
+# Chromium commit: 8cb57a937d74f59f197e6803d92cfef7f03b9373
 # Chromium compiler: Homebrew clang version 23.1.8
 # Chromium flags: -O3 -ffp-contract=off -fvisibility=hidden -DOPUS_ARM_PRESUME_NEON_INTR=1 -DUSE_ALLOCA -DHAVE_ALLOCA_H -fstack-protector -ftrivial-auto-var-init=zero -fmerge-all-constants -fno-math-errno -fno-strict-aliasing -fno-strict-overflow -fno-delete-null-pointer-checks -fno-omit-frame-pointer
 # Chromium libopus-sys/opus: 93af3ab08b35bb976c6379bbab51d4b3946ba7af
 # Chromium libopus-sys/build.rs: 9b63ff72d0347b8a593e5a037957c9fa0fda55d9
 # Chromium scripts/shipped_flags.sh: 58c22b61accbbeea9142e26360735e7b6951a1f8
 # Fixed-point version: libopus 1.6.1-fixed
-# Fixed-point tag: v0.3.0
+# Fixed-point commit: 8cb57a937d74f59f197e6803d92cfef7f03b9373
 # Fixed-point compiler: Apple clang version 21.0.0 (clang-2100.5.3.3)
 # Fixed-point flags: -O2 -fvisibility=hidden -D_FORTIFY_SOURCE=2 -DOPUS_ARM_PRESUME_NEON_INTR=1
 # Fixed-point libopus-sys/opus: 93af3ab08b35bb976c6379bbab51d4b3946ba7af

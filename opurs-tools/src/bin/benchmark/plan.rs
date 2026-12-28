@@ -17,8 +17,8 @@ const CONTROLS: [(&str, &str); 5] = [
     ("Chromium", "decode voice32k 0"),
     ("Debian", "decode-lossy voice12k 5"),
 ];
-/// The tag of this repository whose `libopus-sys` has libopus 1.6.1.
-pub(crate) const RELEASE_TAG: &str = "v0.3.0";
+/// The commit of this repository whose `libopus-sys` has libopus 1.6.1.
+pub(crate) const RELEASE_COMMIT: &str = "8cb57a937d74f59f197e6803d92cfef7f03b9373";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Platform {
@@ -187,7 +187,7 @@ impl Libopus {
     /// Returns the revision with the sources of this libopus.
     pub(crate) fn revision(self) -> &'static str {
         match self {
-            Self::Release => RELEASE_TAG,
+            Self::Release => RELEASE_COMMIT,
             Self::Followed => "HEAD",
         }
     }

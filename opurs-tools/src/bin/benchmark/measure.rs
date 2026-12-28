@@ -14,7 +14,7 @@ use crate::{
     data::{Data, Run, parse_count},
     error::{Error, run},
     fetch::{origin, sha256},
-    plan::{Build, Codec, Libopus, OPURS_FILE, ORDERS, Platform, RELEASE_TAG, Selection},
+    plan::{Build, Codec, Libopus, OPURS_FILE, ORDERS, Platform, RELEASE_COMMIT, Selection},
 };
 
 /// The folder with the runs of the document, in a folder for each platform.
@@ -149,7 +149,7 @@ impl Measure {
                 continue;
             }
             if build.program.libopus == Libopus::Release {
-                add("tag", RELEASE_TAG);
+                add("commit", RELEASE_COMMIT);
             }
             let program = format!("{PROGRAMS}/{} ", build.program.file);
             for (key, text) in &description.setup {
