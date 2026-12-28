@@ -163,7 +163,7 @@ cargo build --release -p opurs-tools --bin benchmark
 benchmark=target/release/benchmark
 $benchmark fetch                       # Test vectors, DNN models and shipped libraries
 $benchmark build opurs                 # Programs with opurs, from the last commit
-$benchmark measure opurs --new         # 16 rounds, about 5 minutes
+$benchmark measure opurs --new         # 16 rounds, 3 to 7 minutes
 $benchmark report --write              # The tables of BENCHMARKS.md
 ```
 
@@ -184,7 +184,7 @@ $benchmark report runs
 - `report` stops if opurs and C had other input. This happens when opurs encodes other packets, because they are the input for decoding. `measure c` then repeats only these cases.
 - `report` warns if the sources or flags of a build of C have changed since it was measured, for example after a port of upstream commits. The old runs stay valid for the commit in their file.
 - If you change how `codec_cycles` calls libopus, measure C again. No check notices this.
-- `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs a compiler for that target, such as Debian's `gcc-multilib`.
+- `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs x86_64 Linux with `gcc-multilib` and `rustup target add i686-unknown-linux-gnu`.
 - `report --check` fails if `BENCHMARKS.md` does not have the tables of the files.
 
 ### codec_cycles
