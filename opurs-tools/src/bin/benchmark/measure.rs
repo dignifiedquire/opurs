@@ -14,26 +14,36 @@ use crate::{
     data::{Data, Run},
     error::{Error, run},
     fetch::{origin, sha256},
-    plan::{Build, Codec, ORDERS, Platform},
+    plan::{Build, Codec, Libopus, OPURS_FILE, ORDERS, Platform, RELEASE_TAG, Selection},
 };
+
+/// The folder with the runs of the document, in a folder for each platform.
+pub(crate) const RESULTS: &str = "opurs-tools/benchmarks";
+const ROUNDS: u32 = 2 * ORDERS;
 
 #[derive(Args)]
 pub(crate) struct Measure {
-    /// File for the runs. New rounds follow the ones in it.
-    output: PathBuf,
+    #[command(flatten)]
+    selection: Selection,
+    /// Folder for the runs. The default is that of the document.
+    #[arg(long)]
+    output: Option<PathBuf>,
     /// Folder of the programs and libraries.
     #[arg(long, default_value = "target/benchmark")]
     dir: PathBuf,
     /// Directory of the IETF test vectors.
     #[arg(long, default_value = "opus_newvectors")]
     vectors: PathBuf,
-    /// Times every build runs every case.
-    #[arg(long, default_value_t = ORDERS)]
+    /// Rounds to have in the end. Only missing runs are made.
+    #[arg(long, default_value_t = ROUNDS)]
     rounds: u32,
+    /// Starts the selected files again.
+    #[arg(long, conflicts_with = "replace")]
+    new: bool,
     /// Measures this round again, if something else disturbed it.
     #[arg(long, requires = "reason", conflicts_with = "rounds")]
     replace: Option<u32>,
-    /// What disturbed the replaced round. The file keeps it.
+    /// What disturbed the replaced round. The files keep it.
     #[arg(long, requires = "replace")]
     reason: Option<String>,
     /// CPU for all runs, on Linux. The default is any CPU.
@@ -43,92 +53,154 @@ pub(crate) struct Measure {
 
 impl Measure {
     pub(crate) fn run(&self) -> Result<(), Error> {
-        let setup = Data::read(&self.dir.join(SETUP))?;
-        let platform = setup.platform()?;
-        let mut data = Data {
-            setup: self.setup(platform, setup.setup)?,
-            ..Data::default()
-        };
-        if self.output.exists() {
-            let old = Data::read(&self.output)?;
-            old.check()?;
-            check_setup(&old, &data)?;
-            data = old;
+        let description = Data::read(&self.dir.join(SETUP))?;
+        let platform = description.platform()?;
+        let files = self.selection.files(platform)?;
+        let builds = platform.builds_in(&files);
+        let default = || Path::new(RESULTS).join(platform.key());
+        let output = self.output.clone().unwrap_or_else(default);
+        fs::create_dir_all(&output).map_err(Error::file(&output))?;
+        self.copy_builds(&builds, 0)?;
+        let mut files = files
+            .iter()
+            .map(|file| self.open(platform, file, &description, &output))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let mut rounds = 0..self.rounds;
+        if let Some((round, reason)) = self.replace.zip(self.reason.as_ref()) {
+            for data in &mut files {
+                data.remove_round(round, reason)?;
+            }
+            rounds = round..round + 1;
         }
-        let rounds = match self.replace {
-            Some(round) if round >= data.rounds() => return Err(Error::NoRound(round)),
-            Some(round) => round..round + 1,
-            None => data.rounds()..data.rounds() + self.rounds,
-        };
         for round in rounds {
             let start = Instant::now();
-            let runs = self.round(platform, round)?;
-            let position = data.runs.iter().take_while(|run| run.round < round).count();
-            data.runs.retain(|run| run.round != round);
-            data.runs.splice(position..position, runs);
-            if let Some(reason) = &self.reason {
-                data.replaced.push(format!("round {round}: {reason}"));
+            let runs = self.round(platform, &builds, round, &files)?;
+            if runs.is_empty() {
+                continue;
             }
-            data.check()?;
-            data.write(&self.output)?;
+            for data in &mut files {
+                data.add(platform, &runs);
+                data.check_rows()?;
+            }
+            for data in &files {
+                data.write(&path(&output, &data.file))?;
+            }
             println!("round {round}: {} s", start.elapsed().as_secs());
         }
-        Ok(())
+        check_controls(platform, &output)
     }
 
-    /// Adds the machine and the libraries to the lines that `benchmark build` wrote.
+    /// Reads the runs of a file, or starts without any.
+    fn open(
+        &self,
+        platform: Platform,
+        file: &str,
+        description: &Data,
+        output: &Path,
+    ) -> Result<Data, Error> {
+        let setup = self.setup(platform, file, description)?;
+        let path_of = |file| path(output, file);
+        if self.new || !path_of(file).exists() {
+            return Ok(Data {
+                file: file.to_owned(),
+                setup,
+                ..Data::default()
+            });
+        }
+        let mut data = Data::read(&path_of(file))?;
+        data.merge_setup(setup)?;
+        let opurs = path_of(OPURS_FILE);
+        let opurs = opurs.exists().then(|| Data::read(&opurs)).transpose()?;
+        let rows = data.runs.len();
+        data.remove_stale(platform, opurs.as_ref());
+        let stale = rows - data.runs.len();
+        if stale > 0 {
+            println!("{file}: {stale} runs had other input or are not in the plan any more");
+        }
+        Ok(data)
+    }
+
+    /// Returns the setup of the runs in a file.
     fn setup(
         &self,
         platform: Platform,
-        mut setup: Vec<(String, String)>,
+        file: &str,
+        description: &Data,
     ) -> Result<Vec<(String, String)>, Error> {
-        setup.push(("cpu".into(), cpu()?));
-        setup.push((
-            "system".into(),
-            run(Command::new("uname").arg("-sr"))?.trim().into(),
-        ));
-        if let Some(core) = self.core {
-            setup.push(("core".into(), core.to_string()));
+        let line = |key: &str, value: &str| (key.to_owned(), value.trim().to_owned());
+        let mut setup = vec![
+            line("cpu", &cpu()?),
+            line("system", &run(Command::new("uname").arg("-sr"))?),
+            line(
+                "core",
+                &self
+                    .core
+                    .map_or_else(|| "any".to_owned(), |core| core.to_string()),
+            ),
+        ];
+        let mut builds = platform.builds().iter();
+        let build = builds.find(|build| build.file() == file && build.codec != Codec::Opurs);
+        let Some(build) = build else {
+            let lines = description.setup.iter();
+            let lines = lines.filter(|(key, _)| !key.starts_with(PROGRAMS));
+            setup.extend(lines.cloned());
+            return Ok(setup);
+        };
+        setup.push(line("commit", &description.setting("commit")?));
+        setup.push(line("target", &description.setting("target")?));
+        let printed = self.start(build, "encode voice12k 5", 0)?;
+        setup.push(line("version", value(&printed, "version")?));
+        if let Codec::Library(library) = build.codec {
+            let sha256 = sha256(&self.dir.join(LIBRARIES).join(library))?;
+            setup.push(line("SHA-256", &sha256));
+            setup.push(line("package", origin(library).unwrap_or_default()));
+            return Ok(setup);
         }
-        self.copy_builds(platform, 0)?;
-        for build in platform.builds() {
-            if build.codec == Codec::Opurs {
-                continue;
-            }
-            let lines = self.start(build, "encode voice12k 5", 0)?;
-            let version = value(&lines, "version").unwrap_or_default();
-            setup.push((format!("{} version", build.label), version.into()));
-            if let Codec::Library(file) = build.codec {
-                let sha256 = sha256(&self.dir.join(LIBRARIES).join(file))?;
-                setup.push((format!("{} SHA-256", build.label), sha256));
-                let origin = origin(file).unwrap_or_default();
-                setup.push((format!("{} origin", build.label), origin.into()));
-            }
+        if build.program.libopus == Libopus::Release {
+            setup.push(line("tag", RELEASE_TAG));
         }
+        let program = format!("{PROGRAMS}/{} ", build.program.file);
+        let lines = description.setup.iter();
+        let lines = lines.filter_map(|(key, value)| Some(line(key.strip_prefix(&program)?, value)));
+        setup.extend(lines);
         Ok(setup)
     }
 
-    /// Runs every case with every build. Another build starts in each round.
-    fn round(&self, platform: Platform, round: u32) -> Result<Vec<Run>, Error> {
-        self.copy_builds(platform, round)?;
-        let builds = platform.builds();
+    /// Makes the runs missing in any of the files. Another build starts in each round.
+    fn round(
+        &self,
+        platform: Platform,
+        builds: &[&Build],
+        round: u32,
+        files: &[Data],
+    ) -> Result<Vec<Run>, Error> {
+        let is_missing =
+            |build: &Build, case| files.iter().any(|data| data.lacks(round, build, case));
+        let mut cases = platform.cases();
+        if !cases.any(|case| builds.iter().any(|build| is_missing(build, case))) {
+            return Ok(Vec::new());
+        }
+        self.copy_builds(builds, round)?;
         let first = round as usize % builds.len();
         let mut runs = Vec::new();
         for case in platform.cases() {
             let turns = builds.iter().cycle().skip(first).take(builds.len());
-            for build in turns.filter(|build| (build.covers)(case)) {
+            for build in turns.filter(|build| is_missing(build, case)) {
                 let lines = self.start(build, case.arguments, case.passes)?;
-                let count = |key| value(&lines, key).and_then(|value| value.parse().ok());
-                let run = Run {
+                let count = |key| {
+                    let count = value(&lines, key)?.parse();
+                    count.map_err(|_| Error::NoCount(key))
+                };
+                runs.push(Run {
                     round,
                     build: build.label.to_owned(),
                     case: case.arguments.to_owned(),
                     passes: case.passes,
-                    cycles: count("cycles").ok_or(Error::NoCount)?,
-                    instructions: count("instructions").ok_or(Error::NoCount)?,
-                    output: value(&lines, "output").ok_or(Error::NoCount)?.to_owned(),
-                };
-                runs.push(run);
+                    input: value(&lines, "input")?.to_owned(),
+                    cycles: count("cycles")?,
+                    instructions: count("instructions")?,
+                    output: value(&lines, "output")?.to_owned(),
+                });
             }
         }
         Ok(runs)
@@ -138,7 +210,7 @@ impl Measure {
     ///
     /// The speed of a program also depends on the memory pages of its file, and a copy gets other
     /// pages.
-    fn copy_builds(&self, platform: Platform, round: u32) -> Result<(), Error> {
+    fn copy_builds(&self, builds: &[&Build], round: u32) -> Result<(), Error> {
         let copies = self.copies();
         if copies.exists() {
             fs::remove_dir_all(&copies).map_err(Error::file(&copies))?;
@@ -146,12 +218,14 @@ impl Measure {
         fs::create_dir_all(&copies).map_err(Error::file(&copies))?;
         let copy =
             |from: PathBuf, to: &str| fs::copy(&from, copies.join(to)).map_err(Error::file(&from));
-        for program in platform.programs() {
-            let file = format!("{}.{}", program.file, round % ORDERS);
-            copy(self.dir.join(PROGRAMS).join(file), program.file)?;
+        for build in builds {
+            let program = build.program.file;
+            let file = format!("{program}.{}", round % ORDERS);
+            if !copies.join(program).exists() {
+                copy(self.dir.join(PROGRAMS).join(file), program)?;
+            }
         }
-        if platform
-            .builds()
+        if builds
             .iter()
             .any(|build| matches!(build.codec, Codec::Library(_)))
         {
@@ -199,23 +273,30 @@ impl Measure {
     }
 }
 
-/// Checks that `new` comes from the programs, libraries and machine of `old`.
-fn check_setup(old: &Data, new: &Data) -> Result<(), Error> {
-    if old.setup == new.setup {
-        return Ok(());
+/// Compares the control of opurs with that of every complete file of C.
+fn check_controls(platform: Platform, output: &Path) -> Result<(), Error> {
+    let mut files = Vec::new();
+    for file in platform.files() {
+        let path = path(output, &file);
+        if path.exists() {
+            files.push(Data::read(&path)?);
+        }
     }
-    let mut lines = old.setup.iter().zip(&new.setup);
-    let different = lines.find(|(old, new)| old != new);
-    let ((_, old), (key, new)) = different
-        .map(|(a, b)| (a.clone(), b.clone()))
-        .unwrap_or_default();
-    Err(Error::OtherSetup { key, old, new })
+    files.retain(Data::has_all_orders);
+    let Some(opurs) = files.iter().find(|data| data.file == OPURS_FILE) else {
+        return Ok(());
+    };
+    files.iter().try_for_each(|data| data.check_control(opurs))
+}
+
+pub(crate) fn path(folder: &Path, file: &str) -> PathBuf {
+    folder.join(file).with_extension("csv")
 }
 
 /// Returns the rest of the line starting with `key`.
-fn value<'a>(lines: &'a str, key: &str) -> Option<&'a str> {
+fn value<'a>(lines: &'a str, key: &'static str) -> Result<&'a str, Error> {
     let line = |line: &'a str| line.strip_prefix(key)?.strip_prefix(' ');
-    lines.lines().find_map(line)
+    lines.lines().find_map(line).ok_or(Error::NoCount(key))
 }
 
 fn cpu() -> Result<String, Error> {

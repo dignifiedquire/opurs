@@ -39,19 +39,25 @@ use libopus_sys::{
     opus_projection_encode, opus_projection_encoder_ctl,
 };
 use opurs::{
-    Application, Bitrate, Channels, Complexity, Decoder, Encoder, Input, SampleRate,
+    Application, Bitrate, Channels, Complexity, Decoder, Encoder, InbandFec, Input, Mode,
+    PacketLoss, RateControl, SampleRate,
+    internals::{ResamplerState, ResamplerUser, SilkError},
     multistream::{self, Layout, MappingFamily},
+    packet::Packet,
     projection::{self, DemixingMatrix},
 };
 use thiserror::Error;
 
 use crate::counter::{Count, CounterError, count};
 
-const SAMPLE_RATE: i32 = 48000;
-const FRAME_SIZE: usize = 960;
+/// The sample rate of the test vectors.
+const SAMPLE_RATE: usize = 48000;
 const MAX_PACKET: usize = 4000;
-const CLIP_START: usize = 5 * SAMPLE_RATE as usize;
-const CLIP_LEN: usize = 5 * SAMPLE_RATE as usize;
+const CLIP_SECONDS: usize = 5;
+const CLIP_START: usize = 5 * SAMPLE_RATE;
+const CLIP_LEN: usize = CLIP_SECONDS * SAMPLE_RATE;
+/// Expected packet loss of the signal with FEC.
+const LOST_PERCENT: u8 = 20;
 /// Samples by which the channels of a mix are delayed.
 const MIX_DELAY: usize = 576;
 
@@ -98,7 +104,7 @@ enum Operation {
     #[cfg(feature = "dred")]
     EncodeDred,
     Decode,
-    /// Decodes with every fifth packet lost.
+    /// Decodes with every fifth packet lost, and recovers it if the signal has FEC.
     DecodeLossy,
     /// Decodes with the OSCE bandwidth extension.
     #[cfg(feature = "osce")]
@@ -124,10 +130,22 @@ enum Signal {
     Voice12k,
     /// Mono speech at 32 kbps.
     Voice32k,
+    /// Mono speech at 32 kbps in frames of 10 ms.
+    #[value(name = "voice10ms")]
+    Voice10ms,
+    /// Mono speech at 32 kbps with in-band FEC for 20 percent loss.
+    VoiceFec,
+    /// Mono speech at 16 kbps, sampled at 16 kHz.
+    #[value(name = "voice16khz")]
+    Voice16khz,
     /// Stereo music at 64 kbps.
     Music64k,
     /// Stereo music at 128 kbps.
     Music128k,
+    /// Stereo music at 128 kbps with a constant bitrate.
+    MusicCbr,
+    /// Stereo music at 128 kbps with low delay, in frames of 5 ms.
+    MusicLowDelay,
     /// 5.1 music at 256 kbps.
     Surround,
     /// First-order ambisonics at 192 kbps with the projection API.
@@ -135,45 +153,118 @@ enum Signal {
 }
 
 impl Signal {
-    fn channels(self) -> usize {
+    fn settings(self) -> Settings {
+        let voice = Settings {
+            sample_rate: SampleRate::Hz48000,
+            channels: 1,
+            frame_size: 960,
+            bitrate: 32_000,
+            application: Application::Voip,
+            rate_control: RateControl::ConstrainedVbr,
+            fec: InbandFec::Disabled,
+            mode: Mode::Hybrid,
+        };
+        let music = Settings {
+            channels: 2,
+            bitrate: 128_000,
+            application: Application::Audio,
+            mode: Mode::CeltOnly,
+            ..voice
+        };
         match self {
-            Self::Voice12k | Self::Voice32k => 1,
-            Self::Music64k | Self::Music128k => 2,
-            Self::Surround => 6,
-            Self::Ambisonics => 4,
+            Self::Voice12k => Settings {
+                bitrate: 12_000,
+                mode: Mode::SilkOnly,
+                ..voice
+            },
+            Self::Voice32k => voice,
+            Self::Voice10ms => Settings {
+                frame_size: 480,
+                ..voice
+            },
+            Self::VoiceFec => Settings {
+                fec: InbandFec::Enabled,
+                ..voice
+            },
+            Self::Voice16khz => Settings {
+                sample_rate: SampleRate::Hz16000,
+                frame_size: 320,
+                bitrate: 16_000,
+                mode: Mode::SilkOnly,
+                ..voice
+            },
+            Self::Music64k => Settings {
+                bitrate: 64_000,
+                ..music
+            },
+            Self::Music128k => music,
+            Self::MusicCbr => Settings {
+                rate_control: RateControl::Cbr,
+                ..music
+            },
+            Self::MusicLowDelay => Settings {
+                frame_size: 240,
+                application: Application::RestrictedLowDelay,
+                ..music
+            },
+            Self::Surround => Settings {
+                channels: 6,
+                bitrate: 256_000,
+                ..music
+            },
+            Self::Ambisonics => Settings {
+                channels: 4,
+                bitrate: 192_000,
+                ..music
+            },
         }
     }
 
-    fn bitrate(self) -> i32 {
-        match self {
-            Self::Voice12k => 12_000,
-            Self::Voice32k => 32_000,
-            Self::Music64k => 64_000,
-            Self::Music128k => 128_000,
-            Self::Surround => 256_000,
-            Self::Ambisonics => 192_000,
-        }
+    /// Returns what a codec gets besides the samples or packets.
+    fn input(self) -> Digest {
+        let settings = self.settings();
+        let numbers = [
+            i32::from(settings.sample_rate),
+            settings.channels as i32,
+            settings.frame_size as i32,
+            settings.bitrate,
+            i32::from(settings.application),
+            i32::from(settings.rate_control == RateControl::Cbr),
+            i32::from(settings.fec == InbandFec::Enabled),
+        ];
+        let mut input = Digest::new();
+        input.add(numbers.into_iter().flat_map(i32::to_le_bytes));
+        input
     }
 
-    fn application(self) -> Application {
-        match self {
-            Self::Voice12k | Self::Voice32k => Application::Voip,
-            _ => Application::Audio,
-        }
+    fn is_voice(self) -> bool {
+        self.settings().application == Application::Voip
     }
 
     /// Reads the clip and mixes it to the channels of the signal.
     fn read(self, vectors: &Path) -> Result<Vec<i16>, Error> {
-        let vector = match self {
-            Self::Voice12k | Self::Voice32k => "testvector06.dec",
-            _ => "testvector01.dec",
+        let vector = if self.is_voice() {
+            "testvector06.dec"
+        } else {
+            "testvector01.dec"
         };
         let path = vectors.join(vector);
         let source = read_clip(&path).map_err(|source| Error::Clip { path, source })?;
         let clip = source.iter().skip(2 * MIX_DELAY);
+        let mono = clip.clone().map(|[l, r]| l.midpoint(*r));
         let pcm = match self {
-            Self::Voice12k | Self::Voice32k => clip.map(|[l, r]| l.midpoint(*r)).collect(),
-            Self::Music64k | Self::Music128k => clip.flatten().copied().collect(),
+            Self::Voice12k | Self::Voice32k | Self::Voice10ms | Self::VoiceFec => mono.collect(),
+            Self::Voice16khz => {
+                let mono: Vec<i16> = mono.collect();
+                let mut resampler = ResamplerState::default();
+                resampler.init(48000, 16000, ResamplerUser::Encoder)?;
+                let mut pcm = vec![0; mono.len() / 3];
+                resampler.resample(&mut pcm, &mono);
+                pcm
+            }
+            Self::Music64k | Self::Music128k | Self::MusicCbr | Self::MusicLowDelay => {
+                clip.flatten().copied().collect()
+            }
             Self::Surround => mix(&source, |m| {
                 [m.left, 0.7 * m.mid, m.right, m.side[0], m.side[1], m.low]
             }),
@@ -188,6 +279,20 @@ impl Signal {
         };
         Ok(pcm)
     }
+}
+
+/// The settings of the codec for a signal.
+struct Settings {
+    sample_rate: SampleRate,
+    channels: usize,
+    /// Samples per channel.
+    frame_size: usize,
+    bitrate: i32,
+    application: Application,
+    rate_control: RateControl,
+    fec: InbandFec,
+    /// The mode of most packets.
+    mode: Mode,
 }
 
 #[derive(Debug, Error)]
@@ -206,6 +311,14 @@ enum Error {
     SampleCount(usize),
     #[error("the clip has {0} frames")]
     FrameCount(usize),
+    #[error("most packets do not use the mode {0:?}")]
+    Mode(Mode),
+    #[error("most packets have no FEC data")]
+    NoFec,
+    #[error("the FEC data does not change the output")]
+    UnusedFec,
+    #[error(transparent)]
+    Resampler(#[from] SilkError),
     #[error(transparent)]
     Counter(#[from] CounterError),
 }
@@ -266,8 +379,8 @@ fn mix<const N: usize>(clip: &[[i16; 2]], channels: impl Fn(Mix) -> [f32; N]) ->
 
 /// Encodes a frame and returns the length of its packet.
 type Encode = Box<dyn FnMut(&[i16], &mut [u8]) -> Result<usize, Error>>;
-/// Decodes a packet or conceals a lost one, and returns the samples per channel.
-type Decode = Box<dyn FnMut(Option<&[u8]>, &mut [i16]) -> Result<usize, Error>>;
+/// Decodes a packet or replaces a lost one, and returns the samples per channel.
+type Decode = Box<dyn FnMut(Input<'_>, &mut [i16]) -> Result<usize, Error>>;
 
 /// The streams of a signal, as its decoder needs them.
 enum Format {
@@ -277,9 +390,10 @@ enum Format {
 }
 
 fn opurs_encoder(run: &Run, complexity: u8) -> Result<(Encode, Format), Error> {
-    let bitrate = Bitrate::try_from(run.signal.bitrate())?;
+    let settings = run.signal.settings();
+    let bitrate = Bitrate::try_from(settings.bitrate)?;
     let complexity = Complexity::try_from(complexity)?;
-    let application = run.signal.application();
+    let application = settings.application;
     let channels = match run.signal {
         Signal::Surround => {
             let family = MappingFamily::Vorbis;
@@ -301,15 +415,20 @@ fn opurs_encoder(run: &Run, complexity: u8) -> Result<(Encode, Format), Error> {
             let encode = move |pcm: &[i16], packet: &mut [u8]| Ok(encoder.encode(pcm, packet)?);
             return Ok((Box::new(encode), format));
         }
-        Signal::Voice12k | Signal::Voice32k => Channels::Mono,
-        Signal::Music64k | Signal::Music128k => Channels::Stereo,
+        _ if settings.channels == 1 => Channels::Mono,
+        _ => Channels::Stereo,
     };
-    let mut encoder = Encoder::new(SampleRate::Hz48000, channels, application)?;
+    let mut encoder = Encoder::new(settings.sample_rate, channels, application)?;
     encoder.set_bitrate(bitrate);
     encoder.set_complexity(complexity);
+    encoder.set_rate_control(settings.rate_control);
+    if settings.fec == InbandFec::Enabled {
+        encoder.set_inband_fec(settings.fec);
+        encoder.set_packet_loss(PacketLoss::try_from(LOST_PERCENT)?);
+    }
     #[cfg(feature = "dred")]
     if run.operation == Operation::EncodeDred {
-        encoder.set_packet_loss(opurs::PacketLoss::try_from(10)?);
+        encoder.set_packet_loss(PacketLoss::try_from(10)?);
         encoder.set_dred_duration(opurs::DredDuration::try_from(48)?);
     }
     let encode = move |pcm: &[i16], packet: &mut [u8]| Ok(encoder.encode(pcm, packet)?);
@@ -320,30 +439,26 @@ fn opurs_decoder(run: &Run, format: &Format) -> Result<Decode, Error> {
     let complexity = Complexity::try_from(run.complexity)?;
     let decode: Decode = match format {
         Format::Single(channels) => {
-            let mut decoder = Decoder::new(SampleRate::Hz48000, *channels)?;
+            let mut decoder = Decoder::new(run.signal.settings().sample_rate, *channels)?;
             decoder.set_complexity(complexity);
             #[cfg(feature = "osce")]
             if run.operation == Operation::DecodeBwe {
                 decoder.set_osce_bwe(opurs::OsceBwe::Enabled);
             }
-            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm)?))
+            Box::new(move |input, pcm| Ok(decoder.decode(input, pcm)?))
         }
         Format::Multistream(layout) => {
             let mut decoder = multistream::Decoder::new(SampleRate::Hz48000, layout)?;
             decoder.set_complexity(complexity);
-            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm)?))
+            Box::new(move |input, pcm| Ok(decoder.decode(input, pcm)?))
         }
         Format::Projection(layout, matrix) => {
             let mut decoder = projection::Decoder::new(SampleRate::Hz48000, layout, matrix)?;
             decoder.set_complexity(complexity);
-            Box::new(move |packet, pcm| Ok(decoder.decode(as_input(packet), pcm)?))
+            Box::new(move |input, pcm| Ok(decoder.decode(input, pcm)?))
         }
     };
     Ok(decode)
-}
-
-fn as_input(packet: Option<&[u8]>) -> Input<'_> {
-    packet.map_or(Input::Lost, Input::Packet)
 }
 
 type EncodeFn<S> = unsafe extern "C" fn(*mut S, *const i16, c_int, *mut u8, i32) -> c_int;
@@ -384,8 +499,10 @@ impl Libopus {
     }
 
     fn encoder(self, run: &Run) -> Result<Encode, Error> {
-        let channels = run.signal.channels() as c_int;
-        let application = c_int::from(run.signal.application());
+        let settings = run.signal.settings();
+        let sample_rate = i32::from(settings.sample_rate);
+        let channels = settings.channels as c_int;
+        let application = c_int::from(settings.application);
         let mut error = 0;
         match run.signal {
             Signal::Surround => {
@@ -401,7 +518,7 @@ impl Libopus {
                 // each of the 6 channels.
                 let state = unsafe {
                     create(
-                        SAMPLE_RATE,
+                        sample_rate,
                         channels,
                         1,
                         &raw mut streams,
@@ -427,7 +544,7 @@ impl Libopus {
                 // SAFETY: every pointer is to a writable local.
                 let state = unsafe {
                     create(
-                        SAMPLE_RATE,
+                        sample_rate,
                         channels,
                         3,
                         &raw mut streams,
@@ -447,7 +564,7 @@ impl Libopus {
                 let control = function!(self, opus_encoder_ctl: ControlFn<OpusEncoder>);
                 let encode = function!(self, opus_encode: EncodeFn<OpusEncoder>);
                 // SAFETY: `error` is writable.
-                let state = unsafe { create(SAMPLE_RATE, channels, application, &raw mut error) };
+                let state = unsafe { create(sample_rate, channels, application, &raw mut error) };
                 check(error)?;
                 // SAFETY: `state` is a new encoder for `channels` channels, nothing else has a
                 // pointer to it, and both functions are those of its type.
@@ -457,7 +574,9 @@ impl Libopus {
     }
 
     fn decoder(self, run: &Run, format: &Format) -> Result<Decode, Error> {
-        let channels = run.signal.channels() as c_int;
+        let settings = run.signal.settings();
+        let sample_rate = i32::from(settings.sample_rate);
+        let channels = settings.channels as c_int;
         let mut error = 0;
         match format {
             Format::Single(_) => {
@@ -466,7 +585,7 @@ impl Libopus {
                 let control = function!(self, opus_decoder_ctl: ControlFn<OpusDecoder>);
                 let decode = function!(self, opus_decode: DecodeFn<OpusDecoder>);
                 // SAFETY: `error` is writable.
-                let state = unsafe { create(SAMPLE_RATE, channels, &raw mut error) };
+                let state = unsafe { create(sample_rate, channels, &raw mut error) };
                 check(error)?;
                 // SAFETY: `state` is a new decoder for `channels` channels, nothing else has a
                 // pointer to it, and both functions are those of its type.
@@ -484,7 +603,7 @@ impl Libopus {
                 // reads it, and `error` is writable.
                 let state = unsafe {
                     create(
-                        SAMPLE_RATE,
+                        sample_rate,
                         channels,
                         layout.streams() as c_int,
                         layout.coupled_streams() as c_int,
@@ -509,7 +628,7 @@ impl Libopus {
                 // length passed with it. `error` is writable.
                 let state = unsafe {
                     create(
-                        SAMPLE_RATE,
+                        sample_rate,
                         channels,
                         layout.streams() as c_int,
                         layout.coupled_streams() as c_int,
@@ -542,14 +661,22 @@ unsafe fn start_encoder<S: 'static>(
     // SAFETY: the caller passes a live encoder with its functions, and every request here takes
     // one int.
     let set = |request, value: i32| check(unsafe { control(state, request, value) });
-    set(c::OPUS_SET_BITRATE_REQUEST, run.signal.bitrate())?;
+    let settings = run.signal.settings();
+    set(c::OPUS_SET_BITRATE_REQUEST, settings.bitrate)?;
     set(c::OPUS_SET_COMPLEXITY_REQUEST, i32::from(run.complexity))?;
+    if settings.rate_control == RateControl::Cbr {
+        set(c::OPUS_SET_VBR_REQUEST, 0)?;
+    }
+    if settings.fec == InbandFec::Enabled {
+        set(c::OPUS_SET_INBAND_FEC_REQUEST, 1)?;
+        set(c::OPUS_SET_PACKET_LOSS_PERC_REQUEST, LOST_PERCENT.into())?;
+    }
     #[cfg(feature = "dred")]
     if run.operation == Operation::EncodeDred {
         set(c::OPUS_SET_PACKET_LOSS_PERC_REQUEST, 10)?;
         set(c::OPUS_SET_DRED_DURATION_REQUEST, 48)?;
     }
-    let channels = run.signal.channels();
+    let channels = settings.channels;
     Ok(Box::new(move |pcm, packet| {
         let frame_size = (pcm.len() / channels) as c_int;
         // SAFETY: the caller gave this closure the only use of a live encoder. `pcm` holds
@@ -587,13 +714,18 @@ unsafe fn start_decoder<S: 'static>(
     if run.operation == Operation::DecodeBwe {
         set(c::OPUS_SET_OSCE_BWE_REQUEST, 1)?;
     }
-    let channels = run.signal.channels();
-    Ok(Box::new(move |packet, pcm| {
+    let channels = run.signal.settings().channels;
+    Ok(Box::new(move |input, pcm| {
+        let (packet, fec) = match input {
+            Input::Packet(packet) => (Some(packet), 0),
+            Input::Fec(packet) => (Some(packet), 1),
+            Input::Lost => (None, 0),
+        };
         let (data, len) = packet.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len() as i32));
         let frame_size = (pcm.len() / channels) as c_int;
         // SAFETY: the caller gave this closure the only use of a live decoder. `data` is null with
         // length 0 or a whole packet, and `pcm` has room for `frame_size` samples for each channel.
-        let samples = unsafe { decode(state, data, len, pcm.as_mut_ptr(), frame_size, 0) };
+        let samples = unsafe { decode(state, data, len, pcm.as_mut_ptr(), frame_size, fec) };
         Ok(check(samples)? as usize)
     }))
 }
@@ -628,121 +760,214 @@ fn run(implementation: Implementation) -> Result<(), Error> {
             (run, Some(libopus))
         }
     };
-    if run.operation.is_single_stream() && run.signal.channels() > 2 {
+    if run.operation.is_single_stream() && run.signal.settings().channels > 2 {
         return Err(Error::MultistreamSignal);
     }
     let pcm = run.signal.read(&run.vectors)?;
-    let (output, count) = match run.operation {
+    let coding = match run.operation {
         Operation::Encode => encode_passes(&run, libopus, &pcm)?,
         #[cfg(feature = "dred")]
         Operation::EncodeDred => encode_passes(&run, libopus, &pcm)?,
         _ => decode_passes(&run, libopus, &pcm)?,
     };
-    if output.frames * FRAME_SIZE != CLIP_LEN {
-        return Err(Error::FrameCount(output.frames));
+    let settings = run.signal.settings();
+    if coding.frames * settings.frame_size != CLIP_SECONDS * settings.sample_rate as usize {
+        return Err(Error::FrameCount(coding.frames));
     }
-    println!("frames {}", output.frames);
-    println!("output {:016x}", output.hash);
-    if let Some(count) = count {
+    println!("frames {}", coding.frames);
+    println!("input {:016x}", coding.input.0);
+    println!("output {:016x}", coding.output.0);
+    if let Some(count) = coding.count {
         println!("cycles {}", count.cycles);
         println!("instructions {}", count.instructions);
     }
     Ok(())
 }
 
-/// The packets or samples of the clip, as an FNV-1a hash.
-struct Output {
+/// The coded clip.
+struct Coding {
     frames: usize,
-    hash: u64,
+    /// The settings with the samples of an encoder or the packets of a decoder.
+    input: Digest,
+    /// The packets of an encoder or the samples of a decoder.
+    output: Digest,
+    /// The cost of all passes, or `None` without any.
+    count: Option<Count>,
 }
 
-impl Output {
+/// An FNV-1a hash.
+#[derive(PartialEq)]
+struct Digest(u64);
+
+impl Digest {
     fn new() -> Self {
-        Self {
-            frames: 0,
-            hash: 0xcbf2_9ce4_8422_2325,
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn add(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        for byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
         }
     }
 
-    fn add_frame(&mut self, len: usize, bytes: impl IntoIterator<Item = u8>) {
-        self.frames += 1;
-        self.hash = (len as u64)
-            .to_le_bytes()
-            .into_iter()
-            .chain(bytes)
-            .fold(self.hash, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
-            });
+    fn add_packet(&mut self, packet: &[u8]) {
+        self.add((packet.len() as u64).to_le_bytes());
+        self.add(packet.iter().copied());
+    }
+
+    fn add_samples(&mut self, samples: &[i16]) {
+        self.add(samples.iter().flat_map(|sample| sample.to_le_bytes()));
     }
 }
 
 /// Encodes the clip once for its output, and `passes` times while it counts.
-fn encode_passes(
-    run: &Run,
-    libopus: Option<Libopus>,
-    pcm: &[i16],
-) -> Result<(Output, Option<Count>), Error> {
+fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Coding, Error> {
     let mut encode = match libopus {
         Some(libopus) => libopus.encoder(run)?,
         None => opurs_encoder(run, run.complexity)?.0,
     };
-    let mut packet = vec![0; MAX_PACKET];
-    let frames = pcm.chunks_exact(FRAME_SIZE * run.signal.channels());
-    let mut output = Output::new();
-    for frame in frames.clone() {
-        let len = encode(frame, &mut packet)?;
-        output.add_frame(len, packet.iter().copied().take(len));
+    let packets = encode_clip(run, &mut encode, pcm)?;
+    let mut input = run.signal.input();
+    input.add_samples(pcm);
+    let mut output = Digest::new();
+    for packet in &packets {
+        output.add_packet(packet);
     }
+    let settings = run.signal.settings();
+    let mut packet = vec![0; MAX_PACKET];
     let count = count(run.passes, || {
-        for frame in frames.clone() {
+        for frame in pcm.chunks_exact(settings.frame_size * settings.channels) {
             encode(frame, &mut packet)?;
         }
         Ok(())
     })?;
-    Ok((output, count))
+    Ok(Coding {
+        frames: packets.len(),
+        input,
+        output,
+        count,
+    })
+}
+
+/// Encodes the clip, and checks that the packets are what the signal stands for.
+///
+/// # Errors
+///
+/// If most packets have another mode, or if they need FEC data and most have none.
+fn encode_clip(run: &Run, encode: &mut Encode, pcm: &[i16]) -> Result<Vec<Vec<u8>>, Error> {
+    let settings = run.signal.settings();
+    let mut packet = vec![0; MAX_PACKET];
+    let packets = pcm
+        .chunks_exact(settings.frame_size * settings.channels)
+        .map(|frame| {
+            let len = encode(frame, &mut packet)?;
+            Ok(packet.iter().copied().take(len).collect())
+        })
+        .collect::<Result<Vec<Vec<u8>>, Error>>()?;
+    let is_most = |count: usize| 2 * count > packets.len();
+    // The first byte gives the mode, also for the first stream of a multistream packet. Without
+    // its two low bits it is a packet with an empty frame.
+    let modes = packets.iter().filter_map(|packet| {
+        let toc = packet.first()? & !3;
+        Packet::parse(&[toc]).ok().map(|packet| packet.mode())
+    });
+    if !is_most(modes.filter(|mode| *mode == settings.mode).count()) {
+        return Err(Error::Mode(settings.mode));
+    }
+    let has_lbrr = |packet: &&Vec<u8>| Packet::parse(packet).is_ok_and(|p| p.has_lbrr());
+    if settings.fec == InbandFec::Enabled && !is_most(packets.iter().filter(has_lbrr).count()) {
+        return Err(Error::NoFec);
+    }
+    Ok(packets)
 }
 
 /// Decodes the packets of the clip once for the output, and `passes` times while it counts.
-fn decode_passes(
-    run: &Run,
-    libopus: Option<Libopus>,
-    pcm: &[i16],
-) -> Result<(Output, Option<Count>), Error> {
+///
+/// # Errors
+///
+/// If FEC data does not change the output.
+fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Coding, Error> {
     let (mut encode, format) = opurs_encoder(run, 10)?;
-    let mut packet = vec![0; MAX_PACKET];
-    let frame_len = FRAME_SIZE * run.signal.channels();
-    let packets = pcm
-        .chunks_exact(frame_len)
-        .enumerate()
-        .map(|(i, frame)| {
-            let len = encode(frame, &mut packet)?;
-            let lost = run.operation == Operation::DecodeLossy && i % 5 == 4;
-            Ok((!lost).then(|| packet.iter().copied().take(len).collect()))
-        })
-        .collect::<Result<Vec<Option<Vec<u8>>>, Error>>()?;
-    let mut decode = match libopus {
-        Some(libopus) => libopus.decoder(run, &format)?,
-        None => opurs_decoder(run, &format)?,
+    let packets = encode_clip(run, &mut encode, pcm)?;
+    let decoder = || match libopus {
+        Some(libopus) => libopus.decoder(run, &format),
+        None => opurs_decoder(run, &format),
     };
-    let mut decode_frame = |packet: &Option<Vec<u8>>, pcm: &mut [i16]| {
-        let samples = decode(packet.as_deref(), pcm)?;
-        if samples == FRAME_SIZE {
-            Ok(samples)
-        } else {
-            Err(Error::SampleCount(samples))
-        }
-    };
-    let mut decoded = vec![0; frame_len];
-    let mut output = Output::new();
-    for packet in &packets {
-        let samples = decode_frame(packet, &mut decoded)?;
-        output.add_frame(samples, decoded.iter().flat_map(|x| x.to_le_bytes()));
+    let settings = run.signal.settings();
+    let inputs = list_inputs(run, &packets, settings.fec);
+    let mut decode = decoder()?;
+    let output = decode_clip(&settings, &mut decode, &inputs)?;
+    let concealed = list_inputs(run, &packets, InbandFec::Disabled);
+    if inputs != concealed && output == decode_clip(&settings, &mut decoder()?, &concealed)? {
+        return Err(Error::UnusedFec);
     }
+    let mut input = run.signal.input();
+    for frame in &inputs {
+        let (kind, packet) = match *frame {
+            Input::Lost => (0, [].as_slice()),
+            Input::Packet(packet) => (1, packet),
+            Input::Fec(packet) => (2, packet),
+        };
+        input.add([kind]);
+        input.add_packet(packet);
+    }
+    let mut pcm = vec![0; settings.frame_size * settings.channels];
     let count = count(run.passes, || {
-        for packet in &packets {
-            decode_frame(packet, &mut decoded)?;
-        }
-        Ok(())
+        inputs
+            .iter()
+            .try_for_each(|input| decode_frame(&settings, &mut decode, *input, &mut pcm))
     })?;
-    Ok((output, count))
+    Ok(Coding {
+        frames: inputs.len(),
+        input,
+        output,
+        count,
+    })
+}
+
+/// Returns what the decoder gets for each frame.
+fn list_inputs<'a>(run: &Run, packets: &'a [Vec<u8>], fec: InbandFec) -> Vec<Input<'a>> {
+    let next = packets.iter().skip(1).map(Some).chain([None]);
+    let frames = packets.iter().zip(next).enumerate();
+    let inputs = frames.map(|(i, (packet, next))| {
+        let is_lost = run.operation == Operation::DecodeLossy && i % 5 == 4;
+        match next {
+            _ if !is_lost => Input::Packet(packet),
+            Some(next) if fec == InbandFec::Enabled => Input::Fec(next),
+            _ => Input::Lost,
+        }
+    });
+    inputs.collect()
+}
+
+fn decode_clip(
+    settings: &Settings,
+    decode: &mut Decode,
+    inputs: &[Input<'_>],
+) -> Result<Digest, Error> {
+    let mut pcm = vec![0; settings.frame_size * settings.channels];
+    let mut output = Digest::new();
+    for input in inputs {
+        decode_frame(settings, decode, *input, &mut pcm)?;
+        output.add_samples(&pcm);
+    }
+    Ok(output)
+}
+
+/// Decodes a frame.
+///
+/// # Errors
+///
+/// If the decoder fails or returns another number of samples than a frame has.
+fn decode_frame(
+    settings: &Settings,
+    decode: &mut Decode,
+    input: Input<'_>,
+    pcm: &mut [i16],
+) -> Result<(), Error> {
+    let samples = decode(input, pcm)?;
+    if samples != settings.frame_size {
+        return Err(Error::SampleCount(samples));
+    }
+    Ok(())
 }

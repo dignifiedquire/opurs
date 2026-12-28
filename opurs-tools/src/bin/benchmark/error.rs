@@ -33,39 +33,79 @@ pub(crate) enum Error {
         ordered: usize,
         all: usize,
     },
-    #[error("line {line} is not a run: {text}")]
-    Row { line: usize, text: String },
-    #[error("the file has no line `# {0}`")]
-    Header(&'static str),
-    #[error("{key} is `{new}`, but the runs in the file have `{old}`")]
+    #[error("{file}, line {line} is not a run: {text}")]
+    Row {
+        file: String,
+        line: usize,
+        text: String,
+    },
+    #[error("{file}.csv has no line `# {key}`")]
+    Header { file: String, key: &'static str },
+    #[error("there is no build `{0}` to select")]
+    NoBuild(String),
+    #[error("{key} is `{new}`, but {file}.csv has `{old}`, `--new` starts the file again")]
     OtherSetup {
+        file: String,
         key: String,
         old: String,
         new: String,
     },
-    #[error("round {round}, {build}, {case}: {problem}")]
+    #[error("{key} is `{new}` in the plan, but {file}.csv has `{old}`")]
+    OtherSource {
+        file: String,
+        key: &'static str,
+        old: String,
+        new: String,
+    },
+    #[error("{file}.csv and opurs.csv have another {key}")]
+    OtherMachine { file: String, key: &'static str },
+    #[error(
+        "{file}.csv has other input than opurs.csv in `{case}`, `benchmark measure c` measures \
+         such cases again"
+    )]
+    OtherInput { file: String, case: String },
+    #[error(
+        "C in {file}.csv and opurs.csv differs by {percent:.1} percent in the control `{case}`, so \
+         the machine or a compiler changed: measure the older file again with `--new`"
+    )]
+    Drift {
+        file: String,
+        case: String,
+        percent: f64,
+    },
+    #[error("{file}.csv, round {round}, {build}, {case}: {problem}")]
     Run {
+        file: String,
         round: u32,
         build: String,
         case: String,
         problem: Problem,
     },
     #[error(
-        "the file has {0} rounds, but only a multiple of 8 has each function order equally often"
+        "{file}.csv has {rounds} rounds, but only a multiple of 8 has each function order equally \
+         often"
     )]
-    Rounds(u32),
-    #[error("the file has no round {0}")]
-    NoRound(u32),
-    #[error("codec_cycles printed no cycles or no output")]
-    NoCount,
+    Rounds { file: String, rounds: u32 },
+    #[error("{file}.csv has no round {round}")]
+    NoRound { file: String, round: u32 },
+    #[error("codec_cycles printed no `{0}`")]
+    NoCount(&'static str),
     #[error("the document has no place for the table `{0}`")]
-    MissingTable(&'static str),
+    MissingTable(String),
     #[error("the table `{0}` in the document has no end")]
-    OpenTable(&'static str),
+    OpenTable(String),
     #[error("the document has a place for the table `{0}`, which the runs do not give")]
     UnknownTable(String),
     #[error("the document has `{old}`, but the runs give `{new}`")]
     Stale { old: String, new: String },
+}
+
+impl Error {
+    /// Adds `path` to an IO error.
+    pub(crate) fn file(path: impl AsRef<Path>) -> impl FnOnce(io::Error) -> Self {
+        let path = path.as_ref().to_owned();
+        move |source| Self::File { path, source }
+    }
 }
 
 /// What is wrong with the rows of a run.
@@ -77,16 +117,10 @@ pub(crate) enum Problem {
     Repeated,
     #[error("the plan has no such run")]
     Unplanned,
-    #[error("the output differs from that of round 0")]
+    #[error("the output differs from that of an earlier round")]
     ChangedOutput,
-}
-
-impl Error {
-    /// Adds `path` to an IO error.
-    pub(crate) fn file(path: impl AsRef<Path>) -> impl FnOnce(io::Error) -> Self {
-        let path = path.as_ref().to_owned();
-        move |source| Self::File { path, source }
-    }
+    #[error("the input differs from that of an earlier round")]
+    ChangedInput,
 }
 
 /// Runs a command and returns what it prints.

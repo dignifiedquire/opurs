@@ -17,35 +17,28 @@ pub(crate) struct Ratio {
 impl Ratio {
     /// Computes the ratio from the cycles of opurs and C in each round, or `None` without rounds.
     ///
-    /// The range is a percentile bootstrap: it draws as many rounds as there are, with
-    /// replacement, computes the ratio of the medians, and repeats that with a fixed seed.
-    pub(crate) fn new(rounds: &[(u64, u64)]) -> Option<Self> {
+    /// The range is a percentile bootstrap: it draws as many rounds of opurs and of C as there are,
+    /// with replacement, computes the ratio of the medians, and repeats that with a fixed seed.
+    pub(crate) fn new(opurs: &[u64], c: &[u64]) -> Option<Self> {
         let mut random = Random::new(1);
-        let mut resampled = iter::repeat_with(|| {
-            let drawn: Option<Vec<_>> = iter::repeat_with(|| random.choose(rounds).copied())
-                .take(rounds.len())
-                .collect();
-            ratio_of_medians(&drawn?)
-        })
-        .take(RESAMPLES)
-        .collect::<Option<Vec<f64>>>()?;
+        let mut draw = |rounds: &[u64]| {
+            let drawn = iter::repeat_with(|| random.choose(rounds).copied());
+            median(drawn.take(rounds.len()).flatten())
+        };
+        let mut resampled = iter::repeat_with(|| Some(draw(opurs)? / draw(c)?))
+            .take(RESAMPLES)
+            .collect::<Option<Vec<f64>>>()?;
         resampled.sort_by(f64::total_cmp);
         let outside = RESAMPLES / 40;
         Some(Self {
-            value: ratio_of_medians(rounds)?,
+            value: median(opurs.iter().copied())? / median(c.iter().copied())?,
             low: *resampled.get(outside)?,
             high: *resampled.get(RESAMPLES - 1 - outside)?,
         })
     }
 }
 
-fn ratio_of_medians(rounds: &[(u64, u64)]) -> Option<f64> {
-    let opurs = median(rounds.iter().map(|round| round.0))?;
-    let c = median(rounds.iter().map(|round| round.1))?;
-    Some(opurs / c)
-}
-
-fn median(values: impl IntoIterator<Item = u64>) -> Option<f64> {
+pub(crate) fn median(values: impl IntoIterator<Item = u64>) -> Option<f64> {
     let mut values: Vec<u64> = values.into_iter().collect();
     values.sort_unstable();
     let upper = *values.get(values.len() / 2)?;
@@ -67,31 +60,38 @@ mod tests {
     #[test]
     fn ratio_divides_the_medians() {
         // The medians are 30 and 40. The median of the ratios of the rounds would be 0.5.
-        let rounds = [(10, 40), (30, 60), (90, 20)];
-        assert_eq!(Ratio::new(&rounds).unwrap().value, 0.75);
-        assert_eq!(Ratio::new(&[]), None);
+        let ratio = Ratio::new(&[10, 30, 90], &[40, 60, 20]).unwrap();
+        assert_eq!(ratio.value, 0.75);
+        assert_eq!(Ratio::new(&[], &[1]), None);
+        assert_eq!(Ratio::new(&[1], &[]), None);
     }
 
     #[test]
-    fn range_is_empty_if_all_rounds_are_equal() {
-        let ratio = Ratio::new(&[(3, 4); 8]).unwrap();
-        assert_eq!((ratio.low, ratio.high), (0.75, 0.75));
+    fn ratio_takes_unequal_numbers_of_rounds() {
+        let ratio = Ratio::new(&[3; 8], &[4; 16]).unwrap();
+        assert_eq!((ratio.low, ratio.value, ratio.high), (0.75, 0.75, 0.75));
     }
 
     #[test]
     fn range_spans_every_draw_that_is_likely_enough() {
         // Two draws from two rounds give 1/2, 2/2 and 3/2, with chances of 25, 50 and 25 percent.
-        let ratio = Ratio::new(&[(1, 2), (3, 2)]).unwrap();
+        let ratio = Ratio::new(&[1, 3], &[2, 2]).unwrap();
         assert_eq!((ratio.low, ratio.value, ratio.high), (0.5, 1.0, 1.5));
+    }
+
+    #[test]
+    fn range_treats_the_rounds_of_opurs_and_c_as_independent() {
+        // Each median is 1 or 3 with a chance of 25 percent, so 1/3 and 3/1 have 6 percent each.
+        // Draws of the same rounds for both would always give 1.
+        let ratio = Ratio::new(&[1, 3], &[1, 3]).unwrap();
+        assert_eq!((ratio.low, ratio.value, ratio.high), (1.0 / 3.0, 1.0, 3.0));
     }
 
     #[test]
     fn range_leaves_out_draws_that_are_too_rare() {
         // Nine of ten rounds are 1/2. Another median needs the tenth round in five or more of ten
         // draws, with a chance of 0.16 percent.
-        let mut rounds = [(1, 2); 10];
-        rounds[9] = (9, 2);
-        let ratio = Ratio::new(&rounds).unwrap();
+        let ratio = Ratio::new(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 9], &[2; 10]).unwrap();
         assert_eq!((ratio.low, ratio.high), (0.5, 0.5));
     }
 }

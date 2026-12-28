@@ -14,7 +14,7 @@ use clap::Args;
 use crate::{
     data::Data,
     error::{Error, run},
-    plan::{Libopus, ORDERS, Platform, Program},
+    plan::{Libopus, ORDERS, Platform, Program, Selection},
     random::Random,
 };
 
@@ -22,9 +22,6 @@ pub(crate) const LIBRARIES: &str = "libraries";
 pub(crate) const PROGRAMS: &str = "programs";
 /// The description of the programs, as a [`Data`] without runs.
 pub(crate) const SETUP: &str = "setup.txt";
-
-/// The tag of this repository whose `libopus-sys` has libopus 1.6.1.
-const RELEASE_TAG: &str = "v0.3.0";
 
 /// Settings that turn the release profile of the workspace into Cargo's default.
 const DEFAULT_PROFILE: [(&str, &str); 3] = [
@@ -35,6 +32,8 @@ const DEFAULT_PROFILE: [(&str, &str); 3] = [
 
 #[derive(Args)]
 pub(crate) struct Build {
+    #[command(flatten)]
+    selection: Selection,
     /// Folder for the sources and programs.
     #[arg(long, default_value = "target/benchmark")]
     dir: PathBuf,
@@ -61,36 +60,57 @@ impl Build {
         if description.exists() {
             fs::remove_file(&description).map_err(Error::file(&description))?;
         }
+        // Programs from another commit would not fit the description.
+        let folder = dir.join(PROGRAMS);
+        if folder.exists() {
+            fs::remove_dir_all(&folder).map_err(Error::file(&folder))?;
+        }
+        fs::create_dir_all(&folder).map_err(Error::file(&folder))?;
         for libopus in [Libopus::Release, Libopus::Followed] {
             extract(&root, &dir, libopus)?;
         }
-        let programs = dir.join(PROGRAMS);
-        fs::create_dir_all(&programs).map_err(Error::file(&programs))?;
-        for program in platform.programs() {
+        let sources = dir.join(Libopus::Followed.folder());
+        let mut setup = vec![
+            ("commit".to_owned(), git(&["rev-parse", "HEAD"])?),
+            ("target".to_owned(), target.to_owned()),
+            (
+                "profile".to_owned(),
+                "the default release profile of Cargo".to_owned(),
+            ),
+            ("rustc".to_owned(), first_line(&rustc)),
+            ("dependencies".to_owned(), dependencies(&sources)?),
+        ];
+        let files = self.selection.files(platform)?;
+        let mut programs: Vec<&Program> = Vec::new();
+        for build in platform.builds_in(&files) {
+            if !programs.contains(&build.program) {
+                programs.push(build.program);
+            }
+        }
+        for program in programs {
             println!("{}", program.file);
             self.build(&dir, program)?;
+            let line = |key: &str| format!("{PROGRAMS}/{} {key}", program.file);
+            let print = |arguments: &[&str]| {
+                let mut bash = Command::new("bash");
+                bash.current_dir(&root).args(["scripts/shipped_flags.sh"]);
+                run(bash.arg(program.flags).args(arguments))
+            };
+            let compiler = format!(
+                "${{CC_{}:-${{CC:-cc}}}} --version",
+                target.replace('-', "_")
+            );
+            let compiler = print(&["sh", "-c", &compiler])?;
+            setup.push((line("compiler"), first_line(&compiler)));
+            setup.push((line("flags"), print(&["printenv", "CFLAGS"])?));
+            for (revision, path) in program.libopus.sources() {
+                setup.push((line(path), object(&root, revision, path)?));
+            }
         }
-        let compiler = format!("CC_{}", target.replace('-', "_"));
-        let compiler = env::var(compiler).unwrap_or_else(|_| "cc".to_owned());
-        let sources = dir.join(Libopus::Followed.folder());
-        let line = |command: &mut Command| run(command).map(|text| first_line(&text));
-        let mut setup = vec![
-            ("commit", git(&["rev-parse", "HEAD"])?.trim().to_owned()),
-            ("target", target.to_owned()),
-            ("profile", "the default release profile of Cargo".to_owned()),
-            ("rustc", first_line(&rustc)),
-            ("cc", line(Command::new(compiler).arg("--version"))?),
-            ("clang", line(Command::new("clang").arg("--version"))?),
-            ("dependencies", dependencies(&sources)?),
-        ];
-        if let Ok(flags) = env::var("CFLAGS") {
-            setup.push(("CFLAGS", flags));
-        }
-        let setup = setup
-            .into_iter()
-            .map(|(key, value)| (key.to_owned(), value));
+        let lines = setup.into_iter();
+        let lines = lines.map(|(key, value)| (key, value.trim().to_owned()));
         let data = Data {
-            setup: setup.collect(),
+            setup: lines.collect(),
             ..Data::default()
         };
         data.write(&description)
@@ -168,7 +188,7 @@ fn extract(root: &Path, dir: &Path, libopus: Libopus) -> Result<(), Error> {
     if libopus == Libopus::Release {
         let folder = sources.join("libopus-sys");
         fs::remove_dir_all(&folder).map_err(Error::file(&folder))?;
-        archive(&[RELEASE_TAG, "libopus-sys"])?;
+        archive(&[libopus.revision(), "libopus-sys"])?;
     }
     let mut git = Command::new("git");
     git.current_dir(root)
@@ -249,6 +269,14 @@ fn dependencies(sources: &Path) -> Result<String, Error> {
         .args(["tree", "-p", "opurs", "-e", "normal"]);
     let tree = run(cargo.args(["--depth", "1", "--prefix", "none", "-f", "{p}"]))?;
     Ok(tree.lines().skip(1).collect::<Vec<_>>().join(", "))
+}
+
+/// Returns the Git object of a file or folder in a revision.
+pub(crate) fn object(root: &Path, revision: &str, path: &str) -> Result<String, Error> {
+    let mut git = Command::new("git");
+    git.current_dir(root).arg("rev-parse");
+    let object = run(git.arg(format!("{revision}:{path}")))?;
+    Ok(object.trim().to_owned())
 }
 
 /// Returns the folder of the repository.

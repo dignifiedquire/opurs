@@ -154,23 +154,38 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 
 ### benchmark
 
-Compare the CPU cycles of opurs with those of the libopus builds in [BENCHMARKS.md](BENCHMARKS.md).
+Compare the CPU cycles of opurs with those of the libopus builds in [BENCHMARKS.md](BENCHMARKS.md). The runs are in `opurs-tools/benchmarks`, with a folder for each machine and a file for opurs and each build of C.
+
+After a change to opurs, commit it and measure only opurs:
 
 ```bash
 cargo build --release -p opurs-tools --bin benchmark
 benchmark=target/release/benchmark
-$benchmark fetch                     # Shipped libraries, test vectors and DNN models
-$benchmark build                     # Programs with opurs and libopus, from the last commit
-$benchmark measure runs.csv --core 2 # 8 rounds, and 8 more if the file exists
-$benchmark report runs.csv           # The tables, with a 95 percent range for each ratio
+$benchmark fetch                       # Test vectors, DNN models and shipped libraries
+$benchmark build opurs                 # Programs with opurs, from the last commit
+$benchmark measure opurs --new         # 16 rounds, about 5 minutes
+$benchmark report --write              # The tables of BENCHMARKS.md
+```
+
+On another machine, measure C too, and print the tables without changing the document:
+
+```bash
+$benchmark build
+$benchmark measure --output runs
+$benchmark report runs
 ```
 
 - It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the tag `v0.3.0`, whose `libopus-sys` has libopus 1.6.1.
+- `build` and `measure` take `opurs`, `c` or `all`, and `--only upstream` selects a single build of C.
 - `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
-- `measure` adds rounds only to a file from the same programs, libraries, machine and system. After an update of the system or a compiler, start a new file.
-- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. `--core` works only on Linux.
+- `measure` makes the runs that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement, and a new case needs only its own runs. Without `--new`, it adds only to files from the same programs, libraries, machine and system.
+- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. `--core 2` runs everything on one CPU, on Linux.
+- Every file also has three cases of Chromium's C as a control. If their medians in `opurs.csv` and in a file of C differ by more than 1 percent, the machine or a compiler has changed. Then measure the older file again.
+- `report` stops if opurs and C had other input. This happens when opurs encodes other packets, because they are the input for decoding. `measure c` then repeats only these cases.
+- `report` warns if the sources or flags of a build of C have changed since it was measured, for example after a port of upstream commits. The old runs stay valid for the commit in their file.
+- If you change how `codec_cycles` calls libopus, measure C again. No check notices this.
 - `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs a compiler for that target, such as Debian's `gcc-multilib`.
-- `report --write` puts the tables of the files in `opurs-tools/benchmarks` into `BENCHMARKS.md`, and `report --check` fails if they differ.
+- `report --check` fails if `BENCHMARKS.md` does not have the tables of the files.
 
 ### codec_cycles
 

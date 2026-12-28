@@ -143,6 +143,7 @@ pub use crate::{
             noise_shape_quantizer_short_prediction_scalar, nsq_noise_shape_feedback_loop,
             nsq_noise_shape_feedback_loop_scalar,
         },
+        resampler::{ResamplerState, ResamplerUser},
         vad::vad_energy_scalar,
     },
 };

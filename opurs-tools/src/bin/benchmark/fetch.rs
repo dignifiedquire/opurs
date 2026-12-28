@@ -21,24 +21,6 @@ pub(crate) struct Fetch {
     dir: PathBuf,
 }
 
-/// An archive with shipped libraries.
-struct Package {
-    url: &'static str,
-    sha256: &'static str,
-    archive: Archive,
-    /// The path of each library in the archive, and the file it becomes.
-    libraries: &'static [(&'static str, &'static str)],
-}
-
-enum Archive {
-    /// A compressed tar archive.
-    Tar,
-    /// A Debian package, with a tar archive inside.
-    Deb,
-    /// A disk image of macOS.
-    Dmg,
-}
-
 const LINUX: &[Package] = &[
     // libopus0 1.6.1-1+b1 for amd64
     Package {
@@ -113,6 +95,15 @@ impl Fetch {
     }
 }
 
+/// An archive with shipped libraries.
+struct Package {
+    url: &'static str,
+    sha256: &'static str,
+    archive: Archive,
+    /// The path of each library in the archive, and the file it becomes.
+    libraries: &'static [(&'static str, &'static str)],
+}
+
 impl Package {
     /// Downloads the package and copies its libraries to `dir`, unless they are there.
     fn fetch(&self, dir: &Path) -> Result<(), Error> {
@@ -184,6 +175,15 @@ impl Package {
         }
         Ok(())
     }
+}
+
+enum Archive {
+    /// A compressed tar archive.
+    Tar,
+    /// A Debian package, with a tar archive inside.
+    Deb,
+    /// A disk image of macOS.
+    Dmg,
 }
 
 /// Returns the address of the package with a library.

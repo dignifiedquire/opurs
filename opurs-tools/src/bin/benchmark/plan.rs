@@ -1,9 +1,23 @@
 //! The programs, builds and cases of each platform.
 
+use clap::{Args, ValueEnum};
+
 use crate::error::Error;
 
 /// Function orders of each program. Round `r` uses the order `r % ORDERS`.
 pub(crate) const ORDERS: u32 = 8;
+/// The file with the runs of all opurs builds, without its extension.
+pub(crate) const OPURS_FILE: &str = "opurs";
+/// The build whose [`CONTROL_CASES`] are in every file.
+pub(crate) const CONTROL: &str = "Chromium";
+/// Cases that show whether a machine still has the speed at which C was measured.
+pub(crate) const CONTROL_CASES: [&str; 3] = [
+    "encode voice12k 5",
+    "encode voice32k 5",
+    "encode music64k 5",
+];
+/// The tag of this repository whose `libopus-sys` has libopus 1.6.1.
+pub(crate) const RELEASE_TAG: &str = "v0.3.0";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Platform {
@@ -30,15 +44,7 @@ impl Platform {
         }
     }
 
-    pub(crate) fn programs(self) -> &'static [Program] {
-        match self {
-            Self::X86_64 => &[CHROMIUM, CMAKE, DEBIAN, ARCH],
-            Self::Aarch64 => &[CHROMIUM, CMAKE, FIXED],
-            Self::I686 => &[CHROMIUM],
-        }
-    }
-
-    /// Returns the builds to run. The first one is opurs without DNN features.
+    /// Returns all builds. The first one is opurs without DNN features.
     pub(crate) fn builds(self) -> &'static [Build] {
         match self {
             Self::X86_64 => X86_64_BUILDS,
@@ -47,17 +53,39 @@ impl Platform {
         }
     }
 
-    pub(crate) fn cases(self) -> impl Iterator<Item = &'static Case> {
-        let (first, dnn): (&[Case], &[Case]) = match self {
-            Self::X86_64 => (&[], DNN_CASES),
-            Self::Aarch64 => (&[], &[]),
-            Self::I686 => (I686_CASES, &[]),
+    /// Returns the files with runs, without their extension.
+    pub(crate) fn files(self) -> Vec<String> {
+        let mut files: Vec<_> = self.builds().iter().map(Build::file).collect();
+        files.sort_by_key(|file| file != OPURS_FILE);
+        files.dedup();
+        files
+    }
+
+    /// Returns the builds with runs in any of `files`.
+    pub(crate) fn builds_in(self, files: &[String]) -> Vec<&'static Build> {
+        let is_in_any = |build: &&Build| {
+            self.cases()
+                .any(|case| files.iter().any(|file| build.is_in(file, case)))
         };
-        let cases = CASES.iter().filter(move |case| {
-            let is_multistream = case.has_signal("surround") || case.has_signal("ambisonics");
-            self != Self::I686 || !is_multistream
-        });
-        first.iter().chain(cases).chain(dnn)
+        self.builds().iter().filter(is_in_any).collect()
+    }
+
+    pub(crate) fn cases(self) -> impl Iterator<Item = &'static Case> {
+        [CASES, MORE_CASES, DNN_CASES]
+            .into_iter()
+            .flat_map(move |cases| self.select(cases))
+    }
+
+    /// Returns the cases of the platform.
+    pub(crate) fn select(self, cases: &'static [Case]) -> impl Iterator<Item = &'static Case> {
+        cases.iter().filter(move |case| match self {
+            Self::X86_64 => true,
+            Self::Aarch64 => case.dnn.is_none(),
+            Self::I686 => {
+                let is_multistream = case.has_signal("surround") || case.has_signal("ambisonics");
+                case.dnn.is_none() && !is_multistream
+            }
+        })
     }
 
     /// Returns the opurs build that `c` is compared with in `case`.
@@ -70,6 +98,48 @@ impl Platform {
             .find(same_features)
             .or_else(|| builds.clone().next())
     }
+}
+
+/// The builds to work on.
+#[derive(Args)]
+pub(crate) struct Selection {
+    #[arg(value_enum, default_value_t = Side::All)]
+    side: Side,
+    /// A single build, such as `upstream`.
+    #[arg(long, value_name = "BUILD")]
+    only: Option<String>,
+}
+
+impl Selection {
+    /// Returns the files of the selected builds.
+    ///
+    /// # Errors
+    ///
+    /// If the platform has no such build.
+    pub(crate) fn files(&self, platform: Platform) -> Result<Vec<String>, Error> {
+        let files = platform.files().into_iter().filter(|file| {
+            let has_side = match self.side {
+                Side::Opurs => file == OPURS_FILE,
+                Side::C => file != OPURS_FILE,
+                Side::All => true,
+            };
+            has_side && self.only.as_ref().is_none_or(|only| only == file)
+        });
+        let files: Vec<_> = files.collect();
+        if files.is_empty() {
+            return Err(Error::NoBuild(self.only.clone().unwrap_or_default()));
+        }
+        Ok(files)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum Side {
+    /// All builds of opurs.
+    Opurs,
+    /// All builds of libopus.
+    C,
+    All,
 }
 
 /// `codec_cycles` with opurs and a libopus.
@@ -97,6 +167,23 @@ impl Libopus {
             Self::Release => "release",
             Self::Followed => "followed",
         }
+    }
+
+    /// Returns the revision with the sources of this libopus.
+    pub(crate) fn revision(self) -> &'static str {
+        match self {
+            Self::Release => RELEASE_TAG,
+            Self::Followed => "HEAD",
+        }
+    }
+
+    /// Returns the revisions and paths that decide what is compiled, and how.
+    pub(crate) fn sources(self) -> [(&'static str, &'static str); 3] {
+        [
+            (self.revision(), "libopus-sys/opus"),
+            (self.revision(), "libopus-sys/build.rs"),
+            ("HEAD", "scripts/shipped_flags.sh"),
+        ]
     }
 }
 
@@ -145,6 +232,20 @@ pub(crate) struct Build {
 }
 
 impl Build {
+    /// Returns the file with the runs, without its extension.
+    pub(crate) fn file(&self) -> String {
+        match self.codec {
+            Codec::Opurs => OPURS_FILE.to_owned(),
+            Codec::Linked | Codec::Library(_) => self.label.to_lowercase(),
+        }
+    }
+
+    /// Returns true if a file has runs of this build and `case`.
+    pub(crate) fn is_in(&self, file: &str, case: &Case) -> bool {
+        let is_control = self.label == CONTROL && CONTROL_CASES.contains(&case.arguments);
+        (self.covers)(case) && (is_control || self.file() == file)
+    }
+
     pub(crate) fn has_dnn_features(&self) -> bool {
         !self.program.features.is_empty()
     }
@@ -259,14 +360,6 @@ pub(crate) struct Case {
     dnn: Option<Dnn>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Dnn {
-    SpeechEnhancement,
-    BandwidthExtension,
-    DeepPlc,
-    Dred,
-}
-
 impl Case {
     const fn new(arguments: &'static str, passes: u32, title: &'static str) -> Self {
         Self {
@@ -294,7 +387,8 @@ impl Case {
 
     /// Returns true if DNN features change the work, even while none of them is active.
     pub(crate) fn depends_on_dnn_features(&self) -> bool {
-        self.dnn.is_some() || self.arguments.starts_with("decode voice")
+        let is_voice = self.arguments.starts_with("decode voice");
+        self.dnn.is_some() || is_voice || self.arguments.starts_with("decode-lossy")
     }
 
     fn has_signal(&self, signal: &str) -> bool {
@@ -302,7 +396,16 @@ impl Case {
     }
 }
 
-const CASES: &[Case] = &[
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dnn {
+    SpeechEnhancement,
+    BandwidthExtension,
+    DeepPlc,
+    Dred,
+}
+
+/// The cases of the first table.
+pub(crate) const CASES: &[Case] = &[
     Case::new("encode voice12k 5", 20, "Encode voice, 12 kbps"),
     Case::new("encode voice12k 10", 20, "Encode voice, 12 kbps"),
     Case::new("encode voice32k 5", 20, "Encode voice, 32 kbps"),
@@ -323,12 +426,43 @@ const CASES: &[Case] = &[
     Case::new("decode ambisonics 0", 20, "Decode projection, 192 kbps"),
 ];
 
-const I686_CASES: &[Case] = &[
+/// The cases of the second table, with other settings and complexities.
+pub(crate) const MORE_CASES: &[Case] = &[
     Case::new("encode voice12k 2", 20, "Encode voice, 12 kbps"),
+    Case::new("encode voice32k 9", 20, "Encode voice, 32 kbps"),
     Case::new("encode music64k 2", 20, "Encode music, 64 kbps"),
+    Case::new("encode music64k 9", 20, "Encode music, 64 kbps"),
+    Case::new("encode voice16khz 5", 20, "Encode voice, 16 kbps, 16 kHz"),
+    Case::new("decode voice16khz 0", 60, "Decode voice, 16 kbps, 16 kHz"),
+    Case::new("encode voice10ms 5", 20, "Encode voice, 32 kbps, 10 ms"),
+    Case::new("decode voice10ms 0", 60, "Decode voice, 32 kbps, 10 ms"),
+    Case::new("encode voice-fec 5", 20, "Encode voice, 32 kbps, FEC"),
+    Case::new(
+        "decode-lossy voice-fec 0",
+        60,
+        "Decode voice, 32 kbps, FEC, loss",
+    ),
+    Case::new("decode-lossy voice32k 0", 60, "Decode voice, 32 kbps, loss"),
+    Case::new("decode-lossy music64k 0", 60, "Decode music, 64 kbps, loss"),
+    Case::new(
+        "encode music-low-delay 5",
+        20,
+        "Encode music, 128 kbps, 5 ms",
+    ),
+    Case::new(
+        "encode music-low-delay 10",
+        20,
+        "Encode music, 128 kbps, 5 ms",
+    ),
+    Case::new(
+        "decode music-low-delay 0",
+        60,
+        "Decode music, 128 kbps, 5 ms",
+    ),
+    Case::new("encode music-cbr 5", 20, "Encode music, 128 kbps, CBR"),
 ];
 
-const DNN_CASES: &[Case] = &[
+pub(crate) const DNN_CASES: &[Case] = &[
     Case::new("decode voice12k 6", 4, "LACE").with_dnn(Dnn::SpeechEnhancement),
     Case::new("decode voice12k 7", 2, "NoLACE").with_dnn(Dnn::SpeechEnhancement),
     Case::new("decode-bwe voice12k 4", 4, "Bandwidth extension").with_dnn(Dnn::BandwidthExtension),
@@ -356,9 +490,49 @@ mod tests {
         let debian = "opurs with Debian's features";
         assert_eq!(opurs_for("Debian", "decode voice12k 7"), debian);
         assert_eq!(opurs_for("Debian", "decode voice12k 0"), debian);
+        assert_eq!(opurs_for("Debian", "decode-lossy music64k 0"), debian);
         assert_eq!(opurs_for("Debian", "encode voice12k 5"), "opurs");
         assert_eq!(opurs_for("Upstream", "decode voice12k 0"), "opurs");
         assert_eq!(opurs_for("Chromium", "decode voice12k 0"), "opurs");
+    }
+
+    fn select(side: Side, only: Option<&str>) -> Result<Vec<String>, Error> {
+        let only = only.map(str::to_owned);
+        Selection { side, only }.files(Platform::X86_64)
+    }
+
+    #[test]
+    fn selection_keeps_opurs_and_c_apart() {
+        let all = Platform::X86_64.files();
+        assert_eq!(select(Side::All, None).unwrap(), all);
+        assert_eq!(select(Side::Opurs, None).unwrap(), all[..1]);
+        assert_eq!(select(Side::C, None).unwrap(), all[1..]);
+        assert_eq!(select(Side::C, Some("upstream")).unwrap(), ["upstream"]);
+        assert!(matches!(
+            select(Side::C, Some("opurs")),
+            Err(Error::NoBuild(_))
+        ));
+    }
+
+    #[test]
+    fn opurs_needs_no_c_but_the_control() {
+        let builds = Platform::X86_64.builds_in(&[OPURS_FILE.to_owned()]);
+        let c = builds.iter().filter(|build| build.codec != Codec::Opurs);
+        let c: Vec<_> = c.map(|build| build.label).collect();
+        assert_eq!(c, [CONTROL]);
+    }
+
+    #[test]
+    fn every_file_has_the_controls() {
+        for platform in [Platform::X86_64, Platform::Aarch64, Platform::I686] {
+            let mut builds = platform.builds().iter();
+            let control = builds.find(|build| build.label == CONTROL).unwrap();
+            for file in platform.files() {
+                let cases = platform.cases().filter(|case| control.is_in(&file, case));
+                let controls = cases.filter(|case| CONTROL_CASES.contains(&case.arguments));
+                assert_eq!(controls.count(), CONTROL_CASES.len(), "{file}");
+            }
+        }
     }
 
     #[test]
