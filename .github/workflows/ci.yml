@@ -32,10 +32,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: nightly
+      # GitHub deletes the oldest caches above 10 GB, so pull requests must not add their own.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
-          key: fuzz-${{ github.event_name }}
+          key: fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-fuzz
@@ -94,6 +96,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: msrv-1-89
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p opurs --lib
 
   fmt:
@@ -162,6 +165,8 @@ jobs:
           components: clippy
           targets: aarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The test targets enable `internals` through a dev-dependency, so the library is also linted on its own.
       - run: cargo clippy -p opurs --lib -- -D warnings
@@ -200,6 +205,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-dnn-${{ matrix.cache-key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p opurs --all-targets --features "${{ matrix.features }}" -- -D warnings
       - run: cargo clippy -p opurs --lib --features "${{ matrix.features }}" -- -D warnings
 
@@ -233,6 +239,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-features-${{ matrix.cache-key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p opurs --all-targets ${{ matrix.cargo-args }} -- -D warnings
       - run: cargo clippy -p opurs --lib ${{ matrix.cargo-args }} -- -D warnings
 
@@ -250,6 +257,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-tools-dnn
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch DNN weight data
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
@@ -297,6 +305,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: check-features-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch DNN weight data
         if: matrix.name == 'workspace'
         shell: bash
@@ -327,6 +336,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: no-std
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the library for bare metal, and with the x86 kernels
         shell: bash
         run: |
@@ -354,6 +364,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench-smoke
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build function-level benches (pitch, silk, vq, codec)
         run: cargo bench --bench pitch --bench silk --bench vq --bench codec --no-run
       - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
@@ -413,6 +424,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: examples-smoke
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check opus_demo top-level help
         run: cargo run --release -p opurs-tools --bin opus_demo -- --help
       - name: Check opus_multistream_demo help
@@ -437,6 +449,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-tools-smoke
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -481,6 +494,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-projection-parity-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run projection decoder API parity tests
         run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
@@ -542,6 +556,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}-${{ matrix.profile }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -607,6 +622,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-dnn-${{ matrix.name }}-${{ matrix.features }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -664,6 +680,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-features-${{ matrix.cache-key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -683,6 +700,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-dnn-weights
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -735,6 +753,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: parity-harness-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -798,6 +817,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: parity-harness-linux-armv7
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -905,6 +925,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -995,6 +1016,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-qext-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -1047,6 +1069,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-dnn-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -1090,6 +1113,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: no-simd
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -1143,6 +1167,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: cross-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build (release)
         run: cargo build --release -p opurs --target ${{ matrix.target }}
       - name: Build with DNN (release)
@@ -1161,6 +1186,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Documentation with the default features
         run: cargo doc --no-deps -p opurs
       - name: Documentation with every codec feature
