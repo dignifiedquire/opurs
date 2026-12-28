@@ -13,14 +13,15 @@ use opurs::internals::{
     Arch, FARGAN_CONT_SAMPLES, FarganState, LinearLayer, NB_FEATURES, PlcState, SparseIndex,
     WEIGHT_TYPE_FLOAT, WeightArray, parse_weights, select_arch, softmax_scalar, write_weights,
 };
+use rand_core::Rng;
 use test_common::{TestRng, read_c_weights};
 
 mod c {
     use std::ffi::{c_int, c_void};
 
     pub(crate) use libopus_sys::{
-        opus_dnn_compute_float_layer, opus_dnn_fargan_state_size, opus_dnn_plc_state_size,
-        opus_dnn_scalar_exp,
+        opus_dnn_compute_float_layer, opus_dnn_compute_int8_layer, opus_dnn_fargan_state_size,
+        opus_dnn_plc_state_size, opus_dnn_scalar_exp,
     };
 
     unsafe extern "C" {
@@ -718,6 +719,22 @@ fn dense_float_layers_match_c_at_every_tier() {
     }
 }
 
+/// Returns the index of a sparse layer with about half of the blocks, and their number.
+fn random_index(rng: &mut TestRng, inputs: usize, outputs: usize) -> (Vec<i32>, usize) {
+    let mut idx = Vec::new();
+    let mut blocks = 0;
+    for _ in 0..outputs / 8 {
+        let used: Vec<i32> = (0..inputs as i32)
+            .step_by(4)
+            .filter(|_| rng.next_f32() > 0.0)
+            .collect();
+        idx.push(used.len() as i32);
+        blocks += used.len();
+        idx.extend(used);
+    }
+    (idx, blocks)
+}
+
 // Only the DRED models have sparse layers, so the PLC tests above never reach these kernels.
 #[test]
 fn sparse_float_layers_match_c_at_every_tier() {
@@ -726,20 +743,131 @@ fn sparse_float_layers_match_c_at_every_tier() {
     let mut rng = TestRng::from_iseed(0xd4ed);
     for arch in detect_tiers() {
         for _ in 0..200 {
-            let mut idx = Vec::new();
-            let mut blocks = 0;
-            for _ in 0..OUTPUTS / 8 {
-                let used: Vec<i32> = (0..INPUTS as i32)
-                    .step_by(4)
-                    .filter(|_| rng.next_f32() > 0.0)
-                    .collect();
-                idx.push(used.len() as i32);
-                blocks += used.len();
-                idx.extend(used);
-            }
+            let (idx, blocks) = random_index(&mut rng, INPUTS, OUTPUTS);
             let weights = random_floats(&mut rng, 32 * blocks);
             let input = random_floats(&mut rng, INPUTS);
             assert_float_layer_matches_c(weights, Some(idx), &input, OUTPUTS, arch);
+        }
+    }
+}
+
+/// Compares a dense layer, or a sparse one if `idx` lists its blocks.
+fn assert_int8_layer_matches_c(
+    weights: Vec<i8>,
+    idx: Option<Vec<i32>>,
+    input: &[f32],
+    scale: Vec<f32>,
+    arch: Arch,
+) {
+    let (inputs, outputs) = (input.len(), scale.len());
+    let c_idx = idx.as_ref().map_or(ptr::null(), Vec::as_ptr);
+    let weights_idx = idx.clone().map_or_else(SparseIndex::default, |idx| {
+        SparseIndex::new(idx, outputs, inputs).expect("a valid index")
+    });
+    let nb_weights = match &idx {
+        Some(_) => 32 * weights_idx.blocks(),
+        None => inputs * outputs,
+    };
+    assert_eq!(weights.len(), nb_weights);
+    // C reads whole groups of 16 inputs.
+    let mut c_input = input.to_vec();
+    c_input.resize(inputs.next_multiple_of(16), 0.0);
+
+    let mut expected = vec![0.0f32; outputs];
+    // SAFETY: `SparseIndex::new` accepted the index, so its blocks lie within `inputs` and
+    // `outputs`, and a null index makes the layer dense. The assertion above confirms that
+    // `weights` holds every weight C reads for either form. `c_input` holds `inputs` values and
+    // the rest of the last group, `scale` and `expected` hold `outputs`, and this CPU supports
+    // `arch`'s level.
+    unsafe {
+        c::opus_dnn_compute_int8_layer(
+            expected.as_mut_ptr(),
+            weights.as_ptr(),
+            scale.as_ptr(),
+            c_idx,
+            c_input.as_ptr(),
+            inputs as i32,
+            outputs as i32,
+            arch.level(),
+        );
+    };
+    let layer = LinearLayer {
+        weights: weights.as_slice().into(),
+        weights_idx,
+        scale,
+        nb_inputs: inputs,
+        nb_outputs: outputs,
+        ..Default::default()
+    };
+    let mut actual = vec![0.0f32; outputs];
+    layer.compute(&mut actual, input, arch);
+    assert_eq!(actual, expected, "{inputs} inputs, {arch:?}");
+}
+
+/// Returns weights of which a quarter are -128.
+fn random_weights(rng: &mut TestRng, len: usize) -> Vec<i8> {
+    (0..len)
+        .map(|_| match rng.next_u32() % 4 {
+            0 => i8::MIN,
+            _ => rng.next_u32() as i8,
+        })
+        .collect()
+}
+
+/// Returns inputs of which half become -128 in 8 bits, or none.
+fn random_inputs(rng: &mut TestRng, len: usize) -> Vec<f32> {
+    let has_minimum = rng.next_f32() > 0.0;
+    (0..len)
+        .map(|_| match rng.next_f32() {
+            x if has_minimum && x > 0.0 => -128.0 / 127.0,
+            x => x,
+        })
+        .collect()
+}
+
+/// Returns the levels of this CPU whose 8-bit kernels exist in C.
+fn detect_int8_tiers() -> impl Iterator<Item = Arch> {
+    // On aarch64, C uses NEON at every level, and DOTPROD if the target always has it.
+    let lowest = match () {
+        () if cfg!(not(target_arch = "aarch64")) => 0,
+        () if cfg!(target_feature = "dotprod") => 4,
+        () => 3,
+    };
+    detect_tiers()
+        .into_iter()
+        .filter(move |arch| arch.level() >= lowest)
+}
+
+// The sum of two products overflows 16 bits only if both inputs and both weights are -128.
+#[test]
+fn dense_int8_layers_match_c_at_every_tier() {
+    const OUTPUTS: usize = 24;
+    let mut rng = TestRng::from_iseed(0x18de);
+    for arch in detect_int8_tiers() {
+        // The kernels keep more than 384 inputs in a larger buffer.
+        for inputs in (4..=136).step_by(4).chain([380, 384, 388, 400]) {
+            for _ in 0..20 {
+                let weights = random_weights(&mut rng, inputs * OUTPUTS);
+                let input = random_inputs(&mut rng, inputs);
+                let scale = random_floats(&mut rng, OUTPUTS);
+                assert_int8_layer_matches_c(weights, None, &input, scale, arch);
+            }
+        }
+    }
+}
+
+#[test]
+fn sparse_int8_layers_match_c_at_every_tier() {
+    const INPUTS: usize = 64;
+    const OUTPUTS: usize = 48;
+    let mut rng = TestRng::from_iseed(0x185b);
+    for arch in detect_int8_tiers() {
+        for _ in 0..200 {
+            let (idx, blocks) = random_index(&mut rng, INPUTS, OUTPUTS);
+            let weights = random_weights(&mut rng, 32 * blocks);
+            let input = random_inputs(&mut rng, INPUTS);
+            let scale = random_floats(&mut rng, OUTPUTS);
+            assert_int8_layer_matches_c(weights, Some(idx), &input, scale, arch);
         }
     }
 }
