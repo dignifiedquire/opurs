@@ -258,18 +258,20 @@ c_enum! {
 
 /// A target bitrate of an encoder.
 ///
-/// An [`Encoder`](crate::Encoder) starts with [`Auto`](Self::Auto). The bitrate covers all
-/// channels, without the headers of a transport. These values are good starting points:
+/// An [`Encoder`](crate::Encoder) starts with [`Auto`](Self::Auto). The bitrate
+/// covers all channels, without the headers of a transport. These values are
+/// good starting points for frames of 20 ms:
 ///
-/// | Use | Channels | kb/s |
+/// | Audio | Channels | kb/s |
 /// |---|---|---|
-/// | Speech calls | 1 | 10 to 24 |
-/// | Audiobooks and podcasts | 1 | 24 |
-/// | Audiobooks and podcasts | 2 | 32 |
-/// | Music streaming | 2 | 64 to 96 |
-/// | Music storage | 2 | 96 to 128 |
+/// | Speech | 1 | 16 to 40 |
+/// | Music | 1 | 48 to 64 |
+/// | Music | 2 | 64 to 128 |
 /// | 5.1 surround | 6 | 128 to 256 |
 /// | 7.1 surround | 8 | 256 to 450 |
+///
+/// [`Encoder::set_bitrate`](crate::Encoder::set_bitrate) describes how the
+/// encoder adapts the audio to the bitrate.
 ///
 /// ```
 /// use opurs::{Bitrate, Error};
@@ -450,6 +452,8 @@ c_enum! {
     ///
     /// Only SILK and hybrid frames can carry it. The encoder adds it while the
     /// expected [`PacketLoss`] is above 0 and the bitrate is high enough.
+    /// [`Encoder::set_inband_fec`](crate::Encoder::set_inband_fec) lists the
+    /// bitrates.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum InbandFec {
         /// No in-band FEC (default).
