@@ -511,15 +511,15 @@ pub(crate) struct RdovaeDecState {
     #[debug(skip)]
     pub gru5_state: [f32; DEC_GRU5_STATE_SIZE],
     #[debug(skip)]
-    pub conv1_state: [f32; DEC_CONV1_STATE_SIZE],
+    pub conv1_state: [f32; DEC_CONV1_STATE_SIZE + DEC_CONV1_IN_SIZE],
     #[debug(skip)]
-    pub conv2_state: [f32; DEC_CONV2_STATE_SIZE],
+    pub conv2_state: [f32; DEC_CONV2_STATE_SIZE + DEC_CONV2_IN_SIZE],
     #[debug(skip)]
-    pub conv3_state: [f32; DEC_CONV3_STATE_SIZE],
+    pub conv3_state: [f32; DEC_CONV3_STATE_SIZE + DEC_CONV3_IN_SIZE],
     #[debug(skip)]
-    pub conv4_state: [f32; DEC_CONV4_STATE_SIZE],
+    pub conv4_state: [f32; DEC_CONV4_STATE_SIZE + DEC_CONV4_IN_SIZE],
     #[debug(skip)]
-    pub conv5_state: [f32; DEC_CONV5_STATE_SIZE],
+    pub conv5_state: [f32; DEC_CONV5_STATE_SIZE + DEC_CONV5_IN_SIZE],
 }
 
 impl RdovaeDecState {
@@ -532,11 +532,11 @@ impl RdovaeDecState {
             gru3_state: [0.0; DEC_GRU3_STATE_SIZE],
             gru4_state: [0.0; DEC_GRU4_STATE_SIZE],
             gru5_state: [0.0; DEC_GRU5_STATE_SIZE],
-            conv1_state: [0.0; DEC_CONV1_STATE_SIZE],
-            conv2_state: [0.0; DEC_CONV2_STATE_SIZE],
-            conv3_state: [0.0; DEC_CONV3_STATE_SIZE],
-            conv4_state: [0.0; DEC_CONV4_STATE_SIZE],
-            conv5_state: [0.0; DEC_CONV5_STATE_SIZE],
+            conv1_state: [0.0; DEC_CONV1_STATE_SIZE + DEC_CONV1_IN_SIZE],
+            conv2_state: [0.0; DEC_CONV2_STATE_SIZE + DEC_CONV2_IN_SIZE],
+            conv3_state: [0.0; DEC_CONV3_STATE_SIZE + DEC_CONV3_IN_SIZE],
+            conv4_state: [0.0; DEC_CONV4_STATE_SIZE + DEC_CONV4_IN_SIZE],
+            conv5_state: [0.0; DEC_CONV5_STATE_SIZE + DEC_CONV5_IN_SIZE],
         }
     }
 

@@ -18,20 +18,21 @@ use std::{array, f64::consts::PI, ptr};
 
 use opurs::internals::{
     ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
-    Activation, AdaCombState, AdaConvState, AdaShapeState, Arch, LACE_AF1_FILTER_GAIN_A,
-    LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS, LACE_AF1_KERNEL_SIZE, LACE_AF1_LEFT_PADDING,
-    LACE_AF1_OUT_CHANNELS, LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A, LACE_CF1_FILTER_GAIN_B,
-    LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT, LACE_COND_DIM,
-    LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace, NOLACE_AF1_FILTER_GAIN_A, NOLACE_AF1_FILTER_GAIN_B,
-    NOLACE_AF1_IN_CHANNELS, NOLACE_AF1_KERNEL_SIZE, NOLACE_AF1_LEFT_PADDING,
-    NOLACE_AF1_OUT_CHANNELS, NOLACE_AF1_SHAPE_GAIN, NOLACE_AF2_FILTER_GAIN_A,
-    NOLACE_AF2_FILTER_GAIN_B, NOLACE_AF2_IN_CHANNELS, NOLACE_AF2_KERNEL_SIZE,
-    NOLACE_AF2_LEFT_PADDING, NOLACE_AF2_OUT_CHANNELS, NOLACE_AF2_SHAPE_GAIN,
-    NOLACE_AF4_FILTER_GAIN_A, NOLACE_AF4_FILTER_GAIN_B, NOLACE_AF4_IN_CHANNELS,
-    NOLACE_AF4_KERNEL_SIZE, NOLACE_AF4_LEFT_PADDING, NOLACE_AF4_OUT_CHANNELS,
-    NOLACE_AF4_SHAPE_GAIN, NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE,
-    NOLACE_TDSHAPE1_AVG_POOL_K, NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace,
-    builtin_weights, compute_overlap_window, scale_kernel, select_arch,
+    Activation, AdaCombState, AdaConvState, AdaShapeState, Arch, FILTER_SCRATCH_SIZE,
+    LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS, LACE_AF1_KERNEL_SIZE,
+    LACE_AF1_LEFT_PADDING, LACE_AF1_OUT_CHANNELS, LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A,
+    LACE_CF1_FILTER_GAIN_B, LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT,
+    LACE_COND_DIM, LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace, NOLACE_AF1_FILTER_GAIN_A,
+    NOLACE_AF1_FILTER_GAIN_B, NOLACE_AF1_IN_CHANNELS, NOLACE_AF1_KERNEL_SIZE,
+    NOLACE_AF1_LEFT_PADDING, NOLACE_AF1_OUT_CHANNELS, NOLACE_AF1_SHAPE_GAIN,
+    NOLACE_AF2_FILTER_GAIN_A, NOLACE_AF2_FILTER_GAIN_B, NOLACE_AF2_IN_CHANNELS,
+    NOLACE_AF2_KERNEL_SIZE, NOLACE_AF2_LEFT_PADDING, NOLACE_AF2_OUT_CHANNELS,
+    NOLACE_AF2_SHAPE_GAIN, NOLACE_AF4_FILTER_GAIN_A, NOLACE_AF4_FILTER_GAIN_B,
+    NOLACE_AF4_IN_CHANNELS, NOLACE_AF4_KERNEL_SIZE, NOLACE_AF4_LEFT_PADDING,
+    NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN, NOLACE_COND_DIM, NOLACE_FRAME_SIZE,
+    NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K, NOLACE_TDSHAPE1_FEATURE_DIM,
+    NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, builtin_weights, compute_overlap_window, scale_kernel,
+    select_arch,
 };
 
 /// Same xorshift32 PRNG as the C test harness.
@@ -220,6 +221,7 @@ fn rust_adaconv(
             filter_gain_b,
             shape_gain,
             window,
+            &mut [f32::NAN; FILTER_SCRATCH_SIZE],
             arch,
         );
         all_out.extend_from_slice(&x_out);
@@ -260,6 +262,7 @@ fn rust_adacomb(lace: &Lace, num_frames: usize, seed: u32) -> Vec<f32> {
             LACE_CF1_FILTER_GAIN_B,
             LACE_CF1_LOG_GAIN_LIMIT,
             &lace.window,
+            &mut [f32::NAN; FILTER_SCRATCH_SIZE],
             arch,
         );
         all_out.extend_from_slice(&x);
@@ -290,6 +293,7 @@ fn rust_adashape(nolace: &NoLace, num_frames: usize, seed: u32) -> Vec<f32> {
             frame_size,
             NOLACE_TDSHAPE1_AVG_POOL_K,
             1,
+            &mut [f32::NAN; FILTER_SCRATCH_SIZE],
             arch,
         );
         all_out.extend_from_slice(&x);
@@ -409,6 +413,7 @@ fn compare_adaconv_kernel(name: &str, kernel: &[f32], x_in: &[f32; 80]) {
             0.0,
             1.0,
             &[0.0; 40],
+            &mut [f32::NAN; FILTER_SCRATCH_SIZE],
             arch,
         );
         compare_outputs(&format!("{name}, {tier}"), &rust_out, &c_out);

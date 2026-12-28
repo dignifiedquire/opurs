@@ -12,7 +12,9 @@ use crate::dnn::{osce_nolace_data::nolacelayers_arrays, weights::shared_builtin}
 use crate::{
     arch::Arch,
     dnn::{
-        adaptive_filter::{AdaCombState, AdaConvState, AdaShapeState, compute_overlap_window},
+        adaptive_filter::{
+            AdaCombState, AdaConvState, AdaShapeState, FILTER_SCRATCH_SIZE, compute_overlap_window,
+        },
         layers::{Activation, LinearLayer, compute_gru},
         osce::lace::compute_numbits_embedding,
         weights::WeightArray,
@@ -52,6 +54,8 @@ const NOLACE_FNET_MAX_DIM: usize = if NOLACE_COND_DIM > NOLACE_HIDDEN_FEATURE_DI
 /// Floats in the scratch of [`NoLaceState::process_20ms_frame`].
 pub(super) const NOLACE_SCRATCH_SIZE: usize =
     8 * NOLACE_COND_DIM + 16 * NOLACE_FRAME_SIZE + 8 * NOLACE_FNET_MAX_DIM;
+// The filters run after the feature network and reuse its part.
+const _: () = assert!(8 * NOLACE_FNET_MAX_DIM >= FILTER_SCRATCH_SIZE);
 
 pub(crate) const NOLACE_CF1_FILTER_GAIN_A: f32 = 0.690776;
 pub(crate) const NOLACE_CF1_FILTER_GAIN_B: f32 = 0.0;
@@ -592,19 +596,19 @@ impl NoLace {
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct NoLaceState {
     #[debug(skip)]
-    pub feature_net_conv2_state: [f32; 384],
+    pub feature_net_conv2_state: [f32; 2 * 4 * NOLACE_HIDDEN_FEATURE_DIM],
     #[debug(skip)]
     pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
     #[debug(skip)]
-    pub post_cf1_state: [f32; NOLACE_COND_DIM],
+    pub post_cf1_state: [f32; 2 * NOLACE_COND_DIM],
     #[debug(skip)]
-    pub post_cf2_state: [f32; NOLACE_COND_DIM],
+    pub post_cf2_state: [f32; 2 * NOLACE_COND_DIM],
     #[debug(skip)]
-    pub post_af1_state: [f32; NOLACE_COND_DIM],
+    pub post_af1_state: [f32; 2 * NOLACE_COND_DIM],
     #[debug(skip)]
-    pub post_af2_state: [f32; NOLACE_COND_DIM],
+    pub post_af2_state: [f32; 2 * NOLACE_COND_DIM],
     #[debug(skip)]
-    pub post_af3_state: [f32; NOLACE_COND_DIM],
+    pub post_af3_state: [f32; 2 * NOLACE_COND_DIM],
     pub cf1_state: AdaCombState,
     pub cf2_state: AdaCombState,
     pub af1_state: AdaConvState,
@@ -621,13 +625,13 @@ pub(crate) struct NoLaceState {
 impl NoLaceState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
-        feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
+        feature_net_conv2_state: [0.0; 2 * 4 * NOLACE_HIDDEN_FEATURE_DIM],
         feature_net_gru_state: [0.0; NOLACE_COND_DIM],
-        post_cf1_state: [0.0; NOLACE_COND_DIM],
-        post_cf2_state: [0.0; NOLACE_COND_DIM],
-        post_af1_state: [0.0; NOLACE_COND_DIM],
-        post_af2_state: [0.0; NOLACE_COND_DIM],
-        post_af3_state: [0.0; NOLACE_COND_DIM],
+        post_cf1_state: [0.0; 2 * NOLACE_COND_DIM],
+        post_cf2_state: [0.0; 2 * NOLACE_COND_DIM],
+        post_af1_state: [0.0; 2 * NOLACE_COND_DIM],
+        post_af2_state: [0.0; 2 * NOLACE_COND_DIM],
+        post_af3_state: [0.0; 2 * NOLACE_COND_DIM],
         cf1_state: AdaCombState::ZERO,
         cf2_state: AdaCombState::ZERO,
         af1_state: AdaConvState::ZERO,
@@ -655,8 +659,6 @@ impl NoLaceState {
     ) {
         let (input_buffer, output_buffer) =
             scratch[..8 * NOLACE_FNET_MAX_DIM].split_at_mut(4 * NOLACE_FNET_MAX_DIM);
-        input_buffer.fill(0.0);
-        output_buffer.fill(0.0);
         let mut numbits_embedded = [0.0f32; 2 * NOLACE_NUMBITS_EMBEDDING_DIM];
 
         // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
@@ -760,11 +762,7 @@ impl NoLaceState {
         let (feature_buffer, rest) = scratch.split_at_mut(4 * NOLACE_COND_DIM);
         let (feature_transform_buffer, rest) = rest.split_at_mut(4 * NOLACE_COND_DIM);
         let (x_buffer1, rest) = rest.split_at_mut(8 * NOLACE_FRAME_SIZE);
-        let (x_buffer2, fnet_scratch) = rest.split_at_mut(8 * NOLACE_FRAME_SIZE);
-        feature_buffer.fill(0.0);
-        feature_transform_buffer.fill(0.0);
-        x_buffer1.fill(0.0);
-        x_buffer2.fill(0.0);
+        let (x_buffer2, scratch) = rest.split_at_mut(8 * NOLACE_FRAME_SIZE);
 
         // Pre-emphasis
         for i in 0..4 * NOLACE_FRAME_SIZE {
@@ -779,7 +777,7 @@ impl NoLaceState {
             features,
             numbits,
             periods,
-            fnet_scratch,
+            scratch,
             arch,
         );
 
@@ -802,6 +800,7 @@ impl NoLaceState {
                 NOLACE_CF1_FILTER_GAIN_B,
                 NOLACE_CF1_LOG_GAIN_LIMIT,
                 &nolace.window,
+                scratch,
                 arch,
             );
             nolace.layers.post_cf1.compute_conv1d(
@@ -835,6 +834,7 @@ impl NoLaceState {
                 NOLACE_CF2_FILTER_GAIN_B,
                 NOLACE_CF2_LOG_GAIN_LIMIT,
                 &nolace.window,
+                scratch,
                 arch,
             );
             nolace.layers.post_cf2.compute_conv1d(
@@ -870,6 +870,7 @@ impl NoLaceState {
                 NOLACE_AF1_FILTER_GAIN_B,
                 NOLACE_AF1_SHAPE_GAIN,
                 &nolace.window,
+                scratch,
                 arch,
             );
             nolace.layers.post_af1.compute_conv1d(
@@ -897,6 +898,7 @@ impl NoLaceState {
                 NOLACE_TDSHAPE1_FRAME_SIZE,
                 NOLACE_TDSHAPE1_AVG_POOL_K,
                 1,
+                scratch,
                 arch,
             );
 
@@ -919,6 +921,7 @@ impl NoLaceState {
                 NOLACE_AF2_FILTER_GAIN_B,
                 NOLACE_AF2_SHAPE_GAIN,
                 &nolace.window,
+                scratch,
                 arch,
             );
             nolace.layers.post_af2.compute_conv1d(
@@ -946,6 +949,7 @@ impl NoLaceState {
                 NOLACE_TDSHAPE2_FRAME_SIZE,
                 NOLACE_TDSHAPE2_AVG_POOL_K,
                 1,
+                scratch,
                 arch,
             );
 
@@ -968,6 +972,7 @@ impl NoLaceState {
                 NOLACE_AF3_FILTER_GAIN_B,
                 NOLACE_AF3_SHAPE_GAIN,
                 &nolace.window,
+                scratch,
                 arch,
             );
             nolace.layers.post_af3.compute_conv1d(
@@ -995,6 +1000,7 @@ impl NoLaceState {
                 NOLACE_TDSHAPE3_FRAME_SIZE,
                 NOLACE_TDSHAPE3_AVG_POOL_K,
                 1,
+                scratch,
                 arch,
             );
 
@@ -1017,6 +1023,7 @@ impl NoLaceState {
                 NOLACE_AF4_FILTER_GAIN_B,
                 NOLACE_AF4_SHAPE_GAIN,
                 &nolace.window,
+                scratch,
                 arch,
             );
         }
