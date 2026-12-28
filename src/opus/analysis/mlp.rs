@@ -1,18 +1,16 @@
 //! Neural network of the tonality analysis.
-//!
-//! Upstream C: `src/mlp.c`
+// Upstream C: `src/mlp.c`
 
 use crate::opus::analysis::mlp_weights::{LAYER0, LAYER1, LAYER2};
 
-/// Upstream C: src/mlp.h:WEIGHTS_SCALE
+// Upstream C: src/mlp.h:WEIGHTS_SCALE
 pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 
 /// Adds the product of an `n` by `m` matrix and `x` to `out`.
 ///
 /// `weights` holds the element of row `i` and column `j` at `i + j * col_stride`. The products are
 /// added to `out` one by one, because the order of the additions decides the rounding.
-///
-/// Upstream C: src/mlp.c:gemm_accum
+// Upstream C: src/mlp.c:gemm_accum
 fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: usize, x: &[f32]) {
     debug_assert_eq!(out.len(), n);
     debug_assert_eq!(x.len(), m);
@@ -29,7 +27,7 @@ pub(super) enum ActivationFunction {
     Sigmoid,
 }
 
-/// Upstream C: src/mlp.h:AnalysisDenseLayer
+// Upstream C: src/mlp.h:AnalysisDenseLayer
 #[derive(Clone, Copy, derive_more::Debug)]
 pub(super) struct DenseLayer {
     #[debug(skip)]
@@ -50,7 +48,7 @@ impl DenseLayer {
         self.bias.len()
     }
 
-    /// Upstream C: src/mlp.c:analysis_compute_dense
+    // Upstream C: src/mlp.c:analysis_compute_dense
     #[inline]
     pub(super) fn compute(&self, out: &mut [f32], input: &[f32]) {
         let n = self.nb_neurons();
@@ -83,7 +81,7 @@ impl DenseLayer {
     }
 }
 
-/// Upstream C: src/mlp.h:AnalysisGRULayer
+// Upstream C: src/mlp.h:AnalysisGRULayer
 #[derive(Clone, Copy, derive_more::Debug)]
 pub(super) struct GruLayer {
     // `bias`, `input_weights` and `recurrent_weights` are three concatenated matrices for update, reset and output components
@@ -106,7 +104,7 @@ impl GruLayer {
         self.bias.len() / 3
     }
 
-    /// Upstream C: src/mlp.c:analysis_compute_gru
+    // Upstream C: src/mlp.c:analysis_compute_gru
     #[inline]
     pub(super) fn compute(&self, state: &mut [f32], input: &[f32]) {
         const MAX_NEURONS: usize = 32;
@@ -181,8 +179,7 @@ impl GruLayer {
 }
 
 /// Returns a rational approximation of tanh(x).
-///
-/// Upstream C: `src/mlp.c:tansig_approx`
+// Upstream C: `src/mlp.c:tansig_approx`
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[must_use]
@@ -202,7 +199,7 @@ pub(super) fn tansig_approx(x: f32) -> f32 {
     (-1.0f32).max(1.0f32.min(num))
 }
 
-/// Upstream C: `src/mlp.c:sigmoid_approx`
+// Upstream C: `src/mlp.c:sigmoid_approx`
 #[inline]
 #[must_use]
 pub(super) fn sigmoid_approx(x: f32) -> f32 {

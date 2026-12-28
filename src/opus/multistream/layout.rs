@@ -1,7 +1,6 @@
 //! Multistream channel layouts and mapping families.
-//!
-//! Upstream C: `src/opus_multistream.c`
-//! Upstream C: `src/opus_multistream_encoder.c`
+// Upstream C: `src/opus_multistream.c`
+// Upstream C: `src/opus_multistream_encoder.c`
 
 use alloc::vec::Vec;
 
@@ -10,8 +9,7 @@ use crate::{enums::c_enum, error::Error};
 /// The layout of each channel count, where the index is channels - 1.
 ///
 /// The entries are mono, stereo, left/center/right, quadraphonic, 5.0, 5.1, 6.1 and 7.1.
-///
-/// Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
+// Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
         streams: 1,
@@ -83,8 +81,7 @@ c_enum! {
 ///
 /// A packet does not describe its layout, so a decoder needs it from elsewhere, such as the header
 /// of a file. With a single stream, the packets are ordinary Opus packets.
-///
-/// Upstream C: src/opus_private.h:ChannelLayout
+// Upstream C: src/opus_private.h:ChannelLayout
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     nb_streams: u8,
@@ -102,8 +99,7 @@ impl Layout {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if a count is out of range or an entry names no decoded channel.
-    ///
-    /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decoder_init
+    // Upstream C: src/opus_multistream_decoder.c:opus_multistream_decoder_init
     pub fn new(streams: u8, coupled_streams: u8, mapping: &[u8]) -> Result<Self, Error> {
         if !(1..=255).contains(&mapping.len())
             || streams == 0
@@ -152,8 +148,7 @@ impl Layout {
     }
 
     /// Returns whether every entry of the mapping is a decoded channel or 255.
-    ///
-    /// Upstream C: src/opus_multistream.c:validate_layout
+    // Upstream C: src/opus_multistream.c:validate_layout
     fn validate_layout(&self) -> bool {
         let max_channel = self.streams() + self.coupled_streams();
         if max_channel > 255 {
@@ -165,8 +160,7 @@ impl Layout {
     }
 
     /// Returns whether an encoder can code every stream of this layout from its channels.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:validate_encoder_layout
+    // Upstream C: src/opus_multistream_encoder.c:validate_encoder_layout
     #[must_use]
     pub(crate) fn validate_for_encoder(&self) -> bool {
         if self.streams() + self.coupled_streams() > self.channels() {
@@ -183,22 +177,19 @@ impl Layout {
     }
 
     /// Returns the channels for the left side of coupled stream `stream`.
-    ///
-    /// Upstream C: src/opus_multistream.c:get_left_channel
+    // Upstream C: src/opus_multistream.c:get_left_channel
     pub(crate) fn left_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
         self.channels_of(2 * stream)
     }
 
     /// Returns the channels for the right side of coupled stream `stream`.
-    ///
-    /// Upstream C: src/opus_multistream.c:get_right_channel
+    // Upstream C: src/opus_multistream.c:get_right_channel
     pub(crate) fn right_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
         self.channels_of(2 * stream + 1)
     }
 
     /// Returns the channels for mono stream `stream`.
-    ///
-    /// Upstream C: src/opus_multistream.c:get_mono_channel
+    // Upstream C: src/opus_multistream.c:get_mono_channel
     pub(crate) fn mono_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
         self.channels_of(self.coupled_streams() + stream)
     }
@@ -226,9 +217,8 @@ pub(crate) fn frame_size(len: usize, channels: usize) -> Result<usize, Error> {
 /// Returns the Ambisonics order plus one, and whether two of the channels are non-diegetic.
 ///
 /// The result is `None` unless `channels` is `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
-///
-/// Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels
-/// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
+// Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels
+// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
 #[must_use]
 pub(crate) fn ambisonics_order(channels: u8) -> Option<(u8, bool)> {
     if !(1..=227).contains(&channels) {
@@ -243,8 +233,7 @@ pub(crate) fn ambisonics_order(channels: u8) -> Option<(u8, bool)> {
 }
 
 /// A [`Layout`] of up to eight channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:VorbisLayout
+// Upstream C: src/opus_multistream_encoder.c:VorbisLayout
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct VorbisLayout {
     streams: u8,
@@ -254,8 +243,7 @@ pub(crate) struct VorbisLayout {
 }
 
 /// Returns the layout `family` defines for `channels` channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:opus_multistream_surround_encoder_init
+// Upstream C: src/opus_multistream_encoder.c:opus_multistream_surround_encoder_init
 pub(crate) fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error> {
     if channels == 0 {
         return Err(Error::BadArg);

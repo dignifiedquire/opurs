@@ -1,6 +1,5 @@
 //! Upstream DRED random parse/process port.
-//!
-//! Upstream C: `tests/test_opus_dred.c:test_random_dred`
+// Upstream C: `tests/test_opus_dred.c:test_random_dred`
 
 #![cfg(all(feature = "dred", feature = "builtin-weights"))]
 
@@ -26,7 +25,7 @@ fn iterations_from_env() -> usize {
         .unwrap_or(DEFAULT_ITERS)
 }
 
-/// Upstream C: tests/test_opus_dred.c:test_random_dred
+// Upstream C: tests/test_opus_dred.c:test_random_dred
 #[test]
 fn dred_random_parse_process() {
     let mut rng = TestRng::from_iseed(0x1357_9BDF);

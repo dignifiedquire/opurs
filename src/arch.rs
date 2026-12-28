@@ -3,8 +3,7 @@
 //! Mirrors upstream C RTCD (Run-Time Code Dispatch) architecture levels.
 //! Detection happens once at encoder/decoder init via [`select_arch()`],
 //! and the result is stored in state and threaded through all dispatch calls.
-//!
-//! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
+// Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
 #[cfg(feature = "internals")]
 use core::sync::atomic::{AtomicI32, Ordering};

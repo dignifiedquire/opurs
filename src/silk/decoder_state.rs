@@ -1,10 +1,9 @@
 //! Decoder state of a single channel.
-//!
-//! Upstream C: `silk/init_decoder.c`
-//! Upstream C: `silk/decoder_set_fs.c`
-//! Upstream C: `silk/decode_frame.c`
-//! Upstream C: `silk/decode_parameters.c`
-//! Upstream C: `silk/decode_core.c`
+// Upstream C: `silk/init_decoder.c`
+// Upstream C: `silk/decoder_set_fs.c`
+// Upstream C: `silk/decode_frame.c`
+// Upstream C: `silk/decode_parameters.c`
+// Upstream C: `silk/decode_core.c`
 
 #[cfg(feature = "osce")]
 use alloc::boxed::Box;
@@ -54,7 +53,7 @@ use crate::{
     },
 };
 
-/// Upstream C: silk/structs.h:silk_decoder_state
+// Upstream C: silk/structs.h:silk_decoder_state
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct DecoderState {
@@ -111,8 +110,7 @@ pub(crate) struct DecoderState {
 
 impl DecoderState {
     /// Reset decoder state, preserving model data (OSCE, etc.).
-    ///
-    /// Upstream C: silk/init_decoder.c:silk_reset_decoder
+    // Upstream C: silk/init_decoder.c:silk_reset_decoder
     pub(crate) fn reset(&mut self) {
         // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
         self.prev_gain_q16 = 65536;
@@ -199,8 +197,7 @@ impl DecoderState {
     }
 
     /// Initialize a decoder state in place.
-    ///
-    /// Upstream C: silk/init_decoder.c:silk_init_decoder
+    // Upstream C: silk/init_decoder.c:silk_init_decoder
     pub(crate) fn reset_all(&mut self) {
         // The reset sets every other field, so clearing this one in place zeroes the whole state.
         #[cfg(feature = "osce")]
@@ -218,7 +215,7 @@ impl DecoderState {
         dec
     }
 
-    /// Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
+    // Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
     pub(crate) fn set_fs(&mut self, fs_khz: usize, fs_api_hz: u32) -> Result<(), SilkError> {
         let mut result = Ok(());
 
@@ -278,8 +275,7 @@ impl DecoderState {
     }
 
     /// Decodes a SILK frame to `p_out`, and returns the number of samples written.
-    ///
-    /// Upstream C: silk/decode_frame.c:silk_decode_frame
+    // Upstream C: silk/decode_frame.c:silk_decode_frame
     #[inline]
     pub(crate) fn decode_frame(
         &mut self,
@@ -401,8 +397,7 @@ impl DecoderState {
     }
 
     /// Restores the gains, filters and pitch lags of a frame from its indices.
-    ///
-    /// Upstream C: silk/decode_parameters.c:silk_decode_parameters
+    // Upstream C: silk/decode_parameters.c:silk_decode_parameters
     #[inline]
     fn decode_parameters(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, cond_coding: CodingMode) {
         let [pred_coef_q12_0, pred_coef_q12_1] = &mut ps_dec_ctrl.pred_coef_q12;
@@ -509,8 +504,7 @@ impl DecoderState {
     }
 
     /// Restores the excitation from `pulses`, and filters it to the speech `xq` with LTP and LPC.
-    ///
-    /// Upstream C: silk/decode_core.c:silk_decode_core
+    // Upstream C: silk/decode_core.c:silk_decode_core
     #[inline]
     fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {
         // Only voiced subframes use the long-term prediction buffers, including the first two after a
@@ -693,7 +687,7 @@ impl DecoderState {
     }
 }
 
-/// Upstream C: silk/structs.h:silk_decoder_control
+// Upstream C: silk/structs.h:silk_decoder_control
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct DecoderFrameParams {

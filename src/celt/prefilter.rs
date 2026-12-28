@@ -1,6 +1,5 @@
 //! Pitch prefilter of the encoder.
-//!
-//! Upstream C: `celt/celt_encoder.c`
+// Upstream C: `celt/celt_encoder.c`
 
 use core::f64::consts::PI;
 
@@ -36,8 +35,7 @@ impl Encoder {
     /// Searches the pitch of a frame, filters the frame in place, and returns the settings.
     ///
     /// `scratch` holds the values `encoder::scratch_len` counts for the prefilter.
-    ///
-    /// Upstream C: celt/celt_encoder.c:run_prefilter
+    // Upstream C: celt/celt_encoder.c:run_prefilter
     #[allow(clippy::approx_constant, reason = "keeps the C literals")]
     pub(crate) fn run_prefilter(
         &mut self,

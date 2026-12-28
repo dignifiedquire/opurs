@@ -1,6 +1,5 @@
 //! Multistream Opus encoder wrapper.
-//!
-//! Upstream C: `src/opus_multistream_encoder.c`
+// Upstream C: `src/opus_multistream_encoder.c`
 
 use alloc::{vec, vec::Vec};
 
@@ -34,18 +33,16 @@ use crate::{
 };
 
 /// Bytes of the largest packet a single stream can produce, six frames of 20 ms.
-///
-/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
+// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: usize = 6 * 1275 + 12;
 
-/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
+// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(feature = "qext")]
 const MS_FRAME_TMP: usize = 6 * QEXT_PACKET_SIZE_CAP as usize + 12;
 
 /// The kind of channel mapping of a multistream encoder.
-///
-/// Upstream C: src/opus_private.h:MappingType
+// Upstream C: src/opus_private.h:MappingType
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MappingType {
     None,
@@ -56,8 +53,7 @@ enum MappingType {
 }
 
 /// The interleaved samples a multistream encode reads its channels from.
-///
-/// Upstream C: src/opus_private.h:opus_copy_channel_in_func
+// Upstream C: src/opus_private.h:opus_copy_channel_in_func
 #[derive(derive_more::Debug)]
 pub(crate) enum ChannelSource<'a> {
     Int(#[debug(skip)] &'a [i16]),
@@ -75,8 +71,7 @@ impl ChannelSource<'_> {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if a mixing matrix does not fit the samples.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short, src/opus_multistream_encoder.c:opus_copy_channel_in_int24, src/opus_multistream_encoder.c:opus_copy_channel_in_float, src/opus_projection_encoder.c:opus_projection_copy_channel_in_short, src/opus_projection_encoder.c:opus_projection_copy_channel_in_int24, src/opus_projection_encoder.c:opus_projection_copy_channel_in_float
+    // Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short, src/opus_multistream_encoder.c:opus_copy_channel_in_int24, src/opus_multistream_encoder.c:opus_copy_channel_in_float, src/opus_projection_encoder.c:opus_projection_copy_channel_in_short, src/opus_projection_encoder.c:opus_projection_copy_channel_in_int24, src/opus_projection_encoder.c:opus_projection_copy_channel_in_float
     pub(crate) fn copy_channel_in(
         &self,
         dst: &mut [f32],
@@ -170,8 +165,7 @@ impl ChannelSource<'_> {
 /// assert_eq!(samples, 960);
 /// # Ok::<(), opurs::Error>(())
 /// ```
-///
-/// Upstream C: include/opus_multistream.h:OpusMSEncoder
+// Upstream C: include/opus_multistream.h:OpusMSEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     pub(super) layout: Layout,
@@ -213,8 +207,7 @@ impl Encoder {
     ///
     /// Returns [`Error::BadArg`] if `layout` has more decoded channels than channels, or leaves
     /// a stream channel without an input channel.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_create
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_create
     pub fn new(
         sample_rate: SampleRate,
         layout: &Layout,
@@ -243,8 +236,7 @@ impl Encoder {
     ///
     /// Returns [`Error::Unimplemented`] if `family` defines no layout for `channels`, and
     /// [`Error::BadArg`] if `channels` is 0 or not an Ambisonics channel count.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_create
+    // Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_create
     pub fn surround(
         sample_rate: SampleRate,
         channels: u8,
@@ -265,8 +257,7 @@ impl Encoder {
     }
 
     /// Creates an encoder treating its channels as `mapping_type` says.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:opus_multistream_encoder_init_impl
+    // Upstream C: src/opus_multistream_encoder.c:opus_multistream_encoder_init_impl
     fn with_mapping_type(
         sample_rate: SampleRate,
         layout: Layout,
@@ -327,8 +318,7 @@ impl Encoder {
     }
 
     /// Returns the channels and streams the encoder codes.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_create
+    // Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_create
     #[inline]
     #[must_use]
     pub fn layout(&self) -> &Layout {
@@ -336,8 +326,7 @@ impl Encoder {
     }
 
     /// Returns the sample rate of the input.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_init
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_init
     #[inline]
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
@@ -345,8 +334,7 @@ impl Encoder {
     }
 
     /// Returns the application of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[inline]
     #[must_use]
     pub fn application(&self) -> Application {
@@ -356,8 +344,7 @@ impl Encoder {
     }
 
     /// Resets the surround analysis, and every stream as [`crate::Encoder::reset`] does.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn reset(&mut self) {
         self.window_mem.fill(0.0);
         self.preemph_mem.fill(0.0);
@@ -367,16 +354,14 @@ impl Encoder {
     }
 
     /// Returns the encoder of stream `index`, or `None` past the last stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn stream(&self, index: usize) -> Option<&opus::Encoder> {
         self.encoders.get(index)
     }
 
     /// Returns the encoder of stream `index` to change, or `None` past the last stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder> {
         self.encoders.get_mut(index)
     }
@@ -384,8 +369,7 @@ impl Encoder {
     /// Sets the total bitrate the next encode splits across the streams.
     ///
     /// Clamps explicit bitrates to 500 to 750,000 bits per second per channel.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
         let channels = self.layout.channels() as u32;
         self.requested_bitrate = bitrate.clamp_rate(500 * channels, 750_000 * channels);
@@ -396,8 +380,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] where [`crate::Encoder::set_application`] does.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_application(&mut self, application: Application) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_application(application)?;
@@ -406,8 +389,7 @@ impl Encoder {
     }
 
     /// Sets the complexity of every stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         for encoder in &mut self.encoders {
             encoder.set_complexity(complexity);
@@ -415,8 +397,7 @@ impl Encoder {
     }
 
     /// Sets the bitrate control mode of every stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
         for encoder in &mut self.encoders {
             encoder.set_rate_control(rate_control);
@@ -426,8 +407,7 @@ impl Encoder {
     /// Sets the coded bandwidth of every stream, or lets each choose with `None`.
     ///
     /// A Vorbis [`Encoder::surround`] of three or more channels replaces it on every encode.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_bandwidth(&mut self, bandwidth: Option<Bandwidth>) {
         for encoder in &mut self.encoders {
             encoder.set_bandwidth(bandwidth);
@@ -435,8 +415,7 @@ impl Encoder {
     }
 
     /// Sets the widest bandwidth every stream may choose.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_max_bandwidth(&mut self, bandwidth: Bandwidth) {
         for encoder in &mut self.encoders {
             encoder.set_max_bandwidth(bandwidth);
@@ -444,8 +423,7 @@ impl Encoder {
     }
 
     /// Sets the signal type hint of every stream, or lets each detect it with `None` (default).
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_signal(&mut self, signal: Option<Signal>) {
         for encoder in &mut self.encoders {
             encoder.set_signal(signal);
@@ -453,8 +431,7 @@ impl Encoder {
     }
 
     /// Sets in-band forward error correction on every stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_inband_fec(&mut self, fec: InbandFec) {
         for encoder in &mut self.encoders {
             encoder.set_inband_fec(fec);
@@ -462,8 +439,7 @@ impl Encoder {
     }
 
     /// Sets the expected packet loss percentage of every stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         for encoder in &mut self.encoders {
             encoder.set_packet_loss(loss);
@@ -471,8 +447,7 @@ impl Encoder {
     }
 
     /// Sets discontinuous transmission on every stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_dtx(&mut self, dtx: Dtx) {
         for encoder in &mut self.encoders {
             encoder.set_dtx(dtx);
@@ -486,8 +461,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Channels::Stereo`] if a stream is mono.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_force_channels(channels)?;
@@ -496,8 +470,7 @@ impl Encoder {
     }
 
     /// Sets the bit depth of the input signal.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         for encoder in &mut self.encoders {
             encoder.set_lsb_depth(depth);
@@ -505,16 +478,14 @@ impl Encoder {
     }
 
     /// Sets the duration of each coded frame, or follows the input with `None` (default).
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         // Upstream leaves the streams' durations unchanged.
         self.variable_duration = duration;
     }
 
     /// Sets whether frames of every stream may depend on earlier frames.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_prediction(&mut self, prediction: Prediction) {
         for encoder in &mut self.encoders {
             encoder.set_prediction(prediction);
@@ -524,8 +495,7 @@ impl Encoder {
     /// Sets whether intensity stereo may invert the phase of a channel.
     ///
     /// An encoder created with [`Application::RestrictedSilk`] ignores the setting.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         for encoder in &mut self.encoders {
             encoder.set_phase_inversion(phase_inversion);
@@ -533,8 +503,7 @@ impl Encoder {
     }
 
     /// Sets whether packets use the quality extension (Opus HD).
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         for encoder in &mut self.encoders {
@@ -543,8 +512,7 @@ impl Encoder {
     }
 
     /// Returns the XOR of the streams' range coder states after the last packet.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.encoders
@@ -553,8 +521,7 @@ impl Encoder {
     }
 
     /// Returns the samples per channel the encoder delays its input by.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
         self.encoders
@@ -565,8 +532,7 @@ impl Encoder {
     }
 
     /// Returns the complexity of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.encoders
@@ -575,8 +541,7 @@ impl Encoder {
     }
 
     /// Returns the bitrate control mode of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn rate_control(&self) -> RateControl {
         self.encoders
@@ -585,8 +550,7 @@ impl Encoder {
     }
 
     /// Returns the first stream's bandwidth.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.encoders
@@ -595,8 +559,7 @@ impl Encoder {
     }
 
     /// Returns the widest bandwidth the first stream may choose.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.encoders
@@ -605,16 +568,14 @@ impl Encoder {
     }
 
     /// Returns the signal type hint of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn signal(&self) -> Option<Signal> {
         self.encoders.first().and_then(opus::Encoder::signal)
     }
 
     /// Returns the in-band FEC setting of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn inband_fec(&self) -> InbandFec {
         self.encoders
@@ -623,8 +584,7 @@ impl Encoder {
     }
 
     /// Returns the expected packet loss percentage of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn packet_loss(&self) -> PacketLoss {
         self.encoders.first().map_or_else(
@@ -634,8 +594,7 @@ impl Encoder {
     }
 
     /// Returns the discontinuous transmission setting of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn dtx(&self) -> Dtx {
         self.encoders
@@ -644,8 +603,7 @@ impl Encoder {
     }
 
     /// Returns the forced channel count of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn force_channels(&self) -> Option<Channels> {
         self.encoders
@@ -654,8 +612,7 @@ impl Encoder {
     }
 
     /// Returns the input bit depth of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         self.encoders
@@ -664,16 +621,14 @@ impl Encoder {
     }
 
     /// Returns the frame duration setting.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
 
     /// Returns the inter-frame prediction setting of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn prediction(&self) -> Prediction {
         self.encoders
@@ -682,8 +637,7 @@ impl Encoder {
     }
 
     /// Returns the phase inversion setting of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.encoders
@@ -692,8 +646,7 @@ impl Encoder {
     }
 
     /// Returns the quality extension setting of the first stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[cfg(feature = "qext")]
     #[must_use]
     pub fn qext(&self) -> Qext {
@@ -705,8 +658,7 @@ impl Encoder {
     /// Returns the sum of the streams' bitrates, in bits per second.
     ///
     /// A new [`Encoder::set_bitrate`] shows only after the next encode.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn bitrate(&self) -> u32 {
         self.encoders.iter().map(opus::Encoder::bitrate).sum()
@@ -721,8 +673,7 @@ impl Encoder {
     ///
     /// Returns [`Error::BadArg`] if `pcm` holds no valid frame, and [`Error::BufferTooSmall`] if
     /// `output` has less than about two bytes per stream.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encode
+    // Upstream C: include/opus_multistream.h:opus_multistream_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         self.encode_native(
             &ChannelSource::Int(pcm),
@@ -736,8 +687,7 @@ impl Encoder {
     ///
     /// The frame size is as for [`encode`](Self::encode). Loud samples are treated as in
     /// [`crate::Encoder::encode_float`].
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
+    // Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         self.encode_native(
             &ChannelSource::Float(pcm),
@@ -751,8 +701,7 @@ impl Encoder {
     /// written.
     ///
     /// The frame size is as for [`encode`](Self::encode).
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encode24
+    // Upstream C: include/opus_multistream.h:opus_multistream_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         self.encode_native(
             &ChannelSource::Int24(pcm),
@@ -765,8 +714,7 @@ impl Encoder {
     /// Splits the bitrate across the streams into `rates`, and returns their sum.
     ///
     /// Every stream gets at least 500 bits per second. The sum can exceed a low bitrate.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:rate_allocation
+    // Upstream C: src/opus_multistream_encoder.c:rate_allocation
     fn rate_allocation(&self, frame_size: usize, rates: &mut [i32]) -> u32 {
         let rates = &mut rates[..self.layout.streams()];
         if self.mapping_type == MappingType::Ambisonics {
@@ -783,8 +731,7 @@ impl Encoder {
     }
 
     /// Gives each stream a rate for its band energies, and splits the rest by the type of stream.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:surround_rate_allocation
+    // Upstream C: src/opus_multistream_encoder.c:surround_rate_allocation
     fn surround_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
         let frame_rate = fs / frame_size as i32;
@@ -837,8 +784,7 @@ impl Encoder {
     }
 
     /// Gives every stream the same rate, the coupled non-diegetic stream included.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
+    // Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
     fn ambisonics_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
         let streams = self.layout.streams() as i32;
@@ -858,8 +804,7 @@ impl Encoder {
     /// Encodes one frame of every stream and returns the packet length.
     ///
     /// `samples` is the input of the streams' tonality analysis.
-    ///
-    /// Upstream C: src/opus_multistream_encoder.c:opus_multistream_encode_native
+    // Upstream C: src/opus_multistream_encoder.c:opus_multistream_encode_native
     pub(crate) fn encode_native(
         &mut self,
         pcm: &ChannelSource<'_>,

@@ -27,15 +27,15 @@ use super::{
     saturate, set_or_reject, to_status,
 };
 
-/// Upstream C: celt/celt.h:CELT_SET_PREDICTION_REQUEST
+// Upstream C: celt/celt.h:CELT_SET_PREDICTION_REQUEST
 const CELT_SET_PREDICTION_REQUEST: i32 = 10002;
-/// Upstream C: celt/celt.h:CELT_SET_CHANNELS_REQUEST
+// Upstream C: celt/celt.h:CELT_SET_CHANNELS_REQUEST
 const CELT_SET_CHANNELS_REQUEST: i32 = 10008;
-/// Upstream C: celt/celt.h:CELT_SET_END_BAND_REQUEST
+// Upstream C: celt/celt.h:CELT_SET_END_BAND_REQUEST
 const CELT_SET_END_BAND_REQUEST: i32 = 10012;
-/// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
+// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
 const CELT_GET_AND_CLEAR_ERROR_REQUEST: i32 = 10007;
-/// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
+// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
 const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;
 
 /// Custom encoder requests whose C handler reads one `opus_int32` argument, or none when C
