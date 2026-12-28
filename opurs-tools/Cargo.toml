@@ -35,6 +35,7 @@ std = ["opurs/std"]
 # opurs without std, when `std` is off. `builtin-weights` turns it on again.
 libm = ["opurs/libm", "dep:libm"]
 simd = ["opurs/simd", "libopus-sys/simd"]
+nightly = ["opurs/nightly"]
 qext = ["opurs/qext", "libopus-sys/qext"]
 deep-plc = ["opurs/deep-plc", "libopus-sys/deep-plc"]
 dred = ["deep-plc", "opurs/dred", "libopus-sys/dred"]
@@ -44,7 +45,7 @@ builtin-weights = ["opurs/builtin-weights", "libopus-sys/builtin-weights"]
 dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn"]
 ent-dump = ["opurs/ent-dump"]
 assertions = ["opurs/assertions", "libopus-sys/assertions"]
-# The functions the hot_functions benchmark times, on both sides.
+# The functions that the hot_functions benchmark times and some parity tests compare, on both sides.
 hot-functions = ["opurs/hot-functions", "libopus-sys/hot-functions"]
 
 [[bin]]
@@ -58,6 +59,15 @@ required-features = ["dnn"]
 [[bin]]
 name = "libm_sweep"
 required-features = ["libm"]
+
+# With `--test "*c_parity*"`, Cargo reports an error if the feature of these tests is missing.
+[[test]]
+name = "silk_frame_c_parity"
+required-features = ["hot-functions"]
+
+[[test]]
+name = "tonality_c_parity"
+required-features = ["hot-functions"]
 
 [[bench]]
 name = "comparison"

@@ -107,7 +107,7 @@ pub use crate::{
         fft::FftState,
         float_cast::{float2int16, float2int16_slice},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN},
-        math::{atan2p_norm, cos_norm2, exp2, log2, sqrt},
+        math::{Peaks, atan2p_norm, cos_norm2, exp2, limit_and_find_peaks, log2, sqrt},
         mdct::Mdct,
         mode::{BandRange, CustomMode},
         pitch::{
@@ -170,6 +170,31 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
 // Upstream C: celt/vq.c:op_pvq_search_c
 pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch) -> f32 {
     vq::pvq_search(x, iy, k, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
+}
+
+/// Steps of the encoders whose results the tests compare with C.
+// These exports need the feature for the reason given at `hot_functions`.
+#[cfg(feature = "hot-functions")]
+pub mod frame_analysis {
+    pub use crate::{
+        celt::encoder::AnalysisInfo,
+        opus::analysis::TonalityAnalysisState,
+        silk::{
+            encoder::EncoderControl,
+            encoder_state::CommonEncoderState,
+            float::{
+                encoder_state::{EncoderFrameParams, EncoderState, ShapeState},
+                math::short2float_array,
+            },
+            indices::{CodingMode, QuantOffsetType, SideInfoIndices, SignalType},
+            nlsf_codebook::NlsfCodebook,
+            nsq::{NsqConfig, NsqState},
+            pitch_lags::PitchComplexity,
+            resampler::{ResamplerState, ResamplerUser},
+            vad::{OpusActivity, VadState},
+            variable_cutoff::LowPassState,
+        },
+    };
 }
 
 /// Functions the `hot_functions` benchmark times.

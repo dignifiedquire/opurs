@@ -82,10 +82,29 @@
 //! features `deep-plc`, `dred` and `osce` need pointer-width atomics. Their models come from
 //! `set_dnn_blob`, because the feature `builtin-weights` turns on `std`.
 //!
+//! # 32-bit ARM
+//!
+//! The NEON kernels need the feature `nightly`, a nightly compiler and a target with ARMv7.
+//! Without them, opurs runs its scalar code. Without `std`, it does so too unless the target
+//! includes NEON, because it cannot ask Linux for the features of the CPU. A stable compiler
+//! rejects the feature on this target, also as part of `--all-features`. A crate that enables it
+//! does so for the whole program.
+//!
 //! [PARITY.md]: https://github.com/dignifiedquire/opurs/blob/main/PARITY.md#builds-without-std
 
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+#![cfg_attr(
+    all(feature = "nightly", target_arch = "arm"),
+    feature(arm_target_feature, stdarch_arm_neon_intrinsics)
+)]
+#![cfg_attr(
+    all(target_arch = "arm", not(all(feature = "simd", target_feature = "v7"))),
+    allow(
+        unused_features,
+        reason = "the NEON kernels need the `simd` feature and ARMv7"
+    )
+)]
 #![deny(
     clippy::alloc_instead_of_core,
     clippy::expect_used,

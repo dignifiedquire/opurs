@@ -175,17 +175,38 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
-| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. opurs has no NEON kernels here, so its output differs from C at level 3 |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. At level 3, the kernels of CELT and of the output one by one, with the feature `nightly` |
 
 `opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
 The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
 build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
+Two tests compare intermediate values, because a small error in them seldom changes a packet. Both
+code random audio at one level, and keep a state of their own on each side:
+
+- `opurs-tools/tests/tonality_c_parity.rs`: the state and the result of the tonality analysis after
+  every call.
+- `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
+  coefficients and gains of every SILK frame, one step at a time.
+
+An error in the last digit can still pass them if the value only decides a comparison or is rounded.
+
 On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
 without the custom API, as it is by default. The scalar loop of other builds returns slightly
 different samples. opurs has the kernel without `qext`, except in `custom::Decoder`, and the reference
 for aarch64 without `qext` has no custom API.
+
+On aarch64 and 32-bit ARM, C's NEON limiter does not find a peak if one of its blocks of 16 samples
+holds a NaN, so the soft clip of C then leaves samples above 1 in the frame. opurs finds the peak on
+both, as the scalar code of C does.
+
+On 32-bit ARM, the compiler decides which output of C opurs matches:
+
+| opurs | Output of C |
+|---|---|
+| stable compiler | C with NEON hidden, on every CPU |
+| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON. The SILK quantizer differs where a sum in C's kernel overflows, and the DNN features differ because opurs runs its scalar code for them |
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
@@ -210,14 +231,15 @@ The sweep was run by hand, and CI does not repeat it. The lockstep harnesses com
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the NEON kernels for 32-bit ARM one by one. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
 | CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
 
-- aarch64 on Android, iOS and Windows. CI checks or builds these targets, and
-  compares aarch64 with C on macOS and Linux.
+- aarch64 on Android, iOS and Windows, and 32-bit ARM on Android. CI checks or
+  builds these targets. It compares aarch64 with C on macOS and Linux, and
+  32-bit ARM on Linux.
 - `custom::Encoder` and `custom::Decoder` on aarch64 without `qext`, because the
   reference has no custom API there.
 - Output after a weight blob that lacks a layer of the deep PLC or DRED models,
