@@ -61,7 +61,8 @@ fn bench_dred_encode(c: &mut Criterion) {
 
     let mut group = c.benchmark_group("dred_encode");
 
-    for &bitrate in &[16000, 32000, 64000] {
+    // The encoder writes no DRED at 16 kbps.
+    for &bitrate in &[24000, 32000, 64000] {
         for &dred_dur in &[8, 24, 48] {
             let label = format!("{}kbps_dred{}", bitrate / 1000, dred_dur);
             group.bench_function(BenchmarkId::new("mono", &label), |b| {
@@ -125,8 +126,8 @@ fn bench_osce_decode(c: &mut Criterion) {
                 let mut pcm_out = vec![0i16; FRAME_SIZE];
                 b.iter(|| {
                     for pkt in &packets {
-                        let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
-                        let _ = black_box(n);
+                        let n = dec.decode(Input::Packet(pkt), &mut pcm_out).unwrap();
+                        assert_eq!(n, FRAME_SIZE);
                     }
                 });
             });
@@ -158,13 +159,13 @@ fn bench_deep_plc(c: &mut Criterion) {
                 let mut pcm_out = vec![0i16; FRAME_SIZE];
                 b.iter(|| {
                     for (i, pkt) in packets.iter().enumerate() {
-                        if (i + 1) % loss_every == 0 {
-                            let n = dec.decode(Input::Lost, &mut pcm_out);
-                            let _ = black_box(n);
+                        let input = if (i + 1) % loss_every == 0 {
+                            Input::Lost
                         } else {
-                            let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
-                            let _ = black_box(n);
-                        }
+                            Input::Packet(pkt)
+                        };
+                        let n = dec.decode(input, &mut pcm_out).unwrap();
+                        assert_eq!(n, FRAME_SIZE);
                     }
                 });
             });
@@ -238,8 +239,8 @@ fn bench_qext_decode(c: &mut Criterion) {
         let mut pcm_out = vec![0i16; frame_size_96k * 2];
         b.iter(|| {
             for pkt in &packets {
-                let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
-                let _ = black_box(n);
+                let n = dec.decode(Input::Packet(pkt), &mut pcm_out).unwrap();
+                assert_eq!(n, frame_size_96k);
             }
         });
     });

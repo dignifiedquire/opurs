@@ -1,6 +1,5 @@
 //! Direct Rust port of upstream C projection tests.
-//!
-//! Upstream C: `tests/test_opus_projection.c`
+// Upstream C: `tests/test_opus_projection.c`
 
 mod test_common;
 
@@ -79,7 +78,7 @@ fn assert_i16_eq(got: &[i16], expected: &[i16], tolerance: i32, context: &str) {
     }
 }
 
-/// Upstream C: `tests/test_opus_projection.c:test_simple_matrix`.
+// Upstream C: `tests/test_opus_projection.c:test_simple_matrix`.
 #[test]
 fn projection_upstream_simple_matrix() {
     let _guard = test_guard();
@@ -192,7 +191,7 @@ fn expected_creation_error(channels: i32) -> Option<Error> {
     }
 }
 
-/// Upstream C: `tests/test_opus_projection.c:test_creation_arguments`.
+// Upstream C: `tests/test_opus_projection.c:test_creation_arguments`.
 #[test]
 fn projection_upstream_creation_arguments() {
     let _guard = test_guard();
@@ -223,7 +222,7 @@ fn projection_upstream_creation_arguments() {
     }
 }
 
-/// Upstream C: `tests/test_opus_projection.c:generate_music`.
+// Upstream C: `tests/test_opus_projection.c:generate_music`.
 fn projection_generate_music(buf: &mut [i16], len: usize, channels: usize, rng: &mut TestRng) {
     let mut a = vec![0i32; channels];
     let mut b = vec![0i32; channels];
@@ -262,7 +261,7 @@ fn projection_generate_music(buf: &mut [i16], len: usize, channels: usize, rng: 
     }
 }
 
-/// Upstream C: `tests/test_opus_projection.c:test_encode_decode`.
+// Upstream C: `tests/test_opus_projection.c:test_encode_decode`.
 #[test]
 fn projection_upstream_encode_decode_pipeline() {
     let _guard = test_guard();
@@ -309,13 +308,13 @@ fn projection_upstream_encode_decode_pipeline() {
     assert_eq!(out_samples, BUFFER_SIZE);
 }
 
-/// Upstream C: `tests/test_opus_projection.c:test_source_azimuth` and `test_source_elevation`.
+// Upstream C: `tests/test_opus_projection.c:test_source_azimuth` and `test_source_elevation`.
 const TEST_SOURCE_DIRECTIONS: [[(f64, f64); 4]; 2] = [
     [(0.35, 0.20), (2.20, -0.55), (-1.40, 0.95), (-2.85, -0.15)],
     [(1.10, -0.80), (-0.62, 0.40), (2.90, 0.10), (0.05, 1.30)],
 ];
 
-/// Upstream C: `tests/test_opus_projection.c:sh_acn_sn3d`.
+// Upstream C: `tests/test_opus_projection.c:sh_acn_sn3d`.
 fn sh_acn_sn3d(order: i32, azimuth: f64, elevation: f64) -> Vec<f64> {
     let (ct, st) = elevation.sin_cos();
     let mut y = vec![0.0; ((order + 1) * (order + 1)) as usize];
@@ -348,7 +347,7 @@ fn sh_acn_sn3d(order: i32, azimuth: f64, elevation: f64) -> Vec<f64> {
     y
 }
 
-/// Upstream C: `tests/test_opus_projection.c:generate_tone`.
+// Upstream C: `tests/test_opus_projection.c:generate_tone`.
 fn generate_tone(frame_size: usize, f0: f64, amplitude: f64) -> Vec<f64> {
     let partials: Vec<_> = (1..)
         .map(|partial| f0 * f64::from(partial))
@@ -368,7 +367,7 @@ fn generate_tone(frame_size: usize, f0: f64, amplitude: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Upstream C: `tests/test_opus_projection.c:generate_ambisonic`.
+// Upstream C: `tests/test_opus_projection.c:generate_ambisonic`.
 fn generate_ambisonic(
     frame_size: usize,
     channels: usize,
@@ -395,7 +394,7 @@ fn generate_ambisonic(
     acc.into_iter().map(|v| (v + 0.5).floor() as i16).collect()
 }
 
-/// Upstream C: `tests/test_opus_projection.c:compute_snr`.
+// Upstream C: `tests/test_opus_projection.c:compute_snr`.
 fn compute_snr(reference: &[i16], test: &[i16], gain: f64) -> f64 {
     let mut signal = 0.0;
     let mut noise = 0.0;
@@ -408,7 +407,7 @@ fn compute_snr(reference: &[i16], test: &[i16], gain: f64) -> f64 {
     10.0 * (signal / noise).log10()
 }
 
-/// Upstream C: `tests/test_opus_projection.c:generate_ambisonic_diffuse`.
+// Upstream C: `tests/test_opus_projection.c:generate_ambisonic_diffuse`.
 fn generate_ambisonic_diffuse(frame_size: usize, channels: usize) -> Vec<i16> {
     let tones: Vec<_> = (0..channels)
         .map(|c| generate_tone(frame_size, 150.0 + 31.0 * c as f64, 1.0 / 16.0))
@@ -418,7 +417,7 @@ fn generate_ambisonic_diffuse(frame_size: usize, channels: usize) -> Vec<i16> {
         .collect()
 }
 
-/// Upstream C: `tests/test_opus_projection.c:test_matrix_roundtrip`.
+// Upstream C: `tests/test_opus_projection.c:test_matrix_roundtrip`.
 #[test]
 fn projection_upstream_matrix_roundtrip() {
     let _guard = test_guard();
@@ -462,7 +461,7 @@ fn projection_upstream_matrix_roundtrip() {
     }
 }
 
-/// Upstream C: `tests/test_opus_projection.c:ambisonic_codec_snr`.
+// Upstream C: `tests/test_opus_projection.c:ambisonic_codec_snr`.
 fn ambisonic_codec_snr(order: i32, nondiegetic: u8, directions: &[(f64, f64)]) -> f64 {
     let channels = ((order + 1) * (order + 1)) as u8 + nondiegetic;
     let total_samples = NB_TEST_FRAMES * BUFFER_SIZE;
@@ -500,7 +499,7 @@ fn ambisonic_codec_snr(order: i32, nondiegetic: u8, directions: &[(f64, f64)]) -
     )
 }
 
-/// Upstream C: `tests/test_opus_projection.c:test_ambisonic_encode_decode`.
+// Upstream C: `tests/test_opus_projection.c:test_ambisonic_encode_decode`.
 #[test]
 fn projection_upstream_ambisonic_encode_decode() {
     let _guard = test_guard();

@@ -1,7 +1,6 @@
 //! Energies and inner products of `i16` vectors.
-//!
-//! Upstream C: `silk/sum_sqr_shift.c`
-//! Upstream C: `silk/inner_prod_aligned.c`
+// Upstream C: `silk/sum_sqr_shift.c`
+// Upstream C: `silk/inner_prod_aligned.c`
 
 use crate::silk::fixed_point::{clz32, smulbb};
 
@@ -34,8 +33,7 @@ pub(crate) struct ShiftedEnergy {
 }
 
 /// Returns the energy of `x` with two bits of headroom.
-///
-/// Upstream C: silk/sum_sqr_shift.c:silk_sum_sqr_shift
+// Upstream C: silk/sum_sqr_shift.c:silk_sum_sqr_shift
 #[must_use]
 pub(crate) fn sum_sqr_shift(x: &[i16]) -> ShiftedEnergy {
     let len = x.len();
@@ -53,7 +51,7 @@ pub(crate) fn sum_sqr_shift(x: &[i16]) -> ShiftedEnergy {
     ShiftedEnergy { energy, shift }
 }
 
-/// Upstream C: silk/inner_prod_aligned.c:silk_inner_prod_aligned_scale
+// Upstream C: silk/inner_prod_aligned.c:silk_inner_prod_aligned_scale
 #[must_use]
 pub fn inner_prod_aligned_scale(in_vec1: &[i16], in_vec2: &[i16], scale: i32, len: usize) -> i32 {
     let mut sum: i32 = 0;

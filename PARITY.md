@@ -89,8 +89,9 @@ in CI.
 
 - `[x]` ported, `[ ]` not ported
 - **lockstep**: a proptest harness drives opurs and C with the same random
-  operations and compares every return code, output byte or sample, and getter,
-  at every C arch level the machine can run (`opurs-tools/tests/*_c_parity.rs`)
+  operations and compares every return code, every output byte or sample, and
+  each getter that both sides have (`opurs-tools/tests/*_c_parity.rs`). A random
+  case runs at one C arch level, drawn from those the machine can run
 - **vectors**: the IETF and xiph test vectors through `run_vectors2`, bit-exact
 - **unit**: targeted tests against C or ports of upstream's own tests
 - **none**: not compared with C
@@ -122,9 +123,17 @@ in CI.
   - Deviation in `set_dnn_blob`: opurs returns `Error::BadArg` for a blob that
     lacks the float weights of a layer without quantized ones. **unit**
     (`tests/dnn_integration.rs`)
-- [x] Encoder (`opurs::Encoder`): all five applications, every control, 8 to
-  48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
+- [x] Encoder (`opurs::Encoder`): all five applications, every public control,
+  8 to 48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
+  - [x] 24-bit samples up to the limits of `i32`, and floats of any bits, such
+    as NaN, infinite and subnormal ones. **lockstep**
+  - [ ] `OPUS_SET_VOICE_RATIO`, a private request. C drops its value at the next
+    frame that is not silent.
+  - `RateControl` joins C's flags for VBR and its constraint. The harness holds
+    the two flags for opurs, so it does not compare opurs where C rejects a flag
+    or reports the constraint of a CBR encoder. It compares the packets of all
+    three modes.
   - [x] DRED encoding. **lockstep** (`dnn`)
   - [x] QEXT encoding (`OPUS_SET_QEXT`), including the multistream and
     custom encoders. **lockstep**
@@ -132,6 +141,8 @@ in CI.
   2 (ambisonics) and 255. **lockstep**, **vectors**
   - [x] Decoder layouts with repeated, missing and silent channels.
     **lockstep**
+  - Deviation in `set_frame_duration`: C stores an invalid duration and fails at
+    the next encode, and opurs rejects it at once. **none**
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
   family 3). **lockstep**, **vectors**
   - [x] Decoding to fewer channels than the streams carry. **lockstep**
@@ -143,9 +154,12 @@ in CI.
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`), on aarch64 only with `qext`
   - [x] `custom::Encoder::encode_float` returns `Error::BadArg` for a frame with
     a NaN, where C built with hardening, its default, aborts. **unit**
-  - [ ] Custom controls without an opurs setter: start and end band,
-    prediction, stream channels, phase inversion, input clipping, LFE, and the
-    getters
+  - [x] `custom::EndBand` holds 13 to 21 bands, and a header needs all 21,
+    where C also takes fewer. A mono encoder rejects two stream channels, which
+    C accepts. **unit**
+  - [ ] Custom controls that stay out: start band, input clipping, LFE, energy
+    mask, mode, error flag and decoder complexity. They are internal in C too,
+    except the complexity, which has no effect here.
   - [ ] `CUSTOM_MODES` (arbitrary sample rates and frame sizes); the C
     reference is built without it
 - [ ] Fixed-point build (`FIXED_POINT`)
@@ -161,10 +175,12 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. opurs has no NEON kernels here, so its output differs from C at level 3 |
 
-On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` and `opurs-tools/tests/mdct_c_parity.rs`
-also compare the kernels of the pitch filter, the de-emphasis and the inverse MDCT with C one by
-one.
+`opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
+The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
+build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
+kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
 On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
 without the custom API, as it is by default. The scalar loop of other builds returns slightly
@@ -173,12 +189,29 @@ for aarch64 without `qext` has no custom API.
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
+## Builds without std
+
+Without std, opurs takes `exp`, `log`, `pow`, `sin` and similar functions from the `libm` crate, and C takes them from the platform. The last digits of the `f64` results can differ. opurs rounds each result to `f32`, or to an integer for the pitch period of the DNN code, and this hides the difference.
+
+The `libm_sweep` tool compares the rounded results for every `f32` argument, and pitch periods up to 2^32, where the codec uses at most 256. It finds no difference with the math library of these systems:
+
+| System | x86_64 | aarch64 |
+|---|---|---|
+| Linux with glibc | 2.39, 2.41 | 2.39 |
+| Linux with the musl of Rust's targets | yes | yes |
+| Windows | Server 2025 | 11 |
+| macOS | 15, and 27 under Rosetta | 27 |
+
+On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. On macOS, the run without FMA is the one under Rosetta. No other system was swept, for example 32-bit x86 and ARM, Android, iOS and other versions of glibc.
+
+The sweep was run by hand, and CI does not repeat it. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
+
 ## Where the comparisons run
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
-| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors) and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each and the fuzzers 10 min each |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
@@ -187,8 +220,15 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
   compares aarch64 with C on macOS and Linux.
 - `custom::Encoder` and `custom::Decoder` on aarch64 without `qext`, because the
   reference has no custom API there.
-- Losses after a weight blob that lacks a deep PLC model. opurs then conceals
-  with the models loaded before.
+- Output after a weight blob that lacks a layer of the deep PLC or DRED models,
+  if complete models were loaded before. C replaces the layers up to the missing
+  one, and opurs keeps all models loaded before.
+- DRED of an encoder that loaded a weight blob, after a reset. opurs keeps both
+  models of the blob. C keeps its RDOVAE encoder, but has no PitchDNN model
+  without built-in weights, and the built-in one with them. The second case shows
+  only in C's inner functions, because `OPUS_SET_DNN_BLOB` does not exist in a C
+  build with built-in weights.
+- 32-bit x86 and 32-bit ARM without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness
 

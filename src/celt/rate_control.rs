@@ -1,6 +1,5 @@
 //! Bits of a frame, and the encoder's choices of where they go.
-//!
-//! Upstream C: `celt/celt_encoder.c`
+// Upstream C: `celt/celt_encoder.c`
 
 use core::f64::consts::PI;
 
@@ -20,8 +19,7 @@ use crate::{
 };
 
 /// Returns the stereo coding that takes fewer bits, by the magnitudes of the low bands.
-///
-/// Upstream C: celt/celt_encoder.c:stereo_analysis
+// Upstream C: celt/celt_encoder.c:stereo_analysis
 #[must_use]
 pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32) -> StereoCoding {
     let mut thetas: i32;
@@ -51,8 +49,7 @@ pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32) -> StereoCodin
 }
 
 /// Returns the median of the first 3 values.
-///
-/// Upstream C: celt/celt_encoder.c:median_of_3
+// Upstream C: celt/celt_encoder.c:median_of_3
 fn median_of_3(x: &[f32]) -> f32 {
     let t0: f32;
     let t1: f32;
@@ -100,8 +97,7 @@ impl Encoder {
     /// Returns the allocation trim, from 0 to 10, and updates `stereo_saving`.
     ///
     /// A higher trim gives more bits to the low bands.
-    ///
-    /// Upstream C: celt/celt_encoder.c:alloc_trim_analysis
+    // Upstream C: celt/celt_encoder.c:alloc_trim_analysis
     pub(crate) fn alloc_trim_analysis(
         &mut self,
         range: &BandRange<'_>,
@@ -233,8 +229,7 @@ impl Encoder {
     }
 
     /// Finds the bands that need more bits than the allocation gives them.
-    ///
-    /// Upstream C: celt/celt_encoder.c:dynalloc_analysis
+    // Upstream C: celt/celt_encoder.c:dynalloc_analysis
     #[must_use]
     pub(crate) fn dynalloc_analysis(
         &self,
@@ -575,8 +570,7 @@ impl Encoder {
     /// Returns the target size of a frame in eighths of a bit.
     ///
     /// `surround_masking` is present if the encoder has a surround mask.
-    ///
-    /// Upstream C: celt/celt_encoder.c:compute_vbr
+    // Upstream C: celt/celt_encoder.c:compute_vbr
     #[must_use]
     pub(crate) fn compute_vbr(
         &self,
@@ -727,8 +721,7 @@ impl Encoder {
 }
 
 /// Returns the bitrate of frames with `bits` bits.
-///
-/// Upstream C: celt/celt.h:bits_to_bitrate
+// Upstream C: celt/celt.h:bits_to_bitrate
 #[inline]
 #[must_use]
 pub(crate) fn bits_to_bitrate(bits: u32, fs: u32, frame_size: usize) -> u32 {
@@ -737,8 +730,7 @@ pub(crate) fn bits_to_bitrate(bits: u32, fs: u32, frame_size: usize) -> u32 {
 }
 
 /// Returns the bits of a frame at `bitrate`, rounded down.
-///
-/// Upstream C: celt/celt.h:bitrate_to_bits
+// Upstream C: celt/celt.h:bitrate_to_bits
 #[inline]
 #[must_use]
 pub(crate) fn bitrate_to_bits(bitrate: u32, fs: u32, frame_size: usize) -> u32 {

@@ -801,6 +801,16 @@ fn padding_with_extensions_that_grow_matches_c() {
 }
 
 #[test]
+fn sample_count_of_every_first_two_bytes_matches_c() {
+    for toc in 0..=u8::MAX {
+        assert_eq!(parity::compare_sample_counts(&[toc]), Ok(()));
+        for count in 0..=u8::MAX {
+            assert_eq!(parity::compare_sample_counts(&[toc, count]), Ok(()));
+        }
+    }
+}
+
+#[test]
 fn packets_without_a_frame_count_are_rejected_as_in_c() {
     for packet in [&[][..], &[0x03]] {
         assert_eq!(parity::compare_queries(packet), Ok(()));

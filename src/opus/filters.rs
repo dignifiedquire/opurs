@@ -1,14 +1,12 @@
 //! High-pass filters of the encoder's input.
-//!
-//! Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/opus_encoder.c`
 
 use crate::{celt::math::VERY_SMALL, silk::fixed_point::fix_const};
 
 /// Filters every `stride`-th sample with a biquad in direct form II transposed.
 ///
 /// `b_q28` holds 3 MA coefficients, `a_q28` 2 AR coefficients and `s` 2 state values.
-///
-/// Upstream C: src/opus_encoder.c:silk_biquad_res
+// Upstream C: src/opus_encoder.c:silk_biquad_res
 fn biquad(
     in_0: &[f32],
     b_q28: &[i32],
@@ -34,7 +32,7 @@ fn biquad(
     }
 }
 
-/// Upstream C: src/opus_encoder.c:hp_cutoff
+// Upstream C: src/opus_encoder.c:hp_cutoff
 #[inline]
 pub fn hp_cutoff(
     in_0: &[f32],
@@ -73,7 +71,7 @@ pub fn hp_cutoff(
     }
 }
 
-/// Upstream C: src/opus_encoder.c:dc_reject
+// Upstream C: src/opus_encoder.c:dc_reject
 pub fn dc_reject(
     in_0: &[f32],
     cutoff_hz: u32,

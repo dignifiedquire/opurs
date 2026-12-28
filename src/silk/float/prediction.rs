@@ -1,8 +1,7 @@
 //! Prediction coefficients.
-//!
-//! Upstream C: `silk/float/find_pred_coefs_FLP.c`
-//! Upstream C: `silk/float/residual_energy_FLP.c`
-//! Upstream C: `silk/float/scale_copy_vector_FLP.c`
+// Upstream C: `silk/float/find_pred_coefs_FLP.c`
+// Upstream C: `silk/float/residual_energy_FLP.c`
+// Upstream C: `silk/float/scale_copy_vector_FLP.c`
 
 use crate::silk::{
     constants::{
@@ -20,7 +19,7 @@ use crate::silk::{
 };
 
 impl EncoderState {
-    /// Upstream C: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
+    // Upstream C: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
     pub(crate) fn find_pred_coefs(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
@@ -137,8 +136,7 @@ impl EncoderState {
 ///
 /// Each subframe of `x` starts with the `lpc_order` samples preceding it. `a`
 /// holds the coefficients for both halves of the frame.
-///
-/// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
+// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
 fn residual_energy(
     nrgs: &mut [f32],
     x: &[f32],
@@ -173,7 +171,7 @@ fn residual_energy(
     }
 }
 
-/// Upstream C: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
+// Upstream C: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
 fn scale_copy_vector(data_out: &mut [f32], data_in: &[f32], gain: f32) {
     for (data_out, &data_in) in data_out.iter_mut().zip(data_in) {
         *data_out = gain * data_in;

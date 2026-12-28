@@ -3,8 +3,7 @@
 ///
 /// Tests that lpc_inverse_pred_gain_scalar() never reports a filter as stable
 /// when it is definitely unstable (verified by impulse response simulation).
-///
-/// Upstream C: silk/tests/test_unit_LPC_inv_pred_gain.c
+// Upstream C: silk/tests/test_unit_LPC_inv_pred_gain.c
 mod test_common;
 
 use opurs::internals::{MAX_FILTER_ORDER, lpc_inverse_pred_gain_scalar};

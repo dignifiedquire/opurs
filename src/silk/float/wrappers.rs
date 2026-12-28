@@ -1,6 +1,5 @@
 //! Fixed-point functions with floating-point arguments.
-//!
-//! Upstream C: `silk/float/wrappers_FLP.c`
+// Upstream C: `silk/float/wrappers_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -16,7 +15,7 @@ use crate::{
     },
 };
 
-/// Upstream C: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
+// Upstream C: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
 pub(crate) fn a2nlsf_f32(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: usize) {
     let mut a_fix_q16: [i32; 16] = [0; 16];
     for _i in 0..lpc_order {
@@ -25,7 +24,7 @@ pub(crate) fn a2nlsf_f32(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: usize) {
     a2nlsf(&mut nlsf_q15[..lpc_order], &mut a_fix_q16);
 }
 
-/// Upstream C: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
+// Upstream C: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
 pub(crate) fn nlsf2a_f32(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: usize, arch: Arch) {
     let mut a_fix_q12: [i16; 16] = [0; 16];
     nlsf2a(&mut a_fix_q12[..lpc_order], &nlsf_q15[..lpc_order], arch);
@@ -35,7 +34,7 @@ pub(crate) fn nlsf2a_f32(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: usize, a
 }
 
 impl CommonEncoderState {
-    /// Upstream C: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
+    // Upstream C: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
     pub(crate) fn process_nlsfs_f32(
         &mut self,
         pred_coef: &mut [[f32; 16]; 2],
@@ -53,7 +52,7 @@ impl CommonEncoderState {
 }
 
 impl NsqState {
-    /// Upstream C: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
+    // Upstream C: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
     pub(crate) fn quantize_f32(
         &mut self,
         ps_enc_c: &NsqConfig,
@@ -145,8 +144,7 @@ impl NsqState {
 /// Returns the periodicity index and the prediction gain in dB.
 ///
 /// `xx` and `x_x` are the results of [`find_ltp`](super::ltp::find_ltp).
-///
-/// Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
+// Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
 pub(crate) fn quant_ltp_gains_f32(
     b: &mut [f32],
     cbk_index: &mut [i8],

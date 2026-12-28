@@ -1,6 +1,5 @@
 //! Vector quantization and PVQ rotation.
-//!
-//! Upstream C: `celt/vq.c`
+// Upstream C: `celt/vq.c`
 
 use crate::{
     arch::Arch,
@@ -46,8 +45,7 @@ pub(crate) enum Split {
 }
 
 /// Dispatch wrapper for `pvq_search`.
-///
-/// Upstream C: celt/vq.h:op_pvq_search
+// Upstream C: celt/vq.h:op_pvq_search
 #[cfg(feature = "simd")]
 #[inline]
 pub(crate) fn pvq_search(
@@ -61,8 +59,7 @@ pub(crate) fn pvq_search(
 }
 
 /// Dispatch wrapper for `pvq_search` (scalar-only build).
-///
-/// Upstream C: celt/vq.h:op_pvq_search
+// Upstream C: celt/vq.h:op_pvq_search
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub(crate) fn pvq_search(
@@ -76,8 +73,7 @@ pub(crate) fn pvq_search(
 }
 
 /// Rotates all pairs of values `stride` apart by the angle with the cosine `c` and the sine `s`.
-///
-/// Upstream C: celt/vq.c:exp_rotation1
+// Upstream C: celt/vq.c:exp_rotation1
 #[inline]
 fn exp_rotation1(x: &mut [f32], stride: usize, c: f32, s: f32) {
     let ms: f32 = -s;
@@ -147,8 +143,7 @@ fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
 ///
 /// `stride` is the number of short blocks, and each one is rotated on its own.
 /// A band with at least half as many pulses `k` as bins stays unchanged.
-///
-/// Upstream C: celt/vq.c:exp_rotation
+// Upstream C: celt/vq.c:exp_rotation
 #[inline(always)]
 pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: Spread) {
     let mut stride2 = 0;
@@ -193,8 +188,7 @@ pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, sp
 }
 
 /// Writes the pulses `iy` with the energy `ryy` to `x`, scaled to a norm of `gain`.
-///
-/// Upstream C: celt/vq.c:normalise_residual
+// Upstream C: celt/vq.c:normalise_residual
 #[inline]
 fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
     let g = rsqrt(ryy) * gain;
@@ -204,8 +198,7 @@ fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
 }
 
 /// Returns a bit for each of the `b` blocks with pulses, or 1 for a single block.
-///
-/// Upstream C: celt/vq.c:extract_collapse_mask
+// Upstream C: celt/vq.c:extract_collapse_mask
 fn extract_collapse_mask(iy: &[i32], b: usize) -> u32 {
     if b <= 1 {
         return 1;
@@ -226,8 +219,7 @@ fn extract_collapse_mask(iy: &[i32], b: usize) -> u32 {
 ///
 /// `iy` receives `k` pulses with the signs of `x`. The contents of `x` are
 /// lost.
-///
-/// Upstream C: celt/vq.c:op_pvq_search_c
+// Upstream C: celt/vq.c:op_pvq_search_c
 pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: &mut [f32]) -> f32 {
     let mut sum: f32 = 0.0;
     let mut xy: f32;
@@ -326,8 +318,7 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
 /// Searches `k` pulses and `up * k` pulses for a band with two samples.
 ///
 /// Returns the energy of `up_iy`, and the refinement to code for it.
-///
-/// Upstream C: celt/vq.c:op_pvq_search_N2
+// Upstream C: celt/vq.c:op_pvq_search_N2
 #[cfg(feature = "qext")]
 fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) -> (f32, i32) {
     let sum = x[0].abs() + x[1].abs();
@@ -363,8 +354,7 @@ fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) 
 /// `xn` holds absolute values with the sum 1. Every result is less than `up`
 /// away from `up * iy0`. `iy0` is `None` where upstream passes `iy` as its own
 /// reference.
-///
-/// Upstream C: celt/vq.c:op_pvq_refine
+// Upstream C: celt/vq.c:op_pvq_refine
 #[cfg(feature = "qext")]
 fn pvq_refine(
     xn: &[f32],
@@ -421,8 +411,7 @@ fn pvq_refine(
 /// Searches `k` pulses and `up * k` pulses for a band, and returns the energy of `up_iy`.
 ///
 /// `refine` receives `up_iy - up * iy`.
-///
-/// Upstream C: celt/vq.c:op_pvq_search_extra
+// Upstream C: celt/vq.c:op_pvq_search_extra
 #[cfg(feature = "qext")]
 fn pvq_search_extra(
     x: &[f32],
@@ -478,8 +467,7 @@ impl RangeCoder<'_> {
     ///
     /// A flag with a probability of `2^-large_logp` marks a magnitude above `up / 2`, and
     /// `extra_bits` bits follow in both cases.
-    ///
-    /// Upstream C: celt/vq.c:ec_enc_refine
+    // Upstream C: celt/vq.c:ec_enc_refine
     #[cfg(feature = "qext")]
     fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, large_logp: u32) {
         // A second call of `abs` can become a branch on the sign, and the sign is random.
@@ -496,8 +484,7 @@ impl RangeCoder<'_> {
     }
 
     /// Decodes a value coded by [`Self::encode_refinement`].
-    ///
-    /// Upstream C: celt/vq.c:ec_dec_refine
+    // Upstream C: celt/vq.c:ec_dec_refine
     #[cfg(feature = "qext")]
     fn decode_refinement(&mut self, up: i32, extra_bits: i32, large_logp: u32) -> i32 {
         if self.decode_bit_logp(large_logp) {
@@ -516,8 +503,7 @@ impl RangeCoder<'_> {
 /// Writes the unit vector of a cube point to `x`, scaled by `gain`.
 ///
 /// The point has the coordinate `face_value` at index `face`, either `k` or `-k`.
-///
-/// Upstream C: celt/vq.c:cubic_synthesis
+// Upstream C: celt/vq.c:cubic_synthesis
 #[cfg(feature = "qext")]
 fn cubic_synthesis(x: &mut [f32], iy: &[i32], k: i32, face: usize, face_value: f32, gain: f32) {
     for (x_i, &iy_i) in x.iter_mut().zip(iy) {
@@ -538,8 +524,7 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], k: i32, face: usize, face_value: f
 /// The largest value selects the face, and each of the others takes `res` bits.
 /// With [`Resynthesis::Run`], `x` becomes the decoded band with a norm of
 /// `gain`.
-///
-/// Upstream C: celt/vq.c:cubic_quant
+// Upstream C: celt/vq.c:cubic_quant
 #[cfg(feature = "qext")]
 pub(crate) fn cubic_quant(
     x: &mut [f32],
@@ -591,8 +576,7 @@ pub(crate) fn cubic_quant(
 }
 
 /// Decodes a band coded by [`cubic_quant`], and returns the collapse mask.
-///
-/// Upstream C: celt/vq.c:cubic_unquant
+// Upstream C: celt/vq.c:cubic_unquant
 #[cfg(feature = "qext")]
 pub(crate) fn cubic_unquant(
     x: &mut [f32],
@@ -630,8 +614,7 @@ pub(crate) fn cubic_unquant(
 /// With [`Resynthesis::Run`], `x` becomes the decoded band with a norm of
 /// `gain`. Its contents are lost in any case. `iy` is scratch of at least
 /// `n + 3` values.
-///
-/// Upstream C: celt/vq.c:alg_quant
+// Upstream C: celt/vq.c:alg_quant
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn alg_quant(
     x: &mut [f32],
@@ -725,8 +708,7 @@ pub(crate) fn alg_quant(
 /// Decodes a band coded by [`alg_quant`] to a norm of `gain`, and returns the collapse mask.
 ///
 /// `iy` is scratch of at least `n` values, overwritten with the decoded pulses.
-///
-/// Upstream C: celt/vq.c:alg_unquant
+// Upstream C: celt/vq.c:alg_unquant
 #[inline]
 pub(crate) fn alg_unquant(
     x: &mut [f32],
@@ -810,8 +792,7 @@ pub(crate) fn alg_unquant(
 }
 
 /// Scales `x` to a norm of `gain`.
-///
-/// Upstream C: celt/vq.c:renormalise_vector
+// Upstream C: celt/vq.c:renormalise_vector
 #[inline]
 pub(crate) fn renormalise_vector(x: &mut [f32], gain: f32, _arch: Arch) {
     let energy = EPSILON + inner_prod(x, x, x.len(), _arch);
@@ -823,8 +804,7 @@ pub(crate) fn renormalise_vector(x: &mut [f32], gain: f32, _arch: Arch) {
 
 /// Returns the angle between two vectors in Q30, from 0 for a silent second one to 2^30 for a
 /// silent first one.
-///
-/// Upstream C: celt/vq.c:stereo_itheta
+// Upstream C: celt/vq.c:stereo_itheta
 #[inline(never)]
 #[must_use]
 pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], split: Split, _arch: Arch) -> i32 {

@@ -1,13 +1,11 @@
 //! Tests for Opus packet padding overflow handling.
-//!
-//! Upstream C: tests/test_opus_padding.c
+// Upstream C: tests/test_opus_padding.c
 
 use opurs::{Channels, Decoder, Input, SampleRate};
 
 /// Test that a crafted large padding packet returns OPUS_INVALID_PACKET
 /// rather than causing a buffer overflow.
-///
-/// Upstream C: tests/test_opus_padding.c:test_overflow()
+// Upstream C: tests/test_opus_padding.c:test_overflow()
 #[test]
 fn test_padding_overflow() {
     let version = opurs::version();

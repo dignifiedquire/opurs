@@ -2,8 +2,7 @@
 //!
 //! Contains the neural network inference engine and model-specific modules
 //! for Deep PLC, DRED, and OSCE features.
-//!
-//! Upstream C: `dnn/`
+// Upstream C: `dnn/`
 
 #[cfg(feature = "osce")]
 pub(crate) mod adaptive_filter;

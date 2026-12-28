@@ -14,7 +14,10 @@ use crate::{
         float_cast::{float2int16, float2int24},
         mode::STATIC_MODE_LIST,
     },
-    enums::{Bitrate, Channels, Complexity, LsbDepth, PacketLoss, RateControl, SampleRate},
+    enums::{
+        Bitrate, Channels, Complexity, LsbDepth, PacketLoss, PhaseInversion, RateControl,
+        SampleRate, bounded_u8, c_enum,
+    },
     error::{Error, Result},
 };
 
@@ -35,6 +38,33 @@ pub enum Header {
     Disabled,
 }
 
+bounded_u8!(
+    /// The number of frequency bands that frames code, from 13 to 21.
+    ///
+    /// The audio ends at 4 kHz with 13 bands, 4.8 kHz with 14, 5.6 kHz with 15, 6.8 kHz with 16,
+    /// 8 kHz with 17, 9.6 kHz with 18, 12 kHz with 19, 15.6 kHz with 20 and 20 kHz with 21.
+    ///
+    /// The lower limit comes from the encoder. It analyzes the first 13 bands of every stereo
+    /// stream, and it needs at least three bands to distribute the bits of any stream.
+    EndBand,
+    13..=21
+);
+
+c_enum! {
+    /// The dependence of a frame on earlier frames.
+    ///
+    /// After a lost packet, a stream with less dependence recovers faster.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum InterframePrediction {
+        /// Frames use neither the energies nor the pitch of earlier frames.
+        Independent = 0,
+        /// Frames may predict their energies from the previous frame.
+        ShortTerm = 1,
+        /// Frames may also filter their input with the pitch of earlier audio (default).
+        LongTerm = 2,
+    }
+}
+
 /// A CELT-only coder turning PCM into Opus Custom packets.
 ///
 /// This type is for programs with a peer that uses Opus Custom. [`crate::Encoder`] suits others
@@ -44,8 +74,7 @@ pub enum Header {
 ///
 /// Both sides need the same sample rate and the same [`Header`] setting. Every packet holds a
 /// single frame, and the transport has to deliver its length.
-///
-/// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
+// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
@@ -61,8 +90,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
+    // Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt = celt::Encoder::new(mode_rate(rate)? as u32, channels as usize, select_arch())?;
         Ok(Self {
@@ -76,7 +104,10 @@ impl Encoder {
     /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With the default settings, the packet
     /// fills `out` up to 1276 bytes.
     ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for an [`EndBand`] below 21 with [`Header::Enabled`].
+    // Upstream C: celt/celt_encoder.c:opus_custom_encode
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
         let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
@@ -93,9 +124,9 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `pcm` contains a NaN.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode_float
+    /// Returns [`Error::BadArg`] if `pcm` contains a NaN, and for an [`EndBand`] below 21 with
+    /// [`Header::Enabled`].
+    // Upstream C: celt/celt_encoder.c:opus_custom_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         // The encoder asserts that its spectrum holds no NaN.
         if pcm.iter().any(|x| x.is_nan()) {
@@ -106,7 +137,10 @@ impl Encoder {
 
     /// Encodes a 24-bit `i32` frame as [`Encoder::encode`] does.
     ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode24
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for an [`EndBand`] below 21 with [`Header::Enabled`].
+    // Upstream C: celt/celt_encoder.c:opus_custom_encode24
     pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
         let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
@@ -117,6 +151,9 @@ impl Encoder {
     }
 
     fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+        if celt.signalling && celt.end != celt.mode.nb_ebands {
+            return Err(Error::BadArg);
+        }
         let frame_size = frame_size(pcm.len(), celt.channels)? as usize;
         let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
         celt.encode(
@@ -177,10 +214,91 @@ impl Encoder {
         LsbDepth::saturating_from(i32::from(self.celt.lsb_depth))
     }
 
+    /// Sets whether intensity stereo may invert the phase of a channel.
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.celt.disable_inv = phase_inversion == PhaseInversion::Disabled;
+    }
+
+    /// Returns the phase inversion setting.
+    #[must_use]
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        if self.celt.disable_inv {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        }
+    }
+
     /// Enables or disables QEXT.
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         self.celt.enable_qext = qext == Qext::Enabled;
+    }
+
+    /// Returns the QEXT setting.
+    #[cfg(feature = "qext")]
+    #[must_use]
+    pub fn qext(&self) -> Qext {
+        if self.celt.enable_qext {
+            Qext::Enabled
+        } else {
+            Qext::Disabled
+        }
+    }
+
+    /// Sets the bands that frames code, 21 by default.
+    ///
+    /// Fewer than 21 need [`Header::Disabled`], and encoding fails otherwise. The decoder needs
+    /// the same setting.
+    pub fn set_end_band(&mut self, end_band: EndBand) {
+        self.celt.end = usize::from(end_band.get());
+    }
+
+    /// Returns the bands that frames code.
+    #[must_use]
+    pub fn end_band(&self) -> EndBand {
+        EndBand::saturating_from(self.celt.end as i32)
+    }
+
+    /// Sets the dependence of frames on earlier frames, [`InterframePrediction::LongTerm`] by
+    /// default.
+    pub fn set_prediction(&mut self, prediction: InterframePrediction) {
+        self.celt.disable_pf = prediction != InterframePrediction::LongTerm;
+        self.celt.force_intra = prediction == InterframePrediction::Independent;
+    }
+
+    /// Returns the dependence of frames on earlier frames.
+    #[must_use]
+    pub fn prediction(&self) -> InterframePrediction {
+        if self.celt.force_intra {
+            InterframePrediction::Independent
+        } else if self.celt.disable_pf {
+            InterframePrediction::ShortTerm
+        } else {
+            InterframePrediction::LongTerm
+        }
+    }
+
+    /// Sets the channels that packets code, those of the encoder by default.
+    ///
+    /// A stereo encoder codes the mean of its channels for [`Channels::Mono`]. Without a header,
+    /// the decoder needs the same setting.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for [`Channels::Stereo`] on a mono encoder.
+    pub fn set_stream_channels(&mut self, channels: Channels) -> Result<()> {
+        if channels as usize > self.celt.channels {
+            return Err(Error::BadArg);
+        }
+        self.celt.stream_channels = channels as usize;
+        Ok(())
+    }
+
+    /// Returns the channels that packets code.
+    #[must_use]
+    pub fn stream_channels(&self) -> Channels {
+        to_channels(self.celt.stream_channels)
     }
 
     /// Sets whether packets start with an Opus TOC byte.
@@ -198,18 +316,10 @@ impl Encoder {
     pub fn reset(&mut self) {
         self.celt.reset();
     }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn disable_inv(&self) -> bool {
-        self.celt.disable_inv
-    }
 }
 
 /// A CELT-only coder turning Opus Custom packets into PCM.
-///
-/// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
+// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
@@ -225,8 +335,7 @@ impl Decoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
+    // Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let mut celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
         // A libopus with custom decoders has no SIMD kernel for stereo.
@@ -244,8 +353,7 @@ impl Decoder {
     /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With [`Header::Enabled`] the TOC byte
     /// of a received packet sets the duration instead, and `pcm` may be longer. An empty `packet`
     /// conceals a lost frame.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode
+    // Upstream C: celt/celt_decoder.c:opus_custom_decode
     pub fn decode(&mut self, packet: &[u8], pcm: &mut [i16]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
@@ -262,16 +370,14 @@ impl Decoder {
     }
 
     /// Decodes into `f32` PCM as [`Decoder::decode`] does.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode_float
+    // Upstream C: celt/celt_decoder.c:opus_custom_decode_float
     pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         Self::decode_native(&mut self.celt, packet, frame_size, pcm)
     }
 
     /// Decodes into 24-bit `i32` PCM as [`Decoder::decode`] does.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode24
+    // Upstream C: celt/celt_decoder.c:opus_custom_decode24
     pub fn decode24(&mut self, packet: &[u8], pcm: &mut [i32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
@@ -315,6 +421,64 @@ impl Decoder {
         self.celt.signalling = header == Header::Enabled;
     }
 
+    /// Sets whether intensity stereo may invert the phase of a channel.
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.celt.disable_inv = phase_inversion == PhaseInversion::Disabled;
+    }
+
+    /// Returns the phase inversion setting.
+    #[must_use]
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        if self.celt.disable_inv {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        }
+    }
+
+    /// Sets the bands that packets without a header code, 21 by default.
+    ///
+    /// With [`Header::Enabled`], each packet sets them.
+    pub fn set_end_band(&mut self, end_band: EndBand) {
+        self.celt.end = usize::from(end_band.get());
+    }
+
+    /// Returns the bands that packets code.
+    #[must_use]
+    pub fn end_band(&self) -> EndBand {
+        EndBand::saturating_from(self.celt.end as i32)
+    }
+
+    /// Sets the channels that packets without a header code, those of the decoder by default.
+    ///
+    /// The output keeps the channels of the decoder. With [`Header::Enabled`], each packet has its
+    /// own channels, and this setting has no effect.
+    pub fn set_stream_channels(&mut self, channels: Channels) {
+        self.celt.stream_channels = channels as usize;
+    }
+
+    /// Returns the channels that packets without a header code.
+    #[must_use]
+    pub fn stream_channels(&self) -> Channels {
+        to_channels(self.celt.stream_channels)
+    }
+
+    /// Returns the samples per channel the codec delays its input by.
+    ///
+    /// Decoded audio starts with as many extra samples, and a player skips them.
+    #[must_use]
+    pub fn lookahead(&self) -> usize {
+        self.celt.overlap / self.celt.downsample
+    }
+
+    /// Returns the pitch period of the last frame in samples at 48 kHz, or 0 without a pitch.
+    ///
+    /// It serves programs stretching or shortening the audio in time.
+    #[must_use]
+    pub fn pitch(&self) -> usize {
+        self.celt.postfilter_period
+    }
+
     /// Returns the range coder state after the last packet.
     #[must_use]
     pub fn final_range(&self) -> u32 {
@@ -322,8 +486,7 @@ impl Decoder {
     }
 
     /// Clears the state carried between packets, keeping the settings.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
+    // Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
     pub fn reset(&mut self) {
         self.celt.reset();
     }
@@ -333,34 +496,6 @@ impl Decoder {
     #[must_use]
     pub fn complexity(&self) -> i32 {
         i32::from(self.celt.complexity)
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn overlap(&self) -> usize {
-        self.celt.overlap
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn downsample(&self) -> i32 {
-        self.celt.downsample as i32
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn postfilter_period(&self) -> i32 {
-        self.celt.postfilter_period as i32
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn disable_inv(&self) -> bool {
-        self.celt.disable_inv
     }
 
     /// Returns the error flag and clears it.
@@ -378,6 +513,15 @@ fn mode_rate(rate: SampleRate) -> Result<i32> {
         Ok(fs)
     } else {
         Err(Error::BadArg)
+    }
+}
+
+/// Returns the [`Channels`] of a stream with `count` channels.
+fn to_channels(count: usize) -> Channels {
+    if count == 1 {
+        Channels::Mono
+    } else {
+        Channels::Stereo
     }
 }
 
@@ -442,6 +586,75 @@ mod tests {
                 &mut mem,
             );
             assert_eq!(decoded, expected, "packet of {} bytes", packet.len());
+        }
+    }
+
+    #[test]
+    fn mono_encoder_rejects_stereo_packets() {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("48 kHz");
+        assert_eq!(
+            encoder.set_stream_channels(Channels::Stereo),
+            Err(Error::BadArg)
+        );
+        assert_eq!(encoder.stream_channels(), Channels::Mono);
+    }
+
+    #[test]
+    fn header_needs_all_bands() {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("48 kHz");
+        let mut out = [0; 100];
+        encoder.set_end_band(EndBand(20));
+        assert_eq!(encoder.encode(&[0; 960], &mut out), Err(Error::BadArg));
+        encoder.set_header(Header::Disabled);
+        assert_eq!(encoder.encode(&[0; 960], &mut out), Ok(100));
+        encoder.set_header(Header::Enabled);
+        encoder.set_end_band(EndBand(21));
+        assert_eq!(encoder.encode(&[0; 960], &mut out), Ok(100));
+    }
+
+    #[test]
+    fn packets_without_a_header_decode_with_the_settings_of_the_encoder() {
+        let pcm: Vec<i16> = (0..2 * 960).map(|i| (i * i % 8191 - 4096) as i16).collect();
+        for end_band in (13..=21).map(EndBand) {
+            for channels in [Channels::Mono, Channels::Stereo] {
+                let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+                encoder.set_header(Header::Disabled);
+                encoder.set_end_band(end_band);
+                encoder.set_stream_channels(channels).unwrap();
+                let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono).unwrap();
+                decoder.set_header(Header::Disabled);
+                decoder.set_end_band(end_band);
+                decoder.set_stream_channels(channels);
+                for _ in 0..3 {
+                    let mut packet = [0; 200];
+                    let len = encoder.encode(&pcm, &mut packet).unwrap();
+                    decoder.decode(&packet[..len], &mut [0; 960]).unwrap();
+                    assert_eq!(decoder.final_range(), encoder.final_range());
+                    encoder.reset();
+                    decoder.reset();
+                }
+                assert_eq!(
+                    (encoder.end_band(), decoder.end_band()),
+                    (end_band, end_band)
+                );
+                assert_eq!(encoder.stream_channels(), channels);
+                assert_eq!(decoder.stream_channels(), channels);
+            }
+        }
+    }
+
+    #[test]
+    fn prediction_survives_a_reset() {
+        let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("48 kHz");
+        assert_eq!(encoder.prediction(), InterframePrediction::LongTerm);
+        for prediction in [
+            InterframePrediction::Independent,
+            InterframePrediction::ShortTerm,
+            InterframePrediction::LongTerm,
+        ] {
+            encoder.set_prediction(prediction);
+            encoder.reset();
+            assert_eq!(encoder.prediction(), prediction);
         }
     }
 

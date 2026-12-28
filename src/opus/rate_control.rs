@@ -1,6 +1,5 @@
 //! Bitrates of the encoder, and its choice of FEC.
-//!
-//! Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/opus_encoder.c`
 
 use crate::{
     celt::rate_control::bits_to_bitrate,
@@ -10,14 +9,13 @@ use crate::{
 };
 
 /// The equivalent bitrates FEC needs, each with its hysteresis, from narrowband to fullband.
-///
-/// Upstream C: src/opus_encoder.c:fec_thresholds
+// Upstream C: src/opus_encoder.c:fec_thresholds
 const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];
 
 impl Encoder {
-    /// Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
+    // Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
     #[must_use]
     pub(crate) fn user_bitrate(&self, mut frame_size: usize, max_data_bytes: usize) -> u32 {
         if frame_size == 0 {
@@ -34,8 +32,7 @@ impl Encoder {
 
     /// Returns whether SILK codes the frame with FEC, and narrows the bandwidth if only that
     /// leaves enough rate.
-    ///
-    /// Upstream C: src/opus_encoder.c:decide_fec
+    // Upstream C: src/opus_encoder.c:decide_fec
     #[inline(never)]
     pub(crate) fn decide_fec(&mut self, rate: i32) -> bool {
         let packet_loss = i32::from(self.silk_mode.packet_loss_percentage);
@@ -71,8 +68,7 @@ impl Encoder {
     }
 
     /// Returns the share of SILK in the hybrid bitrate `rate`.
-    ///
-    /// Upstream C: src/opus_encoder.c:compute_silk_rate_for_hybrid
+    // Upstream C: src/opus_encoder.c:compute_silk_rate_for_hybrid
     #[must_use]
     pub(crate) fn compute_silk_rate_for_hybrid(&self, mut rate: i32, frame_size: usize) -> i32 {
         let mut silk_rate: i32;
@@ -122,8 +118,7 @@ impl Encoder {
     }
 
     /// Returns the equivalent bitrate of 20 ms frames in VBR at complexity 10.
-    ///
-    /// Upstream C: src/opus_encoder.c:compute_equiv_rate
+    // Upstream C: src/opus_encoder.c:compute_equiv_rate
     #[inline(never)]
     #[must_use]
     pub(crate) fn compute_equiv_rate(

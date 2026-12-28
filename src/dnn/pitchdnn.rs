@@ -2,8 +2,7 @@
 //!
 //! Uses a combination of instantaneous frequency features and cross-correlation
 //! features to estimate a continuous pitch value via a small DNN.
-//!
-//! Upstream C: `dnn/pitchdnn.c`, `dnn/pitchdnn.h`, `dnn/pitchdnn_data.h`
+// Upstream C: `dnn/pitchdnn.c`, `dnn/pitchdnn.h`, `dnn/pitchdnn_data.h`
 
 use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(feature = "builtin-weights")]
@@ -31,8 +30,7 @@ pub const NB_XCORR_FEATURES: usize = PITCH_MAX_PERIOD - PITCH_MIN_PERIOD;
 // --- Model ---
 
 /// PitchDNN model: collection of layers for neural pitch estimation.
-///
-/// Upstream C: dnn/pitchdnn_data.h:PitchDNN
+// Upstream C: dnn/pitchdnn_data.h:PitchDNN
 #[derive(Clone, Debug, Default)]
 pub struct PitchDnn {
     pub dense_if_upsampler_1: LinearLayer,
@@ -47,8 +45,7 @@ pub struct PitchDnn {
 
 impl PitchDnn {
     /// Initialize PitchDNN model from weight arrays.
-    ///
-    /// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
+    // Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
@@ -142,8 +139,7 @@ impl PitchDnn {
     }
 
     /// Returns the shared built-in PitchDNN model.
-    ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
+    // Upstream C: dnn/pitchdnn.c:pitchdnn_init
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<PitchDnn>>> = OnceLock::new();
@@ -154,8 +150,7 @@ impl PitchDnn {
 // --- State ---
 
 /// PitchDNN state: model + per-frame state.
-///
-/// Upstream C: dnn/pitchdnn.h:PitchDNNState
+// Upstream C: dnn/pitchdnn.h:PitchDNNState
 #[derive(Clone, derive_more::Debug)]
 pub struct PitchDnnState {
     #[debug(skip)]
@@ -191,33 +186,17 @@ impl PitchDnnState {
     }
 
     /// Clears the per-frame state and keeps the model.
-    ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_reset
+    // Upstream C: dnn/pitchdnn.c:pitchdnn_reset
     pub(crate) fn reset(&mut self) {
         self.gru_state.fill(0.0);
         self.xcorr_mem1.fill(0.0);
         self.xcorr_mem2.fill(0.0);
     }
 
-    /// Replaces the model and keeps the per-frame state.
-    ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
-    #[cfg(feature = "dred")]
-    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        match PitchDnn::from_weights(arrays) {
-            Some(model) => {
-                self.model = Arc::new(model);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Compute neural pitch estimate from IF and cross-correlation features.
     ///
     /// Returns a continuous pitch value in the range used by LPCNet features.
-    ///
-    /// Upstream C: dnn/pitchdnn.c:compute_pitchdnn
+    // Upstream C: dnn/pitchdnn.c:compute_pitchdnn
     pub fn estimate_pitch(
         &mut self,
         if_features: &[f32],

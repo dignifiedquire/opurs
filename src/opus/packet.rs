@@ -1,7 +1,6 @@
 //! Opus packet parsing.
-//!
-//! Upstream C: `src/opus.c`
-//! Upstream C: `src/opus_decoder.c`
+// Upstream C: `src/opus.c`
+// Upstream C: `src/opus_decoder.c`
 
 use core::ops::Range;
 
@@ -11,13 +10,11 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
-///
-/// Upstream C: src/opus_private.h:OpusRepacketizer
+// Upstream C: src/opus_private.h:OpusRepacketizer
 pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Writes a frame size of at most 1275 to `data`, and returns the 1 or 2 bytes it takes.
-///
-/// Upstream C: src/opus.c:encode_size
+// Upstream C: src/opus.c:encode_size
 pub(crate) fn encode_size(size: usize, data: &mut [u8]) -> usize {
     if size < 252 {
         data[0] = size as u8;
@@ -30,8 +27,7 @@ pub(crate) fn encode_size(size: usize, data: &mut [u8]) -> usize {
 }
 
 /// Splits a frame size field off the front of `data`, or returns `None` if it is cut short.
-///
-/// Upstream C: src/opus.c:parse_size
+// Upstream C: src/opus.c:parse_size
 fn split_off_size(data: &mut &[u8]) -> Option<usize> {
     let first = usize::from(*data.split_off_first()?);
     if first < 252 {
@@ -102,8 +98,7 @@ impl FrameLayout {
 /// # Errors
 ///
 /// Returns [`Error::InvalidPacket`] if `data` does not start with a valid packet.
-///
-/// Upstream C: src/opus.c:opus_packet_parse_impl
+// Upstream C: src/opus.c:opus_packet_parse_impl
 pub fn parse_frames(data: &[u8], framing: Framing) -> Result<FrameLayout> {
     let mut rest = data;
     let toc = *rest.split_off_first().ok_or(Error::InvalidPacket)?;
@@ -221,13 +216,13 @@ impl<'a> Packet<'a> {
     /// Parses `data` as a single Opus packet, laid out as RFC 6716 section 3 describes.
     ///
     /// `data` ends with the packet, because the last frame has no coded length. A
-    /// multistream packet with more than one stream has another layout.
+    /// multistream packet with more than one stream has another layout, and
+    /// [`count_samples`] returns its duration.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidPacket`] if `data` is not a valid packet.
-    ///
-    /// Upstream C: include/opus.h:opus_packet_parse
+    // Upstream C: include/opus.h:opus_packet_parse
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let layout = parse_frames(data, Framing::Standard)?;
         let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
@@ -245,8 +240,7 @@ impl<'a> Packet<'a> {
     /// Returns the audio bandwidth of the packet.
     ///
     /// The encoder can change it from packet to packet.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    // Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.toc.bandwidth()
@@ -256,16 +250,14 @@ impl<'a> Packet<'a> {
     ///
     /// A stereo encoder can code single packets in mono, and a decoder converts
     /// both to its own channel count.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    // Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
     pub fn channels(&self) -> Channels {
         self.toc.channels()
     }
 
     /// Returns the codec mode of the packet.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+    // Upstream C: src/opus_decoder.c:opus_packet_get_mode
     #[must_use]
     pub fn mode(&self) -> Mode {
         self.toc.mode()
@@ -280,8 +272,7 @@ impl<'a> Packet<'a> {
     }
 
     /// Returns the samples per channel in each frame at `rate`.
-    ///
-    /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    // Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
         self.toc.samples_per_frame(rate as u32)
@@ -291,8 +282,7 @@ impl<'a> Packet<'a> {
     ///
     /// They last 120 ms at most. `rate` is usually that of the decoder, because packets do
     /// not carry the rate of their encoder.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+    // Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
     #[must_use]
     pub fn samples(&self, rate: SampleRate) -> usize {
         self.count * self.samples_per_frame(rate)
@@ -310,8 +300,7 @@ impl<'a> Packet<'a> {
     ///
     /// [`Input::Fec`](crate::Input::Fec) then recovers the end of the packet before
     /// this one. Without the data, it only conceals the loss.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
+    // Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
     #[must_use]
     pub fn has_lbrr(&self) -> bool {
         if self.mode() == Mode::CeltOnly {
@@ -331,8 +320,7 @@ impl<'a> Packet<'a> {
 }
 
 /// Returns the frame count the first two bytes of `packet` signal.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
+// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
 pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
     if packet.is_empty() {
         return Err(Error::BadArg);
@@ -349,15 +337,22 @@ pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
     }
 }
 
-/// Returns the samples per channel `packet` decodes to at `fs` Hz.
+/// Returns the samples per channel of `packet` at `rate`.
 ///
-/// Reads only the first two bytes, and rejects packets longer than 120 ms.
+/// `packet` can also be a multistream packet, because all its streams have the same
+/// duration. Only the first two bytes are read, so the rest can be invalid. A packet with a
+/// frame count of 0 has 0 samples, and a decoder rejects it.
 ///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn count_samples(packet: &[u8], fs: u32) -> Result<usize> {
+/// # Errors
+///
+/// Returns [`Error::BadArg`] if `packet` is empty, and [`Error::InvalidPacket`] if the frame count
+/// is missing or the duration exceeds 120 ms.
+// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+pub fn count_samples(packet: &[u8], rate: SampleRate) -> Result<usize> {
     let count = count_frames(packet)?;
-    let samples = count * Toc(packet[0]).samples_per_frame(fs);
-    if samples * 25 > fs as usize * 3 {
+    let rate = rate as u32;
+    let samples = count * Toc(packet[0]).samples_per_frame(rate);
+    if samples * 25 > rate as usize * 3 {
         Err(Error::InvalidPacket)
     } else {
         Ok(samples)
@@ -370,8 +365,7 @@ pub(crate) struct Toc(pub(crate) u8);
 
 impl Toc {
     /// Encodes the mode, bandwidth, frame duration and channels of a packet.
-    ///
-    /// Upstream C: src/opus_encoder.c:gen_toc
+    // Upstream C: src/opus_encoder.c:gen_toc
     #[must_use]
     pub(crate) fn new(
         mode: Mode,
@@ -394,8 +388,7 @@ impl Toc {
     }
 
     /// Returns the samples per channel in each frame at `fs` Hz, which must be a multiple of 400.
-    ///
-    /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    // Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub(crate) fn samples_per_frame(self, fs: u32) -> usize {
         let fs = fs as usize;
@@ -415,8 +408,7 @@ impl Toc {
     }
 
     /// Returns the audio bandwidth of the packet.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    // Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
     pub(crate) fn bandwidth(self) -> Bandwidth {
         if self.0 & 0x80 != 0 {
@@ -442,8 +434,7 @@ impl Toc {
     }
 
     /// Returns the channel count of the packet.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    // Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
     pub(crate) fn channels(self) -> Channels {
         if self.0 & 0x4 != 0 {
@@ -454,8 +445,7 @@ impl Toc {
     }
 
     /// Returns the codec mode of the packet.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+    // Upstream C: src/opus_decoder.c:opus_packet_get_mode
     #[must_use]
     pub(crate) fn mode(self) -> Mode {
         if self.0 & 0x80 != 0 {

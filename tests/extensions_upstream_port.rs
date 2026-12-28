@@ -1,6 +1,5 @@
 //! Upstream extensions suite port.
-//!
-//! Upstream C: `tests/test_opus_extensions.c`
+// Upstream C: `tests/test_opus_extensions.c`
 
 mod test_common;
 
@@ -71,7 +70,7 @@ fn encode_mono_packet(seed: i16) -> Vec<u8> {
     out
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_success
+// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_success
 #[test]
 fn extensions_generate_success() {
     let exts = vec![
@@ -106,7 +105,7 @@ fn extensions_generate_success() {
     assert_eq!(&p[23..27], b"DRED", "expected id=32 payload");
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_zero
+// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_zero
 #[test]
 fn extensions_generate_zero() {
     let mut packet: [u8; 0] = [];
@@ -117,7 +116,7 @@ fn extensions_generate_zero() {
     assert_eq!(result, Err(Error::BadArg));
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_no_padding
+// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_no_padding
 #[test]
 fn extensions_generate_no_padding() {
     let exts = vec![
@@ -131,7 +130,7 @@ fn extensions_generate_no_padding() {
     assert_eq!(len, 23, "unexpected generated length");
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_fail
+// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_fail
 #[test]
 fn extensions_generate_fail() {
     let exts = vec![
@@ -174,7 +173,7 @@ fn extensions_generate_fail() {
     );
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_parse_success
+// Upstream C: tests/test_opus_extensions.c:test_extensions_parse_success
 #[test]
 fn extensions_parse_success() {
     let exts = vec![
@@ -206,7 +205,7 @@ fn extensions_parse_success() {
     assert_eq!(parsed[3].data, b"DRED");
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_parse_zero
+// Upstream C: tests/test_opus_extensions.c:test_extensions_parse_zero
 #[test]
 fn extensions_parse_zero() {
     let exts = vec![ext(32, 1, b"DRED")];
@@ -221,7 +220,7 @@ fn extensions_parse_zero() {
     );
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_parse_fail
+// Upstream C: tests/test_opus_extensions.c:test_extensions_parse_fail
 #[test]
 fn extensions_parse_fail() {
     let exts = vec![
@@ -274,7 +273,7 @@ fn extensions_parse_fail() {
     );
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_extensions_repeating
+// Upstream C: tests/test_opus_extensions.c:test_extensions_repeating
 #[test]
 fn extensions_repeating() {
     let exts = vec![
@@ -353,7 +352,7 @@ fn extensions_repeating() {
     }
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_random_extensions_parse
+// Upstream C: tests/test_opus_extensions.c:test_random_extensions_parse
 #[test]
 fn random_extensions_parse() {
     const ITERATIONS: usize = 20_000;
@@ -404,7 +403,7 @@ fn random_extensions_parse() {
     }
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_opus_repacketizer_out_range_impl
+// Upstream C: tests/test_opus_extensions.c:test_opus_repacketizer_out_range_impl
 #[test]
 fn repacketizer_out_range_impl() {
     let p0 = encode_mono_packet(0x1234);
@@ -469,8 +468,7 @@ fn repacketizer_out_range_impl() {
 
 /// Returns a code 3 packet of `nb_frames` empty CELT frames of 2.5 ms with `extensions` as its
 /// padding.
-///
-/// Upstream C: tests/test_opus_extensions.c:build_code3_ext_packet
+// Upstream C: tests/test_opus_extensions.c:build_code3_ext_packet
 fn build_packet(nb_frames: usize, extensions: &[u8]) -> Vec<u8> {
     let mut packet = vec![0xE3, nb_frames as u8];
     if !extensions.is_empty() {
@@ -501,7 +499,7 @@ fn parse_packet_extensions(packet: &[u8]) -> Vec<ExtensionData> {
     parse_extensions_by_frame(padding, count, &per_frame).expect("valid extensions")
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_repacketizer_out_range_slice
+// Upstream C: tests/test_opus_extensions.c:test_repacketizer_out_range_slice
 #[test]
 fn repacketizer_out_range_slice() {
     let two_repeats = b"\x06\x41\x02ab\x08\x05\x02cd\x02ef\x0bX\x43\x011\x0c\x04Y\x0222Z333";
@@ -547,7 +545,7 @@ fn repacketizer_out_range_slice() {
     assert_eq!(parse_packet_extensions(&out), expected);
 }
 
-/// Upstream C: tests/test_opus_extensions.c:test_pathological
+// Upstream C: tests/test_opus_extensions.c:test_pathological
 #[test]
 fn pathological_extensions() {
     const EXTENSION_BYTES: usize = 16000;

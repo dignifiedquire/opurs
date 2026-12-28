@@ -1,7 +1,6 @@
 //! Full DRED encoder: extracts features, encodes to RDOVAE latents,
 //! and writes entropy-coded DRED data.
-//!
-//! Upstream C: `dnn/dred_encoder.c`, `dnn/dred_encoder.h`
+// Upstream C: `dnn/dred_encoder.c`, `dnn/dred_encoder.h`
 
 use alloc::{sync::Arc, vec, vec::Vec};
 
@@ -18,7 +17,7 @@ use crate::{
         math::VERY_SMALL,
         range_coder::{RangeCoder, RangeCoderSnapshot},
     },
-    dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
+    dnn::{features::FeatureExtractor, layers::*, pitchdnn::PitchDnn, weights::WeightArray},
     float,
 };
 
@@ -29,8 +28,7 @@ const MAX_DOWNMIX_BUFFER: usize = 1920 * 2;
 const MAX_DOWNMIX_BUFFER: usize = 960 * 2;
 
 /// Full DRED encoder state.
-///
-/// Upstream C: dnn/dred_encoder.h:DREDEnc
+// Upstream C: dnn/dred_encoder.h:DREDEnc
 #[derive(Clone, derive_more::Debug)]
 pub struct DredEncoder {
     #[debug(skip)]
@@ -81,27 +79,25 @@ impl DredEncoder {
 
     /// Replaces the RDOVAE encoder and PitchDNN models, and keeps the encoder state.
     ///
-    /// Upstream C: dnn/dred_encoder.c:dred_encoder_load_model
+    /// Keeps the models too if `arrays` lacks one of them.
+    // Upstream C: dnn/dred_encoder.c:dred_encoder_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        match RdovaeEnc::from_weights(arrays) {
-            Some(model) => {
-                self.model = Arc::new(model);
-                if !self.lpcnet_enc_state.load_model(arrays) {
-                    return false;
-                }
-                self.loaded = true;
-                true
-            }
-            None => false,
-        }
+        let (Some(model), Some(pitchdnn)) = (
+            RdovaeEnc::from_weights(arrays),
+            PitchDnn::from_weights(arrays),
+        ) else {
+            return false;
+        };
+        self.model = Arc::new(model);
+        self.lpcnet_enc_state.pitchdnn.model = Arc::new(pitchdnn);
+        self.loaded = true;
+        true
     }
 
     /// Installs the shared built-in RDOVAE encoder and PitchDNN models, as
     /// [`Self::load_model`] does for parsed arrays.
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
-        use crate::dnn::pitchdnn::PitchDnn;
-
         let (Some(model), Some(pitchdnn)) = (RdovaeEnc::builtin(), PitchDnn::builtin()) else {
             return false;
         };
@@ -111,9 +107,10 @@ impl DredEncoder {
         true
     }
 
-    /// Reset encoder state (preserves model weights).
+    /// Clears the encoder state, and keeps the models.
     ///
-    /// Upstream C: dnn/dred_encoder.c:dred_encoder_reset
+    /// Upstream replaces PitchDNN by its built-in model, or clears it in a `USE_WEIGHTS_FILE` build.
+    // Upstream C: dnn/dred_encoder.c:dred_encoder_reset
     pub fn reset(&mut self) {
         self.input_buffer.fill(0.0);
         self.input_buffer_fill = DRED_SILK_ENCODER_DELAY;
@@ -124,29 +121,23 @@ impl DredEncoder {
         self.latents_buffer_fill = 0;
         self.state_buffer.fill(0.0);
         self.resample_mem.fill(0.0);
-        self.lpcnet_enc_state.reset_and_load_builtin();
+        self.lpcnet_enc_state.reset();
         self.rdovae_enc = RdovaeEncState::new();
     }
 
     /// Initialize encoder for given sample rate and channels.
-    ///
-    /// Upstream C: dnn/dred_encoder.c:dred_encoder_init
+    // Upstream C: dnn/dred_encoder.c:dred_encoder_init
     pub fn init(&mut self, fs: u32, channels: usize) {
         self.fs = fs;
         self.channels = channels;
         self.loaded = false;
         #[cfg(feature = "builtin-weights")]
-        if let Some(model) = RdovaeEnc::builtin() {
-            self.model = model;
-            self.loaded = true;
-        }
-        // The reset installs the built-in PitchDNN model, as upstream's `pitchdnn_init` does.
+        self.load_builtin();
         self.reset();
     }
 
     /// Process one double frame through RDOVAE.
-    ///
-    /// Upstream C: dnn/dred_encoder.c:dred_process_frame
+    // Upstream C: dnn/dred_encoder.c:dred_process_frame
     fn process_frame(&mut self, arch: Arch) {
         debug_assert!(self.loaded, "libopus: assert(enc->loaded) called");
         let mut feature_buffer = [0.0f32; 2 * 36];
@@ -187,8 +178,7 @@ impl DredEncoder {
     }
 
     /// Compute latents from PCM audio.
-    ///
-    /// Upstream C: dnn/dred_encoder.c:dred_compute_latents
+    // Upstream C: dnn/dred_encoder.c:dred_compute_latents
     pub fn compute_latents(
         &mut self,
         pcm: &[f32],
@@ -241,8 +231,7 @@ impl DredEncoder {
     /// Encode DRED data into a byte buffer using entropy coding.
     ///
     /// Returns number of bytes written, or 0 if DRED should not be sent.
-    ///
-    /// Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
+    // Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
     pub fn encode_payload(
         &mut self,
         buf: &mut [u8],
@@ -373,8 +362,7 @@ impl Default for DredEncoder {
 }
 
 /// Filters `x[..len]` in place with a direct-form II transposed filter.
-///
-/// Upstream C: dnn/dred_encoder.c:filter_df2t
+// Upstream C: dnn/dred_encoder.c:filter_df2t
 fn filter_df2t(
     x: &mut [f32],
     len: usize,
@@ -396,8 +384,7 @@ fn filter_df2t(
 }
 
 /// Convert audio from encoder sample rate to 16kHz.
-///
-/// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
+// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[inline(never)]
 // Out of line, as in C, so the feature analysis does not carry its buffer.
@@ -577,8 +564,7 @@ fn convert_to_16k(
 }
 
 /// Encode latents using Laplace coding.
-///
-/// Upstream C: dnn/dred_encoder.c:dred_encode_latents
+// Upstream C: dnn/dred_encoder.c:dred_encode_latents
 fn encode_latents(
     ec: &mut RangeCoder<'_>,
     x: &[f32],
@@ -625,8 +611,7 @@ fn encode_latents(
 }
 
 /// Check if voice is active at a given offset.
-///
-/// Upstream C: dnn/dred_encoder.c:dred_voice_active
+// Upstream C: dnn/dred_encoder.c:dred_voice_active
 fn is_voice_active(activity_mem: &[u8], offset: usize) -> bool {
     (0..16).any(|i| activity_mem.get(8 * offset + i) == Some(&1))
 }

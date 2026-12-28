@@ -152,7 +152,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
     }
 }
 
-/// Upstream C: silk/structs.h:silk_nsq_state
+// Upstream C: silk/structs.h:silk_nsq_state
 #[repr(C)]
 struct CNsqState {
     xq: [i16; 2 * FRAME_SIZE],

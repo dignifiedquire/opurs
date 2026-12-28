@@ -1,6 +1,5 @@
 //! Tables of the 96 kHz mode and of the QEXT bands.
-//!
-//! Upstream C: `celt/static_modes_float.h` (ENABLE_QEXT sections)
+// Upstream C: `celt/static_modes_float.h` (ENABLE_QEXT sections)
 
 use num_complex::Complex32;
 
@@ -22,25 +21,21 @@ macro_rules! c {
     };
 }
 /// ID of the packet extension with the QEXT payload.
-///
-/// Upstream C: celt/celt.h:QEXT_EXTENSION_ID
+// Upstream C: celt/celt.h:QEXT_EXTENSION_ID
 pub(crate) const QEXT_EXTENSION_ID: i32 = 124;
 
 /// Size of the largest CELT packet with QEXT in bytes, without the header byte.
-///
-/// Upstream C: celt/modes.h:QEXT_PACKET_SIZE_CAP
+// Upstream C: celt/modes.h:QEXT_PACKET_SIZE_CAP
 pub(crate) const QEXT_PACKET_SIZE_CAP: i32 = 3825;
 
 /// Size of the largest QEXT payload in bytes the decoder uses.
 ///
 /// 20 ms of 24-bit stereo PCM at 96 kHz have 11520 bytes, so no encoder needs more.
-///
-/// Upstream C: celt/modes.h:QEXT_PAYLOAD_SIZE_CAP
+// Upstream C: celt/modes.h:QEXT_PAYLOAD_SIZE_CAP
 pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = 12000;
 
 /// Number of extra frequency bands above 20 kHz.
-///
-/// Upstream C: celt/modes.h:NB_QEXT_BANDS
+// Upstream C: celt/modes.h:NB_QEXT_BANDS
 pub(crate) const NB_QEXT_BANDS: usize = 14;
 
 /// Limits of the QEXT bands for short blocks of 2.5 ms, 2 kHz each from 20 to 48 kHz.

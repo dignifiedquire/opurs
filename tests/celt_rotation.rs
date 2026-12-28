@@ -3,8 +3,7 @@
 /// Tests that applying forward rotation then inverse rotation recovers the
 /// original vector with high SNR (>60 dB), and that the forward rotation
 /// alone significantly changes the signal (SNR < 20 dB).
-///
-/// Upstream C: celt/tests/test_unit_rotation.c
+// Upstream C: celt/tests/test_unit_rotation.c
 mod test_common;
 
 use opurs::internals::{Rotation, Spread, exp_rotation};

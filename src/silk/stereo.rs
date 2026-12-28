@@ -1,11 +1,10 @@
 //! Prediction of the side channel from the mid channel.
-//!
-//! Upstream C: `silk/stereo_LR_to_MS.c`
-//! Upstream C: `silk/stereo_MS_to_LR.c`
-//! Upstream C: `silk/stereo_find_predictor.c`
-//! Upstream C: `silk/stereo_quant_pred.c`
-//! Upstream C: `silk/stereo_encode_pred.c`
-//! Upstream C: `silk/stereo_decode_pred.c`
+// Upstream C: `silk/stereo_LR_to_MS.c`
+// Upstream C: `silk/stereo_MS_to_LR.c`
+// Upstream C: `silk/stereo_find_predictor.c`
+// Upstream C: `silk/stereo_quant_pred.c`
+// Upstream C: `silk/stereo_encode_pred.c`
+// Upstream C: `silk/stereo_decode_pred.c`
 
 use core::iter;
 
@@ -38,7 +37,7 @@ const STEREO_ONLY_CODE_MID_ICDF: [u8; 2] = [64, 0];
 const UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
 const UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
 
-/// Upstream C: silk/structs.h:stereo_enc_state
+// Upstream C: silk/structs.h:stereo_enc_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct StereoEncoderState {
@@ -56,7 +55,7 @@ pub(crate) struct StereoEncoderState {
 }
 
 impl StereoEncoderState {
-    /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
+    // Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
     pub(crate) fn encode_mid_only(&self, ps_range_enc: &mut RangeCoder<'_>, frame_idx: usize) {
         let mid_only = i32::from(self.mid_only_flags[frame_idx]);
         ps_range_enc.encode_icdf(mid_only, &STEREO_ONLY_CODE_MID_ICDF, 8);
@@ -66,8 +65,7 @@ impl StereoEncoderState {
     ///
     /// Both start 2 samples before the frame, and the outputs are at
     /// `1..=frame_length`. The side output is what the prediction from mid leaves.
-    ///
-    /// Upstream C: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
+    // Upstream C: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
     #[inline(never)] // Out of line, as in C, so mono encodes do not carry its buffers.
     pub(crate) fn convert_to_mid_side(
         &mut self,
@@ -316,7 +314,7 @@ impl StereoEncoderState {
     }
 }
 
-/// Upstream C: silk/structs.h:stereo_dec_state
+// Upstream C: silk/structs.h:stereo_dec_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct StereoDecoderState {
@@ -332,8 +330,7 @@ impl StereoDecoderState {
     ///
     /// Both have room for 2 samples of the last frame before the input. The outputs
     /// are at `1..=frame_length`.
-    ///
-    /// Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
+    // Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
     pub(crate) fn convert_to_left_right(
         &mut self,
         x1: &mut [i16],
@@ -398,8 +395,7 @@ impl StereoDecoderState {
 ///
 /// The predictor minimizes the squared error. `mid_res_amp_q0` has the smoothed
 /// norms of `x` and of the residual.
-///
-/// Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
+// Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
 fn find_predictor(
     x: &[i16],
     y: &[i16],
@@ -456,7 +452,7 @@ fn find_predictor(
     (pred_q13, ratio_q14.clamp(0, 32767))
 }
 
-/// Upstream C: silk/stereo_quant_pred.c:silk_stereo_quant_pred
+// Upstream C: silk/stereo_quant_pred.c:silk_stereo_quant_pred
 fn quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     let mut low_q13: i32;
     let mut step_q13: i32;
@@ -496,7 +492,7 @@ fn quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     pred_q13[0] -= pred_q13[1];
 }
 
-/// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_pred
+// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_pred
 pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
     let n = 5 * i32::from(ix[0][2_usize]) + i32::from(ix[1][2_usize]);
     debug_assert!(n < 25);
@@ -510,8 +506,7 @@ pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
 }
 
 /// Decodes the predictors of the side channel to `pred_q13`.
-///
-/// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
+// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
 pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32; 2]) {
     let n = ps_range_dec.decode_icdf(&STEREO_PRED_JOINT_ICDF, 8) as usize;
 
@@ -542,8 +537,7 @@ pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32
 }
 
 /// Decodes the flag of a frame with only a mid channel.
-///
-/// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
+// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
 pub(crate) fn decode_mid_only(ps_range_dec: &mut RangeCoder<'_>) -> bool {
     ps_range_dec.decode_icdf(&STEREO_ONLY_CODE_MID_ICDF, 8) != 0
 }
