@@ -14,6 +14,10 @@ use crate::{
     error::{Error, run},
 };
 
+/// A download fails if it stays below this many bytes per second for [`STALL_SECONDS`].
+const STALL_SPEED: &str = "1000";
+const STALL_SECONDS: &str = "60";
+
 #[derive(Args)]
 pub(crate) struct Fetch {
     /// Folder for the libraries.
@@ -88,7 +92,10 @@ impl Fetch {
         ] {
             if !root.join(example).exists() {
                 let script = root.join("scripts/fetch_test_files.sh");
-                run(Command::new("bash").arg(script).arg(files))?;
+                let mut bash = Command::new("bash");
+                bash.env("GIT_HTTP_LOW_SPEED_LIMIT", STALL_SPEED);
+                bash.env("GIT_HTTP_LOW_SPEED_TIME", STALL_SECONDS);
+                run(bash.arg(script).arg(files))?;
             }
         }
         Ok(())
@@ -119,7 +126,9 @@ impl Package {
         println!("{}", self.url);
         let archive = unpacked.join("archive");
         let mut curl = Command::new("curl");
-        curl.args(["-fsSL", "-o"]).arg(&archive).arg(self.url);
+        curl.args(["-fsSL", "--retry", "3", "--connect-timeout", "30"]);
+        curl.args(["--speed-limit", STALL_SPEED, "--speed-time", STALL_SECONDS]);
+        curl.arg("-o").arg(&archive).arg(self.url);
         if self.url.starts_with("https://ghcr.io") {
             // The registry wants a token, and accepts any.
             curl.args(["-H", "Authorization: Bearer QQ=="]);

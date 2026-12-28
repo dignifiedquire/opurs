@@ -27,7 +27,10 @@ pub(crate) struct Count {
 #[derive(Debug, thiserror::Error)]
 #[expect(dead_code, reason = "each system has only some of the errors")]
 pub(crate) enum CounterError {
-    #[error("opening the counters of the CPU, see /proc/sys/kernel/perf_event_paranoid")]
+    #[error(
+        "opening the counters of the CPU, which many virtual machines do not have, and which \
+         /proc/sys/kernel/perf_event_paranoid above 2 forbids"
+    )]
     Open(#[source] io::Error),
     #[error("reading the counters of the CPU")]
     Read(#[source] io::Error),

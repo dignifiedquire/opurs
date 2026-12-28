@@ -71,6 +71,10 @@ struct EventAttributes {
 
 /// Opens a counter for a hardware event. It joins the group of `leader`, or starts a group that
 /// always has the CPU's counters.
+#[allow(
+    trivial_numeric_casts,
+    reason = "a system call returns an i64 or an i32, depending on the target"
+)]
 fn open_event(event: u64, leader: Option<&File>) -> Result<File, CounterError> {
     const PERF_TYPE_HARDWARE: u32 = 0;
     const PERF_FORMAT_GROUP: u64 = 1 << 3;
