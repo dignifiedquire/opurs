@@ -315,7 +315,8 @@ impl Encoder {
     /// |---|---|
     /// | 1 to 5 percent | 32 kb/s, or 24 kb/s for audio up to 8 kHz |
     /// | 6 to 10 percent | 18 kb/s |
-    /// | 25 percent and more | 16 kb/s |
+    /// | 11 to 20 percent | 17 kb/s |
+    /// | More than 20 percent | 16 kb/s |
     ///
     /// Above 5 percent, the encoder makes room for FEC by narrowing the
     /// bandwidth of the audio, down to 6 kHz at the lowest of these bitrates.
