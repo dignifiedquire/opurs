@@ -292,3 +292,37 @@ cargo make format-check
 `scripts/check_internal_lints.sh` runs the lints for exported items on the crate-private ones too: `Debug`, `Copy` and `must_use`.
 
 `cargo make format` formats the workspace and the fuzz crate with the project's rustfmt options. Plain `cargo fmt` does not apply them.
+
+## Release
+
+`opurs` is the only crate of the workspace on crates.io. An upload is final, because crates.io never replaces a version.
+
+1. Set the version in `Cargo.toml`, and put it with the date into the heading of `CHANGELOG.md`. Merge both to `main`.
+2. Wait for the nightly run of CI on this commit. It runs more jobs and more random cases than a pull request. Merge nothing until it starts, because it tests the head of `main`.
+
+   ```bash
+   gh run list --workflow ci.yml --event schedule --commit "$(git rev-parse HEAD)"
+   ```
+
+3. Check out this commit without local changes, and try the upload with the default features and with all codec features:
+
+   ```bash
+   VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+   cargo publish -p opurs --dry-run
+   cargo publish -p opurs --dry-run --features dnn,builtin-weights,qext
+   ```
+
+4. Run the tests of the package in `target/package`. A published crate cannot depend on itself, so its tests need `internals` as an argument:
+
+   ```bash
+   (cd "target/package/opurs-$VERSION" && cargo nextest run --release --features internals)
+   ```
+
+5. Tag the commit and push the tag:
+
+   ```bash
+   git tag -a "v$VERSION" -m "opurs $VERSION"
+   git push origin "v$VERSION"
+   ```
+
+6. Upload the crate with `cargo publish -p opurs`, and look at the pages on crates.io and docs.rs.
