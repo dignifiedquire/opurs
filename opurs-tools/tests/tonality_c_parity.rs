@@ -1,4 +1,3 @@
-#![cfg(feature = "hot-functions")]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 mod test_common;

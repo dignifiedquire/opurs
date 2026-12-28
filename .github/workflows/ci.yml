@@ -657,7 +657,7 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # On aarch64, stereo has a NEON de-emphasis only without QEXT.
       - name: Run the C parity harnesses of the decoders without QEXT
         if: matrix.name == 'macos-arm64'
@@ -666,14 +666,14 @@ jobs:
       # side has a model before a weights file is loaded, because built-in weights need std.
       - name: Run the C parity harnesses and the demo without std and built-in weights
         if: matrix.name == 'linux-x86_64' || matrix.name == 'windows-x86_64' || (matrix.name == 'macos-arm64' && github.event_name != 'pull_request')
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --no-default-features --features libm,simd,dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --no-default-features --features libm,simd,dred,osce,hot-functions --lib --test "*c_parity*" --test opus_demo_backends
       # The release profile wraps on overflow, so a wrong index can go unnoticed without the checks.
       - name: Run the C parity harnesses with overflow checks
         if: matrix.name == 'linux-x86_64'
         env:
           CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: true
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*"
 
   parity-harness-arm32:
     # Some of these runners have a CPU that also runs 32-bit programs. The others need QEMU.
@@ -726,7 +726,7 @@ jobs:
             echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
           fi
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # QEMU is too slow for the vectors.
       - name: Run the quick vectors
         if: env.NATIVE == 'true'
