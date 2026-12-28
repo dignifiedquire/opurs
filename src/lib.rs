@@ -85,6 +85,7 @@
 //! [PARITY.md]: https://github.com/dignifiedquire/opurs/blob/main/PARITY.md#builds-without-std
 
 #![no_std]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(
     clippy::alloc_instead_of_core,
     clippy::expect_used,
