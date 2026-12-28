@@ -102,7 +102,7 @@ impl Machine {
         for (build, c) in machine.c_builds() {
             c.check()?;
             let file = || c.file.clone();
-            for key in ["target", "cpu"] {
+            for key in ["target", "cpu", "core"] {
                 if c.setting(key)? != machine.opurs.setting(key)? {
                     return Err(Error::OtherMachine { file: file(), key });
                 }
@@ -296,7 +296,10 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
     let mut add = |key: String, text| tables.push(Table { key, text });
     let lines = machines.iter().map(Machine::describe);
     let lines = lines.collect::<Result<Vec<_>, Error>>()?;
-    add("machines".to_owned(), join_machines("", machines, &lines));
+    add(
+        "machines".to_owned(),
+        join_machines("Machine", machines, &lines),
+    );
     let header = [
         "Machine",
         "Build",
@@ -521,9 +524,11 @@ mod tests {
     }
 
     #[test]
-    fn machine_rejects_c_from_another_cpu_or_release() {
+    fn machine_rejects_c_from_another_cpu_core_or_release() {
         let cpu = setup_changed("cpu");
         assert!(matches!(cpu, Err(Error::OtherMachine { key: "cpu", .. })));
+        let core = setup_changed("core");
+        assert!(matches!(core, Err(Error::OtherMachine { key: "core", .. })));
         let tag = setup_changed("tag");
         assert!(matches!(tag, Err(Error::OtherSource { key: "tag", .. })));
     }

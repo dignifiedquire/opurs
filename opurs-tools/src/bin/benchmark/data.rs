@@ -341,6 +341,7 @@ pub(crate) mod tests {
             ("target", "i686-unknown-linux-gnu"),
             ("cpu", "a CPU"),
             ("system", "Linux 1"),
+            ("core", "2"),
             ("commit", "first"),
             ("rustc", "a compiler"),
             ("version", "libopus 1.6.1"),

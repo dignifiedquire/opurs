@@ -179,7 +179,7 @@ $benchmark report runs
 - `build` and `measure` take `opurs`, `c` or `all`, and `--only upstream` selects a single build of C.
 - `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
 - `measure` makes the runs that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement, and a new case needs only its own runs. Without `--new`, it adds only to files from the same programs, libraries, machine and system.
-- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. `--core 2` runs everything on one CPU, on Linux.
+- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. On Linux, `--core 2` runs everything on one CPU. Take the same `--core` as the line `# core` in the files of C, or `report` stops.
 - Every file also has three cases of Chromium's C as a control. If their medians in `opurs.csv` and in a file of C differ by more than 1 percent, the machine or a compiler has changed. Then measure the older file again.
 - `report` stops if opurs and C had other input. This happens when opurs encodes other packets, because they are the input for decoding. `measure c` then repeats only these cases.
 - `report` warns if the sources or flags of a build of C have changed since it was measured, for example after a port of upstream commits. The old runs stay valid for the commit in their file.

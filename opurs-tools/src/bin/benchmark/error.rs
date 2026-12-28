@@ -57,7 +57,7 @@ pub(crate) enum Error {
         old: String,
         new: String,
     },
-    #[error("{file}.csv and opurs.csv have another {key}")]
+    #[error("{file}.csv and opurs.csv do not have the same {key}")]
     OtherMachine { file: String, key: &'static str },
     #[error(
         "{file}.csv has other input than opurs.csv in `{case}`, `benchmark measure c` measures \

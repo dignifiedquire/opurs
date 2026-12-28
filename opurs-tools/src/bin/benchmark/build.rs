@@ -71,7 +71,10 @@ impl Build {
         }
         let sources = dir.join(Libopus::Followed.folder());
         let mut setup = vec![
-            ("commit".to_owned(), git(&["rev-parse", "HEAD"])?),
+            (
+                "commit".to_owned(),
+                git(&["rev-parse", "--short=12", "HEAD"])?,
+            ),
             ("target".to_owned(), target.to_owned()),
             (
                 "profile".to_owned(),
