@@ -361,7 +361,7 @@ impl DecoderState {
             }
             self.ec_prev_lag_index = self.indices.lag_index;
 
-            /* Get countour index */
+            /* Get contour index */
             self.indices.contour_index = ps_range_dec.decode_icdf(self.pitch_contour_icdf, 8) as i8;
 
             /********************/

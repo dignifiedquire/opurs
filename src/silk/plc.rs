@@ -61,7 +61,7 @@ pub(crate) enum Reception {
 pub(crate) struct ConcealmentState {
     /// Pitch lag to use for voiced concealment
     pub pitch_l_q8: i32,
-    /// LTP coeficients to use for voiced concealment
+    /// LTP coefficients to use for voiced concealment
     #[debug(skip)]
     pub ltp_coef_q14: [i16; LTP_ORDER],
     #[debug(skip)]
@@ -192,7 +192,7 @@ impl DecoderState {
             ps_plc.ltp_coef_q14.fill(0);
         }
 
-        /* Save LPC coeficients */
+        /* Save LPC coefficients */
         ps_plc.prev_lpc_q12[..self.lpc_order]
             .copy_from_slice(&ps_dec_ctrl.pred_coef_q12[1][..self.lpc_order]);
         ps_plc.prev_ltp_scale_q14 = ps_dec_ctrl.ltp_scale_q14 as i16;

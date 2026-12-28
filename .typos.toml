@@ -1,0 +1,15 @@
+[files]
+extend-exclude = ["libopus-sys/opus/", "libopus-sys/src/lib.rs", "*_data.rs"]
+
+[default.extend-words]
+# Identifiers of libopus, and its commit hash.
+acn = "acn"
+ba = "ba"
+caf = "caf"
+cpy = "cpy"
+iy = "iy"
+nd = "nd"
+PN = "PN"
+SEARCHS = "SEARCHS"
+shft = "shft"
+thr = "thr"
