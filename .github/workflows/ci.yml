@@ -133,7 +133,7 @@ jobs:
       - name: Dependencies of the fuzzers
         run: cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml check
       - name: Workflows
-        run: zizmor --offline .github/workflows
+        run: zizmor --offline .github
 
   upstream-refs:
     name: Upstream References
