@@ -145,20 +145,16 @@ pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
 }
 
 /// SIMD-accelerated LPC inverse prediction gain.
-/// Dispatches to NEON on ARM, with scalar fallback.
+/// Dispatches to NEON on aarch64, with scalar fallback.
 // Upstream C: silk/SigProc_FIX.h:silk_LPC_inverse_pred_gain
 #[inline]
 #[must_use]
 pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
-    #[cfg(any(
-        target_arch = "aarch64",
-        all(target_arch = "arm", target_feature = "v7", feature = "nightly")
-    ))]
+    // On 32-bit ARM, voice decoding takes 1 percent more cycles with the NEON kernel.
+    #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
-        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
-        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
-        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
-        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
         return unsafe { neon::lpc_inverse_pred_gain_neon(a_q12) };
     }
 
