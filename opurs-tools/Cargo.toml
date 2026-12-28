@@ -18,6 +18,10 @@ psm = "0.1.32"
 rand_core = "0.10.1"
 thiserror = "2"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# the CPU counters of codec_cycles
+libc = "0.2"
+
 [dev-dependencies]
 proptest = "1.12"
 criterion = { version = "0.5", features = ["html_reports"] }
