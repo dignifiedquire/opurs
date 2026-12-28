@@ -199,20 +199,6 @@ impl PitchDnnState {
         self.xcorr_mem2.fill(0.0);
     }
 
-    /// Replaces the model and keeps the per-frame state.
-    ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
-    #[cfg(feature = "dred")]
-    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        match PitchDnn::from_weights(arrays) {
-            Some(model) => {
-                self.model = Arc::new(model);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Compute neural pitch estimate from IF and cross-correlation features.
     ///
     /// Returns a continuous pitch value in the range used by LPCNet features.

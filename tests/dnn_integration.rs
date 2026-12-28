@@ -366,6 +366,17 @@ fn new_decoder() -> opurs::Decoder {
     decoder
 }
 
+/// Codes the 20 ms of a tone at index `frame`.
+fn encode_tone(encoder: &mut opurs::Encoder, frame: usize) -> Vec<u8> {
+    let tone: Vec<i16> = (frame * 320..(frame + 1) * 320)
+        .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+        .collect();
+    let mut packet = vec![0; 1500];
+    let len = encoder.encode(&tone, &mut packet).unwrap();
+    packet.truncate(len);
+    packet
+}
+
 /// Codes a tone, conceals one of eight packets and recovers one with DRED, once for each decoder
 /// complexity that selects other models.
 fn run_all_models(
@@ -376,12 +387,7 @@ fn run_all_models(
     let mut dred = Dred::new();
     let (mut packets, mut played) = (Vec::new(), Vec::new());
     for (frame, complexity) in [4, 5, 6, 7].into_iter().flat_map(|c| [c; 8]).enumerate() {
-        let tone: Vec<i16> = (frame * 320..(frame + 1) * 320)
-            .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
-            .collect();
-        let mut packet = vec![0; 1500];
-        let len = encoder.encode(&tone, &mut packet).unwrap();
-        packet.truncate(len);
+        let packet = encode_tone(encoder, frame);
         decoder.set_complexity(opurs::Complexity::try_from(complexity).unwrap());
         let mut pcm = [0i16; 960];
         match frame % 8 {
@@ -407,6 +413,104 @@ fn run_all_models(
         played.extend(pcm);
     }
     (packets, played)
+}
+
+/// Returns blobs of the built-in weights with all floats halved, the first of them complete and each
+/// of the others without a single layer of `model`.
+fn setup_halved_blobs(model: &[WeightArray]) -> (Vec<u8>, Vec<(String, Vec<u8>)>) {
+    let mut halved = get_weights();
+    for array in halved.iter_mut().filter(|a| a.type_id == WEIGHT_TYPE_FLOAT) {
+        for value in array.data.as_chunks_mut().0 {
+            *value = (f32::from_ne_bytes(*value) / 2.0).to_ne_bytes();
+        }
+    }
+    let incomplete = model
+        .iter()
+        .filter_map(|array| array.name.strip_suffix("bias")?.strip_suffix('_'))
+        .map(|layer| {
+            let mut arrays = halved.clone();
+            arrays.retain(|array| !array.name.starts_with(&format!("{layer}_")));
+            (layer.to_string(), write_weights(&arrays))
+        })
+        .collect();
+    (write_weights(&halved), incomplete)
+}
+
+#[test]
+fn encoder_replaces_all_dred_models_or_none() {
+    let encode = |mut encoder| -> Vec<_> {
+        (0..8)
+            .map(|frame| encode_tone(&mut encoder, frame))
+            .collect()
+    };
+    let expected = encode(new_encoder());
+    let models = [rdovaeenc_arrays(), pitchdnn_arrays()].concat();
+    let (complete, incomplete) = setup_halved_blobs(&models);
+    assert_eq!(incomplete.len(), 32);
+    let mut replaced = new_encoder();
+    replaced.set_dnn_blob(&complete).unwrap();
+    assert_ne!(encode(replaced), expected);
+
+    let mut changed = Vec::new();
+    for (layer, blob) in incomplete {
+        let mut encoder = new_encoder();
+        assert_eq!(
+            encoder.set_dnn_blob(&blob),
+            Err(opurs::Error::BadArg),
+            "without {layer}"
+        );
+        if encode(encoder) != expected {
+            changed.push(layer);
+        }
+    }
+    assert_eq!(changed, [""; 0], "missing layers that change the packets");
+}
+
+#[test]
+fn dred_decoder_replaces_the_whole_model_or_nothing() {
+    let mut encoder = new_encoder();
+    let packets: Vec<_> = (0..8)
+        .map(|frame| encode_tone(&mut encoder, frame))
+        .collect();
+    let play = |dred_decoder: DredDecoder| {
+        let mut decoder = new_decoder();
+        let mut pcm = [0i16; 960];
+        decoder
+            .decode(opurs::Input::Packet(&packets[5]), &mut pcm)
+            .unwrap();
+        let mut dred = Dred::new();
+        dred_decoder
+            .parse(
+                &packets[7],
+                48_000,
+                opurs::SampleRate::Hz48000,
+                Processing::Now,
+                &mut dred,
+            )
+            .unwrap();
+        decoder.decode_dred(&dred, 960, &mut pcm).unwrap();
+        pcm
+    };
+    let expected = play(DredDecoder::new().unwrap());
+    let (complete, incomplete) = setup_halved_blobs(&rdovaedec_arrays());
+    assert_eq!(incomplete.len(), 29);
+    let mut replaced = DredDecoder::new().unwrap();
+    replaced.set_dnn_blob(&complete).unwrap();
+    assert_ne!(play(replaced), expected);
+
+    let mut changed = Vec::new();
+    for (layer, blob) in incomplete {
+        let mut dred_decoder = DredDecoder::new().unwrap();
+        assert_eq!(
+            dred_decoder.set_dnn_blob(&blob),
+            Err(opurs::Error::BadArg),
+            "without {layer}"
+        );
+        if play(dred_decoder) != expected {
+            changed.push(layer);
+        }
+    }
+    assert_eq!(changed, [""; 0], "missing layers that change the audio");
 }
 
 /// Drops the arrays that `load` does not require, and checks that it rejects the others at half

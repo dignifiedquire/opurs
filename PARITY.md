@@ -197,8 +197,14 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
   compares aarch64 with C on macOS and Linux.
 - `custom::Encoder` and `custom::Decoder` on aarch64 without `qext`, because the
   reference has no custom API there.
-- Losses after a weight blob that lacks a deep PLC model. opurs then conceals
-  with the models loaded before.
+- Output after a weight blob that lacks a layer of the deep PLC or DRED models,
+  if complete models were loaded before. C replaces the layers up to the missing
+  one, and opurs keeps all models loaded before.
+- DRED of an encoder that loaded a weight blob, after a reset. opurs keeps both
+  models of the blob. C keeps its RDOVAE encoder, but has no PitchDNN model
+  without built-in weights, and the built-in one with them. The second case shows
+  only in C's inner functions, because `OPUS_SET_DNN_BLOB` does not exist in a C
+  build with built-in weights.
 - 32-bit x86 and 32-bit ARM without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness
