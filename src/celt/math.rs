@@ -1,32 +1,30 @@
 //! Floating-point and integer math operations.
-//!
-//! Upstream C: `celt/mathops.c`
-//! Upstream C: `celt/bands.c`
-//! Upstream C: `celt/entcode.h`
+// Upstream C: `celt/mathops.c`
+// Upstream C: `celt/bands.c`
+// Upstream C: `celt/entcode.h`
 
 use core::{f32::consts::PI, f64, mem};
 
-use crate::float;
+use crate::{arch::Arch, float};
 
-/// Upstream C: celt/arch.h:EPSILON
+// Upstream C: celt/arch.h:EPSILON
 pub(crate) const EPSILON: f32 = 1e-15;
-/// Upstream C: celt/arch.h:VERY_SMALL
+// Upstream C: celt/arch.h:VERY_SMALL
 pub(crate) const VERY_SMALL: f32 = 1e-30;
-/// Upstream C: celt/arch.h:Q15ONE
+// Upstream C: celt/arch.h:Q15ONE
 pub(crate) const Q15ONE: f32 = 1.0;
 
-/// Upstream C: celt/mathops.h:cA
+// Upstream C: celt/mathops.h:cA
 const C_A: f32 = 0.43157974f32;
-/// Upstream C: celt/mathops.h:cB
+// Upstream C: celt/mathops.h:cB
 const C_B: f32 = 0.678_484_f32;
-/// Upstream C: celt/mathops.h:cC
+// Upstream C: celt/mathops.h:cC
 const C_C: f32 = 0.08595542f32;
-/// Upstream C: celt/mathops.h:cE
+// Upstream C: celt/mathops.h:cE
 const C_E: f32 = PI / 2_f32;
 
 /// Approximates `atan2(y, x)` in radians, or returns 0 if both are nearly 0.
-///
-/// Upstream C: celt/mathops.h:fast_atan2f
+// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
 #[must_use]
 pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
@@ -46,8 +44,7 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
 }
 
 /// Approximates `2 / pi * atan(x)` for `x` from 0 to 1.
-///
-/// Upstream C: celt/mathops.h:celt_atan_norm
+// Upstream C: celt/mathops.h:celt_atan_norm
 #[inline]
 #[allow(
     clippy::approx_constant,
@@ -87,8 +84,7 @@ fn atan_norm(x: f32) -> f32 {
 /// Approximates `2 / pi * atan2(y, x)` for positive values, or returns 0 if both are nearly 0.
 ///
 /// The result lies between 0 and 1.
-///
-/// Upstream C: celt/mathops.h:celt_atan2p_norm
+// Upstream C: celt/mathops.h:celt_atan2p_norm
 #[inline]
 #[must_use]
 pub fn atan2p_norm(y: f32, x: f32) -> f32 {
@@ -102,9 +98,50 @@ pub fn atan2p_norm(y: f32, x: f32) -> f32 {
     }
 }
 
-/// Returns the largest magnitude in `x`, or 0 if `x` is empty.
+/// The result of a search for samples outside of `[-1, 1]`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Peaks {
+    Absent,
+    Found,
+}
+
+/// Limits samples to `[-2, 2]`, and searches them for peaks first.
 ///
-/// Upstream C: celt/mathops.h:celt_maxabs16
+/// A NaN sample stays NaN and is no peak.
+// Upstream C: celt/mathops.h:opus_limit2_checkwithin1
+#[inline]
+pub fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
+    #[cfg(feature = "simd")]
+    return super::simd::limit_and_find_peaks(samples, arch);
+    #[cfg(not(feature = "simd"))]
+    {
+        let _ = arch;
+        limit_and_find_peaks_scalar(samples)
+    }
+}
+
+/// Limits samples to `[-2, 2]`, and searches them for peaks first.
+// Upstream C: celt/mathops.c:opus_limit2_checkwithin1_c
+#[inline]
+pub(crate) fn limit_and_find_peaks_scalar(samples: &mut [f32]) -> Peaks {
+    // The maximum of the samples would let a NaN sample hide a peak.
+    let has_peaks = samples
+        .chunks(64)
+        .any(|chunk| chunk.iter().fold(false, |found, x| found | (x.abs() > 1.)));
+    if !has_peaks {
+        return Peaks::Absent;
+    }
+    // Upstream's FMAX and FMIN are comparisons that keep a NaN sample. `f32::max` and `f32::min`
+    // would replace it with a bound.
+    for sample in samples {
+        let floored = if -2.0f32 > *sample { -2.0 } else { *sample };
+        *sample = if 2.0f32 < floored { 2.0 } else { floored };
+    }
+    Peaks::Found
+}
+
+/// Returns the largest magnitude in `x`, or 0 if `x` is empty.
+// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
 #[must_use]
 pub(crate) fn maxabs16(x: &[f32]) -> f32 {
@@ -131,7 +168,7 @@ pub(crate) fn maxabs16(x: &[f32]) -> f32 {
 // C computes several of these functions in double precision, so they convert to `f64` for the same
 // rounding.
 
-/// Upstream C: celt/mathops.h:celt_sqrt
+// Upstream C: celt/mathops.h:celt_sqrt
 #[inline]
 #[must_use]
 pub fn sqrt(x: f32) -> f32 {
@@ -139,15 +176,14 @@ pub fn sqrt(x: f32) -> f32 {
 }
 
 /// Returns the number of bits `x` needs, zero for zero.
-///
-/// Upstream C: celt/ecintrin.h:EC_ILOG
+// Upstream C: celt/ecintrin.h:EC_ILOG
 #[inline]
 #[must_use]
 pub(crate) fn ilog(x: u32) -> i32 {
     32 - x.leading_zeros() as i32
 }
 
-/// Upstream C: celt/mathops.h:celt_rsqrt
+// Upstream C: celt/mathops.h:celt_rsqrt
 #[inline]
 #[must_use]
 pub(crate) fn rsqrt(x: f32) -> f32 {
@@ -155,8 +191,7 @@ pub(crate) fn rsqrt(x: f32) -> f32 {
 }
 
 /// Computes `cos(x * pi / 2)` in double precision.
-///
-/// Upstream C: celt/mathops.h:celt_cos_norm
+// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
 #[must_use]
 pub(crate) fn cos_norm(x: f32) -> f32 {
@@ -167,8 +202,7 @@ pub(crate) fn cos_norm(x: f32) -> f32 {
 ///
 /// The quality extension depends on the exact results, and `cos_norm` gives
 /// others.
-///
-/// Upstream C: celt/mathops.h:celt_cos_norm2
+// Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[cfg(any(feature = "qext", feature = "osce", feature = "internals"))]
@@ -198,8 +232,7 @@ pub fn cos_norm2(x: f32) -> f32 {
 }
 
 /// Returns the natural logarithm, computed from [`log2`].
-///
-/// Upstream C: celt/mathops.h:celt_log
+// Upstream C: celt/mathops.h:celt_log
 #[cfg(feature = "osce")]
 #[inline]
 #[allow(
@@ -212,7 +245,7 @@ pub(crate) fn log(x: f32) -> f32 {
     log2(x) * 0.6931471805599453f32
 }
 
-/// Upstream C: celt/mathops.h
+// Upstream C: celt/mathops.h
 #[inline]
 #[must_use]
 pub(crate) fn log10(x: f32) -> f32 {
@@ -220,8 +253,7 @@ pub(crate) fn log10(x: f32) -> f32 {
 }
 
 /// Returns the base 2 logarithm, computed in double precision.
-///
-/// Upstream C: celt/mathops.h:celt_log2
+// Upstream C: celt/mathops.h:celt_log2
 #[inline]
 #[allow(
     clippy::approx_constant,
@@ -234,8 +266,7 @@ pub fn log2(x: f32) -> f32 {
 }
 
 /// Returns 2 to the power of `x`, computed in double precision.
-///
-/// Upstream C: celt/mathops.h:celt_exp2
+// Upstream C: celt/mathops.h:celt_exp2
 #[inline]
 #[allow(
     clippy::approx_constant,
@@ -248,9 +279,8 @@ pub fn exp2(x: f32) -> f32 {
 }
 
 /// Returns the median of the first 5 values.
-///
-/// Upstream C: celt/celt_encoder.c:median_of_5
-/// Upstream C: celt/rate.c:median_of_5_val16
+// Upstream C: celt/celt_encoder.c:median_of_5
+// Upstream C: celt/rate.c:median_of_5_val16
 #[must_use]
 pub(crate) fn median_of_5(x: &[f32]) -> f32 {
     let mut t0: f32;
@@ -300,8 +330,7 @@ pub(crate) fn median_of_5(x: &[f32]) -> f32 {
 pub(crate) fn cold_path() {}
 
 /// Returns the state after `seed` of a linear congruential generator.
-///
-/// Upstream C: celt/bands.c:celt_lcg_rand
+// Upstream C: celt/bands.c:celt_lcg_rand
 #[inline]
 #[must_use]
 pub(crate) fn lcg_rand(seed: u32) -> u32 {
@@ -309,8 +338,7 @@ pub(crate) fn lcg_rand(seed: u32) -> u32 {
 }
 
 /// Divides `n` by `d`, which is not 0.
-///
-/// Upstream C: celt/entcode.h:celt_udiv
+// Upstream C: celt/entcode.h:celt_udiv
 #[inline]
 #[must_use]
 pub(crate) fn udiv(n: u32, d: u32) -> u32 {
@@ -323,8 +351,7 @@ pub(crate) fn udiv(n: u32, d: u32) -> u32 {
 }
 
 /// Divides `n` by a positive `d`.
-///
-/// Upstream C: celt/entcode.h:celt_sudiv
+// Upstream C: celt/entcode.h:celt_sudiv
 #[inline]
 #[must_use]
 pub(crate) fn sudiv(n: i32, d: i32) -> i32 {
@@ -357,8 +384,7 @@ fn sudiv_by_reciprocal(n: i32, d: i32) -> i32 {
 }
 
 /// The rounded down values of 2^32 / (2 * i + 1), and `u32::MAX` for 2^32.
-///
-/// Upstream C: celt/entcode.c:SMALL_DIV_TABLE
+// Upstream C: celt/entcode.c:SMALL_DIV_TABLE
 static RECIPROCALS: [u32; 129] = {
     let mut table = [u32::MAX; 129];
     let mut i = 1;

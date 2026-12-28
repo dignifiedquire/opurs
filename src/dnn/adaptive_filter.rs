@@ -1,6 +1,5 @@
 //! Adaptive convolution, comb filter, and shaping primitives for OSCE.
-//!
-//! Upstream C: `dnn/nndsp.c`, `dnn/nndsp.h`
+// Upstream C: `dnn/nndsp.c`, `dnn/nndsp.h`
 
 use core::{f64::consts::PI, hint, slice};
 
@@ -34,7 +33,7 @@ macro_rules! kernel_index {
     };
 }
 
-/// Upstream C: dnn/nndsp.h:AdaConvState
+// Upstream C: dnn/nndsp.h:AdaConvState
 #[derive(Clone, derive_more::Debug)]
 pub struct AdaConvState {
     #[debug(skip)]
@@ -54,8 +53,7 @@ impl AdaConvState {
     };
 
     /// Adaptive convolution filter.
-    ///
-    /// Upstream C: dnn/nndsp.c:adaconv_process_frame
+    // Upstream C: dnn/nndsp.c:adaconv_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub fn process_frame(
         &mut self,
@@ -155,7 +153,7 @@ impl Default for AdaConvState {
     }
 }
 
-/// Upstream C: dnn/nndsp.h:AdaCombState
+// Upstream C: dnn/nndsp.h:AdaCombState
 #[derive(Clone, derive_more::Debug)]
 pub struct AdaCombState {
     #[debug(skip)]
@@ -176,8 +174,7 @@ impl AdaCombState {
     };
 
     /// Applies the adaptive comb filter to `x[..frame_size]` in place.
-    ///
-    /// Upstream C: dnn/nndsp.c:adacomb_process_frame
+    // Upstream C: dnn/nndsp.c:adacomb_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub fn process_frame(
         &mut self,
@@ -286,7 +283,7 @@ impl Default for AdaCombState {
     }
 }
 
-/// Upstream C: dnn/nndsp.h:AdaShapeState
+// Upstream C: dnn/nndsp.h:AdaShapeState
 #[derive(Clone, derive_more::Debug)]
 pub struct AdaShapeState {
     #[debug(skip)]
@@ -309,8 +306,7 @@ impl AdaShapeState {
     };
 
     /// Applies the adaptive shaping filter to `x[..frame_size]` in place.
-    ///
-    /// Upstream C: dnn/nndsp.c:adashape_process_frame
+    // Upstream C: dnn/nndsp.c:adashape_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub fn process_frame(
         &mut self,
@@ -418,8 +414,7 @@ impl Default for AdaShapeState {
 }
 
 /// Compute overlap window (raised cosine).
-///
-/// Upstream C: dnn/nndsp.c:compute_overlap_window
+// Upstream C: dnn/nndsp.c:compute_overlap_window
 pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
     for (i, win_i) in window.iter_mut().enumerate().take(overlap_size) {
         let angle = PI * (i as f64 + 0.5) / overlap_size as f64;
@@ -428,8 +423,7 @@ pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
 }
 
 /// Normalize kernel over input channel and kernel dimension.
-///
-/// Upstream C: dnn/nndsp.c:scale_kernel
+// Upstream C: dnn/nndsp.c:scale_kernel
 pub fn scale_kernel(
     kernel: &mut [f32],
     in_channels: usize,
@@ -457,8 +451,7 @@ pub fn scale_kernel(
 }
 
 /// Transform gains with exp(a*x + b).
-///
-/// Upstream C: dnn/nndsp.c:transform_gains
+// Upstream C: dnn/nndsp.c:transform_gains
 pub(crate) fn transform_gains(
     gains: &mut [f32],
     num_gains: usize,

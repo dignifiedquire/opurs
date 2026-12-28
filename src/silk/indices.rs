@@ -1,8 +1,7 @@
 //! Side information of a frame in the bitstream.
-//!
-//! Upstream C: `silk/encode_indices.c`
-//! Upstream C: `silk/decode_indices.c`
-//! Upstream C: `silk/tables_other.c`
+// Upstream C: `silk/encode_indices.c`
+// Upstream C: `silk/decode_indices.c`
+// Upstream C: `silk/tables_other.c`
 
 use crate::{
     celt::range_coder::RangeCoder,
@@ -42,8 +41,7 @@ pub(crate) const UNIFORM8_ICDF: [u8; 8] = [224, 192, 160, 128, 96, 64, 32, 0];
 const NLSF_EXT_ICDF: [u8; 7] = [100, 40, 16, 7, 3, 1, 0];
 
 /// Kind of signal in a frame.
-///
-/// Upstream C: silk/define.h:TYPE_VOICED
+// Upstream C: silk/define.h:TYPE_VOICED
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
 pub enum SignalType {
@@ -54,8 +52,7 @@ pub enum SignalType {
 }
 
 /// Offset of the quantization levels from zero.
-///
-/// Upstream C: silk/define.h:OFFSET_VL_Q10
+// Upstream C: silk/define.h:OFFSET_VL_Q10
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
 pub enum QuantOffsetType {
@@ -65,8 +62,7 @@ pub enum QuantOffsetType {
 }
 
 /// Type of conditional coding of a frame.
-///
-/// Upstream C: silk/define.h:CODE_INDEPENDENTLY
+// Upstream C: silk/define.h:CODE_INDEPENDENTLY
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum CodingMode {
     Independently,
@@ -81,7 +77,7 @@ pub(crate) enum FrameCopy {
     Lbrr,
 }
 
-/// Upstream C: silk/structs.h:SideInfoIndices
+// Upstream C: silk/structs.h:SideInfoIndices
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct SideInfoIndices {
@@ -110,7 +106,7 @@ impl SideInfoIndices {
 }
 
 impl CommonEncoderState {
-    /// Upstream C: silk/encode_indices.c:silk_encode_indices
+    // Upstream C: silk/encode_indices.c:silk_encode_indices
     pub(crate) fn encode_indices(
         &mut self,
         ps_range_enc: &mut RangeCoder<'_>,
@@ -250,8 +246,7 @@ impl CommonEncoderState {
 
 impl DecoderState {
     /// Decodes the side information of frame `frame_index` in the packet to `self.indices`.
-    ///
-    /// Upstream C: silk/decode_indices.c:silk_decode_indices
+    // Upstream C: silk/decode_indices.c:silk_decode_indices
     #[inline]
     pub(crate) fn decode_indices(
         &mut self,

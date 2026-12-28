@@ -1,8 +1,7 @@
 //! Modified Discrete Cosine Transform.
 //!
 //! A complex FFT of a quarter of the length does most of the work.
-//!
-//! Upstream C: `celt/mdct.c`
+// Upstream C: `celt/mdct.c`
 
 #![forbid(
     non_camel_case_types,
@@ -20,8 +19,7 @@ use crate::celt::simd;
 use crate::{arch::Arch, celt::fft::FftState};
 
 /// Tables of the MDCT in several lengths, indexed by how often they halve the longest one.
-///
-/// Upstream C: celt/mdct.h:mdct_lookup
+// Upstream C: celt/mdct.h:mdct_lookup
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Mdct<'a> {
     /// The length of the longest transform, twice the number of its coefficients.
@@ -36,8 +34,7 @@ impl Mdct<'_> {
     ///
     /// `n` is `self.n >> shift`. `input` holds at least `n / 2 + overlap`
     /// samples, and `out` receives `n / 2` coefficients, `output_stride` apart.
-    ///
-    /// Upstream C: celt/mdct.c:clt_mdct_forward_c
+    // Upstream C: celt/mdct.c:clt_mdct_forward_c
     #[inline]
     pub fn forward(
         &self,
@@ -174,8 +171,7 @@ impl Mdct<'_> {
     /// `input_stride` apart, and `out` holds `n / 2 + overlap` samples. On
     /// entry, `out` starts with the last `overlap / 2` samples written for the
     /// previous block. The last `overlap / 2` samples of `out` stay unchanged.
-    ///
-    /// Upstream C: celt/mdct.c:clt_mdct_backward_c
+    // Upstream C: celt/mdct.c:clt_mdct_backward_c
     #[inline]
     pub fn backward(
         &self,
@@ -247,8 +243,7 @@ const SHORT_N4: usize = 120;
 ///
 /// `input` holds two coefficients for each value of `out`, `stride` apart. `trig` holds the
 /// cosines of the rotations and then the negated sines.
-///
-/// Upstream C: celt/mdct.c:clt_mdct_backward_c
+// Upstream C: celt/mdct.c:clt_mdct_backward_c
 #[inline(never)] // Inlined, every caller would contain a copy of the FFT.
 pub(crate) fn inverse_mdct_scalar(
     st: &FftState<'_>,

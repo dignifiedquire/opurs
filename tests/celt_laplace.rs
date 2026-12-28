@@ -3,8 +3,7 @@
 ///
 /// Tests encoding and decoding of values drawn from a Laplace distribution
 /// with varying decay parameters.
-///
-/// Upstream C: celt/tests/test_unit_laplace.c
+// Upstream C: celt/tests/test_unit_laplace.c
 mod test_common;
 
 use opurs::internals::{LAPLACE_MINP, LAPLACE_NMIN, RangeCoder};

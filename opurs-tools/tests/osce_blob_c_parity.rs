@@ -7,12 +7,12 @@ use libopus_sys::{
     MODE_SILK_ONLY, OPUS_APPLICATION_VOIP, OPUS_BANDWIDTH_WIDEBAND, OPUS_SET_BANDWIDTH_REQUEST,
     OPUS_SET_FORCE_MODE_REQUEST,
 };
-use opurs::{Channels, OsceBwe, SampleRate, internals::write_weights};
+use opurs::{Channels, SampleRate, internals::write_weights};
 use opurs_tools::parity::{
     self, CEncoder, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat,
 };
 use test_common::{
-    read_c_weights,
+    blob_without, read_c_weights,
     signal::{Signal, render},
 };
 
@@ -34,15 +34,6 @@ fn encode_wideband_silk() -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// Returns a blob with C's weights except those of the layers that start with `prefix`.
-fn blob_without(prefix: &str) -> Vec<u8> {
-    let mut arrays = read_c_weights();
-    let all = arrays.len();
-    arrays.retain(|array| !array.name.starts_with(prefix));
-    assert_ne!(arrays.len(), all);
-    write_weights(&arrays)
-}
-
 fn decode(pair: &mut DecoderPair, packet: &[u8]) -> Result<(), Divergence> {
     pair.apply(&DecoderOp::Decode {
         packet: packet.to_vec(),
@@ -59,7 +50,7 @@ fn bandwidth_extension_runs_only_while_models_are_loaded_as_in_c() {
         parity::set_arch_cap(level);
         let mut pair =
             DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
-        pair.apply(&DecoderOp::SetOsceBwe(OsceBwe::Enabled))
+        pair.apply(&DecoderOp::SetOsceBwe(1))
             .expect("valid control");
         pair.apply(&DecoderOp::SetComplexity(4))
             .expect("valid complexity");
@@ -87,7 +78,7 @@ fn a_blob_without_models_turns_osce_off_as_in_c() {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         for complexity in [5, 6, 7] {
-            for bwe in [OsceBwe::Disabled, OsceBwe::Enabled] {
+            for bwe in [0, 1] {
                 let mut pair =
                     DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
                 pair.apply(&DecoderOp::SetComplexity(complexity))

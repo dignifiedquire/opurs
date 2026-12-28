@@ -9,11 +9,15 @@ use libopus_sys as c;
 #[cfg(feature = "osce")]
 use libopus_sys::OPUS_SET_OSCE_BWE_REQUEST;
 use libopus_sys::{
-    OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_BANDWIDTH_REQUEST,
-    OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_EXPERT_FRAME_DURATION_REQUEST,
-    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
-    OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
-    OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_OK,
+    OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
+    OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
+    OPUS_GET_DTX_REQUEST, OPUS_GET_EXPERT_FRAME_DURATION_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
+    OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_INBAND_FEC_REQUEST,
+    OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
+    OPUS_GET_MAX_BANDWIDTH_REQUEST, OPUS_GET_PACKET_LOSS_PERC_REQUEST,
+    OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST,
+    OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST,
+    OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
     OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
@@ -23,7 +27,8 @@ use libopus_sys::{
 use opurs::Qext;
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
-    Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, SampleRate, Signal, internals,
+    Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    internals,
     multistream::{self, Layout, MappingFamily},
     packet::count_samples,
     projection::{self, DemixingMatrix},
@@ -107,6 +112,8 @@ pub enum ChannelMap {
 }
 
 /// A multistream or projection encoder's state as its getters report it.
+///
+/// C reads every setting but the bitrate and the frame duration from the first stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultistreamEncoderState {
     /// The range coder states of the last packet's streams, combined.
@@ -115,14 +122,41 @@ pub struct MultistreamEncoderState {
     pub bitrate: i32,
     /// The lookahead in samples.
     pub lookahead: i32,
-    /// The first stream's complexity.
+    /// The application.
+    pub application: i32,
+    /// The input sample rate.
+    pub sample_rate: i32,
+    /// The complexity.
     pub complexity: i32,
-    /// The first stream's bandwidth.
+    /// The signal type, or `OPUS_AUTO`.
+    pub signal: i32,
+    /// The bandwidth.
     pub bandwidth: i32,
-    /// The first stream's input bit depth.
+    /// The maximum bandwidth.
+    pub max_bandwidth: i32,
+    /// 1 if VBR is on.
+    pub vbr: i32,
+    /// 1 if VBR is constrained.
+    pub vbr_constraint: i32,
+    /// The forced channel count, or `OPUS_AUTO`.
+    pub force_channels: i32,
+    /// The in-band FEC setting.
+    pub inband_fec: i32,
+    /// The expected packet loss in percent.
+    pub packet_loss_perc: i32,
+    /// 1 if DTX is on.
+    pub dtx: i32,
+    /// The input bit depth.
     pub lsb_depth: i32,
     /// The expert frame duration setting.
     pub expert_frame_duration: i32,
+    /// 1 if prediction is disabled.
+    pub prediction_disabled: i32,
+    /// 1 if stereo phase inversion is disabled.
+    pub phase_inversion_disabled: i32,
+    /// 1 if QEXT is enabled.
+    #[cfg(feature = "qext")]
+    pub qext: i32,
 }
 
 /// A multistream or projection decoder's state as its getters report it.
@@ -134,6 +168,8 @@ pub struct MultistreamDecoderState {
     pub last_packet_duration: i32,
     /// The output gain in Q8 dB.
     pub gain: i32,
+    /// The output sample rate.
+    pub sample_rate: i32,
     /// The first stream's bandwidth.
     pub bandwidth: i32,
     /// The decoder complexity.
@@ -245,12 +281,15 @@ impl MultistreamEncoderPair {
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
         }
-        let rust = self.rust.state();
+        let rust = self.rust.state(self.vbr);
         let c = self.c.state();
         if rust == c {
             Ok(())
         } else {
-            Err(Divergence::MultistreamEncoderState { rust, c })
+            Err(Divergence::MultistreamEncoderState {
+                rust: Box::new(rust),
+                c: Box::new(c),
+            })
         }
     }
 
@@ -340,23 +379,22 @@ impl MultistreamDecoderPair {
                 });
                 compare_codes(rust, self.c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity))?;
             }
-            DecoderOp::SetPhaseInversion(phase_inversion) => {
-                self.rust.set_phase_inversion(*phase_inversion);
+            DecoderOp::SetPhaseInversionDisabled(flag) => {
+                let rust = set_or_reject(PhaseInversion::try_from(*flag), |phase_inversion| {
+                    self.rust.set_phase_inversion(phase_inversion);
+                });
                 let request = OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST;
-                compare_codes(OPUS_OK, self.c.set(request, i32::from(*phase_inversion)))?;
+                compare_codes(rust, self.c.set(request, *flag))?;
             }
             // C's multistream decoders do not implement this request, so only C sees it.
-            DecoderOp::SetExtensions(extensions) => {
+            DecoderOp::SetIgnoreExtensions(flag) => {
                 let request = OPUS_SET_IGNORE_EXTENSIONS_REQUEST;
-                compare_codes(
-                    OPUS_UNIMPLEMENTED,
-                    self.c.set(request, i32::from(*extensions)),
-                )?;
+                compare_codes(OPUS_UNIMPLEMENTED, self.c.set(request, *flag))?;
             }
             // C's multistream decoders do not implement this request, so only C sees it.
             #[cfg(feature = "osce")]
-            DecoderOp::SetOsceBwe(bwe) => {
-                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, i32::from(*bwe));
+            DecoderOp::SetOsceBwe(flag) => {
+                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, *flag);
                 compare_codes(OPUS_UNIMPLEMENTED, c)?;
             }
             DecoderOp::Reset => {
@@ -545,6 +583,39 @@ macro_rules! set_control {
     }};
 }
 
+/// Reads the state of an opurs multistream or projection encoder.
+///
+/// Both types have the same getters.
+macro_rules! encoder_state {
+    ($encoder:expr, $vbr:expr) => {{
+        let rust = $encoder;
+        let rate_control = rust.rate_control();
+        MultistreamEncoderState {
+            final_range: rust.final_range(),
+            bitrate: saturate(rust.bitrate()),
+            lookahead: saturate(rust.lookahead()),
+            application: i32::from(rust.application()),
+            sample_rate: i32::from(rust.sample_rate()),
+            complexity: i32::from(rust.complexity().get()),
+            signal: rust.signal().map_or(OPUS_AUTO, i32::from),
+            bandwidth: i32::from(rust.bandwidth()),
+            max_bandwidth: i32::from(rust.max_bandwidth()),
+            vbr: i32::from(rate_control != RateControl::Cbr),
+            vbr_constraint: $vbr.constraint_of(rate_control),
+            force_channels: rust.force_channels().map_or(OPUS_AUTO, i32::from),
+            inband_fec: i32::from(rust.inband_fec()),
+            packet_loss_perc: i32::from(rust.packet_loss().get()),
+            dtx: i32::from(rust.dtx()),
+            lsb_depth: i32::from(rust.lsb_depth().get()),
+            expert_frame_duration: rust.frame_duration().map_or(OPUS_FRAMESIZE_ARG, i32::from),
+            prediction_disabled: i32::from(rust.prediction()),
+            phase_inversion_disabled: i32::from(rust.phase_inversion()),
+            #[cfg(feature = "qext")]
+            qext: i32::from(rust.qext()),
+        }
+    }};
+}
+
 impl RustEncoder {
     fn set(&mut self, control: EncoderControl, vbr: &mut VbrFlags) -> i32 {
         match self {
@@ -583,30 +654,10 @@ impl RustEncoder {
         }
     }
 
-    fn state(&self) -> MultistreamEncoderState {
+    fn state(&self, vbr: VbrFlags) -> MultistreamEncoderState {
         match self {
-            Self::Multistream(encoder) => MultistreamEncoderState {
-                final_range: encoder.final_range(),
-                bitrate: saturate(encoder.bitrate()),
-                lookahead: saturate(encoder.lookahead()),
-                complexity: i32::from(encoder.complexity().get()),
-                bandwidth: i32::from(encoder.bandwidth()),
-                lsb_depth: i32::from(encoder.lsb_depth().get()),
-                expert_frame_duration: encoder
-                    .frame_duration()
-                    .map_or(OPUS_FRAMESIZE_ARG, i32::from),
-            },
-            Self::Projection(encoder) => MultistreamEncoderState {
-                final_range: encoder.final_range(),
-                bitrate: saturate(encoder.bitrate()),
-                lookahead: saturate(encoder.lookahead()),
-                complexity: i32::from(encoder.complexity().get()),
-                bandwidth: i32::from(encoder.bandwidth()),
-                lsb_depth: i32::from(encoder.lsb_depth().get()),
-                expert_frame_duration: encoder
-                    .frame_duration()
-                    .map_or(OPUS_FRAMESIZE_ARG, i32::from),
-            },
+            Self::Multistream(encoder) => encoder_state!(encoder, vbr),
+            Self::Projection(encoder) => encoder_state!(encoder, vbr),
         }
     }
 }
@@ -828,11 +879,52 @@ impl CEncoder {
             final_range,
             bitrate: self.get(OPUS_GET_BITRATE_REQUEST),
             lookahead: self.get(OPUS_GET_LOOKAHEAD_REQUEST),
+            application: self.get(OPUS_GET_APPLICATION_REQUEST),
+            sample_rate: self.get(OPUS_GET_SAMPLE_RATE_REQUEST),
             complexity: self.get(OPUS_GET_COMPLEXITY_REQUEST),
+            signal: self.get(OPUS_GET_SIGNAL_REQUEST),
             bandwidth: self.get(OPUS_GET_BANDWIDTH_REQUEST),
+            max_bandwidth: self.max_bandwidth(),
+            vbr: self.get(OPUS_GET_VBR_REQUEST),
+            vbr_constraint: self.get(OPUS_GET_VBR_CONSTRAINT_REQUEST),
+            force_channels: self.get(OPUS_GET_FORCE_CHANNELS_REQUEST),
+            inband_fec: self.get(OPUS_GET_INBAND_FEC_REQUEST),
+            packet_loss_perc: self.get(OPUS_GET_PACKET_LOSS_PERC_REQUEST),
+            dtx: self.get(OPUS_GET_DTX_REQUEST),
             lsb_depth: self.get(OPUS_GET_LSB_DEPTH_REQUEST),
             expert_frame_duration: self.get(OPUS_GET_EXPERT_FRAME_DURATION_REQUEST),
+            prediction_disabled: self.get(OPUS_GET_PREDICTION_DISABLED_REQUEST),
+            phase_inversion_disabled: self.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
+            #[cfg(feature = "qext")]
+            qext: self.get(c::OPUS_GET_QEXT_REQUEST),
         }
+    }
+
+    /// Returns the maximum bandwidth of the first stream, or `i32::MIN` if a control fails.
+    ///
+    /// C has no multistream request for it, so this asks the encoder of the stream.
+    fn max_bandwidth(&self) -> i32 {
+        let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
+        let mut stream = ptr::null_mut::<c::OpusEncoder>();
+        match self {
+            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `stream`.
+            Self::Multistream(state) => unsafe {
+                c::opus_multistream_encoder_ctl(state.as_ptr(), request, 0, &raw mut stream)
+            },
+            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `stream`.
+            Self::Projection(state) => unsafe {
+                c::opus_projection_encoder_ctl(state.as_ptr(), request, 0, &raw mut stream)
+            },
+        };
+        let mut value = i32::MIN;
+        if !stream.is_null() {
+            // SAFETY: C pointed `stream` at an encoder inside this one, which lives until drop, and
+            // this request's handler writes one `opus_int32` through the pointer to `value`.
+            unsafe { c::opus_encoder_ctl(stream, OPUS_GET_MAX_BANDWIDTH_REQUEST, &raw mut value) };
+        }
+        value
     }
 
     /// Encodes `pcm` into `output` and returns the C return value.
@@ -1022,6 +1114,7 @@ impl RustDecoder {
             final_range: decoder.final_range(),
             last_packet_duration: saturate(decoder.last_packet_duration()),
             gain: i32::from(decoder.gain()),
+            sample_rate: i32::from(decoder.sample_rate()),
             bandwidth: decoder.bandwidth().map_or(0, i32::from),
             complexity: i32::from(decoder.complexity().get()),
             phase_inversion_disabled: i32::from(decoder.phase_inversion()),
@@ -1138,6 +1231,7 @@ impl CDecoder {
             final_range,
             last_packet_duration: self.get(OPUS_GET_LAST_PACKET_DURATION_REQUEST),
             gain: self.get(OPUS_GET_GAIN_REQUEST),
+            sample_rate: self.get(OPUS_GET_SAMPLE_RATE_REQUEST),
             bandwidth: self.get(OPUS_GET_BANDWIDTH_REQUEST),
             complexity: self.get(OPUS_GET_COMPLEXITY_REQUEST),
             phase_inversion_disabled: self.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),

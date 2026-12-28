@@ -1,6 +1,5 @@
 //! Upstream custom API fuzz-matrix port.
-//!
-//! Upstream C: `tests/test_opus_custom.c`
+// Upstream C: `tests/test_opus_custom.c`
 
 mod test_common;
 

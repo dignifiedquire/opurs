@@ -1,7 +1,6 @@
 //! Band energies, normalization and spreading.
-//!
-//! Upstream C: `celt/bands.c`
-//! Upstream C: `celt/celt.h`
+// Upstream C: `celt/bands.c`
+// Upstream C: `celt/celt.h`
 
 use core::{f32::consts::SQRT_2, ops::Range};
 
@@ -19,8 +18,7 @@ use crate::{
 };
 
 /// Strength of the rotation that spreads the pulses of a band over its bins.
-///
-/// Upstream C: celt/bands.h:SPREAD_NONE
+// Upstream C: celt/bands.h:SPREAD_NONE
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Spread {
     None,
@@ -50,15 +48,13 @@ pub(crate) enum TapsetChoice {
 }
 
 /// Distribution of the spread, 7, 2, 21 and 2 of 32.
-///
-/// Upstream C: celt/celt.h:spread_icdf
+// Upstream C: celt/celt.h:spread_icdf
 pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
 
 /// Returns the number of `thresholds` that `val` reaches.
 ///
 /// The result stays at `prev` until `val` passes a threshold next to it by the `hysteresis`.
-///
-/// Upstream C: celt/bands.c:hysteresis_decision
+// Upstream C: celt/bands.c:hysteresis_decision
 #[must_use]
 pub(crate) fn hysteresis_decision(
     val: f32,
@@ -83,8 +79,7 @@ pub(crate) fn hysteresis_decision(
 }
 
 /// Computes the root of the energy of the first `end` bands of each channel.
-///
-/// Upstream C: celt/bands.c:compute_band_energies
+// Upstream C: celt/bands.c:compute_band_energies
 pub(crate) fn compute_band_energies(
     m: &CustomMode,
     x: &[f32],
@@ -106,8 +101,7 @@ pub(crate) fn compute_band_energies(
 }
 
 /// Divides the first `end` bands of each channel in `freq` by their energies in `band_e`.
-///
-/// Upstream C: celt/bands.c:normalise_bands
+// Upstream C: celt/bands.c:normalise_bands
 pub(crate) fn normalise_bands(
     m: &CustomMode,
     freq: &[f32],
@@ -135,8 +129,7 @@ pub(crate) fn normalise_bands(
 /// Scales the normalized bands of `freq` in place, and clears the rest of it.
 ///
 /// `blocks` is the number of short blocks a frame of this size has.
-///
-/// Upstream C: celt/bands.c:denormalise_bands
+// Upstream C: celt/bands.c:denormalise_bands
 #[inline]
 pub(crate) fn denormalise_bands(
     m: &CustomMode,
@@ -174,8 +167,7 @@ pub(crate) fn denormalise_bands(
 ///
 /// `collapse_masks` has a bit for each block that has pulses. The noise stays below the energy
 /// that the band had in the last two frames.
-///
-/// Upstream C: celt/bands.c:anti_collapse
+// Upstream C: celt/bands.c:anti_collapse
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn anti_collapse(
@@ -246,8 +238,7 @@ pub(crate) fn anti_collapse(
 
 impl Encoder {
     /// Chooses the spread of a frame from the peaks of its normalized bands in `x`.
-    ///
-    /// Upstream C: celt/bands.c:spreading_decision
+    // Upstream C: celt/bands.c:spreading_decision
     pub(crate) fn spreading_decision(
         &mut self,
         x: &[f32],

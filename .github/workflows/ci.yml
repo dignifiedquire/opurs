@@ -780,10 +780,17 @@ jobs:
       CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
       AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
       CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+      # The NEON intrinsics can change with any nightly compiler.
+      NIGHTLY: nightly-2026-12-18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+          targets: armv7-unknown-linux-gnueabihf
+      # The last toolchain becomes the default one.
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -816,7 +823,9 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       - name: Check that opurs and C detect NEON
         run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
-      # opurs has no NEON kernels for 32-bit ARM, so C must not use its own.
+      - name: Compare the NEON kernels with C
+        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly --test arm_detection --test arm_kernels_c_parity --test float2int16_c_parity
+      # With a stable compiler opurs has no NEON kernels, so C must not use its own.
       - name: Hide NEON
         run: |
           printf 'Features : half thumb fastmult vfp edsp vfpv3 tls\nCPU architecture: 7\n' > "$RUNNER_TEMP/cpuinfo"
@@ -1098,6 +1107,9 @@ jobs:
           - name: android-arm64
             os: ubuntu-latest
             target: aarch64-linux-android
+          - name: android-armv7
+            os: ubuntu-latest
+            target: armv7-linux-androideabi
           - name: android-x86_64
             os: ubuntu-latest
             target: x86_64-linux-android

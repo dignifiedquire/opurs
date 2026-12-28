@@ -1,6 +1,5 @@
 //! Opus packet merging and splitting.
-//!
-//! Upstream C: `src/repacketizer.c`
+// Upstream C: `src/repacketizer.c`
 
 use alloc::vec::Vec;
 use core::{array, ops::Range};
@@ -58,8 +57,7 @@ pub enum Fill {
 /// }
 /// # Ok::<(), opurs::Error>(())
 /// ```
-///
-/// Upstream C: include/opus.h:@ref opus_repacketizer
+// Upstream C: include/opus.h:@ref opus_repacketizer
 #[derive(Clone, derive_more::Debug)]
 pub struct Repacketizer {
     toc: u8,
@@ -78,8 +76,7 @@ pub struct Repacketizer {
 
 impl Default for Repacketizer {
     /// Create a zeroed repacketizer state.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_init
+    // Upstream C: src/repacketizer.c:opus_repacketizer_init
     fn default() -> Self {
         Self {
             toc: 0,
@@ -96,8 +93,7 @@ impl Default for Repacketizer {
 
 impl Repacketizer {
     /// Creates an empty repacketizer.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_create
+    // Upstream C: src/repacketizer.c:opus_repacketizer_create
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -121,8 +117,7 @@ impl Repacketizer {
     /// Drops every queued frame.
     ///
     /// The queue then takes frames of any mode, bandwidth, size and channel count.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_init
+    // Upstream C: src/repacketizer.c:opus_repacketizer_init
     pub fn clear(&mut self) {
         self.nb_frames = 0;
         self.data.clear();
@@ -140,15 +135,13 @@ impl Repacketizer {
     /// Returns [`Error::InvalidPacket`] if `packet` is invalid, if it does not fit the queued
     /// frames, or if the queue would exceed 120 ms. After [`Repacketizer::clear`], the queue takes
     /// any valid packet.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_cat
+    // Upstream C: src/repacketizer.c:opus_repacketizer_cat
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
         self.push_framed(packet, Framing::Standard)
     }
 
     /// Returns the number of queued frames, the end of the range [`Repacketizer::emit`] takes.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
+    // Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
     #[must_use]
     pub fn frame_count(&self) -> usize {
         self.nb_frames
@@ -164,15 +157,13 @@ impl Repacketizer {
     /// Returns [`Error::BadArg`] if `frames` is empty or ends past the queue,
     /// [`Error::BufferTooSmall`] if the packet does not fit in `out`, and [`Error::InvalidPacket`]
     /// if the padding of a queued packet holds invalid extensions.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range
+    // Upstream C: src/repacketizer.c:opus_repacketizer_out_range
     pub fn emit(&mut self, frames: Range<usize>, out: &mut [u8]) -> Result<usize> {
         self.emit_framed(frames, out, Framing::Standard, Fill::Extensions)
     }
 
     /// Internal packet enqueue path with optional self-delimited parsing.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_cat_impl
+    // Upstream C: src/repacketizer.c:opus_repacketizer_cat_impl
     pub(crate) fn push_framed(&mut self, data: &[u8], framing: Framing) -> Result<()> {
         // Validate TOC compatibility with previously queued frames.
         if data.is_empty() {
@@ -219,8 +210,7 @@ impl Repacketizer {
     }
 
     /// Internal wrapper for `emit_with_extensions` when no extensions are supplied.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
+    // Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_framed(
         &mut self,
         range: Range<usize>,
@@ -232,8 +222,7 @@ impl Repacketizer {
     }
 
     /// Like `emit_framed` but also embeds extension data into the packet padding.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
+    // Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_with_extensions<D: AsRef<[u8]> + Clone>(
         &mut self,
         range: Range<usize>,
@@ -398,8 +387,7 @@ impl Repacketizer {
     /// its new length, or 0 if it has that length already.
     ///
     /// This repacketizer drops its queued frames, and then holds the packet.
-    ///
-    /// Upstream C: src/repacketizer.c:opus_packet_pad_impl
+    // Upstream C: src/repacketizer.c:opus_packet_pad_impl
     pub(crate) fn pad_packet<D: AsRef<[u8]> + Clone>(
         &mut self,
         data: &mut [u8],
@@ -435,8 +423,7 @@ impl Repacketizer {
 
 /// Pads the packet in `data[..len]` to at most `new_len` bytes with `extensions`, and returns its
 /// new length, or 0 if it has that length already.
-///
-/// Upstream C: src/repacketizer.c:opus_packet_pad_impl
+// Upstream C: src/repacketizer.c:opus_packet_pad_impl
 pub fn pad_with_extensions(
     data: &mut [u8],
     len: usize,
@@ -458,8 +445,7 @@ pub fn pad_with_extensions(
 /// `buf[..len]` is not a valid packet or its padding holds invalid extensions, and
 /// [`Error::BufferTooSmall`] in the rare case that the extensions grow and do not fit. The
 /// contents of `buf` are unspecified after an error.
-///
-/// Upstream C: src/repacketizer.c:opus_packet_pad
+// Upstream C: src/repacketizer.c:opus_packet_pad
 pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
     pad_with_extensions(buf, len, buf.len(), Fill::Length, &[]).map(|_| ())
 }
@@ -473,8 +459,7 @@ pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
 ///
 /// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it is not a valid
 /// packet.
-///
-/// Upstream C: src/repacketizer.c:opus_packet_unpad
+// Upstream C: src/repacketizer.c:opus_packet_unpad
 pub fn unpad(buf: &mut [u8]) -> Result<usize> {
     if buf.is_empty() {
         return Err(Error::BadArg);
@@ -499,8 +484,7 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
 /// `buf[..len]` is not a valid multistream packet or the padding of its last stream holds invalid
 /// extensions, and [`Error::BufferTooSmall`] as for [`pad`]. The contents of `buf` are unspecified
 /// after an error.
-///
-/// Upstream C: src/repacketizer.c:opus_multistream_packet_pad
+// Upstream C: src/repacketizer.c:opus_multistream_packet_pad
 pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()> {
     if len == 0 || len > buf.len() {
         return Err(Error::BadArg);
@@ -528,8 +512,7 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
 ///
 /// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it is not a valid
 /// multistream packet.
-///
-/// Upstream C: src/repacketizer.c:opus_multistream_packet_unpad
+// Upstream C: src/repacketizer.c:opus_multistream_packet_unpad
 pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
     if buf.is_empty() {
         return Err(Error::BadArg);

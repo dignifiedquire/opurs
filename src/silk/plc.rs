@@ -1,6 +1,5 @@
 //! Packet loss concealment.
-//!
-//! Upstream C: `silk/PLC.c`
+// Upstream C: `silk/PLC.c`
 
 use core::cmp;
 
@@ -54,8 +53,7 @@ pub(crate) enum Reception {
 }
 
 /// What the concealment of a lost frame uses from earlier frames.
-///
-/// Upstream C: silk/structs.h:silk_PLC_struct
+// Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct ConcealmentState {
@@ -88,7 +86,7 @@ pub(crate) struct ConcealmentState {
 }
 
 impl DecoderState {
-    /// Upstream C: silk/PLC.c:silk_PLC_Reset
+    // Upstream C: silk/PLC.c:silk_PLC_Reset
     pub(crate) fn reset_concealment(&mut self) {
         self.plc.pitch_l_q8 = (self.frame_length as i32) << (8 - 1);
         self.plc.prev_gain_q16[0] = fix_const!(1.0, 16);
@@ -97,7 +95,7 @@ impl DecoderState {
         self.plc.nb_subfr = 2;
     }
 
-    /// Upstream C: silk/PLC.c:silk_PLC
+    // Upstream C: silk/PLC.c:silk_PLC
     #[inline]
     pub(crate) fn conceal_or_update(
         &mut self,
@@ -137,8 +135,7 @@ impl DecoderState {
     }
 
     /// Keeps the pitch, filters and gains of a received frame for a later loss.
-    ///
-    /// Upstream C: silk/PLC.c:silk_PLC_update
+    // Upstream C: silk/PLC.c:silk_PLC_update
     #[inline]
     fn update_concealment(&mut self, ps_dec_ctrl: &mut DecoderFrameParams) {
         let ps_plc = &mut self.plc;
@@ -206,7 +203,7 @@ impl DecoderState {
         ps_plc.nb_subfr = self.nb_subfr;
     }
 
-    /// Upstream C: silk/PLC.c:silk_PLC_conceal
+    // Upstream C: silk/PLC.c:silk_PLC_conceal
     #[inline]
     fn conceal(
         &mut self,
@@ -464,8 +461,7 @@ impl DecoderState {
     }
 
     /// Fades in the first frame after a loss if it has more energy than the concealed one.
-    ///
-    /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
+    // Upstream C: silk/PLC.c:silk_PLC_glue_frames
     pub(crate) fn glue_frames(&mut self, frame: &mut [i16]) {
         let ps_plc = &mut self.plc;
         if self.loss_cnt != 0 {
@@ -513,7 +509,7 @@ impl DecoderState {
     }
 }
 
-/// Upstream C: silk/PLC.c:silk_PLC_energy
+// Upstream C: silk/PLC.c:silk_PLC_energy
 #[inline]
 fn plc_energy(
     exc_q14: &[i32],

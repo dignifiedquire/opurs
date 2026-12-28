@@ -39,7 +39,7 @@ pub use self::{backend::OpusBackend, error::Error};
 pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
 
-/// Upstream C: dnn/dred_config.h:DRED_EXTENSION_ID
+// Upstream C: dnn/dred_config.h:DRED_EXTENSION_ID
 const DRED_EXTENSION_ID: u8 = 126;
 
 /// Reads an `opus_demo` packet header: the payload length and the encoder's final range.

@@ -1,14 +1,12 @@
 //! Stereo width of the input.
-//!
-//! Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/opus_encoder.c`
 
 use crate::celt::math::{EPSILON, Q15ONE, sqrt};
 
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 /// Helper state for stereo width tracking during analysis.
-///
-/// Upstream C: src/opus_encoder.c:StereoWidthState
+// Upstream C: src/opus_encoder.c:StereoWidthState
 pub(crate) struct StereoWidthState {
     pub xx: f32,
     pub xy: f32,
@@ -19,8 +17,7 @@ pub(crate) struct StereoWidthState {
 
 impl StereoWidthState {
     /// Updates the state with a frame of stereo samples, and returns the stereo width from 0 to 1.
-    ///
-    /// Upstream C: src/opus_encoder.c:compute_stereo_width
+    // Upstream C: src/opus_encoder.c:compute_stereo_width
     #[inline(never)]
     pub(crate) fn update(&mut self, pcm: &[f32], fs: u32) -> f32 {
         let mut xx: f32;

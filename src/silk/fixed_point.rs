@@ -1,11 +1,10 @@
 //! Fixed-point arithmetic.
-//!
-//! Upstream C: `silk/macros.h`
-//! Upstream C: `silk/SigProc_FIX.h`
-//! Upstream C: `silk/Inlines.h`
-//! Upstream C: `silk/lin2log.c`
-//! Upstream C: `silk/log2lin.c`
-//! Upstream C: `silk/sigm_Q15.c`
+// Upstream C: `silk/macros.h`
+// Upstream C: `silk/SigProc_FIX.h`
+// Upstream C: `silk/Inlines.h`
+// Upstream C: `silk/lin2log.c`
+// Upstream C: `silk/log2lin.c`
+// Upstream C: `silk/sigm_Q15.c`
 
 pub(crate) const EC_CLZ0: i32 = 32;
 
@@ -18,7 +17,7 @@ const SIGM_LUT_SLOPE_Q10: [i32; 6] = [237, 153, 73, 30, 12, 7];
 const SIGM_LUT_POS_Q15: [i32; 6] = [16384, 23955, 28861, 31213, 32178, 32548];
 const SIGM_LUT_NEG_Q15: [i32; 6] = [16384, 8812, 3906, 1554, 589, 219];
 
-/// Upstream C: silk/macros.h:silk_CLZ32
+// Upstream C: silk/macros.h:silk_CLZ32
 #[inline]
 #[must_use]
 pub(crate) fn clz32(in32: i32) -> i32 {
@@ -30,8 +29,7 @@ pub(crate) fn clz32(in32: i32) -> i32 {
 }
 
 /// Returns `(a32 * b32 as i16) >> 16`, rounded toward negative infinity.
-///
-/// Upstream C: silk/macros.h:silk_SMULWB
+// Upstream C: silk/macros.h:silk_SMULWB
 #[inline]
 #[must_use]
 pub(crate) fn smulwb(a32: i32, b32: i32) -> i32 {
@@ -39,15 +37,14 @@ pub(crate) fn smulwb(a32: i32, b32: i32) -> i32 {
 }
 
 /// Returns `a32 + ((b32 * c32 as i16) >> 16)`, with the product rounded as in [`smulwb`].
-///
-/// Upstream C: silk/macros.h:silk_SMLAWB
+// Upstream C: silk/macros.h:silk_SMLAWB
 #[inline]
 #[must_use]
 pub(crate) fn smlawb(a32: i32, b32: i32, c32: i32) -> i32 {
     (i64::from(a32) + ((i64::from(b32) * i64::from(c32 as i16)) >> 16)) as i32
 }
 
-/// Upstream C: silk/macros.h:silk_SMLAWT
+// Upstream C: silk/macros.h:silk_SMLAWT
 #[inline]
 #[must_use]
 pub(crate) fn smlawt(a32: i32, b32: i32, c32: i32) -> i32 {
@@ -55,8 +52,7 @@ pub(crate) fn smlawt(a32: i32, b32: i32, c32: i32) -> i32 {
 }
 
 /// Returns `a32 as i16 * b32 as i16`.
-///
-/// Upstream C: silk/macros.h:silk_SMULBB
+// Upstream C: silk/macros.h:silk_SMULBB
 #[inline]
 #[must_use]
 pub(crate) fn smulbb(a32: i32, b32: i32) -> i32 {
@@ -64,15 +60,14 @@ pub(crate) fn smulbb(a32: i32, b32: i32) -> i32 {
 }
 
 /// Returns `(a32 * b32) >> 16`, rounded toward negative infinity.
-///
-/// Upstream C: silk/macros.h:silk_SMULWW
+// Upstream C: silk/macros.h:silk_SMULWW
 #[inline]
 #[must_use]
 pub(crate) fn smulww(a32: i32, b32: i32) -> i32 {
     ((i64::from(a32) * i64::from(b32)) >> 16) as i32
 }
 
-/// Upstream C: silk/macros.h:silk_SMLAWW
+// Upstream C: silk/macros.h:silk_SMLAWW
 #[inline]
 #[must_use]
 pub(crate) fn smlaww(a32: i32, b32: i32, c32: i32) -> i32 {
@@ -80,8 +75,7 @@ pub(crate) fn smlaww(a32: i32, b32: i32, c32: i32) -> i32 {
 }
 
 /// Rotates `a32` right by `rot` bits, or left if `rot` is negative.
-///
-/// Upstream C: silk/SigProc_FIX.h:silk_ROR32
+// Upstream C: silk/SigProc_FIX.h:silk_ROR32
 #[inline]
 #[must_use]
 fn ror32(a32: i32, rot: i32) -> i32 {
@@ -97,14 +91,14 @@ fn ror32(a32: i32, rot: i32) -> i32 {
     }
 }
 
-/// Upstream C: silk/SigProc_FIX.h:silk_SMULTT
+// Upstream C: silk/SigProc_FIX.h:silk_SMULTT
 #[inline]
 #[must_use]
 pub(crate) fn smultt(a32: i32, b32: i32) -> i32 {
     (a32 >> 16) * (b32 >> 16)
 }
 
-/// Upstream C: silk/SigProc_FIX.h:silk_SAT16
+// Upstream C: silk/SigProc_FIX.h:silk_SAT16
 #[inline]
 #[must_use]
 pub(crate) fn sat16(a: i32) -> i32 {
@@ -118,8 +112,7 @@ pub(crate) fn sat16(a: i32) -> i32 {
 }
 
 /// Limits `a` to the values `shift` does not overflow, and shifts it left.
-///
-/// Upstream C: silk/SigProc_FIX.h:silk_LSHIFT_SAT32
+// Upstream C: silk/SigProc_FIX.h:silk_LSHIFT_SAT32
 #[inline]
 #[must_use]
 pub(crate) fn lshift_sat32(a: i32, shift: i32) -> i32 {
@@ -127,8 +120,7 @@ pub(crate) fn lshift_sat32(a: i32, shift: i32) -> i32 {
 }
 
 /// Shifts `a` right by `shift`, at least 1, and rounds to the nearest integer.
-///
-/// Upstream C: silk/SigProc_FIX.h:silk_RSHIFT_ROUND
+// Upstream C: silk/SigProc_FIX.h:silk_RSHIFT_ROUND
 #[inline]
 #[must_use]
 pub(crate) fn rshift_round(a: i32, shift: i32) -> i32 {
@@ -139,7 +131,7 @@ pub(crate) fn rshift_round(a: i32, shift: i32) -> i32 {
     }
 }
 
-/// Upstream C: silk/SigProc_FIX.h:silk_RSHIFT_ROUND64
+// Upstream C: silk/SigProc_FIX.h:silk_RSHIFT_ROUND64
 #[inline]
 #[must_use]
 pub(crate) fn rshift_round64(a: i64, shift: i32) -> i64 {
@@ -159,7 +151,7 @@ macro_rules! fix_const {
 
 pub(crate) use fix_const;
 
-/// Upstream C: silk/SigProc_FIX.h:silk_LIMIT
+// Upstream C: silk/SigProc_FIX.h:silk_LIMIT
 #[inline]
 pub(crate) fn limit<T: Ord>(a: T, limit1: T, limit2: T) -> T {
     if limit1 > limit2 {
@@ -183,8 +175,7 @@ pub(crate) fn limit<T: Ord>(a: T, limit1: T, limit2: T) -> T {
 ///
 /// Use the most significant bits if fewer than 32 are needed. The lowest ones
 /// repeat after a few calls.
-///
-/// Upstream C: silk/SigProc_FIX.h:silk_RAND
+// Upstream C: silk/SigProc_FIX.h:silk_RAND
 #[inline]
 #[must_use]
 pub(crate) fn rand(seed: i32) -> i32 {
@@ -192,7 +183,7 @@ pub(crate) fn rand(seed: i32) -> i32 {
         .wrapping_add(RAND_INCREMENT)
 }
 
-/// Upstream C: silk/SigProc_FIX.h:silk_SMMUL
+// Upstream C: silk/SigProc_FIX.h:silk_SMMUL
 #[inline]
 #[must_use]
 pub(crate) fn smmul(a32: i32, b32: i32) -> i32 {
@@ -200,8 +191,7 @@ pub(crate) fn smmul(a32: i32, b32: i32) -> i32 {
 }
 
 /// Returns the number of leading zeros, and the 7 bits after the leading one.
-///
-/// Upstream C: silk/Inlines.h:silk_CLZ_FRAC
+// Upstream C: silk/Inlines.h:silk_CLZ_FRAC
 #[inline]
 fn clz_frac(in_0: i32) -> (i32, i32) {
     let lz: i32 = clz32(in_0);
@@ -212,8 +202,7 @@ fn clz_frac(in_0: i32) -> (i32, i32) {
 ///
 /// The error is below 10% for results above 15, and below 3% for results above
 /// 120.
-///
-/// Upstream C: silk/Inlines.h:silk_SQRT_APPROX
+// Upstream C: silk/Inlines.h:silk_SQRT_APPROX
 #[inline]
 #[must_use]
 pub(crate) fn sqrt_approx(x: i32) -> i32 {
@@ -236,8 +225,7 @@ pub(crate) fn sqrt_approx(x: i32) -> i32 {
 /// Returns an approximation of `(a32 << qres) / b32`, saturated to 32 bits.
 ///
 /// `b32` must not be 0.
-///
-/// Upstream C: silk/Inlines.h:silk_DIV32_varQ
+// Upstream C: silk/Inlines.h:silk_DIV32_varQ
 #[inline]
 #[must_use]
 pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
@@ -280,8 +268,7 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
 /// Returns an approximation of `(1 << qres) / b32`, saturated to 32 bits.
 ///
 /// `b32` must not be 0.
-///
-/// Upstream C: silk/Inlines.h:silk_INVERSE32_varQ
+// Upstream C: silk/Inlines.h:silk_INVERSE32_varQ
 #[inline]
 #[must_use]
 pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
@@ -317,8 +304,7 @@ pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
 }
 
 /// Returns an approximation of `128 * log2(in_lin)`, almost the inverse of [`log2lin`].
-///
-/// Upstream C: silk/lin2log.c:silk_lin2log
+// Upstream C: silk/lin2log.c:silk_lin2log
 #[must_use]
 pub(crate) fn lin2log(in_lin: i32) -> i32 {
     let (lz, frac_q7) = clz_frac(in_lin);
@@ -330,8 +316,7 @@ pub(crate) fn lin2log(in_lin: i32) -> i32 {
 /// Returns an approximation of `2^(in_log_q7 / 128)`, almost the inverse of [`lin2log`].
 ///
 /// The result is 0 for a negative input, and `i32::MAX` for inputs from 3967 on.
-///
-/// Upstream C: silk/log2lin.c:silk_log2lin
+// Upstream C: silk/log2lin.c:silk_log2lin
 #[must_use]
 pub(crate) fn log2lin(in_log_q7: i32) -> i32 {
     let mut out: i32;
@@ -351,7 +336,7 @@ pub(crate) fn log2lin(in_log_q7: i32) -> i32 {
     out
 }
 
-/// Upstream C: silk/sigm_Q15.c:silk_sigm_Q15
+// Upstream C: silk/sigm_Q15.c:silk_sigm_Q15
 #[must_use]
 pub(crate) fn sigm_q15(mut in_q5: i32) -> i32 {
     let ind: i32;

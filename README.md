@@ -65,6 +65,7 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | Feature | Default | Effect |
 |---|---|---|
 | `simd` | yes | SIMD kernels: SSE to AVX2 on x86 and x86_64, NEON and DOTPROD on aarch64 |
+| `nightly` | no | NEON kernels on 32-bit ARM from ARMv7 on, for nightly compilers. Has no effect on other targets |
 | `std` | yes | Uses std. Without it, opurs needs an allocator and the feature `libm` |
 | `libm` | no | Uses the float functions of the `libm` crate, unless `std` is on |
 | `qext` | no | The quality extension (Opus HD): 96 kHz audio, extra CELT bands and precision |
@@ -81,6 +82,32 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 Without `simd`, opurs runs the scalar code and matches libopus at its scalar
 level. The DNN features are the exception on x86_64 and aarch64: C always uses
 its SSE2 or NEON kernels for them, so their output can differ in the last bits.
+
+## Without std
+
+opurs also runs without std, for example on bare metal. The program then provides
+a global allocator:
+
+```toml
+[dependencies]
+opurs = { git = "https://github.com/dignifiedquire/opurs", default-features = false, features = ["libm"] }
+```
+
+The packets and samples stay those of a build with std.
+[PARITY.md](PARITY.md#builds-without-std) lists the systems where this was
+checked.
+
+- **SIMD:** add `simd` on aarch64 targets with hardware floating point, such as
+  `aarch64-unknown-none`. Its kernels do not compile for soft-float targets, such
+  as `aarch64-unknown-none-softfloat` and `x86_64-unknown-none`.
+- **DNN features:** they need pointer-width atomics, which `thumbv6m` and
+  `riscv32imc` targets lack. `set_dnn_blob` loads the models, because
+  `builtin-weights` needs std.
+- **Memory:** [BENCHMARKS.md](BENCHMARKS.md#memory) lists the size of a codec and
+  the stack of each call, measured on 64-bit systems.
+- **Speed:** opurs computes in `f32` and in places in `f64`. CPUs without `f64`
+  instructions, such as the Cortex-M4F, compute it in software. The speed on such
+  CPUs has not been measured.
 
 ## MSRV
 

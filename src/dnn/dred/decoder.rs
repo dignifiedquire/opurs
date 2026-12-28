@@ -1,6 +1,5 @@
 //! DRED decoder: parses and decodes DRED data from packet extensions.
-//!
-//! Upstream C: `dnn/dred_decoder.c`, `dnn/dred_decoder.h`
+// Upstream C: `dnn/dred_decoder.c`, `dnn/dred_decoder.h`
 
 use alloc::sync::Arc;
 
@@ -13,8 +12,7 @@ use crate::{
 };
 
 /// Progress of a [`Dred`] from the packet to the features.
-///
-/// Upstream C: dnn/dred_decoder.h:OpusDRED
+// Upstream C: dnn/dred_decoder.h:OpusDRED
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DredStage {
     Empty,
@@ -23,8 +21,7 @@ pub(crate) enum DredStage {
 }
 
 /// Neural redundancy parsed from a packet, for concealing the audio lost before it.
-///
-/// Upstream C: dnn/dred_decoder.h:OpusDRED
+// Upstream C: dnn/dred_decoder.h:OpusDRED
 #[derive(Clone, derive_more::Debug)]
 pub struct Dred {
     #[debug(skip)]
@@ -55,8 +52,7 @@ impl Dred {
     /// Parse and decode DRED data from entropy-coded bytes.
     ///
     /// Returns number of latent frames decoded.
-    ///
-    /// Upstream C: dnn/dred_decoder.c:dred_ec_decode
+    // Upstream C: dnn/dred_decoder.c:dred_ec_decode
     pub(crate) fn decode_payload(
         &mut self,
         bytes: &[u8],
@@ -181,8 +177,7 @@ impl Default for Dred {
 /// # }
 /// # Ok::<(), opurs::Error>(())
 /// ```
-///
-/// Upstream C: src/opus_decoder.c:OpusDREDDecoder
+// Upstream C: src/opus_decoder.c:OpusDREDDecoder
 #[derive(derive_more::Debug)]
 pub struct DredDecoder {
     #[debug(skip)]
@@ -195,8 +190,7 @@ impl DredDecoder {
     ///
     /// Without the `builtin-weights` feature the decoder has no model until
     /// [`set_dnn_blob`](Self::set_dnn_blob) loads one.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
+    // Upstream C: src/opus_decoder.c:opus_dred_decoder_create
     pub fn new() -> Result<Self> {
         #[cfg(feature = "builtin-weights")]
         let decoder = Self {
@@ -216,8 +210,7 @@ impl DredDecoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model stays.
-    ///
-    /// Upstream C: src/opus_decoder.c:dred_decoder_load_model
+    // Upstream C: src/opus_decoder.c:dred_decoder_load_model
     pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
         let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
         let model = RdovaeDec::from_weights(&arrays).ok_or(Error::BadArg)?;
@@ -227,8 +220,7 @@ impl DredDecoder {
     }
 
     /// Decodes the features of `dred`, unless it is empty or already has them.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_process
+    // Upstream C: src/opus_decoder.c:opus_dred_process
     pub(crate) fn decode_features(&self, dred: &mut Dred) {
         debug_assert!(self.loaded, "libopus: assert(dec->loaded) called");
         if dred.process_stage != DredStage::Parsed {
@@ -267,8 +259,7 @@ pub struct DredSpan {
 }
 
 /// Decode latents from entropy-coded bytes.
-///
-/// Upstream C: dnn/dred_decoder.c:dred_decode_latents
+// Upstream C: dnn/dred_decoder.c:dred_decode_latents
 fn decode_latents(
     ec: &mut RangeCoder<'_>,
     x: &mut [f32],

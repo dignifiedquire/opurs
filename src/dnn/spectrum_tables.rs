@@ -1,7 +1,6 @@
 //! Pre-computed FFT twiddles, bit-reversal tables, window, and DCT table
 //! for the 320-point LPCNet FFT.
-//!
-//! Upstream C: `dnn/lpcnet_tables.c`
+// Upstream C: `dnn/lpcnet_tables.c`
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
@@ -10,8 +9,7 @@ use num_complex::Complex32;
 use crate::celt::fft::FftState;
 
 /// Bit-reversal table for the 320-point FFT.
-///
-/// Upstream C: dnn/lpcnet_tables.c:fft_bitrev
+// Upstream C: dnn/lpcnet_tables.c:fft_bitrev
 const FFT_BITREV: [i16; 320] = [
     0, 64, 128, 192, 256, 16, 80, 144, 208, 272, 32, 96, 160, 224, 288, 48, 112, 176, 240, 304, 4,
     68, 132, 196, 260, 20, 84, 148, 212, 276, 36, 100, 164, 228, 292, 52, 116, 180, 244, 308, 8,
@@ -32,8 +30,7 @@ const FFT_BITREV: [i16; 320] = [
 ];
 
 /// Twiddle factors of the 320-point FFT.
-///
-/// Upstream C: dnn/lpcnet_tables.c:fft_twiddles
+// Upstream C: dnn/lpcnet_tables.c:fft_twiddles
 const FFT_TWIDDLES: [Complex32; 320] = {
     let mut t = [Complex32 { re: 0.0, im: 0.0 }; 320];
     let src: [(f32, f32); 320] = [
@@ -372,8 +369,7 @@ const FFT_TWIDDLES: [Complex32; 320] = {
 /// The 320-point FFT state used by the DNN frequency analysis.
 ///
 /// Factors: 320 = 5 × 4 × 4 × 4
-///
-/// Upstream C: dnn/lpcnet_tables.c:kfft
+// Upstream C: dnn/lpcnet_tables.c:kfft
 #[must_use]
 pub(crate) fn kfft() -> FftState<'static> {
     FftState {
@@ -397,8 +393,7 @@ pub(crate) fn kfft() -> FftState<'static> {
 
 /// Half-window for overlap-add in the DNN frame processing.
 /// Length: OVERLAP_SIZE (160 samples).
-///
-/// Upstream C: dnn/lpcnet_tables.c:half_window
+// Upstream C: dnn/lpcnet_tables.c:half_window
 #[cfg(feature = "deep-plc")]
 pub(crate) const HALF_WINDOW: [f32; 160] = [
     3.78491532e-05,
@@ -565,8 +560,7 @@ pub(crate) const HALF_WINDOW: [f32; 160] = [
 
 /// DCT-II basis matrix for NB_BANDS (18) bands.
 /// Stored row-major: `dct_table[j * NB_BANDS + i]` = basis function.
-///
-/// Upstream C: dnn/lpcnet_tables.c:dct_table
+// Upstream C: dnn/lpcnet_tables.c:dct_table
 pub(crate) const DCT_TABLE: [f32; 18 * 18] = [
     0.707106769,
     0.996194720,

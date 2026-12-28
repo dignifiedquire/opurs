@@ -15,9 +15,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-#[cfg(feature = "dnn")]
-use opurs::OsceBwe;
-use opurs::{Bandwidth, Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
+use opurs::{Bandwidth, Channels, SampleRate, packet::Packet};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const MAX_PACKET: usize = 4000;
@@ -122,28 +120,18 @@ fn pick_rate(bandwidth: Bandwidth) -> SampleRate {
 
 /// Returns the control bytes 5..7 of a record select, or `None` for no control.
 fn select_control(kind: u8, value: u8, low: u8) -> Option<DecoderOp> {
+    // 0 and 1, and the invalid values next to them.
+    let flag = i32::from(value % 4) - 1;
     match kind % 8 {
         0 => Some(DecoderOp::SetGain(i32::from(i16::from_be_bytes([
             value, low,
         ])))),
         1 => Some(DecoderOp::SetComplexity(i32::from(value % 13) - 1)),
-        2 => Some(DecoderOp::SetPhaseInversion(if value & 1 == 1 {
-            PhaseInversion::Disabled
-        } else {
-            PhaseInversion::Enabled
-        })),
-        3 => Some(DecoderOp::SetExtensions(if value & 1 == 1 {
-            Extensions::Disabled
-        } else {
-            Extensions::Enabled
-        })),
+        2 => Some(DecoderOp::SetPhaseInversionDisabled(flag)),
+        3 => Some(DecoderOp::SetIgnoreExtensions(flag)),
         4 => Some(DecoderOp::Reset),
         #[cfg(feature = "dnn")]
-        5 => Some(DecoderOp::SetOsceBwe(if value & 1 == 1 {
-            OsceBwe::Enabled
-        } else {
-            OsceBwe::Disabled
-        })),
+        5 => Some(DecoderOp::SetOsceBwe(flag)),
         _ => None,
     }
 }
