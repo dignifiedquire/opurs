@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+use core::hint;
+
 use crate::silk::{
     constants::MAX_FS_KHZ,
     fixed_point::{rshift_round, sat16, smlawb, smulwb},
@@ -139,6 +141,14 @@ impl ResamplerUp2HqState {
         debug_assert!(RESAMPLER_UP2_HQ_1[1] > 0);
         debug_assert!(RESAMPLER_UP2_HQ_1[2] < 0);
 
+        // On 32-bit ARM, LLVM multiplies by known constants in 64 bits instead of with SMULWB.
+        let coefs = [RESAMPLER_UP2_HQ_0, RESAMPLER_UP2_HQ_1];
+        let coefs = if cfg!(target_arch = "arm") {
+            hint::black_box(coefs)
+        } else {
+            coefs
+        };
+
         let s = &mut self.iir_state;
 
         /* Internal variables and self are in Q10 format */
@@ -148,19 +158,19 @@ impl ResamplerUp2HqState {
 
             /* First all-pass section for even output sample */
             let y = in32 - s[0];
-            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_0[0]));
+            let x = smulwb(y, i32::from(coefs[0][0]));
             let out32_1 = s[0] + x;
             s[0] = in32 + x;
 
             /* Second all-pass section for even output sample */
             let y = out32_1 - s[1];
-            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_0[1]));
+            let x = smulwb(y, i32::from(coefs[0][1]));
             let out32_2 = s[1] + x;
             s[1] = out32_1 + x;
 
             /* Third all-pass section for even output sample */
             let y = out32_2 - s[2];
-            let x = smlawb(y, y, i32::from(RESAMPLER_UP2_HQ_0[2]));
+            let x = smlawb(y, y, i32::from(coefs[0][2]));
             let out32_1 = s[2] + x;
             s[2] = out32_2 + x;
 
@@ -187,19 +197,19 @@ impl ResamplerUp2HqState {
 
             /* First all-pass section for odd output sample */
             let y = in32 - s[3];
-            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_1[0]));
+            let x = smulwb(y, i32::from(coefs[1][0]));
             let out32_1 = s[3] + x;
             s[3] = in32 + x;
 
             /* second all-pass section for odd output sample */
             let y = out32_1 - s[4];
-            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_1[1]));
+            let x = smulwb(y, i32::from(coefs[1][1]));
             let out32_2 = s[4] + x;
             s[4] = out32_1 + x;
 
             /* Third all-pass section for odd output sample */
             let y = out32_2 - s[5];
-            let x = smlawb(y, y, i32::from(RESAMPLER_UP2_HQ_1[2]));
+            let x = smlawb(y, y, i32::from(coefs[1][2]));
             let out32_1 = s[5] + x;
             s[5] = out32_2 + x;
 
