@@ -16,7 +16,8 @@
 //! - Variable and constant bitrate, and almost no data during silence
 //! - Concealment of lost packets, and redundant data to recover them
 //! - Up to 255 channels, with layouts for surround sound and Ambisonics
-//! - SIMD code for x86, x86_64 and aarch64, selected at run time
+//! - SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also for
+//!   [32-bit ARM](#32-bit-arm), selected at run time
 //! - Optional Cargo features for 96 kHz audio, neural concealment of losses and
 //!   neural enhancement of speech
 //!
