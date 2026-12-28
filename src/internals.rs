@@ -29,7 +29,8 @@ pub use crate::dnn::weights::builtin_weights;
 pub use crate::dnn::{
     adaptive_filter::{
         ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
-        AdaCombState, AdaConvState, AdaShapeState, compute_overlap_window, scale_kernel,
+        AdaCombState, AdaConvState, AdaShapeState, FILTER_SCRATCH_SIZE, compute_overlap_window,
+        scale_kernel,
     },
     osce::{
         OsceBweState, OsceModel,

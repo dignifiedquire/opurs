@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/osce_features.c`, `dnn/osce_config.h`, `dnn/osce_structs.h`
 
-use core::hint;
+use core::{array, hint};
 
 use num_complex::Complex32;
 
@@ -518,7 +518,7 @@ fn apply_filterbank(
 ///
 /// Upstream C: dnn/osce_features.c:mag_spec_320_onesided
 fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
-    let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_WINDOW_SIZE];
+    let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_NUM_FREQS];
     forward_transform(&mut buffer, input);
     for k in 0..OSCE_SPEC_NUM_FREQS {
         // C: OSCE_SPEC_WINDOW_SIZE * sqrt(re*re + im*im) — entire expression in double
@@ -567,10 +567,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 /// Upstream C: dnn/osce_features.c:calculate_cepstrum
 fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
     let osce_window = &OSCE_WINDOW;
-    let mut buffer = [0.0f32; OSCE_SPEC_WINDOW_SIZE];
-    for n in 0..OSCE_SPEC_WINDOW_SIZE {
-        buffer[n] = osce_window[n] * signal[n];
-    }
+    let buffer: [f32; OSCE_SPEC_WINDOW_SIZE] = array::from_fn(|n| osce_window[n] * signal[n]);
 
     let mut mag = [0.0f32; OSCE_SPEC_NUM_FREQS + 3 + OSCE_NOISY_SPEC_NUM_BANDS];
     mag_spec_320_onesided(&mut mag, &buffer);

@@ -153,7 +153,8 @@ impl LinearLayer {
 
     /// Causal 1D convolution: linear(concat(mem, input)) + activation.
     ///
-    /// `mem` stores the history from previous frames.
+    /// `mem` starts with the history from previous frames. The new input goes behind it, so `mem`
+    /// holds all inputs of the layer.
     ///
     /// Upstream C: dnn/nnet.c:compute_generic_conv1d
     pub(crate) fn compute_conv1d(
@@ -170,19 +171,10 @@ impl LinearLayer {
             self.compute_dense(output, input, activation, arch);
             return;
         }
-        // Only one layer of LACE and one of NoLACE need the large buffer.
-        let (mut small, mut large);
-        let tmp: &mut [f32] = if self.nb_inputs <= 384 {
-            small = [0.0; 384];
-            &mut small[..self.nb_inputs]
-        } else {
-            large = [0.0; MAX_CONV_INPUTS_ALL];
-            &mut large[..self.nb_inputs]
-        };
-        tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
-        tmp[hist_size..].copy_from_slice(&input[..input_size]);
-        self.compute_dense(output, tmp, activation, arch);
-        mem[..hist_size].copy_from_slice(&tmp[input_size..]);
+        let mem = &mut mem[..self.nb_inputs];
+        mem[hist_size..].copy_from_slice(&input[..input_size]);
+        self.compute_dense(output, mem, activation, arch);
+        mem.copy_within(input_size.., 0);
     }
 
     /// Dilated causal 1D convolution.
@@ -497,9 +489,6 @@ pub fn compute_gru(
         state[i] = zrh[i] * state[i] + (1.0 - zrh[i]) * zrh[2 * n + i];
     }
 }
-
-/// The most inputs of a convolution, in LACE and NoLACE.
-const MAX_CONV_INPUTS_ALL: usize = 768;
 
 /// The most inputs of a dilated convolution, in the DRED encoder.
 #[cfg(feature = "dred")]
