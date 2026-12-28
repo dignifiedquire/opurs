@@ -2,7 +2,6 @@
 
 use std::{
     iter,
-    mem::MaybeUninit,
     ptr::{self, NonNull},
     slice,
 };
@@ -18,6 +17,7 @@ use super::{Divergence, saturate};
 
 /// The struct `opurs_encoder_internals` of `hot_functions.c`, which has the same layout.
 #[repr(C)]
+#[derive(Default)]
 struct CEncoderInternals {
     delay_buffer: *const f32,
     in_mem: *const f32,
@@ -269,13 +269,10 @@ pub(super) unsafe fn compare(
     // SAFETY: the function takes no arguments.
     let c_size = unsafe { opurs_encoder_internals_size() };
     assert_eq!(size_of::<CEncoderInternals>(), c_size);
-    let mut c = MaybeUninit::<CEncoderInternals>::zeroed();
+    let mut c = CEncoderInternals::default();
     // SAFETY: the caller guarantees an initialized encoder, and `c` has the size and layout of C's
     // struct.
-    unsafe { opurs_read_encoder_internals(encoder.as_ptr(), c.as_mut_ptr()) };
-    // SAFETY: the struct holds only pointers, integers and floats, for which zeros are valid, and C
-    // writes values of the same types.
-    let c = unsafe { c.assume_init() };
+    unsafe { opurs_read_encoder_internals(encoder.as_ptr(), &raw mut c) };
 
     compare_opus_state(&opus_state(rust), &c)?;
     if rust.application() == Application::RestrictedSilk {
