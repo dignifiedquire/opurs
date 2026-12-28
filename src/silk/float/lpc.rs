@@ -8,6 +8,20 @@
 
 use core::iter;
 
+#[cfg(not(all(
+    target_arch = "arm",
+    target_feature = "v7",
+    feature = "nightly",
+    feature = "simd"
+)))]
+pub use self::burg_modified_scalar as burg_modified;
+#[cfg(all(
+    target_arch = "arm",
+    target_feature = "v7",
+    feature = "nightly",
+    feature = "simd"
+))]
+pub use crate::silk::simd::burg_modified;
 use crate::{
     arch::Arch,
     float,
@@ -30,7 +44,8 @@ use crate::{
 /// starts with the `d` samples preceding it. The recursion stops when the
 /// inverse prediction gain falls to `min_inv_gain`.
 // Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
-pub fn burg_modified(
+#[cfg_attr(target_arch = "arm", inline(always))]
+pub fn burg_modified_scalar(
     a: &mut [f32],
     x: &[f32],
     min_inv_gain: f32,
