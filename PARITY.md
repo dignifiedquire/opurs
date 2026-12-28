@@ -164,6 +164,7 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. opurs has no NEON kernels here, so its output differs from C at level 3 |
 
 `opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly,
 and the inverse at every level. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` does the same
@@ -186,8 +187,8 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
-| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each and the fuzzers 10 min each |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
@@ -198,7 +199,7 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument. It 
   reference has no custom API there.
 - Losses after a weight blob that lacks a deep PLC model. opurs then conceals
   with the models loaded before.
-- 32-bit x86 without std. CI compares only builds with std there.
+- 32-bit x86 and 32-bit ARM without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness
 
