@@ -187,6 +187,10 @@ without the custom API, as it is by default. The scalar loop of other builds ret
 different samples. opurs has the kernel without `qext`, except in `custom::Decoder`, and the reference
 for aarch64 without `qext` has no custom API.
 
+On aarch64 and 32-bit ARM, C's NEON limiter does not find a peak if one of its blocks of 16 samples
+holds a NaN, so the soft clip of C then leaves samples above 1 in the frame. opurs finds the peak on
+both, as the scalar code of C does.
+
 On 32-bit ARM, the compiler decides which output of C opurs matches:
 
 | opurs | Output of C |
