@@ -171,23 +171,67 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 
 `--backend c` runs the C reference instead of opurs. The options are upstream's as `--` long options, so `-max_payload` is `--max-payload`, and `-16`, `-24` and `-f32` are `--format 16`, `--format 24` and `--format f32`.
 
+### benchmark
+
+Compare the CPU cycles of opurs with those of the libopus builds in [BENCHMARKS.md](BENCHMARKS.md). The runs are in `opurs-tools/benchmarks`, with a folder for each machine and a file for opurs and each build of C.
+
+After a change to opurs, commit it and measure only opurs:
+
+```bash
+cargo build --release -p opurs-tools --bin benchmark
+benchmark=target/release/benchmark
+$benchmark fetch                       # Test vectors, DNN models and shipped libraries
+$benchmark build opurs                 # Programs with opurs, from the last commit
+$benchmark measure opurs --new         # 16 rounds, prints the seconds of each
+$benchmark report --write              # The tables of BENCHMARKS.md
+```
+
+These commands need the runs of C in `opurs-tools/benchmarks` and the marks for the tables in `BENCHMARKS.md`. The repository does not have them yet, so for now `report --write` stops, and only the commands for another machine work.
+
+On another machine, measure C too, and print the tables without changing the document:
+
+```bash
+$benchmark build
+$benchmark measure --output runs
+$benchmark report runs
+```
+
+- It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the tag `v0.3.0`, whose `libopus-sys` has libopus 1.6.1.
+- `build` and `measure` take `opurs`, `c` or `all`, and `--only upstream` selects a single build of C.
+- `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
+- `measure` makes the rounds that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement. A file has only complete rounds from the same programs, libraries, machine and system. For anything else, `--new` starts the file again.
+- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. On Linux, `--core 2` runs everything on one CPU. Take the same `--core` as the line `# core` in the files of C, or `report` stops.
+- `report` gives each ratio with a 95 percent range. The range covers the differences between the rounds, and the difference between the sessions if opurs and C were not measured together. It does not cover other machines, other audio, the position of the codec's state on the heap or a difference between the sessions that no control shows.
+- The difference between the sessions comes from the controls: four cases of Chromium's C, and on x86_64 also deep PLC with Debian's library. They run in every round of every file, also with `measure opurs`. The largest difference of a control between `opurs.csv` and a file of C makes both ends of the range wider. Below the tables, `report` prints the differences of all controls.
+- On macOS the cycles are an estimate. The system tells the cycles and instructions on the performance cores, and their quotient times all instructions gives the cycles. A run stops if less than 90 percent of its instructions ran on performance cores.
+- `report` warns if a build of C has other sources or flags than the clone, for example after a port of upstream commits. The old runs stay valid for the commit in their file.
+- `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs x86_64 Linux with `gcc-multilib` and `rustup target add i686-unknown-linux-gnu`.
+- `report --check` fails if `BENCHMARKS.md` does not have the tables of the files.
+
+A change to opurs alone does not need new runs of C. Measure C again with `measure c --new` in these cases. `measure` or `report` stops in all but the last one, and prints the command:
+
+- opurs encodes other packets, because they are the input for decoding. Normally only a port of upstream commits does this.
+- The cases, passes or builds in `plan.rs` have changed.
+- A shipped library, or the compiler or flags of a control have changed.
+- The CPU or `--core` is another one, or a control differs by more than 1 percent between the files.
+- `codec_cycles` calls libopus in another way. No check notices this.
+
 ### codec_cycles
 
-Code 5 seconds of a test vector with opurs or libopus, for a tool that counts the CPU cycles of the process. The same run with `--passes 0` gives the cycles of the preparation, to subtract.
+Code 5 seconds of a test vector with opurs or libopus, and count the CPU cycles. `benchmark` starts it for each run.
 
 ```bash
 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
   ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_cycles
-cd target/bench-chromium/release
+cycles=target/bench-chromium/release/codec_cycles
 
-# Linux
-perf stat -e cycles:u ./codec_cycles opurs encode music64k 10 --vectors ../../../opus_newvectors
-perf stat -e cycles:u ./codec_cycles libopus encode music64k 10 --vectors ../../../opus_newvectors
-
-# macOS, with a shared library in place of the libopus built above
-/usr/bin/time -l ./codec_cycles libopus --library /opt/homebrew/lib/libopus.dylib \
-  encode music64k 10 --vectors ../../../opus_newvectors
+$cycles opurs encode music64k 10
+$cycles libopus encode music64k 10
+# With a shared library in place of the libopus built above
+$cycles libopus --library /opt/homebrew/lib/libopus.dylib encode music64k 10
 ```
+
+Linux counts the cycles in user mode, and `/proc/sys/kernel/perf_event_paranoid` must be 2 or less. On macOS the cycles are an estimate, with those of the kernel.
 
 ### opus_multistream_demo
 

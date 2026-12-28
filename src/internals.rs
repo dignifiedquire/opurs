@@ -107,7 +107,7 @@ pub use crate::{
         fft::FftState,
         float_cast::{float2int16, float2int16_slice},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN},
-        math::{atan2p_norm, cos_norm2, exp2, log2, sqrt},
+        math::{Peaks, atan2p_norm, cos_norm2, exp2, limit_and_find_peaks, log2, sqrt},
         mdct::Mdct,
         mode::{BandRange, CustomMode},
         pitch::{
@@ -146,6 +146,7 @@ pub use crate::{
             noise_shape_quantizer_short_prediction_scalar, nsq_noise_shape_feedback_loop,
             nsq_noise_shape_feedback_loop_scalar,
         },
+        resampler::{ResamplerState, ResamplerUser},
         vad::vad_energy_scalar,
     },
 };

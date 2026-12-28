@@ -163,8 +163,9 @@ fn build_opus() {
     let mut x86_may_have_sse2 = false;
     let mut x86_may_have_sse4_1 = false;
     let mut x86_may_have_avx2 = false;
-    // For 32-bit ARM, `armcpu.c` detects NEON only on Linux, and `arm_neon.h` rejects soft-float
-    // targets. The fixed-point kernels also need assembly, which this script does not compile.
+    // On 32-bit ARM, this script compiles the NEON kernels only for Linux and Android.
+    // `arm_neon.h` rejects soft-float targets, and the fixed-point kernels need assembly, which
+    // this script does not compile.
     let mut arm_may_have_neon_intr = target_arch == "arm"
         && !fixed_point
         && matches!(
