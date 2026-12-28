@@ -9,7 +9,7 @@ use crate::float;
 const TONE_LAGS: usize = if cfg!(feature = "qext") { 9 } else { 8 };
 
 /// Values past a frame [`correlate_delays`] reads and ignores.
-const TONE_PADDING: usize = 1 << (TONE_LAGS - 2);
+pub const TONE_PADDING: usize = 1 << (TONE_LAGS - 2);
 
 /// Correlates the first `len` samples of `x` with themselves for each delay of the tone detector.
 ///
@@ -98,13 +98,7 @@ pub struct Tone {
 /// `scratch` holds at least `n + TONE_PADDING` values.
 // Upstream C: celt/celt_encoder.c:tone_detect
 #[must_use]
-pub(crate) fn tone_detect(
-    input: &[f32],
-    channels: usize,
-    n: usize,
-    fs: i32,
-    scratch: &mut [f32],
-) -> Tone {
+pub fn tone_detect(input: &[f32], channels: usize, n: usize, fs: i32, scratch: &mut [f32]) -> Tone {
     let mut delay: usize = 1;
     let mut lpc = [0.0f32; 2];
     let padded = &mut scratch[..n + TONE_PADDING];

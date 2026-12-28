@@ -271,7 +271,13 @@ pub mod hot_functions {
 
     use crate::{
         arch::{Arch, select_arch},
-        celt::{encoder, encoder::Encoder, prefilter::PitchSearch, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
+        celt::{
+            encoder, encoder::Encoder, mode::CustomMode, prefilter::PitchSearch, vq,
+            vq::PVQ_SEARCH_SCRATCH_LEN,
+        },
+        error::Error,
+        multistream,
+        opus::multistream::encoder::ChannelSource,
     };
     pub use crate::{
         celt::{
@@ -281,7 +287,7 @@ pub mod hot_functions {
             encoder::InputClipping,
             pulses::{decode_pulses, encode_pulses},
             range_coder::Direction,
-            tone::Tone,
+            tone::{TONE_PADDING, Tone, tone_detect},
             transient::{TransientAnalysis, WeakTransients, transient_analysis},
         },
         opus::filters::{dc_reject, hp_cutoff},
@@ -305,6 +311,23 @@ pub mod hot_functions {
         clipping: InputClipping,
     ) {
         encoder::preemphasis(pcm, out, channels, upsample, coef, mem, clipping);
+    }
+
+    /// Computes the band energies of each channel relative to the masking of its side.
+    ///
+    /// `band_log_e` holds 21 bands per channel, and `encoder` has surround masking.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for a bad mixing matrix, which plain samples never have.
+    pub fn surround_analysis(
+        encoder: &mut multistream::Encoder,
+        mode: &CustomMode,
+        pcm: &[f32],
+        frame_size: usize,
+        band_log_e: &mut [f32],
+    ) -> Result<(), Error> {
+        encoder.surround_analysis(mode, &ChannelSource::Float(pcm), frame_size, band_log_e)
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.

@@ -50,11 +50,25 @@ void opurs_hot_mdct_backward(const CELTMode *mode, int shift, int stride, float 
    clt_mdct_backward(&mode->mdct, in, out, mode->window, mode->overlap, shift, stride, arch);
 }
 
-int opurs_hot_transient_analysis(const float *in, int len, int channels, float *tf_estimate,
-      int *tf_chan)
+float opurs_hot_tone_detect(const float *in, int channels, int N, float *toneishness, int Fs)
 {
-   int weak_transient;
-   return transient_analysis(in, len, channels, tf_estimate, tf_chan, 0, &weak_transient, -1, 0);
+   return tone_detect(in, channels, N, toneishness, Fs);
+}
+
+int opurs_hot_transient_analysis(const float *in, int len, int channels, float *tf_estimate,
+      int *tf_chan, int allow_weak_transients, int *weak_transient, float tone_freq,
+      float toneishness)
+{
+   return transient_analysis(in, len, channels, tf_estimate, tf_chan, allow_weak_transients,
+         weak_transient, tone_freq, toneishness);
+}
+
+/* Computes the band energies relative to their masks for `len` samples of each channel. */
+void opurs_hot_surround_analysis(const CELTMode *mode, const float *pcm, float *band_log_e,
+      float *window_mem, float *preemph_mem, int len, int channels, int rate, int arch)
+{
+   surround_analysis(mode, pcm, band_log_e, window_mem, preemph_mem, len, mode->overlap, channels,
+         rate, opus_copy_channel_in_float, arch);
 }
 
 /* Filters a frame in place and keeps its pitch and gain for the next, as the encoder does. */

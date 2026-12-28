@@ -182,9 +182,11 @@ The inverse of opurs runs at every level, and C runs at its highest level each t
 build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
-Two tests compare intermediate values, because a small error in them seldom changes a packet. Both
-code random audio at one level, and keep a state of their own on each side:
+Three tests compare intermediate values, because a small error in them seldom changes a packet. They
+use random audio at one level, and keep a state of their own on each side:
 
+- `opurs-tools/tests/celt_analysis_c_parity.rs`: the tone and the transient that CELT finds in a
+  frame, and the band energies of surround audio relative to their masks.
 - `opurs-tools/tests/tonality_c_parity.rs`: the state and the result of the tonality analysis after
   every call.
 - `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
