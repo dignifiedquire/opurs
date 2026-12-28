@@ -175,7 +175,7 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
-| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. At level 3, the kernels of CELT and of the output one by one, with the feature `nightly` |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. At level 3, lockstep without the DNN features, with the feature `nightly` |
 
 `opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
 The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
@@ -206,7 +206,7 @@ On 32-bit ARM, the compiler decides which output of C opurs matches:
 | opurs | Output of C |
 |---|---|
 | stable compiler | C with NEON hidden, on every CPU |
-| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON. The SILK quantizer differs where a sum in C's kernel overflows, and the DNN features differ because opurs runs its scalar code for them |
+| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON. The DNN features differ, because opurs runs its scalar code for them |
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
@@ -231,7 +231,7 @@ The sweep was run by hand, and CI does not repeat it. The lockstep harnesses com
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the NEON kernels for 32-bit ARM one by one. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the lockstep harnesses without `dnn` and with NEON visible. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
 | CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
@@ -259,8 +259,9 @@ opurs reproduces these upstream behaviors so that its output stays identical:
 - The projection encoder's 24-bit entry point analyzes its input through
   `downmix_int`, which reads 32-bit samples as 16-bit halves.
 - The NEON delayed-decision quantizer sums two harmonic shaping taps with
-  `silk_ADD32`; the overflow is evaluated in 64 bits, as clang's optimized
-  builds do. gcc wraps to 32 bits, so its output can differ there on aarch64.
+  `silk_ADD32`. On aarch64, opurs evaluates an overflow in 64 bits, as clang's
+  optimized builds do. gcc wraps to 32 bits, so its output can differ there. On
+  32-bit ARM, opurs wraps as gcc does.
 - Where upstream's 32-bit arithmetic overflows (for example the CBR budget at
   96 kHz), opurs wraps, as optimized C builds do.
 - On crafted QEXT payloads, upstream's decoder uses a band of its output as
