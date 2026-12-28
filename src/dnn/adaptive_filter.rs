@@ -24,6 +24,19 @@ pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
 pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
 /// The most inputs of a layer: 160 features, 20 envelope values and their mean.
 const ADASHAPE_MAX_LAYER_INPUTS: usize = 181;
+
+/// The most taps of all kernels of an adaptive convolution.
+const ADACONV_MAX_TAPS: usize =
+    ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS;
+
+/// Floats in the scratch of each adaptive filter. The convolution needs the most.
+///
+/// The filters write every value of the scratch before they read it, so nothing clears it.
+pub const FILTER_SCRATCH_SIZE: usize = ADACONV_MAX_TAPS
+    + ADACONV_MAX_FRAME_SIZE
+    + ADACONV_MAX_KERNEL_SIZE
+    + ADACONV_MAX_OVERLAP_SIZE
+    + ADACONV_MAX_FRAME_SIZE;
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 
@@ -73,6 +86,7 @@ impl AdaConvState {
         filter_gain_b: f32,
         _shape_gain: f32,
         window: &[f32],
+        scratch: &mut [f32],
         arch: Arch,
     ) {
         debug_assert_eq!(left_padding, kernel_size - 1); // only causal version supported
@@ -81,16 +95,18 @@ impl AdaConvState {
         // C accumulates into a zeroed buffer and copies it out, so `x_out` can take its place.
         let output_buffer = &mut x_out[..out_channels * frame_size];
         output_buffer.fill(0.0);
-        let mut kernel_buffer = [0.0f32;
-            ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS];
+        let (kernel_buffer, rest) = scratch.split_at_mut(ADACONV_MAX_TAPS);
+        let (input_buffer, rest) =
+            rest.split_at_mut(ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE);
+        let (channel_buffer0, channel_buffer1) = rest.split_at_mut(ADACONV_MAX_OVERLAP_SIZE);
         let mut gain_buffer = [0.0f32; ADACONV_MAX_OUTPUT_CHANNELS];
 
         // Calculate new kernel and gain
-        kernel_layer.compute_dense(&mut kernel_buffer, features, Activation::Linear, arch);
+        kernel_layer.compute_dense(kernel_buffer, features, Activation::Linear, arch);
         gain_layer.compute_dense(&mut gain_buffer, features, Activation::Tanh, arch);
         transform_gains(&mut gain_buffer, out_channels, filter_gain_a, filter_gain_b);
         scale_kernel(
-            &mut kernel_buffer,
+            kernel_buffer,
             in_channels,
             out_channels,
             kernel_size,
@@ -98,9 +114,6 @@ impl AdaConvState {
         );
 
         // C copies all channels first. Each output still adds up the input channels in order.
-        let mut input_buffer = [0.0f32; ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE];
-        let mut channel_buffer0 = [0.0f32; ADACONV_MAX_OVERLAP_SIZE];
-        let mut channel_buffer1 = [0.0f32; ADACONV_MAX_FRAME_SIZE];
         for i_in in 0..in_channels {
             let x_in = &x_in[frame_size * i_in..frame_size * (i_in + 1)];
             let history = &mut self.history[kernel_size * i_in..kernel_size * (i_in + 1)];
@@ -193,13 +206,14 @@ impl AdaCombState {
         filter_gain_b: f32,
         log_gain_limit: f32,
         window: &[f32],
+        scratch: &mut [f32],
         arch: Arch,
     ) {
         let output_buffer = &mut x[..frame_size];
-        let mut output_buffer_last = [0.0f32; ADACOMB_MAX_FRAME_SIZE];
+        let (output_buffer_last, input_buffer) = scratch.split_at_mut(ADACOMB_MAX_FRAME_SIZE);
         let mut kernel_buffer = [0.0f32; ADACOMB_MAX_KERNEL_SIZE];
-        let mut input_buffer =
-            [0.0f32; ADACOMB_MAX_FRAME_SIZE + ADACOMB_MAX_LAG + ADACOMB_MAX_KERNEL_SIZE];
+        let input_buffer =
+            &mut input_buffer[..ADACOMB_MAX_FRAME_SIZE + ADACOMB_MAX_LAG + ADACOMB_MAX_KERNEL_SIZE];
 
         // Prepare input buffer
         let hist_len = kernel_size + ADACOMB_MAX_LAG;
@@ -319,6 +333,7 @@ impl AdaShapeState {
         frame_size: usize,
         avg_pool_k: usize,
         interpolate_k: usize,
+        scratch: &mut [f32],
         arch: Arch,
     ) {
         debug_assert!(frame_size.is_multiple_of(avg_pool_k));
@@ -327,9 +342,8 @@ impl AdaShapeState {
         let tenv_size = frame_size / avg_pool_k;
         let f = 1.0f32 / avg_pool_k as f32;
 
-        let mut in_buffer = [0.0f32; ADASHAPE_MAX_LAYER_INPUTS];
-        let mut out_buffer = [0.0f32; ADASHAPE_MAX_FRAME_SIZE];
-        let mut tmp_buffer = [0.0f32; ADASHAPE_MAX_FRAME_SIZE];
+        let (in_buffer, rest) = scratch.split_at_mut(ADASHAPE_MAX_LAYER_INPUTS);
+        let (out_buffer, tmp_buffer) = rest.split_at_mut(ADASHAPE_MAX_FRAME_SIZE);
 
         in_buffer[..feature_dim].copy_from_slice(&features[..feature_dim]);
 
@@ -352,15 +366,15 @@ impl AdaShapeState {
 
         // Calculate temporal weights
         alpha1f.compute_conv1d(
-            &mut out_buffer,
+            out_buffer,
             &mut self.conv_alpha1f_state,
-            &in_buffer,
+            in_buffer,
             feature_dim,
             Activation::Linear,
             arch,
         );
         alpha1t.compute_conv1d(
-            &mut tmp_buffer,
+            tmp_buffer,
             &mut self.conv_alpha1t_state,
             &in_buffer[feature_dim..],
             tenv_size + 1,
@@ -379,9 +393,9 @@ impl AdaShapeState {
         }
 
         alpha2.compute_conv1d(
-            &mut tmp_buffer,
+            tmp_buffer,
             &mut self.conv_alpha2_state,
-            &in_buffer,
+            in_buffer,
             hidden_dim,
             Activation::Linear,
             arch,

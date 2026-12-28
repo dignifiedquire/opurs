@@ -687,8 +687,17 @@ pub(super) fn cgemv8x4_avx2(
     _x: &[f32],
 ) {
     const MAX_INPUTS: usize = 2048;
-    let mut x = [0u8; MAX_INPUTS];
-    vector_ps_to_u8(&mut x, _x, cols);
+    // Most layers have at most 384 inputs, and clearing the large buffer takes time.
+    let (mut small, mut large);
+    let x: &mut [u8] = if cols <= 384 {
+        // The quantizer writes up to 24 bytes behind the last block of 8 inputs.
+        small = [0; 384 + 24];
+        &mut small
+    } else {
+        large = [0; MAX_INPUTS];
+        &mut large
+    };
+    vector_ps_to_u8(x, _x, cols);
 
     let xq = &x[..cols];
     let mut w = w;

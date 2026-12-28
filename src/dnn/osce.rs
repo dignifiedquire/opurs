@@ -8,6 +8,7 @@
 #[cfg(feature = "osce-dump-debug")]
 use alloc::string::ToString;
 use alloc::sync::Arc;
+use core::array;
 #[cfg(feature = "osce-dump-debug")]
 use std::{eprintln, fs::File, io, sync::LazyLock};
 
@@ -181,10 +182,7 @@ impl OsceModel {
         );
 
         // Scale input to float [-1, 1]
-        let mut in_buffer = [0.0f32; 320];
-        for i in 0..320 {
-            in_buffer[i] = f32::from(xq[i]) * (1.0 / 32768.0);
-        }
+        let in_buffer: [f32; 320] = array::from_fn(|i| f32::from(xq[i]) * (1.0 / 32768.0));
 
         #[cfg(feature = "osce-dump-debug")]
         {
@@ -291,9 +289,6 @@ impl OsceModel {
         let (in_buffer, rest) = scratch.split_at_mut(320);
         let (out_buffer, rest) = rest.split_at_mut(3 * 320);
         let (features, bbwenet_scratch) = rest.split_at_mut(2 * OSCE_BWE_FEATURE_DIM);
-        in_buffer.fill(0.0);
-        out_buffer.fill(0.0);
-        features.fill(0.0);
 
         // Scale input to float [-1, 1]
         let in_buffer = &mut in_buffer[..xq16_len];

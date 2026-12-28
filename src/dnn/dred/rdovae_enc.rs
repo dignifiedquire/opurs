@@ -443,7 +443,7 @@ impl RdovaeEncState {
             gru3_state: vec![0.0; ENC_GRU3_STATE_SIZE],
             gru4_state: vec![0.0; ENC_GRU4_STATE_SIZE],
             gru5_state: vec![0.0; ENC_GRU5_STATE_SIZE],
-            conv1_state: vec![0.0; ENC_CONV1_STATE_SIZE],
+            conv1_state: vec![0.0; ENC_CONV1_STATE_SIZE + ENC_CONV1_IN_SIZE],
             conv2_state: vec![0.0; 2 * ENC_CONV2_STATE_SIZE],
             conv3_state: vec![0.0; 2 * ENC_CONV3_STATE_SIZE],
             conv4_state: vec![0.0; 2 * ENC_CONV4_STATE_SIZE],
