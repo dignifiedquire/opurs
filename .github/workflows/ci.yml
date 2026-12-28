@@ -394,16 +394,20 @@ jobs:
         with:
           key: bench-smoke
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build function-level benches (pitch, silk, vq, codec)
-        run: cargo bench --bench pitch --bench silk --bench vq --bench codec --no-run
-      - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
-        run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
-      - name: Build the benchmark of the hot functions
-        run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions --no-run
-      - name: Build DNN function-level bench
-        run: cargo bench --features deep-plc --bench dnn --no-run
-      - name: Build DNN codec end-to-end bench
-        run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec --no-run
+      - name: Fetch test vectors
+        shell: bash
+        run: ./scripts/fetch_test_files.sh vectors
+      # `--test` runs each benchmark once, without timing it.
+      - name: Test function-level benches (pitch, silk, vq, codec)
+        run: cargo bench --bench pitch --bench silk --bench vq --bench codec -- --test
+      - name: Test tools-dependent benches (comparison, codec_comparison, multistream, projection)
+        run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection -- --test
+      - name: Test the benchmark of the hot functions
+        run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions -- --test
+      - name: Test DNN function-level bench
+        run: cargo bench --features deep-plc --bench dnn -- --test
+      - name: Test DNN codec end-to-end bench
+        run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec -- --test
       - name: Run short multistream encode bench slices
         run: ./scripts/bench_smoke.sh multistream multistream_encode_cmp/rust/1ch/10ms/32000
       - name: Run short multistream encode C slice
@@ -744,8 +748,8 @@ jobs:
       # OSCE conceals losses without deep PLC here, as a build without DNN features does.
       - name: Run the tests with OSCE alone
         run: cargo nextest run --workspace --features opurs-tools/osce,opurs-tools/builtin-weights --cargo-profile=release
-      - name: Build DNN comparison bench (Rust vs C)
-        run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison --no-run
+      - name: Test DNN comparison bench (Rust vs C)
+        run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison -- --test
 
   parity-harness:
     name: Parity harness (${{ matrix.name }})
