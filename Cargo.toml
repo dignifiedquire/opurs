@@ -10,6 +10,10 @@ description = "Pure Rust port of the Opus audio codec, bit-exact with libopus"
 
 license = "BSD-3-Clause"
 
+[package.metadata.docs.rs]
+features = ["dnn", "builtin-weights", "qext"]
+rustdoc-args = ["--cfg", "docsrs"]
+
 [workspace]
 members = [
     "libopus-sys",
