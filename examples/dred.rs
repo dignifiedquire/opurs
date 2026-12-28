@@ -99,7 +99,8 @@ struct Receiver {
     dred_decoder: DredDecoder,
     dred: Dred,
     recovery: Recovery,
-    /// The packets lost since the last one that arrived.
+    /// The packets lost since the last one that arrived. A real receiver takes the gap from
+    /// sequence numbers or timestamps.
     lost: usize,
     output: Vec<i16>,
 }

@@ -2,7 +2,8 @@
 //!
 //! [RFC 7845](https://www.rfc-editor.org/rfc/rfc7845) describes these files. This program shows
 //! only the parts that concern the codec. A complete program also needs tags such as the title,
-//! files with several streams in a row, and jumps to a position.
+//! files with several streams in a row, and jumps to a position. The reader expects positions that
+//! start at 0, and it holds all audio in memory.
 
 use std::{
     env,
@@ -50,7 +51,7 @@ fn write_opus(path: &Path, audio: &[[f32; 2]]) -> Result<(), Box<dyn Error>> {
     let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
     encoder.set_bitrate(Bitrate::try_from(96_000)?);
     let mut ogg = PacketWriter::new(BufWriter::new(File::create(path)?));
-    // Any number suits a file with a single stream.
+    // Each stream of a file needs its own number. For a single stream, any number will do.
     let serial = 1;
 
     // The codec delays the audio, and players skip this number of samples at the start.
@@ -99,6 +100,10 @@ fn read_opus(path: &Path) -> Result<Vec<[f32; 2]>, Box<dyn Error>> {
     let head = ogg.read_packet_expected()?.data;
     if head.len() < 19 || !head.starts_with(b"OpusHead") {
         return Err("not an Opus file".into());
+    }
+    // Versions up to 15 stay compatible with version 1.
+    if head[8] > 15 {
+        return Err("unknown version of the file format".into());
     }
     if head[18] != 0 {
         return Err("more than two channels need opurs::multistream".into());

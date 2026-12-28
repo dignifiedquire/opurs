@@ -45,6 +45,8 @@ fn main() -> opurs::Result<()> {
     let concealed = decode(&received, Recovery::Concealment)?;
     let recovered = decode(&received, Recovery::Fec)?;
     for lost in [10, 17, 24, 31] {
+        let next = received[lost + 1].as_deref().unwrap_or_default();
+        assert!(Packet::parse(next)?.has_lbrr());
         let snr = |output: &[i16]| {
             let (mut signal, mut noise) = (0.0, 0.0);
             for i in lost * FRAME..(lost + 1) * FRAME {
@@ -67,7 +69,8 @@ enum Recovery {
     Fec,
 }
 
-/// Decodes a stream in which `None` is a lost packet.
+/// Decodes a stream in which `None` is a lost packet. A real receiver finds the gaps with sequence
+/// numbers or timestamps.
 fn decode(received: &[Option<Vec<u8>>], recovery: Recovery) -> opurs::Result<Vec<i16>> {
     let mut decoder = Decoder::new(SampleRate::Hz16000, Channels::Mono)?;
     let mut output = vec![0i16; received.len() * FRAME];
@@ -77,10 +80,7 @@ fn decode(received: &[Option<Vec<u8>>], recovery: Recovery) -> opurs::Result<Vec
         let input = match (&received[i], next) {
             (Some(packet), _) => Input::Packet(packet),
             // Without FEC data in `next`, the decoder conceals the packet.
-            (None, Some(next)) if recovery == Recovery::Fec => {
-                assert!(Packet::parse(next)?.has_lbrr());
-                Input::Fec(next)
-            }
+            (None, Some(next)) if recovery == Recovery::Fec => Input::Fec(next),
             (None, _) => Input::Lost,
         };
         decoder.decode(input, pcm)?;
