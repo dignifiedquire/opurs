@@ -1,6 +1,5 @@
 //! Upstream encode regression tests, ported from C.
-//!
-//! Upstream C: `tests/opus_encode_regressions.c`
+// Upstream C: `tests/opus_encode_regressions.c`
 
 mod test_common;
 
@@ -35,7 +34,7 @@ fn mostly_constant_pcm_i16(samples: usize, base: i16, seed: u32) -> Vec<i16> {
     out
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:mscbr_encode_fail10
+// Upstream C: tests/opus_encode_regressions.c:mscbr_encode_fail10
 #[test]
 fn regression_mscbr_encode_fail10() {
     let layout = Layout::new(254, 1, &identity_mapping(255)).expect("layout");
@@ -66,7 +65,7 @@ fn regression_mscbr_encode_fail10() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:mscbr_encode_fail
+// Upstream C: tests/opus_encode_regressions.c:mscbr_encode_fail
 #[test]
 fn regression_mscbr_encode_fail() {
     let layout = Layout::new(189, 3, &identity_mapping(192)).expect("layout");
@@ -97,7 +96,7 @@ fn regression_mscbr_encode_fail() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:analysis_overflow
+// Upstream C: tests/opus_encode_regressions.c:analysis_overflow
 #[test]
 fn regression_analysis_overflow() {
     let mut enc = Encoder::new(SampleRate::Hz16000, Channels::Stereo, Application::Audio)
@@ -115,7 +114,7 @@ fn regression_analysis_overflow() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:projection_overflow2
+// Upstream C: tests/opus_encode_regressions.c:projection_overflow2
 #[test]
 fn regression_projection_overflow2() {
     let mut enc = projection::Encoder::new(
@@ -140,7 +139,7 @@ fn regression_projection_overflow2() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:projection_overflow3
+// Upstream C: tests/opus_encode_regressions.c:projection_overflow3
 #[test]
 fn regression_projection_overflow3() {
     let mut enc = projection::Encoder::new(
@@ -173,7 +172,7 @@ fn regression_projection_overflow3() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:qext_stereo_overflow
+// Upstream C: tests/opus_encode_regressions.c:qext_stereo_overflow
 #[cfg(feature = "qext")]
 #[test]
 fn regression_qext_stereo_overflow() {
@@ -193,7 +192,7 @@ fn regression_qext_stereo_overflow() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:qext_repacketize_fail
+// Upstream C: tests/opus_encode_regressions.c:qext_repacketize_fail
 #[cfg(feature = "qext")]
 #[test]
 fn regression_qext_repacketize_fail() {
@@ -218,7 +217,7 @@ fn regression_qext_repacketize_fail() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:celt_ec_internal_error
+// Upstream C: tests/opus_encode_regressions.c:celt_ec_internal_error
 #[test]
 fn regression_celt_ec_internal_error() {
     let mut enc = multistream::Encoder::surround(
@@ -300,7 +299,7 @@ fn regression_celt_ec_internal_error() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:surround_analysis_uninit
+// Upstream C: tests/opus_encode_regressions.c:surround_analysis_uninit
 #[test]
 fn regression_surround_analysis_uninit() {
     let mut enc = multistream::Encoder::surround(
@@ -354,7 +353,7 @@ fn regression_surround_analysis_uninit() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:projection_overflow
+// Upstream C: tests/opus_encode_regressions.c:projection_overflow
 #[cfg(not(feature = "qext"))]
 #[test]
 fn regression_projection_overflow() {
@@ -365,7 +364,7 @@ fn regression_projection_overflow() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:projection_overflow
+// Upstream C: tests/opus_encode_regressions.c:projection_overflow
 #[cfg(feature = "qext")]
 #[test]
 fn regression_projection_overflow() {
@@ -387,7 +386,7 @@ fn regression_projection_overflow() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:projection_overflow4
+// Upstream C: tests/opus_encode_regressions.c:projection_overflow4
 #[cfg(feature = "qext")]
 #[test]
 fn regression_projection_overflow4() {
@@ -410,7 +409,7 @@ fn regression_projection_overflow4() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:projection_overflow5
+// Upstream C: tests/opus_encode_regressions.c:projection_overflow5
 #[cfg(feature = "qext")]
 #[test]
 fn regression_projection_overflow5() {
@@ -470,7 +469,7 @@ fn regression_projection_overflow5() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:qext_dred_combination
+// Upstream C: tests/opus_encode_regressions.c:qext_dred_combination
 #[cfg(all(feature = "qext", feature = "dred"))]
 #[test]
 fn regression_qext_dred_combination() {
@@ -507,7 +506,7 @@ fn regression_qext_dred_combination() {
     );
 }
 
-/// Upstream C: tests/opus_encode_regressions.c:multiframe_large_buffer
+// Upstream C: tests/opus_encode_regressions.c:multiframe_large_buffer
 #[test]
 fn regression_multiframe_large_buffer() {
     let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)

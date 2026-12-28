@@ -1,7 +1,6 @@
 //! The SILK encoder.
-//!
-//! Upstream C: `silk/enc_API.c`
-//! Upstream C: `silk/check_control_input.c`
+// Upstream C: `silk/enc_API.c`
+// Upstream C: `silk/check_control_input.c`
 
 use crate::{
     arch::Arch,
@@ -25,8 +24,7 @@ use crate::{
 };
 
 /// Whether a call only fills the buffers of the encoder, with 10 ms of audio.
-///
-/// Upstream C: silk/enc_API.c:silk_Encode
+// Upstream C: silk/enc_API.c:silk_Encode
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Prefill {
     Off,
@@ -35,7 +33,7 @@ pub(crate) enum Prefill {
     KeepLowPass,
 }
 
-/// Upstream C: silk/float/structs_FLP.h:silk_encoder
+// Upstream C: silk/float/structs_FLP.h:silk_encoder
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct Encoder {
@@ -52,7 +50,7 @@ pub(crate) struct Encoder {
 }
 
 impl Encoder {
-    /// Upstream C: silk/enc_API.c:silk_InitEncoder
+    // Upstream C: silk/enc_API.c:silk_InitEncoder
     pub(crate) fn reset(&mut self, arch: Arch, enc_status: &mut EncoderControl) {
         // Zero-init the encoder state
         *self = Self::default();
@@ -64,7 +62,7 @@ impl Encoder {
         self.fill_control(enc_status);
     }
 
-    /// Upstream C: silk/enc_API.c:silk_QueryEncoder
+    // Upstream C: silk/enc_API.c:silk_QueryEncoder
     fn fill_control(&self, enc_status: &mut EncoderControl) {
         let state = &self.channel_state[0];
         enc_status.n_channels_api = self.n_channels_api;
@@ -86,7 +84,7 @@ impl Encoder {
             state.common.fs_khz == 16 && state.common.low_pass.mode == 0;
     }
 
-    /// Upstream C: silk/enc_API.c:silk_Encode
+    // Upstream C: silk/enc_API.c:silk_Encode
     pub(crate) fn encode(
         &mut self,
         enc_control: &mut EncoderControl,
@@ -625,8 +623,7 @@ impl Encoder {
 /// Settings of [`Encoder::encode`], and its results from `internal_sample_rate` on.
 ///
 /// Sample rates are in Hz. The internal ones are 8000, 12000 or 16000.
-///
-/// Upstream C: silk/control.h:silk_EncControlStruct
+// Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct EncoderControl {
@@ -673,7 +670,7 @@ pub(crate) struct EncoderControl {
 }
 
 impl EncoderControl {
-    /// Upstream C: silk/check_control_input.c:check_control_input
+    // Upstream C: silk/check_control_input.c:check_control_input
     fn validate(&self) -> Result<(), SilkError> {
         if !api_sample_rate_supported(self.api_sample_rate)
             || self.desired_internal_sample_rate != 8000
@@ -717,7 +714,7 @@ impl EncoderControl {
     }
 }
 
-/// Upstream C: silk/check_control_input.c:check_control_input
+// Upstream C: silk/check_control_input.c:check_control_input
 #[inline]
 fn api_sample_rate_supported(api_sample_rate: u32) -> bool {
     matches!(

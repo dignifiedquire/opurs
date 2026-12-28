@@ -37,8 +37,7 @@ pub enum Error {
 }
 
 /// Returns C's message for an error code.
-///
-/// Upstream C: celt/celt.c:opus_strerror
+// Upstream C: celt/celt.c:opus_strerror
 pub(super) fn opus_strerror(error: i32) -> &'static str {
     const ERROR_STRINGS: [&str; 8] = [
         "success",

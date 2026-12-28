@@ -3,8 +3,7 @@
 //! Each matrix covers the channels of its order and a non-diegetic pair. An encoder without the
 //! pair reads only the rows and columns of its channels. The matrices are orthogonal and have no
 //! gain, so a transposed mixing matrix is the demixing matrix.
-//!
-//! Upstream C: `src/mapping_matrix.c`
+// Upstream C: `src/mapping_matrix.c`
 
 /// The arguments of [`MappingMatrix::new`](super::matrix::MappingMatrix::new).
 #[derive(Clone, Copy, derive_more::Debug)]
@@ -16,13 +15,13 @@ pub(crate) struct MatrixDef {
     pub data: &'static [i16],
 }
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_mixing_data
+// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_mixing_data
 const FOA_MIXING_DATA: [i16; 36] = [
     16384, 16384, 16384, 16384, 0, 0, 0, 0, 23170, -23170, 0, 0, 28377, -9459, -9459, -9459, 0, 0,
     0, 26754, -13377, -13377, 0, 0, 0, 0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_mixing_data
+// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_mixing_data
 const SOA_MIXING_DATA: [i16; 121] = [
     11093, 10836, 10836, 11093, 10836, 10836, 10836, 10836, 11093, 0, 0, 0, -877, -8667, 11369,
     8667, 18212, -18212, 877, -11369, 0, 0, 17235, 7235, -14469, -8618, -14469, 7235, 7235, 7235,
@@ -34,7 +33,7 @@ const SOA_MIXING_DATA: [i16; 121] = [
     0, 0, 0, 0, 0, 32767,
 ];
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_mixing_data
+// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_mixing_data
 const TOA_MIXING_DATA: [i16; 324] = [
     7921, 7921, 7921, 7921, 7921, 8956, 7921, 8956, 7921, 7921, 8956, 7921, 8956, 7921, 7921, 7921,
     0, 0, 250, 250, 13629, 7310, -10469, 7186, -6757, -14164, -10469, -3409, -208, -6757, 7186,
@@ -59,7 +58,7 @@ const TOA_MIXING_DATA: [i16; 324] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_mixing_data
+// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_mixing_data
 const FOURTHOA_MIXING_DATA: [i16; 729] = [
     6669, 6694, 6696, 6558, 6472, 6669, 5961, 6749, 6696, 6749, 6600, 6472, 6472, 6600, 5961, 6696,
     6558, 5961, 6600, 6669, 6749, 6694, 6534, 6558, 6694, 0, 0, -164, -4, 3600, -11451, -8590,
@@ -110,7 +109,7 @@ const FOURTHOA_MIXING_DATA: [i16; 729] = [
     32767, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_mixing_data
+// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_mixing_data
 const FIFTHOA_MIXING_DATA: [i16; 1444] = [
     5618, 5234, 5408, 5538, 5638, 5638, 5487, 5508, 5706, 5134, 5514, 5156, 5662, 5591, 5514, 5678,
     5706, 5487, 5156, 5508, 5529, 5624, 5134, 5502, 5538, 5191, 5678, 5413, 5404, 5191, 5408, 5529,
@@ -208,7 +207,7 @@ const FIFTHOA_MIXING_DATA: [i16; 1444] = [
     32767,
 ];
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_mixing
+// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_mixing
 const FOA_MIXING: MatrixDef = MatrixDef {
     rows: 6,
     cols: 6,
@@ -216,7 +215,7 @@ const FOA_MIXING: MatrixDef = MatrixDef {
     data: &FOA_MIXING_DATA,
 };
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_mixing
+// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_mixing
 const SOA_MIXING: MatrixDef = MatrixDef {
     rows: 11,
     cols: 11,
@@ -224,7 +223,7 @@ const SOA_MIXING: MatrixDef = MatrixDef {
     data: &SOA_MIXING_DATA,
 };
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_mixing
+// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_mixing
 const TOA_MIXING: MatrixDef = MatrixDef {
     rows: 18,
     cols: 18,
@@ -232,7 +231,7 @@ const TOA_MIXING: MatrixDef = MatrixDef {
     data: &TOA_MIXING_DATA,
 };
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_mixing
+// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_mixing
 const FOURTHOA_MIXING: MatrixDef = MatrixDef {
     rows: 27,
     cols: 27,
@@ -240,7 +239,7 @@ const FOURTHOA_MIXING: MatrixDef = MatrixDef {
     data: &FOURTHOA_MIXING_DATA,
 };
 
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_mixing
+// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_mixing
 const FIFTHOA_MIXING: MatrixDef = MatrixDef {
     rows: 38,
     cols: 38,
@@ -249,8 +248,7 @@ const FIFTHOA_MIXING: MatrixDef = MatrixDef {
 };
 
 /// Returns the mixing matrix, or `None` outside the orders 1 to 5.
-///
-/// Upstream C: src/mapping_matrix.c:mapping_matrix_get_ambisonic
+// Upstream C: src/mapping_matrix.c:mapping_matrix_get_ambisonic
 #[must_use]
 pub(crate) fn mixing_matrix_def(order_plus_one: u8) -> Option<&'static MatrixDef> {
     match order_plus_one {

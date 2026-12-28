@@ -1,7 +1,6 @@
 //! Quantization of subframe gains.
-//!
-//! Upstream C: `silk/gain_quant.c`
-//! Upstream C: `silk/tables_gain.c`
+// Upstream C: `silk/gain_quant.c`
+// Upstream C: `silk/tables_gain.c`
 
 use core::cmp;
 
@@ -37,8 +36,7 @@ pub(crate) const DELTA_GAIN_ICDF: [u8; 41] = [
 /// `gain_q16` receives the quantized gains. `prev_ind` is the last index of the
 /// previous frame, and becomes the last one of this frame. The first gain is
 /// coded as a delta to it only for [`CodingMode::Conditionally`].
-///
-/// Upstream C: silk/gain_quant.c:silk_gains_quant
+// Upstream C: silk/gain_quant.c:silk_gains_quant
 pub(crate) fn quantize_gains(
     ind: &mut [i8],
     gain_q16: &mut [i32],
@@ -95,8 +93,7 @@ pub(crate) fn quantize_gains(
 }
 
 /// Restores the gains from `ind`, with `prev_ind` and `cond_coding` as in [`quantize_gains`].
-///
-/// Upstream C: silk/gain_quant.c:silk_gains_dequant
+// Upstream C: silk/gain_quant.c:silk_gains_dequant
 pub(crate) fn dequantize_gains(
     gain_q16: &mut [i32],
     ind: &[i8],
@@ -130,8 +127,7 @@ pub(crate) fn dequantize_gains(
 }
 
 /// Returns an identifier unique to these gain indices.
-///
-/// Upstream C: silk/gain_quant.c:silk_gains_ID
+// Upstream C: silk/gain_quant.c:silk_gains_ID
 #[inline]
 #[must_use]
 pub(crate) fn gain_indices_id(ind: &[i8]) -> i32 {

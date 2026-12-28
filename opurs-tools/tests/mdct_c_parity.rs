@@ -10,7 +10,7 @@ use opurs_tools::parity::arch_levels;
 use rand_core::Rng;
 use test_common::TestRng;
 
-/// Upstream C: celt/kiss_fft.h:kiss_fft_state
+// Upstream C: celt/kiss_fft.h:kiss_fft_state
 #[repr(C)]
 struct CFftState {
     nfft: i32,
@@ -22,7 +22,7 @@ struct CFftState {
     arch_fft: *const (),
 }
 
-/// Upstream C: celt/mdct.h:mdct_lookup
+// Upstream C: celt/mdct.h:mdct_lookup
 #[repr(C)]
 struct CMdct {
     n: i32,

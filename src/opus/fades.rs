@@ -1,14 +1,13 @@
 //! Cross-fades between modes, gains and stereo widths.
-//!
-//! Upstream C: `src/opus_encoder.c`
-//! Upstream C: `src/opus_decoder.c`
+// Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/opus_decoder.c`
 
 use crate::{
     celt::math::Q15ONE,
     enums::{Channels, SampleRate},
 };
 
-/// Upstream C: src/opus_encoder.c:stereo_fade
+// Upstream C: src/opus_encoder.c:stereo_fade
 #[cold]
 #[inline(never)]
 pub(crate) fn stereo_fade(buf: &mut [f32], mut g1: f32, mut g2: f32, window: &[f32], fs: u32) {
@@ -33,7 +32,7 @@ pub(crate) fn stereo_fade(buf: &mut [f32], mut g1: f32, mut g2: f32, window: &[f
     }
 }
 
-/// Upstream C: src/opus_encoder.c:gain_fade
+// Upstream C: src/opus_encoder.c:gain_fade
 #[inline(never)]
 pub(crate) fn gain_fade(
     buf: &mut [f32],
@@ -61,8 +60,7 @@ pub(crate) fn gain_fade(
 }
 
 /// Blend two overlapping signal segments using the CELT overlap window.
-///
-/// Upstream C: src/opus_decoder.c:smooth_fade
+// Upstream C: src/opus_decoder.c:smooth_fade
 pub(crate) fn smooth_fade(
     in1: &[f32],
     in2: &[f32],

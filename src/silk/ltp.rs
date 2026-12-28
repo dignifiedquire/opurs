@@ -1,8 +1,7 @@
 //! Quantization of long-term prediction gains.
-//!
-//! Upstream C: `silk/quant_LTP_gains.c`
-//! Upstream C: `silk/VQ_WMat_EC.c`
-//! Upstream C: `silk/tables_LTP.c`
+// Upstream C: `silk/quant_LTP_gains.c`
+// Upstream C: `silk/VQ_WMat_EC.c`
+// Upstream C: `silk/tables_LTP.c`
 
 #[cfg(feature = "simd")]
 use crate::silk::simd::vq_wmat_ec;
@@ -137,8 +136,7 @@ const LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
 const LTP_VQ_SIZES: [usize; 3] = [8, 16, 32];
 
 /// Returns the periodicity index and the prediction gain in dB in Q7.
-///
-/// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
+// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub(crate) fn quant_ltp_gains(
     b_q14: &mut [i16],
     cbk_index: &mut [i8],
@@ -268,8 +266,7 @@ pub struct VqWmatEcResult {
 }
 
 /// Finds the codebook vector with the least rate and distortion for a subframe.
-///
-/// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
+// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
 pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     let mut gain_tmp_q7: i32;

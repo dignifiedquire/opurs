@@ -22,8 +22,7 @@ use crate::celt::math::Peaks;
 /// Scales samples to 16 bits and rounds them to the nearest integers, ties away from zero.
 ///
 /// On 32-bit ARM, the largest number below a half becomes 1, as in C.
-///
-/// Upstream C: celt/arm/mathops_arm.h:vroundf
+// Upstream C: celt/arm/mathops_arm.h:vroundf
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 fn scale_to_i32(x: float32x4_t) -> int32x4_t {
@@ -71,8 +70,7 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
 ///
 /// The scalar version adds to `sum`, and rounds after every product, because it
 /// has no fused multiply-add.
-///
-/// Upstream C: celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float
+// Upstream C: celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
@@ -161,9 +159,8 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
 }
 
 /// NEON implementation of `inner_prods`.
-///
-/// Upstream C: celt/arm/pitch_neon_intr.c:celt_inner_prod_neon
-/// Upstream C: celt/arm/pitch_neon_intr.c:dual_inner_prod_neon
+// Upstream C: celt/arm/pitch_neon_intr.c:celt_inner_prod_neon
+// Upstream C: celt/arm/pitch_neon_intr.c:dual_inner_prod_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[must_use]
@@ -189,8 +186,7 @@ pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: 
 
 /// NEON implementation of `pitch_xcorr`.
 /// Processes 4 correlations at a time using `xcorr_kernel_neon`.
-///
-/// Upstream C: celt/arm/celt_neon_intr.c:celt_pitch_xcorr_float_neon
+// Upstream C: celt/arm/celt_neon_intr.c:celt_pitch_xcorr_float_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 pub(crate) fn pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
@@ -217,8 +213,7 @@ pub(crate) fn pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 /// Converts samples to 16 bits.
 ///
 /// The scalar form rounds ties differently, so the blocks are as long as C's.
-///
-/// Upstream C: celt/arm/celt_neon_intr.c:celt_float2int16_neon
+// Upstream C: celt/arm/celt_neon_intr.c:celt_float2int16_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 pub(crate) fn float2int16_blocks_neon(input: &[[f32; 16]], output: &mut [[i16; 16]]) {
@@ -234,8 +229,7 @@ pub(crate) fn float2int16_blocks_neon(input: &[[f32; 16]], output: &mut [[i16; 1
 /// Limits samples to `[-2, 2]`, and searches them for peaks first.
 ///
 /// Subnormal samples become zero if a sample is outside of `[-2, 2]`, as in C.
-///
-/// Upstream C: celt/arm/celt_neon_intr.c:opus_limit2_checkwithin1_neon
+// Upstream C: celt/arm/celt_neon_intr.c:opus_limit2_checkwithin1_neon
 #[cfg(target_arch = "arm")]
 #[target_feature(enable = "neon,v7")]
 pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Peaks {

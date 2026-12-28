@@ -1,6 +1,5 @@
 //! SILK codec, speech-optimized audio coding.
-//!
-//! Upstream C: `silk/`
+// Upstream C: `silk/`
 
 pub(crate) mod cng;
 pub(crate) mod constants;

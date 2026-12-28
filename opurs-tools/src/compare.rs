@@ -29,15 +29,13 @@ fn read_pcm16(raw_data: &[u8], nchannels: usize) -> Result<(Vec<f32>, usize), Co
 }
 
 /// Returns the cosine of `x`, computed in `f64` and rounded once.
-///
-/// Upstream C: src/opus_compare.c:OPUS_COSF
+// Upstream C: src/opus_compare.c:OPUS_COSF
 fn cos(x: f32) -> f32 {
     f64::from(x).cos() as f32
 }
 
 /// Returns the sine of `x`, computed in `f64` and rounded once.
-///
-/// Upstream C: src/opus_compare.c:OPUS_SINF
+// Upstream C: src/opus_compare.c:OPUS_SINF
 fn sin(x: f32) -> f32 {
     f64::from(x).sin() as f32
 }

@@ -3,8 +3,7 @@
 //! The FFT of `15 * M` points runs `M` transforms of 15 points and then 15 split-radix transforms
 //! of `M` points. Each step repeats the operations of C's assembly in their order, with the same
 //! fused ones, because the output has to be equal bit by bit.
-//!
-//! Upstream C: `celt/arm/celt_tx_neon.S`, `celt/arm/celt_mdct_tx.c`
+// Upstream C: `celt/arm/celt_tx_neon.S`, `celt/arm/celt_mdct_tx.c`
 
 // Copyright (c) 2026 Lynne
 // Ported and relicensed from FFmpeg, libavutil/aarch64/tx_float_neon.S
@@ -48,8 +47,7 @@ const NEGATE_RE: [f32; 4] = [-1.0, 1.0, -1.0, 1.0];
 const ORDER_15: [usize; 15] = [10, 5, 0, 7, 4, 1, 13, 2, 14, 11, 8, 12, 9, 6, 3];
 
 /// The cosines of `2 * pi * i / 32`.
-///
-/// Upstream C: celt/celt_tx_tables.c:celt_tx_tab_32
+// Upstream C: celt/celt_tx_tables.c:celt_tx_tab_32
 const TWIDDLES_32: [f32; 9] = [
     1.0,
     0.980_785_25,
@@ -63,8 +61,7 @@ const TWIDDLES_32: [f32; 9] = [
 ];
 
 /// The cosines of `2 * pi * i / 64`.
-///
-/// Upstream C: celt/celt_tx_tables.c:celt_tx_tab_64
+// Upstream C: celt/celt_tx_tables.c:celt_tx_tab_64
 const TWIDDLES_64: [f32; 17] = [
     1.0,
     0.995_184_7,
@@ -93,8 +90,7 @@ type Pair = float32x4_t;
 /// `input` holds two coefficients for each value of `out`, `stride` apart. `trig` holds the
 /// cosines of the rotations and then the negated sines. The scalar code runs if no kernel exists
 /// for the length of `out`.
-///
-/// Upstream C: celt/arm/celt_mdct_tx.c:clt_mdct_backward_tx
+// Upstream C: celt/arm/celt_mdct_tx.c:clt_mdct_backward_tx
 #[target_feature(enable = "neon")]
 pub(crate) fn inverse_mdct_neon(
     st: &FftState<'_>,
@@ -308,8 +304,7 @@ fn swap_parts(a: Pair) -> Pair {
 }
 
 /// Transforms 15 points, and writes output `k` to `columns[k][position]`.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT15_CORE
+// Upstream C: celt/arm/celt_tx_neon.S:FFT15_CORE
 #[target_feature(enable = "neon")]
 #[inline]
 fn fft15<const M: usize>(
@@ -409,8 +404,7 @@ fn fft<const M: usize>(z: &mut [Complex<f32>; M]) {
 }
 
 /// Transforms 4 points in place.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT4
+// Upstream C: celt/arm/celt_tx_neon.S:FFT4
 #[target_feature(enable = "neon")]
 #[inline]
 fn fft4(z: &mut [Complex<f32>]) {
@@ -426,8 +420,7 @@ fn fft4(z: &mut [Complex<f32>]) {
 }
 
 /// Transforms 8 points in place.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT8_FN
+// Upstream C: celt/arm/celt_tx_neon.S:FFT8_FN
 #[target_feature(enable = "neon")]
 #[inline]
 fn fft8(z: &mut [Complex<f32>]) {
@@ -436,8 +429,7 @@ fn fft8(z: &mut [Complex<f32>]) {
 }
 
 /// Transforms 16 points in place.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT16_FN
+// Upstream C: celt/arm/celt_tx_neon.S:FFT16_FN
 #[target_feature(enable = "neon")]
 #[inline]
 fn fft16(z: &mut [Complex<f32>]) {
@@ -447,8 +439,7 @@ fn fft16(z: &mut [Complex<f32>]) {
 }
 
 /// Transforms 32 points in place.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT32_FN
+// Upstream C: celt/arm/celt_tx_neon.S:FFT32_FN
 #[target_feature(enable = "neon")]
 #[inline]
 fn fft32(z: &mut [Complex<f32>]) {
@@ -464,8 +455,7 @@ fn fft32(z: &mut [Complex<f32>]) {
 }
 
 /// Transforms 64 points in place.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT_SPLIT_RADIX_FN
+// Upstream C: celt/arm/celt_tx_neon.S:FFT_SPLIT_RADIX_FN
 #[target_feature(enable = "neon")]
 #[inline]
 fn fft64(z: &mut [Complex<f32>]) {
@@ -520,8 +510,7 @@ fn store_interleaved(z: &mut [Complex<f32>], i: usize, even: [Pair; 2], odd: [Pa
 }
 
 /// Transforms 4 points, and returns the even outputs and the odd ones.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT4_X2
+// Upstream C: celt/arm/celt_tx_neon.S:FFT4_X2
 #[target_feature(enable = "neon")]
 #[inline]
 fn radix4(a: Pair, b: Pair) -> [Pair; 2] {
@@ -535,8 +524,7 @@ fn radix4(a: Pair, b: Pair) -> [Pair; 2] {
 }
 
 /// Transforms 8 points, and returns the even outputs and then the odd ones.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT8
+// Upstream C: celt/arm/celt_tx_neon.S:FFT8
 #[target_feature(enable = "neon")]
 #[inline]
 fn radix8([a, b, c, d]: [Pair; 4]) -> [Pair; 4] {
@@ -584,8 +572,7 @@ fn radix8_twice([a0, a1, a2, a3, b0, b1, b2, b3]: [Pair; 8]) -> [Pair; 8] {
 }
 
 /// Transforms 16 points, and returns the even outputs and then the odd ones.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:FFT16
+// Upstream C: celt/arm/celt_tx_neon.S:FFT16
 #[target_feature(enable = "neon")]
 #[inline]
 fn radix16([e0, e1, e2, e3, o0, o1, o2, o3]: [Pair; 8]) -> [Pair; 8] {
@@ -643,8 +630,7 @@ fn spread(a: Pair) -> (Pair, Pair) {
 /// Combines the transforms of the even inputs `e` with those of the odd inputs `o`.
 ///
 /// `offset` selects the twiddles.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE
+// Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE
 #[target_feature(enable = "neon")]
 #[inline]
 fn combine(e: &mut [Pair; 8], o: &mut [Pair; 8], twiddles: &[f32], offset: usize) {
@@ -704,8 +690,7 @@ fn combine(e: &mut [Pair; 8], o: &mut [Pair; 8], twiddles: &[f32], offset: usize
 /// Combines the values 0 and 1 of each quarter of a transform of 64 points.
 ///
 /// It rounds the products for `d` before it subtracts them, unlike [`combine`].
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE_LITE
+// Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE_LITE
 #[target_feature(enable = "neon")]
 #[inline]
 fn combine_first(
@@ -749,8 +734,7 @@ fn combine_first(
 }
 
 /// Combines the values 4 and 6 of each quarter of a transform of 64 points.
-///
-/// Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE_HALF
+// Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE_HALF
 #[target_feature(enable = "neon")]
 #[inline]
 fn combine_second(

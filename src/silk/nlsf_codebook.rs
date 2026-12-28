@@ -1,10 +1,9 @@
 //! Quantization of line spectral frequencies.
-//!
-//! Upstream C: `silk/NLSF_encode.c`
-//! Upstream C: `silk/NLSF_del_dec_quant.c`
-//! Upstream C: `silk/NLSF_VQ.c`
-//! Upstream C: `silk/NLSF_decode.c`
-//! Upstream C: `silk/NLSF_unpack.c`
+// Upstream C: `silk/NLSF_encode.c`
+// Upstream C: `silk/NLSF_del_dec_quant.c`
+// Upstream C: `silk/NLSF_VQ.c`
+// Upstream C: `silk/NLSF_decode.c`
+// Upstream C: `silk/NLSF_unpack.c`
 
 use core::slice;
 
@@ -31,7 +30,7 @@ const OUTER_RATES_Q5: [i16; 21] = {
     rates_q5
 };
 
-/// Upstream C: silk/structs.h:silk_NLSF_CB_struct
+// Upstream C: silk/structs.h:silk_NLSF_CB_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct NlsfCodebook {
@@ -75,8 +74,7 @@ impl NlsfCodebook {
     /// `nlsf_indices` gets the index of the first stage, and then a residual index
     /// for each NLSF. `nlsf_mu_q20` is the weight of the rate. The second stage
     /// tries the best `n_survivors` vectors of the first one.
-    ///
-    /// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
+    // Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
     pub(crate) fn encode(
         &self,
         nlsf_indices: &mut [i8],
@@ -172,8 +170,7 @@ impl NlsfCodebook {
     }
 
     /// Restores the NLSFs from the indices of [`Self::encode`].
-    ///
-    /// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
+    // Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
     pub(crate) fn decode(&self, p_nlsf_q15: &mut [i16], nlsf_indices: &[i8]) {
         assert_eq!(p_nlsf_q15.len(), self.order);
         assert_eq!(nlsf_indices.len(), 1 + self.order);
@@ -212,8 +209,7 @@ impl NlsfCodebook {
     /// Looks up the entropy tables and the predictors of the first-stage vector `cb1_index`.
     ///
     /// `ec_ix` gets an offset into `ec_icdf` and `ec_rates_q5` for each NLSF.
-    ///
-    /// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
+    // Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
     pub(crate) fn unpack(&self, ec_ix: &mut [i16], pred_q8: &mut [u8], cb1_index: usize) {
         let mut entry: u8;
         let mut ec_sel_ptr = &self.ec_sel[cb1_index * self.order / 2..];
@@ -234,8 +230,7 @@ impl NlsfCodebook {
 ///
 /// `pred_coef_q8` predicts each element from the next one. `mu_q20` is the
 /// weight of the rate.
-///
-/// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
+// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
 fn nlsf_del_dec_quant(
     indices: &mut [i8],
     x_q10: &[i16],
@@ -394,8 +389,7 @@ fn nlsf_del_dec_quant(
 }
 
 /// Computes the weighted quantization error of `in_q15` for each codebook vector.
-///
-/// Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
+// Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
 fn nlsf_vq(
     // Quantization errors [k]
     err_q24: &mut [i32],
@@ -439,8 +433,7 @@ fn nlsf_vq(
 }
 
 /// Restores an NLSF residual from the last element to the first, each predicted from the next.
-///
-/// Upstream C: silk/NLSF_decode.c:silk_NLSF_residual_dequant
+// Upstream C: silk/NLSF_decode.c:silk_NLSF_residual_dequant
 #[inline]
 fn nlsf_residual_dequant(
     x_q10: &mut [i16],
