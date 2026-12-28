@@ -175,7 +175,7 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
-| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code, and at level 3 with the feature `nightly` |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON, 4 DOTPROD | lockstep at levels 0 to 2, which run the scalar code, and at level 3 with the feature `nightly`. opurs has no level 4 and gives the output of level 3 on CPUs with DOTPROD |
 
 `opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
 The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
@@ -196,7 +196,9 @@ On 32-bit ARM, the compiler decides which output of C opurs matches:
 | opurs | Output of C |
 |---|---|
 | stable compiler | C with NEON hidden, on every CPU |
-| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON, built without its DOTPROD kernels |
+| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON, on a CPU with DOTPROD too |
+
+C's DOTPROD kernels for 32-bit ARM fuse the multiply-adds of float layers, so a C build that has them returns slightly different samples for the DNN features.
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
