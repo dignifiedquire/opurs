@@ -429,9 +429,16 @@ pub(super) fn cgemv8x4_neon(
     cols: usize,
     _x: &[f32],
 ) {
-    let mut x = [0i8; MAX_INPUTS];
-    quantize_inputs(&mut x, &_x[..cols]);
-    let xq = &x[..cols];
+    // Most layers have at most 384 inputs, and clearing the large buffer takes time.
+    let (mut small, mut large);
+    let xq: &mut [i8] = if cols <= 384 {
+        small = [0; 384];
+        &mut small[..cols]
+    } else {
+        large = [0; MAX_INPUTS];
+        &mut large[..cols]
+    };
+    quantize_inputs(xq, &_x[..cols]);
 
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
@@ -480,9 +487,16 @@ pub(super) fn cgemv8x4_dotprod(
     cols: usize,
     _x: &[f32],
 ) {
-    let mut x = [0i8; MAX_INPUTS];
-    quantize_inputs(&mut x, &_x[..cols]);
-    let xq = &x[..cols];
+    // Most layers have at most 384 inputs, and clearing the large buffer takes time.
+    let (mut small, mut large);
+    let xq: &mut [i8] = if cols <= 384 {
+        small = [0; 384];
+        &mut small[..cols]
+    } else {
+        large = [0; MAX_INPUTS];
+        &mut large[..cols]
+    };
+    quantize_inputs(xq, &_x[..cols]);
 
     let mut w = w;
     for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {

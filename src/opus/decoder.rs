@@ -1476,6 +1476,53 @@ mod tests {
 
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
+    fn decode_ignores_stale_osce_scratch() {
+        for (complexity, bwe, channels, frame_size) in [
+            (6, OsceBwe::Disabled, Channels::Mono, 960),
+            (7, OsceBwe::Disabled, Channels::Stereo, 960),
+            (7, OsceBwe::Enabled, Channels::Mono, 960),
+            (7, OsceBwe::Enabled, Channels::Stereo, 480),
+        ] {
+            let mut enc =
+                Encoder::new(SampleRate::Hz48000, channels, Application::Voip).expect("encoder");
+            enc.set_max_bandwidth(Bandwidth::Wideband);
+            enc.set_bitrate(Bitrate::try_from(24_000).expect("bitrate"));
+            let [mut clean, mut stale] = [(); 2].map(|()| {
+                let mut dec = Decoder::new(SampleRate::Hz48000, channels).expect("decoder");
+                dec.set_complexity(Complexity::try_from(complexity).expect("complexity"));
+                dec.set_osce_bwe(bwe);
+                dec
+            });
+            let mut seed = 1;
+            for i in 0..30 {
+                let input: Vec<f32> = (0..frame_size * channels as usize)
+                    .map(|_| {
+                        seed = lcg_rand(seed);
+                        seed as i32 as f32 / 2.0f32.powi(33)
+                    })
+                    .collect();
+                let mut packet = [0; 1500];
+                let len = enc.encode_float(&input, &mut packet).expect("packet");
+                let mut expected = vec![0.0; input.len()];
+                let mut actual = vec![0.0; input.len()];
+                stale.silk_dec.osce_scratch.fill(f32::NAN);
+                stale.silk_dec.osce_bwe_scratch.fill(f32::NAN);
+                for (dec, pcm) in [(&mut clean, &mut expected), (&mut stale, &mut actual)] {
+                    dec.decode_float(Input::Packet(&packet[..len]), pcm)
+                        .expect("samples");
+                }
+                assert_eq!(actual, expected, "packet {i} at complexity {complexity}");
+            }
+            assert!(!stale.silk_dec.osce_scratch.is_empty());
+            assert_eq!(
+                stale.silk_dec.osce_bwe_scratch.is_empty(),
+                bwe == OsceBwe::Disabled
+            );
+        }
+    }
+
+    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
+    #[test]
     fn set_dnn_blob_without_every_osce_model_unloads_osce() {
         for blob in [write_weights(&lacelayers_arrays()), vec![0; 64], Vec::new()] {
             let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
