@@ -28,7 +28,7 @@ const A_FB1_21: i16 = -24290_i16;
 // Upstream C: silk/define.h:VAD_NO_DECISION
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(i8)]
-pub(crate) enum OpusActivity {
+pub enum OpusActivity {
     Undecided = -1,
     Inactive = 0,
     Active = 1,
@@ -43,7 +43,7 @@ impl From<bool> for OpusActivity {
 // Upstream C: silk/structs.h:silk_VAD_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct VadState {
+pub struct VadState {
     /// The filter bank state for the full band.
     #[debug(skip)]
     pub ana_state: [i32; 2],

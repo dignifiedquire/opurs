@@ -620,16 +620,16 @@ impl Encoder {
     }
 }
 
-/// Settings of [`Encoder::encode`], and its results from `internal_sample_rate` on.
+/// Settings of `Encoder::encode`, and its results from `internal_sample_rate` on.
 ///
 /// Sample rates are in Hz. The internal ones are 8000, 12000 or 16000.
 // Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-pub(crate) struct EncoderControl {
+pub struct EncoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
-    /// A rate accepted by [`api_sample_rate_supported`].
+    /// A rate accepted by `api_sample_rate_supported`.
     pub api_sample_rate: u32,
     pub max_internal_sample_rate: u32,
     pub min_internal_sample_rate: u32,

@@ -23,6 +23,9 @@ dnn)
   ;;
 esac
 
+# Git waits forever for a server that stops sending. These are bytes per second and seconds.
+export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+
 clone=$(mktemp -d)
 trap 'rm -rf "$clone"' EXIT
 git init -q "$clone"
