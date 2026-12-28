@@ -70,7 +70,8 @@
 //!   [`InbandFec::Enabled`](crate::InbandFec::Enabled) and 20 percent, packets
 //!   cover about 100 ms at 40 kb/s, and about 300 ms at 64 kb/s.
 //! - **Silence is left out.** During a pause, the copy still covers the speech
-//!   before the pause.
+//!   before the pause. [`DredSpan::end`] then says about how many samples
+//!   before the packet that speech ended.
 //! - [`Encoder::reset`] sets the duration back to 0.
 //!
 //! # Receiving
