@@ -124,6 +124,32 @@ fn a_change_to_opurs_needs_no_runs_of_c_but_the_controls() {
 }
 
 #[test]
+fn opurs_alone_on_x86_64_has_a_dnn_control() {
+    let benchmark = setup_benchmark("x86_64");
+    let setup = benchmark.read("setup.txt").replace("i686", "x86_64");
+    fs::write(benchmark.dir.join("setup.txt"), setup).unwrap();
+    let programs = benchmark.dir.join("programs");
+    for order in 0..8 {
+        for program in ["debian", "arch"] {
+            let from = programs.join(format!("chromium.{order}"));
+            fs::copy(from, programs.join(format!("{program}.{order}"))).unwrap();
+        }
+    }
+    fs::create_dir(benchmark.dir.join("libraries")).unwrap();
+    fs::write(benchmark.dir.join("libraries/debian.so"), "a library").unwrap();
+    benchmark.measure(&["opurs", "--rounds", "1"]).unwrap();
+    let opurs = benchmark.read("opurs.csv");
+    assert!(opurs.contains("# Debian SHA-256: "));
+    let runs = opurs.lines().filter_map(|line| line.strip_prefix("0,"));
+    let runs = runs.filter(|line| !line.starts_with("opurs"));
+    let runs: Vec<_> = runs
+        .map(|line| line.split(",1000,").next().unwrap())
+        .collect();
+    assert_eq!(runs.len(), 5, "{runs:?}");
+    assert!(runs[4].starts_with("Debian,decode-lossy voice12k 5,"));
+}
+
+#[test]
 fn each_round_has_another_function_order_and_the_builds_take_turns() {
     let benchmark = setup_benchmark("orders");
     benchmark.build("first", "echo cycles 100ORDER");
