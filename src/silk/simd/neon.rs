@@ -47,6 +47,7 @@ fn vqdmulhq_lane_s32<const LANE: i32>(a: int32x4_t, b: int32x2_t) -> int32x4_t {
 /// Loads `v[i..i + 4]`.
 #[cfg_attr(target_arch = "aarch64", inline(always))]
 #[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
+#[must_use]
 pub(super) fn ld1q_s32(v: &[i32], i: usize) -> int32x4_t {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 values the load reads.
@@ -74,6 +75,7 @@ pub(super) fn st1q_s32(v: &mut [i32], i: usize, a: int32x4_t) {
 /// Loads `v[i..i + 8]`.
 #[cfg_attr(target_arch = "aarch64", inline(always))]
 #[cfg_attr(target_arch = "arm", inline, target_feature(enable = "neon,v7"))]
+#[must_use]
 pub(super) fn ld1q_s16(v: &[i16], i: usize) -> int16x8_t {
     let v = &v[i..i + 8];
     // SAFETY: `v` holds the 8 values the load reads.
