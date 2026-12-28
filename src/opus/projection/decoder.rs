@@ -14,6 +14,8 @@ use crate::{
 };
 
 /// A codec state decoding multistream Opus packets and demixing them into Ambisonics channels.
+///
+/// The page of [`projection`](crate::projection) has a guide.
 // Upstream C: include/opus_projection.h:OpusProjectionDecoder
 #[derive(Clone, Debug)]
 pub struct Decoder {
@@ -181,13 +183,16 @@ impl Decoder {
         self.decoder.set_gain(gain);
     }
 
-    /// Sets the complexity of every stream.
+    /// Sets the complexity of every stream, as [`crate::Decoder::set_complexity`] does.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.decoder.set_complexity(complexity);
     }
 
     /// Sets whether intensity stereo may invert the phase of a channel.
+    ///
+    /// By default, it may in coupled streams.
+    /// [`crate::Decoder::set_phase_inversion`] describes when to switch it off.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.decoder.set_phase_inversion(phase_inversion);

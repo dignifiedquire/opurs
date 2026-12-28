@@ -26,6 +26,8 @@ cargo nextest run -p opurs-tools --cargo-profile=release --features hot-function
   --test encoder_c_parity --test multistream_c_parity
 ```
 
+On aarch64 Linux, set `CC=clang` for the C parity tests, because gcc evaluates an overflowing sum in the SILK quantizer differently.
+
 ### Bit-exact vector tests
 
 These compare Rust encoder/decoder output against the C reference compiled from source in `libopus-sys/`. The suite runs the encoder at 9 bitrates and the decoder at 10 configurations across all IETF test vectors.
