@@ -188,9 +188,9 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument, and
 | Linux with glibc | 2.39, 2.41 | 2.39 |
 | Linux with the musl of Rust's targets | yes | yes |
 | Windows | Server 2025 | 11 |
-| macOS | 15, 27 | 27 |
+| macOS | 15, and 27 under Rosetta | 27 |
 
-On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. Not swept are 32-bit x86, Android and iOS.
+On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. On macOS, the run without FMA is the one under Rosetta. No other system was swept, for example 32-bit x86 and ARM, Android, iOS and other versions of glibc.
 
 The sweep was run by hand, and CI does not repeat it. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
 
