@@ -871,3 +871,28 @@ fn sparse_int8_layers_match_c_at_every_tier() {
         }
     }
 }
+
+#[test]
+fn int8_layers_with_two_minima_match_c_at_every_tier() {
+    const OUTPUTS: usize = 8;
+    for arch in detect_int8_tiers() {
+        for inputs in (8..=48).step_by(4) {
+            let blocks = inputs as i32 / 4;
+            let idx: Vec<i32> = iter::once(blocks)
+                .chain((0..blocks).map(|block| 4 * block))
+                .collect();
+            // In 16 bits, C adds the products of neighbors, and the kernels those of inputs 4 apart.
+            for distance in [0, 1, 4] {
+                for first in 0..inputs - distance {
+                    let mut input = vec![-1.0; inputs];
+                    input[first] = -128.0 / 127.0;
+                    input[first + distance] = -128.0 / 127.0;
+                    for idx in [None, Some(idx.clone())] {
+                        let weights = vec![i8::MIN; inputs * OUTPUTS];
+                        assert_int8_layer_matches_c(weights, idx, &input, vec![1.0; OUTPUTS], arch);
+                    }
+                }
+            }
+        }
+    }
+}

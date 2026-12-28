@@ -24,6 +24,8 @@ pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
+#[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+mod arm;
 #[cfg(any(
     target_arch = "aarch64",
     all(target_arch = "arm", target_feature = "v7", feature = "nightly")
@@ -69,7 +71,8 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
 }
 
 /// SIMD-accelerated f32→f64 inner product.
-/// Dispatches to AVX2 on x86, with scalar fallback on other targets.
+/// Dispatches to AVX2 on x86, with scalar fallback on other targets. On 32-bit ARM, the scalar
+/// code is also compiled for NEON.
 ///
 /// Upstream only overrides this path on x86 AVX2.
 // Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
@@ -83,8 +86,43 @@ pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
         return unsafe { x86::inner_product_avx2(data1, data2) };
     }
 
+    #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+    if arch.has_neon() {
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        return unsafe { arm::inner_product_neon(data1, data2) };
+    }
+
     let _ = arch;
     super::float::math::inner_product_scalar(data1, data2)
+}
+
+/// Computes LPC coefficients with Burg's method, compiled for NEON if the CPU has it.
+// Upstream C: silk/float/SigProc_FLP.h:silk_burg_modified_FLP
+#[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
+#[inline]
+pub fn burg_modified(
+    a: &mut [f32],
+    x: &[f32],
+    min_inv_gain: f32,
+    subfr_length: usize,
+    nb_subfr: usize,
+    d: usize,
+    arch: Arch,
+) -> f32 {
+    if arch.has_neon() {
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
+        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
+        // Detection returns it if the target includes NEON, or if Linux reports NEON for this CPU.
+        // Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        return unsafe {
+            arm::burg_modified_neon(a, x, min_inv_gain, subfr_length, nb_subfr, d, arch)
+        };
+    }
+
+    super::float::lpc::burg_modified_scalar(a, x, min_inv_gain, subfr_length, nb_subfr, d, arch)
 }
 
 /// Returns the sum of `(sample >> 3)^2`, with SSE2 on x86.

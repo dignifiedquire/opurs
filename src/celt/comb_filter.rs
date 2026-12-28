@@ -237,6 +237,38 @@ pub fn comb_filter(
     }
 }
 
+/// Filters blocks of 5 samples in place, and returns the start of the samples left over.
+// The taps stay in registers without a move for every sample. Other targets have vector kernels.
+// Upstream C: celt/celt.c:comb_filter_const_c
+#[cfg(target_arch = "arm")]
+#[inline]
+fn comb_filter_const_inplace_blocks(
+    buf: &mut [f32],
+    mut start: usize,
+    t: usize,
+    [g10, g11, g12]: [f32; 3],
+) -> usize {
+    let mut x4 = buf[start - t - 2];
+    let mut x3 = buf[start - t - 1];
+    let mut x2 = buf[start - t];
+    let mut x1 = buf[start - t + 1];
+    loop {
+        let (past, rest) = buf.split_at_mut(start);
+        let taps = past[start - t + 2..].first_chunk::<5>();
+        let (Some(&[a, b, c, d, e]), Some([y0, y1, y2, y3, y4])) = (taps, rest.first_chunk_mut())
+        else {
+            return start;
+        };
+        *y0 = *y0 + g10 * x2 + g11 * (x1 + x3) + g12 * (a + x4);
+        *y1 = *y1 + g10 * x1 + g11 * (a + x2) + g12 * (b + x3);
+        *y2 = *y2 + g10 * a + g11 * (b + x1) + g12 * (c + x2);
+        *y3 = *y3 + g10 * b + g11 * (c + a) + g12 * (d + x1);
+        *y4 = *y4 + g10 * c + g11 * (d + b) + g12 * (e + a);
+        [x4, x3, x2, x1] = [b, c, d, e];
+        start += 5;
+    }
+}
+
 /// Filters in place with constant gains, one sample at a time.
 // Upstream C: celt/celt.c:comb_filter_const_c
 #[inline]
@@ -248,6 +280,8 @@ pub(crate) fn comb_filter_const_inplace_scalar(
     g11: f32,
     g12: f32,
 ) {
+    #[cfg(target_arch = "arm")]
+    let start = comb_filter_const_inplace_blocks(buf, start, t, [g10, g11, g12]);
     let mut x4 = buf[start - t - 2];
     let mut x3 = buf[start - t - 1];
     let mut x2 = buf[start - t];
