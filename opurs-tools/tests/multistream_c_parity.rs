@@ -213,6 +213,8 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
             Just(OPUS_AUTO),
             Just(OPUS_BITRATE_MAX),
             -10..=0i32,
+            // C raises these to 500 for each channel.
+            1..=499i32,
             500..=2_000_000i32,
             1..=i32::MAX
         ]
