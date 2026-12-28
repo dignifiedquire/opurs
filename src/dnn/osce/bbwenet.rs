@@ -870,10 +870,20 @@ const DELAY_SAMPLES: usize = 8;
 fn apply_valin_activation(x: &mut [f32]) {
     use crate::celt::math::{cos_norm2, log};
 
-    for x in x {
-        let y = log(x.abs() + 1e-6);
+    let len = x.len();
+    debug_assert!(len <= 2 * BBWENET_TDSHAPE2_FRAME_SIZE);
+
+    let mut y = [0.0f32; 2 * BBWENET_TDSHAPE2_FRAME_SIZE];
+    let y = &mut y[..len];
+    for (y_i, &x_i) in y.iter_mut().zip(x.iter()) {
+        *y_i = x_i.abs() + 1e-6;
+    }
+    for y_i in y.iter_mut().take(len) {
+        *y_i = log(*y_i);
+    }
+    for (x_i, &y_i) in x.iter_mut().zip(y.iter()).take(len) {
         // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
-        let arg = (2.0 / PI * f64::from(y) - 1.0) as f32;
-        *x *= cos_norm2(arg);
+        let arg = (2.0 / PI * f64::from(y_i) - 1.0) as f32;
+        *x_i *= cos_norm2(arg);
     }
 }
