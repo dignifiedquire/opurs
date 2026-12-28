@@ -166,9 +166,10 @@ compared on one machine.
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
 | 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. opurs has no NEON kernels here, so its output differs from C at level 3 |
 
-`opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly,
-and the inverse at every level. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` does the same
-for the kernels of the pitch filter and the de-emphasis.
+`opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
+The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
+build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
+kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
 On aarch64, libopus uses its NEON de-emphasis for stereo only if it is built without QEXT and
 without the custom API, as it is by default. The scalar loop of other builds returns slightly
@@ -181,7 +182,18 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 
 Without std, opurs takes `exp`, `log`, `pow`, `sin` and similar functions from the `libm` crate, and C takes them from the platform. The last digits of the `f64` results can differ. opurs rounds each result to `f32`, or to an integer for the pitch period of the DNN code, and this hides the difference.
 
-The `libm_sweep` tool compares the rounded results for every `f32` argument. It finds no difference on macOS, Windows and Linux with glibc and musl. The lockstep harnesses also compare such a build with C.
+The `libm_sweep` tool compares the rounded results for every `f32` argument, and pitch periods up to 2^32, where the codec uses at most 256. It finds no difference with the math library of these systems:
+
+| System | x86_64 | aarch64 |
+|---|---|---|
+| Linux with glibc | 2.39, 2.41 | 2.39 |
+| Linux with the musl of Rust's targets | yes | yes |
+| Windows | Server 2025 | 11 |
+| macOS | 15, and 27 under Rosetta | 27 |
+
+On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. On macOS, the run without FMA is the one under Rosetta. No other system was swept, for example 32-bit x86 and ARM, Android, iOS and other versions of glibc.
+
+The sweep was run by hand, and CI does not repeat it. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
 
 ## Where the comparisons run
 
