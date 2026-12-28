@@ -1123,6 +1123,7 @@ fn test_gru_lace_fnet() {
 
     let mut prng = Prng::new(SEED);
     let mut state = vec![0.0f32; LACE_COND_DIM];
+    let mut scratch = vec![f32::NAN; 6 * LACE_COND_DIM];
 
     // Step 1
     let input1: Vec<f32> = (0..LACE_COND_DIM)
@@ -1133,6 +1134,7 @@ fn test_gru_lace_fnet() {
         &lace.layers.fnet_gru_recurrent,
         &mut state,
         &input1,
+        &mut scratch,
         arch,
     );
     compare_outputs("gru_lace_fnet_step1", &state, &c_out[..LACE_COND_DIM]);
@@ -1146,6 +1148,7 @@ fn test_gru_lace_fnet() {
         &lace.layers.fnet_gru_recurrent,
         &mut state,
         &input2,
+        &mut scratch,
         arch,
     );
     compare_outputs("gru_lace_fnet_step2", &state, &c_out[LACE_COND_DIM..]);

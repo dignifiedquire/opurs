@@ -1212,6 +1212,16 @@ unsafe extern "C" {
         nb_outputs: ::std::os::raw::c_int,
         arch: ::std::os::raw::c_int,
     );
+    pub fn opus_dnn_compute_int8_layer(
+        out: *mut f32,
+        weights: *const i8,
+        scale: *const f32,
+        idx: *const ::std::os::raw::c_int,
+        input: *const f32,
+        nb_inputs: ::std::os::raw::c_int,
+        nb_outputs: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
 }
 
 #[cfg(feature = "deep-plc")]
