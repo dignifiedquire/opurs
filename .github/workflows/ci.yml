@@ -723,7 +723,7 @@ jobs:
       - name: Check that opurs and C detect NEON
         run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
       - name: Compare the NEON kernels with C
-        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly --test arm_kernels_c_parity --test float2int16_c_parity
+        run: cargo "+$NIGHTLY" nextest run -p opurs-tools --cargo-profile=release --features nightly --test arm_detection --test arm_kernels_c_parity --test float2int16_c_parity
       # With a stable compiler opurs has no NEON kernels, so C must not use its own.
       - name: Hide NEON
         run: |
