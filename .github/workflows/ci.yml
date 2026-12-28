@@ -1165,11 +1165,18 @@ jobs:
         run: cargo doc --no-deps -p opurs
       - name: Documentation with every codec feature
         run: cargo doc --no-deps -p opurs --features dnn,qext,builtin-weights
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
-        with:
-          tool: lychee
+      # The install action has no checksum for lychee, and would take its latest version.
+      - name: Install lychee
+        env:
+          URL: https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz
+          SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/lychee.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/lychee.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/lychee"
+          tar -xzf "$RUNNER_TEMP/lychee.tar.gz" -C "$RUNNER_TEMP/lychee" --strip-components=1
       - name: Links between the files of the repository
-        run: git ls-files -z '*.md' ':!libopus-sys/opus' | xargs -0 lychee --offline --include-fragments
+        run: git ls-files -z '*.md' ':!libopus-sys/opus' | xargs -0 "$RUNNER_TEMP/lychee/lychee" --offline --include-fragments
       # A new nightly can break this without a change here, so pull requests skip it.
       - name: Documentation as docs.rs builds it
         if: github.event_name == 'schedule'
