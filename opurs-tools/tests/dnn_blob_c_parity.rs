@@ -844,7 +844,8 @@ fn dense_int8_layers_match_c_at_every_tier() {
     const OUTPUTS: usize = 24;
     let mut rng = TestRng::from_iseed(0x18de);
     for arch in detect_int8_tiers() {
-        for inputs in (4..=136).step_by(4) {
+        // The kernels keep more than 384 inputs in a larger buffer.
+        for inputs in (4..=136).step_by(4).chain([380, 384, 388, 400]) {
             for _ in 0..20 {
                 let weights = random_weights(&mut rng, inputs * OUTPUTS);
                 let input = random_inputs(&mut rng, inputs);
