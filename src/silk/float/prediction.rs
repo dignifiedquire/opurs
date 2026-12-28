@@ -21,7 +21,7 @@ use crate::silk::{
 
 impl EncoderState {
     /// Upstream C: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
-    pub(crate) fn find_pred_coefs(
+    pub fn find_pred_coefs(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
         res_pitch: &[f32],

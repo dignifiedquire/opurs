@@ -68,7 +68,7 @@ pub enum QuantOffsetType {
 ///
 /// Upstream C: silk/define.h:CODE_INDEPENDENTLY
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CodingMode {
+pub enum CodingMode {
     Independently,
     IndependentlyNoLtpScaling,
     Conditionally,

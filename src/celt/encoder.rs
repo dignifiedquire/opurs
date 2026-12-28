@@ -72,7 +72,7 @@ pub(crate) const LEAK_BANDS: usize = 19;
 ///
 /// Upstream C: celt/celt.h:AnalysisInfo
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct AnalysisInfo {
+pub struct AnalysisInfo {
     /// The other fields hold results.
     pub valid: bool,
     pub tonality: f32,

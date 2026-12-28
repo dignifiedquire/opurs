@@ -40,7 +40,7 @@ builtin-weights = ["opurs/builtin-weights", "libopus-sys/builtin-weights"]
 dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn"]
 ent-dump = ["opurs/ent-dump"]
 assertions = ["opurs/assertions", "libopus-sys/assertions"]
-# The functions the hot_functions benchmark times, on both sides.
+# The functions that the hot_functions benchmark times and some parity tests compare, on both sides.
 hot-functions = ["opurs/hot-functions", "libopus-sys/hot-functions"]
 
 [[bin]]

@@ -21,11 +21,7 @@ use crate::{
 
 impl EncoderState {
     /// Upstream C: silk/float/process_gains_FLP.c:silk_process_gains_FLP
-    pub(crate) fn process_gains(
-        &mut self,
-        ps_enc_ctrl: &mut EncoderFrameParams,
-        cond_coding: CodingMode,
-    ) {
+    pub fn process_gains(&mut self, ps_enc_ctrl: &mut EncoderFrameParams, cond_coding: CodingMode) {
         let mut p_gains_q16: [i32; 4] = [0; 4];
         let s: f32;
 

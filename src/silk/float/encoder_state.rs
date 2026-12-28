@@ -25,7 +25,7 @@ use crate::{
 /// Upstream C: silk/float/structs_FLP.h:silk_encoder_state_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct EncoderState {
+pub struct EncoderState {
     pub common: CommonEncoderState,
     pub shape: ShapeState,
     /// Holds the LTP history, the frame and the lookahead of the noise shape analysis.
@@ -37,7 +37,7 @@ pub(crate) struct EncoderState {
 
 impl EncoderState {
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
-    pub(crate) fn detect_voice_activity(&mut self, activity: OpusActivity) {
+    pub fn detect_voice_activity(&mut self, activity: OpusActivity) {
         let activity_threshold: i32 = fix_const!(f64::from(SPEECH_ACTIVITY_DTX_THRES), 8);
         let mut vad_input = [0i16; 321];
         vad_input.copy_from_slice(&self.common.input_buf[1..]);
@@ -74,7 +74,7 @@ impl EncoderState {
     /// and the result is 0.
     ///
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
-    pub(crate) fn encode_frame(
+    pub fn encode_frame(
         &mut self,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         cond_coding: CodingMode,
@@ -525,7 +525,7 @@ impl Default for EncoderState {
 /// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-pub(crate) struct ShapeState {
+pub struct ShapeState {
     pub last_gain_index: i8,
     pub harm_shape_gain_smth: f32,
     pub tilt_smth: f32,
@@ -534,7 +534,7 @@ pub(crate) struct ShapeState {
 /// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct EncoderFrameParams {
+pub struct EncoderFrameParams {
     pub gains: [f32; 4],
     /// LPC coefficients, interpolated for the first half of the frame and final for the second.
     #[debug(skip)]

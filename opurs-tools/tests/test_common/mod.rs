@@ -6,9 +6,11 @@
     reason = "each test is a crate of its own and uses a part of these helpers"
 )]
 
+pub(crate) mod fields;
 #[path = "../../../tests/test_common/mod.rs"]
 mod opurs_common;
 pub(crate) mod signal;
+pub(crate) mod sound;
 
 #[cfg(feature = "qext")]
 use std::iter;

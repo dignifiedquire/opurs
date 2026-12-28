@@ -675,7 +675,7 @@ fn calc_energy_st3(
 
 impl EncoderState {
     /// Upstream C: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
-    pub(crate) fn find_pitch_lags(
+    pub fn find_pitch_lags(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
         res: &mut [f32],

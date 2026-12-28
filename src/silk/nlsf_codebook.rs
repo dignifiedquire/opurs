@@ -34,7 +34,7 @@ const OUTER_RATES_Q5: [i16; 21] = {
 /// Upstream C: silk/structs.h:silk_NLSF_CB_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct NlsfCodebook {
+pub struct NlsfCodebook {
     pub n_vectors: usize,
     pub order: usize,
     pub quant_step_size_q16: i16,

@@ -146,7 +146,7 @@ impl EncoderState {
     /// `x` holds the frame with `la_shape` more samples on each side.
     ///
     /// Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
-    pub(crate) fn analyze_noise_shape(
+    pub fn analyze_noise_shape(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
         pitch_res: &[f32],

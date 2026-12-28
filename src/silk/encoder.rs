@@ -629,7 +629,7 @@ impl Encoder {
 /// Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-pub(crate) struct EncoderControl {
+pub struct EncoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
     /// A rate accepted by [`api_sample_rate_supported`].

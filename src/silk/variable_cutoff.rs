@@ -41,7 +41,7 @@ const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
 /// Upstream C: silk/structs.h:silk_LP_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct LowPassState {
+pub struct LowPassState {
     #[debug(skip)]
     pub in_lp_state: [i32; 2],
     /// From 0, the lowest cutoff frequency, to [`TRANSITION_FRAMES`], the highest one.
@@ -61,7 +61,7 @@ impl LowPassState {
     /// between elliptic filters.
     ///
     /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
-    pub(crate) fn filter(&mut self, frame: &mut [i16]) {
+    pub fn filter(&mut self, frame: &mut [i16]) {
         assert!(
             self.transition_frame_no >= 0 && self.transition_frame_no <= TRANSITION_FRAMES as i32
         );
