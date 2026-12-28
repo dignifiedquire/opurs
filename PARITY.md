@@ -89,8 +89,9 @@ in CI.
 
 - `[x]` ported, `[ ]` not ported
 - **lockstep**: a proptest harness drives opurs and C with the same random
-  operations and compares every return code, output byte or sample, and getter,
-  at every C arch level the machine can run (`opurs-tools/tests/*_c_parity.rs`)
+  operations and compares every return code, every output byte or sample, and
+  each getter that both sides have (`opurs-tools/tests/*_c_parity.rs`). A random
+  case runs at one C arch level, drawn from those the machine can run
 - **vectors**: the IETF and xiph test vectors through `run_vectors2`, bit-exact
 - **unit**: targeted tests against C or ports of upstream's own tests
 - **none**: not compared with C
@@ -122,9 +123,17 @@ in CI.
   - Deviation in `set_dnn_blob`: opurs returns `Error::BadArg` for a blob that
     lacks the float weights of a layer without quantized ones. **unit**
     (`tests/dnn_integration.rs`)
-- [x] Encoder (`opurs::Encoder`): all five applications, every control, 8 to
-  48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
+- [x] Encoder (`opurs::Encoder`): all five applications, every public control,
+  8 to 48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
+  - [x] 24-bit samples up to the limits of `i32`, and floats of any bits, such
+    as NaN, infinite and subnormal ones. **lockstep**
+  - [ ] `OPUS_SET_VOICE_RATIO`, a private request. C drops its value at the next
+    frame that is not silent.
+  - `RateControl` joins C's flags for VBR and its constraint. The harness holds
+    the two flags for opurs, so it does not compare opurs where C rejects a flag
+    or reports the constraint of a CBR encoder. It compares the packets of all
+    three modes.
   - [x] DRED encoding. **lockstep** (`dnn`)
   - [x] QEXT encoding (`OPUS_SET_QEXT`), including the multistream and
     custom encoders. **lockstep**
@@ -132,6 +141,8 @@ in CI.
   2 (ambisonics) and 255. **lockstep**, **vectors**
   - [x] Decoder layouts with repeated, missing and silent channels.
     **lockstep**
+  - Deviation in `set_frame_duration`: C stores an invalid duration and fails at
+    the next encode, and opurs rejects it at once. **none**
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
   family 3). **lockstep**, **vectors**
   - [x] Decoding to fewer channels than the streams carry. **lockstep**

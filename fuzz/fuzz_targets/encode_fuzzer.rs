@@ -1,7 +1,7 @@
 //! Compares opurs with C encoding fuzzer-chosen signals under fuzzer-chosen controls.
 //!
-//! The input feeds an `arbitrary::Unstructured`: the arch level, rate, channels and application
-//! come first, then up to `MAX_OPS` controls, resets and encodes.
+//! The input feeds an `arbitrary::Unstructured`: the arch level, rate, channels, application and a
+//! pause come first, then up to `MAX_OPS` controls, resets and encodes.
 //!
 //! `scripts/make_fuzz_seeds.py` writes seeds in this format.
 #![no_main]
@@ -14,7 +14,8 @@ use libfuzzer_sys::{
 };
 use libopus_sys::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_APPLICATION_AUDIO,
-    OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
+    OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
 use opurs::{Application, Channels, SampleRate};
@@ -38,6 +39,10 @@ const APPLICATIONS: [Application; 5] = [
 /// Valid frame durations, in units of 2.5 ms.
 const FRAME_UNITS: [usize; 9] = [1, 2, 4, 8, 16, 24, 32, 40, 48];
 const MAX_OPS: usize = 24;
+/// The length of a pause in units of 2.5 ms. DTX starts after 80 of them.
+const PAUSE_UNITS: usize = 120;
+/// The most samples of a frame with raw bits from the input.
+const MAX_RAW_SAMPLES: usize = 8;
 /// Bytes of the largest output buffer.
 const MAX_PACKET: u16 = 4000;
 /// The highest control kind `control` draws, one more with DRED.
@@ -45,10 +50,11 @@ const CONTROL_KINDS: u8 = if cfg!(feature = "dnn") { 18 } else { 17 };
 
 fuzz_target!(|data: &[u8]| {
     // `run` returns an error only when the input runs out.
-    let _ = run(&mut Unstructured::new(data));
+    let _ = run(data);
 });
 
-fn run(u: &mut Unstructured<'_>) -> Result<()> {
+fn run(data: &[u8]) -> Result<()> {
+    let u = &mut Unstructured::new(data);
     let levels = parity::arch_levels();
     parity::set_arch_cap(*u.choose(&levels)?);
     let sample_rate = *u.choose(&SAMPLE_RATES)?;
@@ -65,29 +71,54 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
         channels: if channels == Channels::Stereo { 2 } else { 1 },
         clock: 0,
     };
-    for _ in 0..MAX_OPS {
+    let pause_at = u.int_in_range(0..=7)?;
+    let pause_frame = *u.choose(&FRAME_UNITS[2..])?;
+    // A checksum decides, because the fuzzer favors inputs with a pause and would set a byte of its
+    // own in most of them.
+    let has_pause = data.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte)) % 10 == 0;
+    if has_pause {
+        apply(&mut pair, &EncoderOp::Set(EncoderControl::Dtx(1)));
+    }
+    for op in 0..MAX_OPS {
+        if has_pause && op == pause_at {
+            let silence = vec![0; signal.frame_size(pause_frame) * signal.channels];
+            let encode = EncoderOp::Encode {
+                pcm: Pcm::I16(silence),
+                max_bytes: MAX_PACKET,
+            };
+            for _ in 0..PAUSE_UNITS.div_ceil(pause_frame) {
+                apply(&mut pair, &encode);
+            }
+        }
         if u.is_empty() {
             break;
         }
-        let op = match u.int_in_range(0..=9)? {
-            0..=2 => EncoderOp::Set(draw_control(u)?),
-            3 => EncoderOp::Reset,
-            _ => signal.next_encode(u)?,
-        };
-        if let Err(divergence) = pair.apply(&op) {
-            panic!("{} diverged: {divergence:?}", summarize(&op));
+        match u.int_in_range(0..=9)? {
+            0..=2 => apply(&mut pair, &EncoderOp::Set(draw_control(u)?)),
+            3 => apply(&mut pair, &EncoderOp::Reset),
+            _ => {
+                let encode = signal.next_encode(u)?;
+                apply(&mut pair, &encode);
+            }
         }
     }
     Ok(())
 }
 
+fn apply(pair: &mut EncoderPair, op: &EncoderOp) {
+    if let Err(divergence) = pair.apply(op) {
+        panic!("{} diverged: {divergence:?}", summarize(op));
+    }
+}
+
 fn draw_control(u: &mut Unstructured<'_>) -> Result<EncoderControl> {
     let control = match u.int_in_range(0..=CONTROL_KINDS)? {
-        0 => EncoderControl::Bitrate(match u.int_in_range(0..=3)? {
+        0 => EncoderControl::Bitrate(match u.int_in_range(0..=4)? {
             0 => OPUS_AUTO,
             1 => OPUS_BITRATE_MAX,
             2 => u.int_in_range(-10..=0)?,
-            _ => u.int_in_range(500..=2_000_000)?,
+            3 => u.int_in_range(500..=2_000_000)?,
+            _ => u.int_in_range(1..=i32::MAX)?,
         }),
         1 => EncoderControl::Complexity(u.int_in_range(-1..=11)?),
         2 => EncoderControl::Vbr(draw_flag(u)?),
@@ -99,6 +130,8 @@ fn draw_control(u: &mut Unstructured<'_>) -> Result<EncoderControl> {
             OPUS_APPLICATION_VOIP,
             OPUS_APPLICATION_AUDIO,
             OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+            OPUS_APPLICATION_RESTRICTED_SILK,
+            OPUS_APPLICATION_RESTRICTED_CELT,
             0,
         ])?),
         8 => EncoderControl::Signal(*u.choose(&[
@@ -152,21 +185,39 @@ struct Signal {
 }
 
 impl Signal {
+    /// Returns the samples per channel of `units` times 2.5 ms.
+    fn frame_size(&self, units: usize) -> usize {
+        usize::try_from(self.rate / 400).unwrap_or(0) * units
+    }
+
     /// Returns an encode of the next frame, at a fuzzer-chosen duration, format and buffer size.
     fn next_encode(&mut self, u: &mut Unstructured<'_>) -> Result<EncoderOp> {
         let frame_size = if u.ratio(1, 9)? {
             usize::from(u.int_in_range(0..=6_000u16)?)
         } else {
-            usize::try_from(self.rate / 400).unwrap_or(0) * *u.choose(&FRAME_UNITS)?
+            self.frame_size(*u.choose(&FRAME_UNITS)?)
         };
         let samples = self.render(u, frame_size)?;
-        let pcm = match u.int_in_range(0..=3)? {
+        let mut pcm = match u.int_in_range(0..=5)? {
             0 => Pcm::I16(samples),
-            1 => Pcm::I24(samples.into_iter().map(|s| i32::from(s) << 8).collect()),
+            1 => Pcm::I24(to_int(samples, 256)),
             2 => Pcm::F32(to_float(samples, 1.0)),
             // Floats past full scale overdrive the input.
-            _ => Pcm::F32(to_float(samples, 4.0)),
+            3 => Pcm::F32(to_float(samples, 4.0)),
+            // 65536 makes integers of 32 bits from those of 16.
+            4 => Pcm::I24(to_int(samples, u.int_in_range(1..=65536)?)),
+            // From subnormal samples to those near `f32::MAX`.
+            _ => {
+                let exponent = u.int_in_range(-149..=127)?;
+                Pcm::F32(to_float(samples, 2f64.powi(exponent) as f32))
+            }
         };
+        if !pcm.is_empty() && u.ratio(1, 6)? {
+            for _ in 0..u.int_in_range(1..=MAX_RAW_SAMPLES)? {
+                let index = u.choose_index(pcm.len())?;
+                pcm.set_bits(index, u.arbitrary()?);
+            }
+        }
         let max_bytes = if u.ratio(1, 7)? {
             u.int_in_range(0..=200)?
         } else {
@@ -222,6 +273,10 @@ impl Signal {
         self.clock += frame_size as u64;
         Ok(samples)
     }
+}
+
+fn to_int(samples: Vec<i16>, factor: i32) -> Vec<i32> {
+    samples.into_iter().map(|s| i32::from(s) * factor).collect()
 }
 
 fn to_float(samples: Vec<i16>, scale: f32) -> Vec<f32> {
