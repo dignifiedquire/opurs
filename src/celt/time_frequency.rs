@@ -1,9 +1,8 @@
 //! Time and frequency resolution of the bands.
-//!
-//! Upstream C: `celt/celt_encoder.c`
-//! Upstream C: `celt/celt_decoder.c`
-//! Upstream C: `celt/bands.c`
-//! Upstream C: `celt/celt.c`
+// Upstream C: `celt/celt_encoder.c`
+// Upstream C: `celt/celt_decoder.c`
+// Upstream C: `celt/bands.c`
+// Upstream C: `celt/celt.c`
 
 use core::{array, f32::consts::FRAC_1_SQRT_2};
 
@@ -21,8 +20,7 @@ const TF_LEVELS: usize = 5;
 /// Positions of the blocks in [`BlockOrder::Hadamard`], for 2, 4, 8 and then 16 blocks.
 ///
 /// Each row is a bit-reversed Gray code from its end, so the lowest frequencies come last.
-///
-/// Upstream C: celt/bands.c:ordery_table
+// Upstream C: celt/bands.c:ordery_table
 const ORDERY_TABLE: [usize; 30] = [
     1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5,
 ];
@@ -30,8 +28,7 @@ const ORDERY_TABLE: [usize; 30] = [
 /// Change of the resolution of a band, by frame size, [`BlockSize`], `tf_select` and `tf_res`.
 ///
 /// A step of 1 doubles the frequency resolution, and a step of -1 doubles the time resolution.
-///
-/// Upstream C: celt/celt.c:tf_select_table
+// Upstream C: celt/celt.c:tf_select_table
 const TF_SELECT_TABLE: [[[[i8; 2]; 2]; 2]; 4] = [
     [[[0, -1], [0, -1]], [[0, -1], [0, -1]]],
     [[[0, -1], [0, -2]], [[1, 0], [1, -1]]],
@@ -67,8 +64,7 @@ pub(crate) fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -
 ///
 /// Returns `tf_select`, and 0 or 1 for each band. `x` holds the bins of a single channel, and
 /// `scratch` at least `TF_LEVELS * MAX_BAND` values.
-///
-/// Upstream C: celt/celt_encoder.c:tf_analysis
+// Upstream C: celt/celt_encoder.c:tf_analysis
 #[must_use]
 pub(crate) fn tf_analysis(
     m: &CustomMode,
@@ -174,8 +170,7 @@ pub(crate) fn tf_analysis(
 }
 
 /// Encodes `tf_res`, 0 or 1 for each band, and replaces it with the changes of the resolution.
-///
-/// Upstream C: celt/celt_encoder.c:tf_encode
+// Upstream C: celt/celt_encoder.c:tf_encode
 pub(crate) fn tf_encode(
     range: &BandRange<'_>,
     block_size: BlockSize,
@@ -217,8 +212,7 @@ pub(crate) fn tf_encode(
 }
 
 /// Decodes the change of the resolution of each band.
-///
-/// Upstream C: celt/celt_decoder.c:tf_decode
+// Upstream C: celt/celt_decoder.c:tf_decode
 #[must_use]
 pub(crate) fn tf_decode(
     range: &BandRange<'_>,
@@ -267,8 +261,7 @@ pub(crate) enum BlockOrder {
 }
 
 /// Groups the bins of `stride` interleaved blocks by block, with `n0` bins for each.
-///
-/// Upstream C: celt/bands.c:deinterleave_hadamard
+// Upstream C: celt/bands.c:deinterleave_hadamard
 #[inline]
 pub(crate) fn deinterleave_hadamard(
     x: &mut [f32],
@@ -301,8 +294,7 @@ pub(crate) fn deinterleave_hadamard(
 }
 
 /// Interleaves the bins of the blocks again after [`deinterleave_hadamard`].
-///
-/// Upstream C: celt/bands.c:interleave_hadamard
+// Upstream C: celt/bands.c:interleave_hadamard
 #[inline]
 pub(crate) fn interleave_hadamard(
     x: &mut [f32],
@@ -334,8 +326,7 @@ pub(crate) fn interleave_hadamard(
 }
 
 /// Replaces each pair of bins `stride` apart by their sum and difference, over the root of 2.
-///
-/// Upstream C: celt/bands.c:haar1
+// Upstream C: celt/bands.c:haar1
 #[inline]
 pub(crate) fn haar1(x: &mut [f32], stride: usize) {
     match stride {

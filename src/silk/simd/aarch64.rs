@@ -70,8 +70,7 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
 /// Returns the short-term prediction coefficients in Q27, the last one first.
 ///
 /// Below order 16, the front is zero.
-///
-/// Upstream C: silk/arm/NSQ_neon.h:silk_short_prediction_create_arch_coef_neon
+// Upstream C: silk/arm/NSQ_neon.h:silk_short_prediction_create_arch_coef_neon
 #[inline]
 #[must_use]
 pub(crate) fn reverse_prediction_coefs(a_q12: &[i16]) -> [i32; MAX_LPC_ORDER] {
@@ -83,8 +82,7 @@ pub(crate) fn reverse_prediction_coefs(a_q12: &[i16]) -> [i32; MAX_LPC_ORDER] {
 }
 
 /// NEON implementation of `noise_shape_quantizer_short_prediction`.
-///
-/// Upstream C: silk/arm/NSQ_neon.c:silk_noise_shape_quantizer_short_prediction_neon
+// Upstream C: silk/arm/NSQ_neon.c:silk_noise_shape_quantizer_short_prediction_neon
 #[target_feature(enable = "neon")]
 #[inline]
 #[must_use]
@@ -107,8 +105,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction_neon(
 /// The products keep all bits, and only their sum is rounded. The decoder does
 /// not run this filter, so the encoder is free to differ. Other orders use the
 /// scalar code.
-///
-/// Upstream C: silk/arm/NSQ_neon.c:silk_NSQ_noise_shape_feedback_loop_neon
+// Upstream C: silk/arm/NSQ_neon.c:silk_NSQ_noise_shape_feedback_loop_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn nsq_noise_shape_feedback_loop_neon(
     data0: i32,
@@ -161,14 +158,13 @@ pub(crate) fn nsq_noise_shape_feedback_loop_neon(
 const QA: i32 = 24;
 const A_LIMIT: i32 = fix_const!(0.99975, QA);
 
-/// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:MUL32_FRAC_Q
+// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
 /// Returns the inverse prediction gain in Q30, or 0 for an unstable filter or too much gain.
-///
-/// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
+// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
 #[target_feature(enable = "neon")]
 fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usize) -> i32 {
     let mut max_s32x4 = vdupq_n_s32(i32::MIN);
@@ -330,8 +326,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usiz
 ///
 /// Uses NEON widening shifts for Q12→QA conversion and NEON pairwise adds
 /// for DC response accumulation.
-///
-/// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_LPC_inverse_pred_gain_neon
+// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_LPC_inverse_pred_gain_neon
 #[target_feature(enable = "neon")]
 #[must_use]
 pub(crate) fn lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
@@ -387,8 +382,7 @@ const NEON_MAX_DEL_DEC_STATES: usize = 4;
 
 /// SoA delayed-decision state for up to 4 states processed in parallel via NEON.
 /// Each `[i32; 4]` holds one value per state and is loaded/stored as `int32x4_t`.
-///
-/// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:NSQ_del_decs_struct
+// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:NSQ_del_decs_struct
 #[derive(Clone, derive_more::Debug)]
 #[repr(C, align(16))]
 struct NeonDelDecStates {
@@ -440,8 +434,7 @@ impl NeonDelDecStates {
 }
 
 /// Per-sample candidate state for quantization decisions.
-///
-/// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:NSQ_samples_struct
+// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:NSQ_samples_struct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C, align(16))]
 struct NeonSampleState {
@@ -1361,8 +1354,7 @@ fn neon_scale_states(
 
 /// NEON nsq del_dec: complete outer function replacing `nsq_del_dec_scalar`
 /// when 2 < n_states_delayed_decision <= 4 on aarch64.
-///
-/// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:silk_NSQ_del_dec_neon
+// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:silk_NSQ_del_dec_neon
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn nsq_del_dec_neon(

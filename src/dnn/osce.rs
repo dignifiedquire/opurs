@@ -1,8 +1,7 @@
 //! OSCE: Opus Speech Coding Enhancement and bandwidth extension.
 //!
 //! Post-processes SILK decoded frames using adaptive filtering networks.
-//!
-//! Upstream C: `dnn/osce.c`, `dnn/osce.h`, `dnn/osce_config.h`, `dnn/osce_structs.h`
+// Upstream C: `dnn/osce.c`, `dnn/osce.h`, `dnn/osce_config.h`, `dnn/osce_structs.h`
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
@@ -37,8 +36,7 @@ pub(crate) mod lace;
 pub(crate) mod nolace;
 
 /// Model that enhances decoded SILK frames.
-///
-/// Upstream C: dnn/osce.h:OSCE_METHOD_NONE
+// Upstream C: dnn/osce.h:OSCE_METHOD_NONE
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum OsceMethod {
     None,
@@ -47,13 +45,12 @@ pub(crate) enum OsceMethod {
 }
 
 impl OsceMethod {
-    /// Upstream C: dnn/osce.h:OSCE_DEFAULT_METHOD
+    // Upstream C: dnn/osce.h:OSCE_DEFAULT_METHOD
     pub(crate) const DEFAULT: Self = Self::NoLace;
 }
 
 /// Mode of a frame, with the bandwidth extension as a mode of its own.
-///
-/// Upstream C: dnn/osce.h:OSCE_MODE_SILK_ONLY
+// Upstream C: dnn/osce.h:OSCE_MODE_SILK_ONLY
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum OsceMode {
     SilkOnly,
@@ -76,8 +73,7 @@ pub(crate) const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATC
 // ========== Structs ==========
 
 /// Combined SILK OSCE-BWE state (features + runtime state).
-///
-/// Upstream C: silk/structs.h:silk_OSCE_BWE_struct
+// Upstream C: silk/structs.h:silk_OSCE_BWE_struct
 #[derive(Clone, Debug, Default)]
 pub struct OsceBweState {
     pub features: OsceBweFeatureState,
@@ -92,8 +88,7 @@ impl OsceBweState {
     };
 
     /// Reset OSCE BWE state.
-    ///
-    /// Upstream C: dnn/osce.c:osce_bwe_reset
+    // Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
         *self = Self::ZERO;
         // This is the spectrum `calculate_features` stores for a silent frame.
@@ -105,8 +100,7 @@ impl OsceBweState {
 }
 
 /// Top-level OSCE model container.
-///
-/// Upstream C: dnn/osce_structs.h:OSCEModel
+// Upstream C: dnn/osce_structs.h:OSCEModel
 #[derive(Clone, Default, derive_more::Debug)]
 pub struct OsceModel {
     pub loaded: bool,
@@ -129,8 +123,7 @@ impl OsceModel {
     }
 
     /// Installs the shared built-in LACE, NoLACE and BBWENet models.
-    ///
-    /// Upstream C: dnn/osce.c:osce_load_models
+    // Upstream C: dnn/osce.c:osce_load_models
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn load_builtin(&mut self) -> bool {
         self.lace = Lace::builtin();
@@ -141,8 +134,7 @@ impl OsceModel {
     }
 
     /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
-    ///
-    /// Upstream C: dnn/osce.c:osce_enhance_frame
+    // Upstream C: dnn/osce.c:osce_enhance_frame
     pub(crate) fn enhance_frame(
         &self,
         ps_dec: &mut DecoderState,
@@ -277,8 +269,7 @@ impl OsceModel {
     ///
     /// `xq48` receives `3 * xq16_len` samples, delayed by
     /// [`OSCE_BWE_OUTPUT_DELAY`] samples.
-    ///
-    /// Upstream C: dnn/osce.c:osce_bwe
+    // Upstream C: dnn/osce.c:osce_bwe
     pub(crate) fn extend_bandwidth(
         &self,
         h_osce_bwe: &mut OsceBweState,
@@ -333,8 +324,7 @@ impl OsceModel {
 }
 
 /// Converts samples to 16 bits and clips them to -32767..=32767.
-///
-/// Upstream C: dnn/osce.c:osce_enhance_frame
+// Upstream C: dnn/osce.c:osce_enhance_frame
 pub fn osce_float2int16(input: &[f32], output: &mut [i16]) {
     for (y, &x) in output.iter_mut().zip(input) {
         *y = float2int((32768.0 * x).clamp(-32767.0, 32767.0)) as i16;
@@ -342,8 +332,7 @@ pub fn osce_float2int16(input: &[f32], output: &mut [i16]) {
 }
 
 /// Combined OSCE state (features + method-specific runtime state).
-///
-/// Upstream C: silk/structs.h:silk_OSCE_struct
+// Upstream C: silk/structs.h:silk_OSCE_struct
 #[derive(Clone, Debug)]
 pub(crate) struct OsceState {
     pub features: OsceFeatureState,
@@ -362,8 +351,7 @@ impl OsceState {
     };
 
     /// Reset OSCE state for given method.
-    ///
-    /// Upstream C: dnn/osce.c:osce_reset
+    // Upstream C: dnn/osce.c:osce_reset
     pub(crate) fn reset(&mut self, method: OsceMethod) {
         self.features = OsceFeatureState::ZERO;
         match method {

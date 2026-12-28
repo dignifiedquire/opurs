@@ -3,8 +3,7 @@
 ///
 /// Tests that cwrsi (index→vector) and icwrs (vector→index) are perfect
 /// inverses for all supported (N, K) combinations.
-///
-/// Upstream C: celt/tests/test_unit_cwrs32.c
+// Upstream C: celt/tests/test_unit_cwrs32.c
 use opurs::internals::{cwrsi, get_pulses, icwrs, pvq_v};
 
 const NMAX: usize = 240;

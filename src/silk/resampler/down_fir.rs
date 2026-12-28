@@ -1,6 +1,5 @@
 //! FIR downsampling filter.
-//!
-//! Upstream C: `silk/resampler_private_down_FIR.c`
+// Upstream C: `silk/resampler_private_down_FIR.c`
 
 use core::{array, iter};
 
@@ -34,8 +33,7 @@ pub(super) struct ResamplerDownFirState {
 
 impl ResamplerDownFirState {
     /// Downsamples `in_0` into `out` with an AR filter and FIR interpolation, and overwrites `buf`.
-    ///
-    /// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
+    // Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
     pub(super) fn resample(
         &mut self,
         resampler_params: &ResamplerParams,
@@ -135,7 +133,7 @@ fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
     })
 }
 
-/// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
+// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
 #[inline]
 fn down_fir_interpol<'a>(
     out: &'a mut [i16],

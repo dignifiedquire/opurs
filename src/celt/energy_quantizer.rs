@@ -1,6 +1,5 @@
 //! Band energy quantization.
-//!
-//! Upstream C: `celt/quant_bands.c`
+// Upstream C: `celt/quant_bands.c`
 
 use core::ops::Range;
 
@@ -36,8 +35,7 @@ pub(crate) enum PredictionChoice {
 }
 
 /// Mean energy of each band, as the base-2 logarithm of its amplitude.
-///
-/// Upstream C: celt/quant_bands.c:eMeans
+// Upstream C: celt/quant_bands.c:eMeans
 pub(crate) const E_MEANS: [f32; 25] = [
     6.437_5_f32,
     6.25_f32,
@@ -69,8 +67,7 @@ pub(crate) const E_MEANS: [f32; 25] = [
 /// Weight of the last frame in the prediction of an energy, by frame size.
 ///
 /// The values are about 0.9, 0.8, 0.65 and 0.5.
-///
-/// Upstream C: celt/quant_bands.c:pred_coef
+// Upstream C: celt/quant_bands.c:pred_coef
 const PRED_COEF: [f32; 4] = [
     (29440_f64 / 32768.0f64) as f32,
     (26112_f64 / 32768.0f64) as f32,
@@ -79,8 +76,7 @@ const PRED_COEF: [f32; 4] = [
 ];
 
 /// Part of a coded step that the prediction of the bands above leaves out, by frame size.
-///
-/// Upstream C: celt/quant_bands.c:beta_coef
+// Upstream C: celt/quant_bands.c:beta_coef
 const BETA_COEF: [f32; 4] = [
     (30147_f64 / 32768.0f64) as f32,
     (22282_f64 / 32768.0f64) as f32,
@@ -89,15 +85,13 @@ const BETA_COEF: [f32; 4] = [
 ];
 
 /// The value of [`BETA_COEF`] for [`EnergyPrediction::Intra`].
-///
-/// Upstream C: celt/quant_bands.c:beta_intra
+// Upstream C: celt/quant_bands.c:beta_intra
 const BETA_INTRA: f32 = (4915_f64 / 32768.0f64) as f32;
 
 /// Laplace distributions of the coarse energy, by frame size, [`EnergyPrediction`] and band.
 ///
 /// Each band has the probability of 0 and the decay, both in Q8.
-///
-/// Upstream C: celt/quant_bands.c:e_prob_model
+// Upstream C: celt/quant_bands.c:e_prob_model
 pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
     [
         [
@@ -150,13 +144,11 @@ pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
 ];
 
 /// Distribution of the energy steps 0, -1 and 1 if fewer than 15 bits are left.
-///
-/// Upstream C: celt/quant_bands.c:small_energy_icdf
+// Upstream C: celt/quant_bands.c:small_energy_icdf
 const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
 
 /// Returns the squared distance of the energies from those of the last frame, at most 200.
-///
-/// Upstream C: celt/quant_bands.c:loss_distortion
+// Upstream C: celt/quant_bands.c:loss_distortion
 fn loss_distortion(
     ebands: &[f32],
     old_ebands: &[f32],
@@ -195,8 +187,7 @@ fn limit_lfe(step: i32) -> i32 {
 /// Codes the energies in steps of 6 dB, and leaves the rest of each energy in `error`.
 ///
 /// Returns the sum of the changes the limited bits force on the steps, or 0 for LFE.
-///
-/// Upstream C: celt/quant_bands.c:quant_coarse_energy_impl
+// Upstream C: celt/quant_bands.c:quant_coarse_energy_impl
 fn quant_coarse_energy_impl(
     range: &BandRange<'_>,
     ebands: &[f32],
@@ -288,8 +279,7 @@ fn quant_coarse_energy_impl(
 ///
 /// `old_ebands` goes from the energies of the last frame to the coded ones, and `error` receives
 /// the rest. `delayed_intra` tracks the distortion a loss would cause.
-///
-/// Upstream C: celt/quant_bands.c:quant_coarse_energy
+// Upstream C: celt/quant_bands.c:quant_coarse_energy
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn quant_coarse_energy(
     range: &BandRange<'_>,
@@ -415,8 +405,7 @@ pub(crate) fn quant_coarse_energy(
 /// Refines the energies by the bits of each band in `extra_quant`, and updates `error`.
 ///
 /// `prev_quant` holds the bits of an earlier call for the same frame.
-///
-/// Upstream C: celt/quant_bands.c:quant_fine_energy
+// Upstream C: celt/quant_bands.c:quant_fine_energy
 pub(crate) fn quant_fine_energy(
     range: &BandRange<'_>,
     old_ebands: &mut [f32],
@@ -467,8 +456,7 @@ pub(crate) fn quant_fine_energy(
 }
 
 /// Spends the last `bits_left` bits of a frame on the energies, at most one for each.
-///
-/// Upstream C: celt/quant_bands.c:quant_energy_finalise
+// Upstream C: celt/quant_bands.c:quant_energy_finalise
 pub(crate) fn quant_energy_finalise(
     range: &BandRange<'_>,
     old_ebands: &mut [f32],
@@ -508,8 +496,7 @@ pub(crate) fn quant_energy_finalise(
 }
 
 /// Decodes the energies of [`quant_coarse_energy`] over those of the last frame.
-///
-/// Upstream C: celt/quant_bands.c:unquant_coarse_energy
+// Upstream C: celt/quant_bands.c:unquant_coarse_energy
 #[inline]
 pub(crate) fn unquant_coarse_energy(
     range: &BandRange<'_>,
@@ -562,8 +549,7 @@ pub(crate) fn unquant_coarse_energy(
 }
 
 /// Refines the energies by the bits of [`quant_fine_energy`].
-///
-/// Upstream C: celt/quant_bands.c:unquant_fine_energy
+// Upstream C: celt/quant_bands.c:unquant_fine_energy
 #[inline]
 pub(crate) fn unquant_fine_energy(
     range: &BandRange<'_>,
@@ -596,8 +582,7 @@ pub(crate) fn unquant_fine_energy(
 }
 
 /// Refines the energies by the bits of [`quant_energy_finalise`].
-///
-/// Upstream C: celt/quant_bands.c:unquant_energy_finalise
+// Upstream C: celt/quant_bands.c:unquant_energy_finalise
 #[inline]
 pub(crate) fn unquant_energy_finalise(
     range: &BandRange<'_>,
@@ -636,8 +621,7 @@ pub(crate) fn unquant_energy_finalise(
 /// Converts the amplitudes in `band_e` to energies, their base-2 logarithms minus [`E_MEANS`].
 ///
 /// A step of 1 is 6 dB. The bands from `eff_end` to `end` get an energy of -14.
-///
-/// Upstream C: celt/quant_bands.c:amp2Log2
+// Upstream C: celt/quant_bands.c:amp2Log2
 pub(crate) fn amp2_log2(
     m: &CustomMode,
     eff_end: usize,

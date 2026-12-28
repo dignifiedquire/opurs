@@ -1,6 +1,5 @@
 //! Features of the OSCE models.
-//!
-//! Upstream C: `dnn/osce_features.c`, `dnn/osce_config.h`, `dnn/osce_structs.h`
+// Upstream C: `dnn/osce_features.c`, `dnn/osce_config.h`, `dnn/osce_structs.h`
 
 use core::{array, hint};
 
@@ -217,8 +216,7 @@ const OSCE_WINDOW: [f32; 320] = [
 ];
 
 /// Feature extraction state.
-///
-/// Upstream C: dnn/osce_structs.h:OSCEFeatureState
+// Upstream C: dnn/osce_structs.h:OSCEFeatureState
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct OsceFeatureState {
     pub numbits_smooth: f32,
@@ -242,8 +240,7 @@ impl OsceFeatureState {
     };
 
     /// Returns `lag` for voiced speech, and [`OSCE_NO_PITCH_VALUE`] otherwise.
-    ///
-    /// Upstream C: dnn/osce_features.c:pitch_postprocessing
+    // Upstream C: dnn/osce_features.c:pitch_postprocessing
     fn postprocess_pitch(&mut self, lag: usize, signal_type: SignalType) -> usize {
         let new_lag;
         if signal_type != SignalType::Voiced {
@@ -264,8 +261,7 @@ impl OsceFeatureState {
     /// `xq` is decoded speech (i16), `pred_coef_q12` is \[num_subframes/2\]\[lpc_order\],
     /// `pitch_l` is per-subframe pitch lags, `ltp_coef_q14` is [num_subframes * 5],
     /// `gains_q16` is per-subframe gains. `numbits` receives `num_bits` and its smoothed value.
-    ///
-    /// Upstream C: dnn/osce_features.c:osce_calculate_features
+    // Upstream C: dnn/osce_features.c:osce_calculate_features
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn calculate_features(
         &mut self,
@@ -367,8 +363,7 @@ impl Default for OsceFeatureState {
 }
 
 /// BWE feature extraction state.
-///
-/// Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
+// Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
 #[derive(Clone, derive_more::Debug)]
 pub struct OsceBweFeatureState {
     #[debug(skip)]
@@ -385,8 +380,7 @@ impl OsceBweFeatureState {
     };
 
     /// Calculate BWE features (log magnitude spectrum + instantaneous frequency).
-    ///
-    /// Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
+    // Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
     pub fn calculate_features(&mut self, features: &mut [f32], xq: &[i16], num_samples: usize) {
         debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
         // `forward_transform` is a 320-point FFT.
@@ -487,8 +481,7 @@ impl Default for OsceBweFeatureState {
 // ========== Feature Extraction ==========
 
 /// Apply filterbank to spectral data.
-///
-/// Upstream C: dnn/osce_features.c:apply_filterbank
+// Upstream C: dnn/osce_features.c:apply_filterbank
 fn apply_filterbank(
     x_out: &mut [f32],
     x_in: &[f32],
@@ -515,8 +508,7 @@ fn apply_filterbank(
 }
 
 /// Compute magnitude spectrum (one-sided) of 320-sample windowed signal.
-///
-/// Upstream C: dnn/osce_features.c:mag_spec_320_onesided
+// Upstream C: dnn/osce_features.c:mag_spec_320_onesided
 fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_NUM_FREQS];
     forward_transform(&mut buffer, input);
@@ -528,8 +520,7 @@ fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
 }
 
 /// Calculate log spectrum from LPC coefficients.
-///
-/// Upstream C: dnn/osce_features.c:calculate_log_spectrum_from_lpc
+// Upstream C: dnn/osce_features.c:calculate_log_spectrum_from_lpc
 fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: usize) {
     let mut buffer = [0.0f32; OSCE_SPEC_WINDOW_SIZE];
     buffer[0] = 1.0;
@@ -563,8 +554,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 }
 
 /// Calculate cepstrum from signal.
-///
-/// Upstream C: dnn/osce_features.c:calculate_cepstrum
+// Upstream C: dnn/osce_features.c:calculate_cepstrum
 fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
     let osce_window = &OSCE_WINDOW;
     let buffer: [f32; OSCE_SPEC_WINDOW_SIZE] = array::from_fn(|n| osce_window[n] * signal[n]);
@@ -594,8 +584,7 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
 }
 
 /// Calculate autocorrelation around pitch lag.
-///
-/// Upstream C: dnn/osce_features.c:calculate_acorr
+// Upstream C: dnn/osce_features.c:calculate_acorr
 fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag: usize) {
     for k in 0..5 {
         let mut xx = 0.0f32;
@@ -614,8 +603,7 @@ fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag:
 }
 
 /// Cross-fade enhanced signal with original over 10ms.
-///
-/// Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
+// Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
 pub(crate) fn cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
     let window = &OSCE_WINDOW;
@@ -667,8 +655,7 @@ const BAND_WEIGHTS_BWE: [f32; 32] = [
 ];
 
 /// Cross-fade BWE output with resampled fallback over 10ms.
-///
-/// Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
+// Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
 pub(crate) fn cross_fade_10ms_i16(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);
     let osce_window = &OSCE_WINDOW;

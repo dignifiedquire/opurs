@@ -2,8 +2,7 @@
 //!
 //! Computes LPC coefficients from input signal using Burg's algorithm,
 //! which jointly minimizes forward and backward prediction error.
-//!
-//! Upstream C: `dnn/burg.c`
+// Upstream C: `dnn/burg.c`
 
 use crate::float;
 
@@ -14,8 +13,7 @@ const SILK_MAX_ORDER_LPC: usize = 16;
 const FIND_LPC_COND_FAC: f32 = 1e-5;
 
 /// Returns the sum of squares in double precision.
-///
-/// Upstream C: dnn/burg.c:silk_energy_FLP
+// Upstream C: dnn/burg.c:silk_energy_FLP
 fn energy(data: &[f32]) -> f64 {
     let mut result: f64 = 0.0;
     // 4x unrolled loop
@@ -36,8 +34,7 @@ fn energy(data: &[f32]) -> f64 {
 }
 
 /// Returns the inner product in double precision.
-///
-/// Upstream C: dnn/burg.c:silk_inner_product_FLP
+// Upstream C: dnn/burg.c:silk_inner_product_FLP
 fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
     let mut result: f64 = 0.0;
@@ -62,8 +59,7 @@ fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
 /// `x` holds `nb_subfr` subframes of `subfr_length` samples, and each one starts
 /// with the `d` samples preceding it. The inverse prediction gain never falls
 /// below `min_inv_gain`.
-///
-/// Upstream C: dnn/burg.c:silk_burg_analysis
+// Upstream C: dnn/burg.c:silk_burg_analysis
 pub(crate) fn burg_analysis(
     a: &mut [f32],
     x: &[f32],

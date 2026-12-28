@@ -1,6 +1,5 @@
 /// Tests for Opus type definitions matching upstream `celt/tests/test_unit_types.c`.
-///
-/// Upstream C: celt/tests/test_unit_types.c
+// Upstream C: celt/tests/test_unit_types.c
 
 #[test]
 fn test_opus_int16_is_16_bits() {

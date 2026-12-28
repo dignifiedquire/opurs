@@ -1,17 +1,16 @@
 //! Comb filter of the pitch prefilter and postfilter.
-//!
-//! Upstream C: `celt/celt.c`
-//! Upstream C: `celt/celt.h`
+// Upstream C: `celt/celt.c`
+// Upstream C: `celt/celt.h`
 
 use crate::arch::Arch;
 
-/// Upstream C: celt/celt.h:tapset_icdf
+// Upstream C: celt/celt.h:tapset_icdf
 pub(crate) const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
 
-/// Upstream C: celt/celt.h:COMBFILTER_MAXPERIOD
+// Upstream C: celt/celt.h:COMBFILTER_MAXPERIOD
 pub(crate) const COMBFILTER_MAXPERIOD: usize = 1024;
 
-/// Upstream C: celt/celt.h:COMBFILTER_MINPERIOD
+// Upstream C: celt/celt.h:COMBFILTER_MINPERIOD
 pub(crate) const COMBFILTER_MINPERIOD: usize = 15;
 
 /// Half of QEXT's 240-sample overlap.
@@ -23,8 +22,7 @@ const QEXT_MAX_OVERLAP2: usize = 120;
 const QEXT_MAX_N2: usize = 960;
 
 /// Gains of the taps for each [`Tapset`].
-///
-/// Upstream C: celt/celt.c:gains
+// Upstream C: celt/celt.c:gains
 const GAINS: [[f32; 3]; 3] = [
     [0.306_640_63_f32, 0.217_041_02_f32, 0.129_638_67_f32],
     [0.463_867_2_f32, 0.268_066_4_f32, 0.0f32],
@@ -132,8 +130,7 @@ fn comb_filter_qext_inplace(
 /// Filters `x` from `x_start` on with constant gains into `y`, one sample at a time.
 ///
 /// `x` holds at least `t + 2` samples before `x_start`.
-///
-/// Upstream C: celt/celt.c:comb_filter_const_c
+// Upstream C: celt/celt.c:comb_filter_const_c
 #[inline]
 pub fn comb_filter_const_scalar(
     y: &mut [f32],
@@ -163,8 +160,7 @@ pub fn comb_filter_const_scalar(
 ///
 /// `x` holds at least the longer period plus 2 samples before `x_start`. An empty `window` applies
 /// `new` from the first sample on.
-///
-/// Upstream C: celt/celt.c:comb_filter
+// Upstream C: celt/celt.c:comb_filter
 #[inline]
 pub fn comb_filter(
     y: &mut [f32],
@@ -242,8 +238,7 @@ pub fn comb_filter(
 }
 
 /// Filters in place with constant gains, one sample at a time.
-///
-/// Upstream C: celt/celt.c:comb_filter_const_c
+// Upstream C: celt/celt.c:comb_filter_const_c
 #[inline]
 pub(crate) fn comb_filter_const_inplace_scalar(
     buf: &mut [f32],
@@ -271,8 +266,7 @@ pub(crate) fn comb_filter_const_inplace_scalar(
 /// `window`.
 ///
 /// `buf` holds at least the longer period plus 2 samples before `start`.
-///
-/// Upstream C: celt/celt.c:comb_filter
+// Upstream C: celt/celt.c:comb_filter
 #[inline]
 pub(crate) fn comb_filter_inplace(
     buf: &mut [f32],
@@ -343,8 +337,7 @@ pub(crate) fn comb_filter_inplace(
 /// Filters the even and the odd samples of a 96 kHz signal, each as a signal of 48 kHz.
 ///
 /// This doubles the distance between the taps and mirrors the frequency response around 24 kHz.
-///
-/// Upstream C: celt/celt.c:comb_filter_qext
+// Upstream C: celt/celt.c:comb_filter_qext
 #[cfg(feature = "qext")]
 fn comb_filter_qext(
     y: &mut [f32],

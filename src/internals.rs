@@ -164,8 +164,7 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
 }
 
 /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
-///
-/// Upstream C: celt/vq.c:op_pvq_search_c
+// Upstream C: celt/vq.c:op_pvq_search_c
 pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch) -> f32 {
     vq::pvq_search(x, iy, k, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
 }

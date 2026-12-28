@@ -37,8 +37,7 @@ pub(crate) mod neon;
 ///
 /// On aarch64, C uses the NEON kernel only inside of [`pitch_xcorr`]. That
 /// kernel overwrites `sum`, and the callers of this function need it to add.
-///
-/// Upstream C: celt/pitch.h:xcorr_kernel
+// Upstream C: celt/pitch.h:xcorr_kernel
 #[inline(always)]
 pub(crate) fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -86,8 +85,7 @@ pub(crate) fn inner_prods<const N: usize>(
 
 /// Computes the rotations and the FFT of the inverse MDCT with NEON on aarch64, and with the
 /// scalar code elsewhere.
-///
-/// Upstream C: celt/mdct.h:clt_mdct_backward
+// Upstream C: celt/mdct.h:clt_mdct_backward
 #[inline(always)]
 pub(crate) fn inverse_mdct(
     st: &FftState<'_>,
@@ -112,8 +110,7 @@ pub(crate) fn inverse_mdct(
 /// Dispatches to AVX2 on x86 or NEON on aarch64, with scalar fallback.
 ///
 /// Below AVX2, x86 runs the scalar loop with the SSE kernels, as C does.
-///
-/// Upstream C: celt/pitch.h:celt_pitch_xcorr
+// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[inline(always)]
 pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     #[cfg(any(
@@ -146,8 +143,7 @@ pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, a
 }
 
 /// Computes the pitch cross-correlation with the dispatched kernels.
-///
-/// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
+// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     let max_pitch = xcorr.len();
@@ -166,8 +162,7 @@ fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
 
 /// SIMD-accelerated constant-coefficient comb filter.
 /// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
-///
-/// Upstream C: celt/pitch.h:comb_filter_const
+// Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
 pub fn comb_filter_const(
     y: &mut [f32],
@@ -201,8 +196,7 @@ pub fn comb_filter_const(
 
 /// SIMD-accelerated constant-coefficient in-place comb filter.
 /// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
-///
-/// Upstream C: celt/pitch.h:comb_filter_const
+// Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
 pub fn comb_filter_const_inplace(
     buf: &mut [f32],
@@ -237,8 +231,7 @@ pub fn comb_filter_const_inplace(
 /// Dispatches to NEON on aarch64, with scalar fallback.
 ///
 /// Returns the filter state after the last sample.
-///
-/// Upstream C: celt/pitch.h:celt_deemphasis
+// Upstream C: celt/pitch.h:celt_deemphasis
 #[inline(always)]
 #[must_use]
 pub(crate) fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch: Arch) -> f32 {
@@ -255,8 +248,7 @@ pub(crate) fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch
 
 /// SIMD-accelerated de-emphasis of two channels into interleaved output.
 /// Dispatches to NEON on aarch64 without the `qext` feature, with scalar fallback.
-///
-/// Upstream C: celt/pitch.h:deemphasis_stereo_simple
+// Upstream C: celt/pitch.h:deemphasis_stereo_simple
 #[inline(always)]
 pub(crate) fn deemphasis_stereo(
     ch0: &[f32],
@@ -282,8 +274,7 @@ pub(crate) fn deemphasis_stereo(
 
 /// SIMD-accelerated conversion of samples to 16 bits.
 /// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
-///
-/// Upstream C: celt/mathops.h:celt_float2int16
+// Upstream C: celt/mathops.h:celt_float2int16
 #[inline(always)]
 pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
     #[cfg(any(
@@ -315,8 +306,7 @@ pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
 
 /// SIMD-accelerated limit and search for peaks.
 /// Dispatches to NEON on 32-bit ARM, with scalar fallback.
-///
-/// Upstream C: celt/mathops.h:opus_limit2_checkwithin1
+// Upstream C: celt/mathops.h:opus_limit2_checkwithin1
 #[inline(always)]
 pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
     #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
@@ -340,8 +330,7 @@ pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
 /// Runs the PVQ search in caller-provided scratch.
 ///
 /// The SSE2 search pads its arrays to `n + 3` values, so it handles every `n`, as C does.
-///
-/// Upstream C: celt/vq.h:op_pvq_search
+// Upstream C: celt/vq.h:op_pvq_search
 #[inline(always)]
 pub(crate) fn pvq_search(
     x: &mut [f32],

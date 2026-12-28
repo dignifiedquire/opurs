@@ -1,6 +1,5 @@
 //! RDOVAE decoder: decodes latent vectors back into feature frames.
-//!
-//! Upstream C: `dnn/dred_rdovae_dec.c`, `dnn/dred_rdovae_dec.h`, `dnn/dred_rdovae_dec_data.h`
+// Upstream C: `dnn/dred_rdovae_dec.c`, `dnn/dred_rdovae_dec.h`, `dnn/dred_rdovae_dec_data.h`
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
@@ -70,8 +69,7 @@ const DEC_BUFFER_SIZE: usize = DEC_DENSE1_OUT_SIZE
 // --- Model ---
 
 /// RDOVAE decoder model.
-///
-/// Upstream C: dnn/dred_rdovae_dec_data.h:RDOVAEDec
+// Upstream C: dnn/dred_rdovae_dec_data.h:RDOVAEDec
 #[derive(Clone, Debug, Default)]
 pub struct RdovaeDec {
     pub dec_dense1: LinearLayer,
@@ -107,8 +105,7 @@ pub struct RdovaeDec {
 
 impl RdovaeDec {
     /// Initialize RDOVAE decoder model from weight arrays.
-    ///
-    /// Upstream C: dnn/dred_rdovae_dec_data.c:init_rdovaedec
+    // Upstream C: dnn/dred_rdovae_dec_data.c:init_rdovaedec
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
@@ -464,8 +461,7 @@ impl RdovaeDec {
     }
 
     /// Returns the shared built-in RDOVAE decoder model.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_decoder_init
+    // Upstream C: src/opus_decoder.c:opus_dred_decoder_init
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<RdovaeDec>>> = OnceLock::new();
@@ -473,8 +469,7 @@ impl RdovaeDec {
     }
 
     /// Decode all latent frames at once.
-    ///
-    /// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
+    // Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
     pub(crate) fn decode_all(
         &self,
         features: &mut [f32],
@@ -501,8 +496,7 @@ impl RdovaeDec {
 // --- State ---
 
 /// RDOVAE decoder state.
-///
-/// Upstream C: dnn/dred_rdovae_dec.h:RDOVAEDecStruct
+// Upstream C: dnn/dred_rdovae_dec.h:RDOVAEDecStruct
 #[derive(derive_more::Debug)]
 pub(crate) struct RdovaeDecState {
     pub initialized: bool,
@@ -547,8 +541,7 @@ impl RdovaeDecState {
     }
 
     /// Initialize decoder GRU states from initial state vector.
-    ///
-    /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
+    // Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
     pub(crate) fn set_initial_state(
         &mut self,
         model: &RdovaeDec,
@@ -584,8 +577,7 @@ impl RdovaeDecState {
     }
 
     /// Decodes a latent vector into four frames of [`DRED_NUM_FEATURES`] features, newest first.
-    ///
-    /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
+    // Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
     pub(crate) fn decode_qframe(
         &mut self,
         model: &RdovaeDec,
@@ -802,8 +794,7 @@ impl Default for RdovaeDecState {
 }
 
 /// Conditionally initialize conv state on first use.
-///
-/// Upstream C: dnn/dred_rdovae_dec.c:conv1_cond_init
+// Upstream C: dnn/dred_rdovae_dec.c:conv1_cond_init
 fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {
         for i in 0..dilation {

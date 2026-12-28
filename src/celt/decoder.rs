@@ -1,6 +1,5 @@
 //! CELT decoder.
-//!
-//! Upstream C: `celt/celt_decoder.c`
+// Upstream C: `celt/celt_decoder.c`
 
 use alloc::{vec, vec::Vec};
 
@@ -42,8 +41,7 @@ use crate::{
 };
 
 /// Samples of decoded audio each channel keeps at 48 kHz.
-///
-/// Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
+// Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 
 /// The concealment's excitation and its pitch search take turns with one buffer.
@@ -54,15 +52,13 @@ const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > MAX_EXC_LE
 };
 
 /// Custom header of each CELT configuration in an Opus TOC byte, without the lower 3 bits.
-///
-/// Upstream C: celt/celt.h:fromOpusTable
+// Upstream C: celt/celt.h:fromOpusTable
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
 ];
 
 /// Source of the audio in a decoded frame.
-///
-/// Upstream C: celt/celt_decoder.c:FRAME_NONE
+// Upstream C: celt/celt_decoder.c:FRAME_NONE
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum FrameType {
     /// No frame since the last reset.
@@ -117,8 +113,7 @@ pub(crate) enum FrameContent {
 /// The band energies have the unit of [`amp2_log2`](crate::celt::energy_quantizer::amp2_log2), and
 /// each array of them holds the bands of two channels. A mono frame sets both, but only the first
 /// one for the QEXT bands.
-///
-/// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
+// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct Decoder {
@@ -217,8 +212,7 @@ impl Decoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for more than two channels, and for a rate CELT cannot resample.
-    ///
-    /// Upstream C: celt/celt_decoder.c:celt_decoder_init
+    // Upstream C: celt/celt_decoder.c:celt_decoder_init
     pub(crate) fn new(sampling_rate: u32, channels: usize) -> Result<Self, Error> {
         #[cfg(feature = "qext")]
         if sampling_rate == 96000 {
@@ -234,8 +228,7 @@ impl Decoder {
     }
 
     /// Creates a decoder of `mode` with output at the rate of the mode.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_init
+    // Upstream C: celt/celt_decoder.c:opus_custom_decoder_init
     #[inline]
     fn with_mode(mode: &'static CustomMode, channels: usize) -> Result<Self, Error> {
         if channels > 2 {
@@ -332,8 +325,7 @@ impl Decoder {
     }
 
     /// Checks the settings and the pitch periods in debug builds.
-    ///
-    /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
+    // Upstream C: celt/celt_decoder.c:validate_celt_decoder
     fn validate(&self) {
         #[cfg(feature = "qext")]
         debug_assert!(self.mode.fs == 48000 || self.mode.fs == 96000);
@@ -376,8 +368,7 @@ impl Decoder {
     }
 
     /// Clears the state a frame leaves for the next one, and keeps the settings.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl (OPUS_RESET_STATE path)
+    // Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl (OPUS_RESET_STATE path)
     pub(crate) fn reset(&mut self) {
         self.rng = 0;
         self.error = false;
@@ -421,8 +412,7 @@ impl Decoder {
     /// [`Error::InvalidPacket`] and [`Error::BufferTooSmall`] for the header of a custom packet,
     /// and [`Error::InternalError`] if the frame or its QEXT payload needs more bits than the packet
     /// has.
-    ///
-    /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
+    // Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
     pub(crate) fn decode(
         &mut self,
         data: Option<&[u8]>,
@@ -558,8 +548,7 @@ impl Decoder {
     }
 
     /// Decodes a frame of `len` bytes from `dec`, and returns the samples per channel.
-    ///
-    /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec_dred
+    // Upstream C: celt/celt_decoder.c:celt_decode_with_ec_dred
     #[inline]
     fn decode_body(
         &mut self,
@@ -1139,8 +1128,7 @@ fn spectrum_len(mode: &CustomMode) -> usize {
 ///
 /// The header has half the number of missing bands in bits 5 to 7, the base-2 logarithm of the
 /// frame size in units of 2.5 ms in bits 3 and 4, and a stereo flag in bit 2.
-///
-/// Upstream C: celt/celt.h:fromOpus
+// Upstream C: celt/celt.h:fromOpus
 #[inline]
 fn from_opus_header_byte(c: u8) -> Option<u8> {
     if c < 0x80 {
@@ -1151,8 +1139,7 @@ fn from_opus_header_byte(c: u8) -> Option<u8> {
 }
 
 /// Runs [`deemphasis`] on one channel, and returns the filter state after the last sample.
-///
-/// Upstream C: celt/pitch.h:celt_deemphasis
+// Upstream C: celt/pitch.h:celt_deemphasis
 #[inline]
 #[must_use]
 pub fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch: Arch) -> f32 {
@@ -1166,8 +1153,7 @@ pub fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch: Arch)
 }
 
 /// Runs [`deemphasis_mono`] one sample at a time.
-///
-/// Upstream C: celt/celt_decoder.c:celt_deemphasis_c
+// Upstream C: celt/celt_decoder.c:celt_deemphasis_c
 #[inline]
 pub(crate) fn deemphasis_mono_scalar(x: &[f32], y: &mut [f32], coef0: f32, mut m: f32) -> f32 {
     for (y, &x) in y.iter_mut().zip(x) {
@@ -1179,8 +1165,7 @@ pub(crate) fn deemphasis_mono_scalar(x: &[f32], y: &mut [f32], coef0: f32, mut m
 }
 
 /// Runs [`deemphasis`] on two channels.
-///
-/// Upstream C: celt/pitch.h:deemphasis_stereo_simple
+// Upstream C: celt/pitch.h:deemphasis_stereo_simple
 #[inline]
 pub fn deemphasis_stereo(
     ch0: &[f32],
@@ -1200,8 +1185,7 @@ pub fn deemphasis_stereo(
 }
 
 /// Runs [`deemphasis_stereo`] in one loop, because each sample waits for the last one.
-///
-/// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple_c
+// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple_c
 #[inline(never)] // Inlined, the loop computes the address of the second channel for every sample.
 pub(crate) fn deemphasis_stereo_scalar(
     ch0: &[f32],
@@ -1231,8 +1215,7 @@ pub(crate) fn deemphasis_stereo_scalar(
 ///
 /// Channel `c` of the input starts at `c * chan_stride` in `decode_mem`, and it has `downsample`
 /// samples for each one of the output. `scratch` holds at least as many values.
-///
-/// Upstream C: celt/celt_decoder.c:deemphasis
+// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
 pub fn deemphasis(
     decode_mem: &[f32],
@@ -1310,8 +1293,7 @@ pub fn deemphasis(
 ///
 /// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values. The output has a
 /// second channel if `out_syn_ch1` is present. `qext` holds the QEXT bands and their log energies.
-///
-/// Upstream C: celt/celt_decoder.c:celt_synthesis
+// Upstream C: celt/celt_decoder.c:celt_synthesis
 pub(crate) fn synthesize(
     range: &BandRange<'_>,
     x: &mut [f32],

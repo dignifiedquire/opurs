@@ -1,6 +1,5 @@
 //! Detection of pure tones.
-//!
-//! Upstream C: `celt/celt_encoder.c`
+// Upstream C: `celt/celt_encoder.c`
 
 use core::array;
 
@@ -40,8 +39,7 @@ fn correlate_delays(x: &[f32], len: usize) -> [[f32; 3]; TONE_LAGS - 2] {
 /// The error counts in both directions of time. `correlations` holds the sums
 /// [`correlate_delays`] returns for `delay`. Returns `true` without factors if the covariances are
 /// ill-conditioned.
-///
-/// Upstream C: celt/celt_encoder.c:tone_lpc
+// Upstream C: celt/celt_encoder.c:tone_lpc
 fn tone_lpc(x: &[f32], delay: usize, correlations: [f32; 3], lpc: &mut [f32; 2]) -> bool {
     let [r00, r01, r02] = correlations;
     let [head0, head1] = [&x[..delay], &x[delay..][..delay]];
@@ -98,8 +96,7 @@ pub struct Tone {
 /// Detects a pure or nearly pure tone, so that it causes no problems in the encoder.
 ///
 /// `scratch` holds at least `n + TONE_PADDING` values.
-///
-/// Upstream C: celt/celt_encoder.c:tone_detect
+// Upstream C: celt/celt_encoder.c:tone_detect
 #[must_use]
 pub(crate) fn tone_detect(
     input: &[f32],

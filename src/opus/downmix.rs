@@ -1,7 +1,6 @@
 //! Mono downmix of the input for the tonality analysis.
-//!
-//! Upstream C: `src/analysis.c`
-//! Upstream C: `src/opus_encoder.c`
+// Upstream C: `src/analysis.c`
+// Upstream C: `src/opus_encoder.c`
 
 use crate::{celt::float_cast::SIG_SCALE, opus::analysis::ANALYSIS_BUF_SIZE};
 
@@ -104,8 +103,7 @@ impl AnalysisInput<'_> {
     /// The energy is 0 for input below 48 kHz. `offset` counts samples at 24 kHz, and `s` is the
     /// state of the resampler. `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its
     /// contents on entry do not matter.
-    ///
-    /// Upstream C: src/analysis.c:downmix_and_resample
+    // Upstream C: src/analysis.c:downmix_and_resample
     pub fn downmix_and_resample(
         &self,
         y: &mut [f32],
@@ -163,8 +161,7 @@ impl AnalysisInput<'_> {
 }
 
 /// Mixes interleaved input, reading sample `i` as `x(i)`.
-///
-/// Upstream C: src/opus_encoder.c:downmix_int
+// Upstream C: src/opus_encoder.c:downmix_int
 fn mix(
     x: impl Fn(usize) -> f32,
     y: &mut [f32],
@@ -190,8 +187,7 @@ fn mix(
 /// Halves the sample rate of `in_0` into `out`, and returns the energy of the upper half band.
 ///
 /// The energy is measured at a gain of 2. `s` is the state of the three all-pass filters.
-///
-/// Upstream C: src/analysis.c:silk_resampler_down2_hp
+// Upstream C: src/analysis.c:silk_resampler_down2_hp
 fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32]) -> f32 {
     let len2 = in_0.len() / 2;
     let mut in32: f32;

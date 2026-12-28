@@ -1,6 +1,5 @@
 //! Detection of transients.
-//!
-//! Upstream C: `celt/celt_encoder.c`
+// Upstream C: `celt/celt_encoder.c`
 
 use core::array;
 
@@ -138,8 +137,7 @@ pub struct TransientAnalysis {
 }
 
 /// Decides whether a frame codes as short blocks. `scratch` holds at least `len` values.
-///
-/// Upstream C: celt/celt_encoder.c:transient_analysis
+// Upstream C: celt/celt_encoder.c:transient_analysis
 #[must_use]
 pub fn transient_analysis(
     in_0: &[f32],
@@ -214,8 +212,7 @@ pub fn transient_analysis(
 }
 
 /// Returns whether the band energies rise as suddenly as in a transient.
-///
-/// Upstream C: celt/celt_encoder.c:patch_transient_decision
+// Upstream C: celt/celt_encoder.c:patch_transient_decision
 #[must_use]
 pub(crate) fn patch_transient_decision(
     range: &BandRange<'_>,

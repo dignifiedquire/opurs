@@ -1,6 +1,5 @@
 //! LACE, the smaller of the two speech enhancement models.
-//!
-//! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/lace_data.h`
+// Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/lace_data.h`
 
 #[cfg(feature = "builtin-weights")]
 use alloc::sync::Arc;
@@ -79,8 +78,7 @@ pub(super) const LACE_SCRATCH_SIZE: usize =
 const _: () = assert!(8 * LACE_FNET_MAX_DIM >= FILTER_SCRATCH_SIZE);
 
 /// LACE model layers.
-///
-/// Upstream C: dnn/lace_data.h:LACELayers
+// Upstream C: dnn/lace_data.h:LACELayers
 #[derive(Clone, Debug)]
 pub struct LaceLayers {
     pub pitch_embedding: LinearLayer,
@@ -100,8 +98,7 @@ pub struct LaceLayers {
 }
 
 /// LACE model (layers + overlap window).
-///
-/// Upstream C: dnn/osce_structs.h:LACE
+// Upstream C: dnn/osce_structs.h:LACE
 #[derive(Clone, derive_more::Debug)]
 pub struct Lace {
     pub layers: LaceLayers,
@@ -111,8 +108,7 @@ pub struct Lace {
 
 impl Lace {
     /// Initialize LACE model from weight arrays.
-    ///
-    /// Upstream C: dnn/lace_data.c:init_lacelayers
+    // Upstream C: dnn/lace_data.c:init_lacelayers
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         let layers = LaceLayers {
@@ -291,8 +287,7 @@ impl Lace {
     }
 
     /// Returns the shared built-in LACE model.
-    ///
-    /// Upstream C: dnn/osce.c:osce_load_models
+    // Upstream C: dnn/osce.c:osce_load_models
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<Lace>>> = OnceLock::new();
@@ -301,8 +296,7 @@ impl Lace {
 }
 
 /// LACE runtime state.
-///
-/// Upstream C: dnn/osce_structs.h:LACEState
+// Upstream C: dnn/osce_structs.h:LACEState
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct LaceState {
     #[debug(skip)]
@@ -329,8 +323,7 @@ impl LaceState {
     };
 
     /// Run LACE feature network.
-    ///
-    /// Upstream C: dnn/osce.c:lace_feature_net
+    // Upstream C: dnn/osce.c:lace_feature_net
     pub(crate) fn run_feature_net(
         &mut self,
         lace: &Lace,
@@ -433,8 +426,7 @@ impl LaceState {
     }
 
     /// Process one 20ms LACE frame.
-    ///
-    /// Upstream C: dnn/osce.c:lace_process_20ms_frame
+    // Upstream C: dnn/osce.c:lace_process_20ms_frame
     pub(crate) fn process_20ms_frame(
         &mut self,
         lace: &Lace,
@@ -556,8 +548,7 @@ impl Default for LaceState {
 // ========== LACE Processing ==========
 
 /// Compute numbits embedding (sinusoidal positional encoding).
-///
-/// Upstream C: dnn/osce.c:compute_lace_numbits_embedding
+// Upstream C: dnn/osce.c:compute_lace_numbits_embedding
 pub(super) fn compute_numbits_embedding(
     emb: &mut [f32],
     numbits: f32,

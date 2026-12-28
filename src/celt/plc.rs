@@ -1,6 +1,5 @@
 //! Packet loss concealment.
-//!
-//! Upstream C: `celt/celt_decoder.c`
+// Upstream C: `celt/celt_decoder.c`
 
 use core::cmp::Ordering;
 
@@ -25,13 +24,11 @@ use crate::{
 };
 
 /// The longest pitch lag of the concealment in samples at 48 kHz, for a pitch of 66.7 Hz.
-///
-/// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
+// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
 pub(crate) const PLC_PITCH_LAG_MAX: usize = 720;
 
 /// The shortest pitch lag of the concealment in samples at 48 kHz, for a pitch of 480 Hz.
-///
-/// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
+// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
 pub(crate) const PLC_PITCH_LAG_MIN: usize = 100;
 
 /// The longest excitation of the concealment in samples, two pitch periods.
@@ -40,24 +37,22 @@ pub(crate) const PLC_PITCH_LAG_MIN: usize = 100;
 pub(crate) const MAX_EXC_LENGTH: usize = 2 * PLC_PITCH_LAG_MAX * pitch::MAX_QEXT_SCALE;
 
 /// 10 ms frames of 16 kHz audio fed to the neural PLC when it takes over.
-///
-/// Upstream C: celt/celt_decoder.c:PLC_UPDATE_FRAMES
+// Upstream C: celt/celt_decoder.c:PLC_UPDATE_FRAMES
 #[cfg(feature = "deep-plc")]
 const PLC_UPDATE_FRAMES: usize = 4;
 
-/// Upstream C: celt/celt_decoder.c:PLC_UPDATE_SAMPLES
+// Upstream C: celt/celt_decoder.c:PLC_UPDATE_SAMPLES
 #[cfg(feature = "deep-plc")]
 pub(crate) const PLC_UPDATE_SAMPLES: usize = PLC_UPDATE_FRAMES * FRAME_SIZE;
 
-/// Upstream C: celt/celt_decoder.c:SINC_ORDER
+// Upstream C: celt/celt_decoder.c:SINC_ORDER
 #[cfg(feature = "deep-plc")]
 const SINC_ORDER: usize = 48;
 
 /// The 3:1 resampling filter between 48 kHz and 16 kHz.
 ///
 /// The taps sum to 1, so upsampling multiplies by 3.
-///
-/// Upstream C: celt/celt_decoder.c:sinc_filter
+// Upstream C: celt/celt_decoder.c:sinc_filter
 #[cfg(feature = "deep-plc")]
 const SINC_FILTER: [f32; SINC_ORDER + 1] = [
     4.2931e-05,
@@ -114,8 +109,7 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
 /// Returns the pitch lag of the last decoded audio in samples.
 ///
 /// A 96 kHz signal is searched like one at 48 kHz, so `qext_scale` 2 only gives even lags.
-///
-/// Upstream C: celt/celt_decoder.c:celt_plc_pitch_search
+// Upstream C: celt/celt_decoder.c:celt_plc_pitch_search
 fn plc_pitch_search(
     ch0: &[f32],
     ch1: Option<&[f32]>,
@@ -156,8 +150,7 @@ fn plc_pitch_search(
 
 impl Decoder {
     /// Prepares the end of the concealed audio for the overlap with the next frame of `n` samples.
-    ///
-    /// Upstream C: celt/celt_decoder.c:prefilter_and_fold
+    // Upstream C: celt/celt_decoder.c:prefilter_and_fold
     pub(crate) fn prefilter_and_fold(&mut self, n: usize) {
         let mode = self.mode;
         let overlap = mode.overlap;
@@ -200,8 +193,7 @@ impl Decoder {
     ///
     /// The pitch of the last audio is repeated for up to 100 ms, and noise follows. A loaded model
     /// replaces both for up to 200 ms at complexity 5 or more, and for as long as DRED lasts.
-    ///
-    /// Upstream C: celt/celt_decoder.c:celt_decode_lost
+    // Upstream C: celt/celt_decoder.c:celt_decode_lost
     #[cold]
     #[inline(never)]
     pub(crate) fn decode_lost(
@@ -645,8 +637,7 @@ impl Decoder {
 }
 
 /// Feeds the last 40 ms of decoded audio, resampled to 16 kHz, to the neural PLC.
-///
-/// Upstream C: celt/celt_decoder.c:update_plc_state
+// Upstream C: celt/celt_decoder.c:update_plc_state
 #[cfg(feature = "deep-plc")]
 fn update_plc_state(
     lpcnet: &mut PlcState,

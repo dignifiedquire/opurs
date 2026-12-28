@@ -2,8 +2,7 @@
 //!
 //! Provides deep redundancy coding for packet loss recovery using
 //! RDOVAE (Rate-Distortion Optimized Variational AutoEncoder).
-//!
-//! Upstream C: `dnn/dred_*.c`, `dnn/dred_*.h`
+// Upstream C: `dnn/dred_*.c`, `dnn/dred_*.h`
 
 pub(crate) mod config;
 pub(crate) mod decoder;

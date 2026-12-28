@@ -1,19 +1,16 @@
 //! Conversions between floating-point samples and integers.
-//!
-//! Upstream C: `celt/float_cast.h`
+// Upstream C: `celt/float_cast.h`
 
 use crate::arch::Arch;
 
 /// Ratio of the 16-bit range used internally to the range of -1 to 1 used by the API.
-///
-/// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
+// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
 pub(crate) const SIG_SCALE: f32 = 32768.0f32;
 
 /// Converts a sample to 16 bits, rounds ties to even, and saturates.
 ///
 /// NaN becomes -32768.
-///
-/// Upstream C: celt/float_cast.h:FLOAT2INT16
+// Upstream C: celt/float_cast.h:FLOAT2INT16
 #[inline]
 #[must_use]
 pub fn float2int16(x: f32) -> i16 {
@@ -28,8 +25,7 @@ pub fn float2int16(x: f32) -> i16 {
 /// Converts a sample to 24 bits, rounds ties to even, and limits it to twice full scale.
 ///
 /// NaN becomes -16777216.
-///
-/// Upstream C: celt/float_cast.h:FLOAT2INT24
+// Upstream C: celt/float_cast.h:FLOAT2INT24
 #[inline]
 #[must_use]
 pub(crate) fn float2int24(x: f32) -> i32 {
@@ -43,8 +39,7 @@ pub(crate) fn float2int24(x: f32) -> i32 {
 ///
 /// NEON rounds ties away from zero in whole blocks of 16 samples, as C's kernel does. Every other
 /// tier rounds them to even.
-///
-/// Upstream C: celt/mathops.h:celt_float2int16
+// Upstream C: celt/mathops.h:celt_float2int16
 #[inline]
 pub fn float2int16_slice(input: &[f32], output: &mut [i16], cnt: usize, arch: Arch) {
     let (input, output) = (&input[..cnt], &mut output[..cnt]);
@@ -58,8 +53,7 @@ pub fn float2int16_slice(input: &[f32], output: &mut [i16], cnt: usize, arch: Ar
 }
 
 /// Converts every sample of `input` with [`float2int16`].
-///
-/// Upstream C: celt/mathops.c:celt_float2int16_c
+// Upstream C: celt/mathops.c:celt_float2int16_c
 #[inline]
 pub(crate) fn float2int16_slice_scalar(input: &[f32], output: &mut [i16]) {
     for (y, &x) in output.iter_mut().zip(input) {
@@ -86,8 +80,7 @@ pub(crate) fn double_to_int(x: f64) -> i32 {
 ///
 /// x86 gives `i32::MIN` for NaN and values out of range. Other targets
 /// saturate, with NaN as 0.
-///
-/// Upstream C: celt/float_cast.h:float2int
+// Upstream C: celt/float_cast.h:float2int
 #[inline]
 #[must_use]
 pub(crate) fn float2int(x: f32) -> i32 {
