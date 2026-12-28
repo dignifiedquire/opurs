@@ -77,7 +77,7 @@ const TARGET_RATE_WB_21: [u8; 191] = [
 // Upstream C: silk/structs.h:silk_encoder_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct CommonEncoderState {
+pub struct CommonEncoderState {
     #[debug(skip)]
     pub in_hp_state: [i32; 2],
     pub variable_hp_smth1_q15: i32,
@@ -367,7 +367,7 @@ impl CommonEncoderState {
 
     /// Sets the SNR of the residual quantizer for a target bitrate.
     // Upstream C: silk/control_SNR.c:silk_control_SNR
-    pub(crate) fn control_snr(&mut self, mut target_rate_bps: i32) {
+    pub fn control_snr(&mut self, mut target_rate_bps: i32) {
         self.target_rate_bps = target_rate_bps;
         if self.nb_subfr == 2 {
             target_rate_bps -= 2000 + self.fs_khz as i32 / 16;
@@ -473,7 +473,7 @@ impl Default for CommonEncoderState {
 
 impl EncoderState {
     // Upstream C: silk/control_codec.c:silk_control_encoder
-    pub(crate) fn apply_control(
+    pub fn apply_control(
         &mut self,
         enc_control: &mut EncoderControl,
         channel_nb: usize,
@@ -665,7 +665,7 @@ impl EncoderState {
     }
 
     // Upstream C: silk/init_encoder.c:silk_init_encoder
-    pub(crate) fn reset(&mut self, arch: Arch) {
+    pub fn reset(&mut self, arch: Arch) {
         *self = Default::default();
         self.common.arch = arch;
         self.common.variable_hp_smth1_q15 =

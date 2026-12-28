@@ -85,7 +85,7 @@ pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PitchComplexity::COUNT] = [
 // Upstream C: silk/pitch_est_defines.h:SILK_PE_MIN_COMPLEX
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
-pub(crate) enum PitchComplexity {
+pub enum PitchComplexity {
     #[default]
     Min,
     Mid,
