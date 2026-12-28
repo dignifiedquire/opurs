@@ -163,7 +163,15 @@ fn build_opus() {
     let mut x86_may_have_sse2 = false;
     let mut x86_may_have_sse4_1 = false;
     let mut x86_may_have_avx2 = false;
-    let mut arm_may_have_neon_intr = false;
+    // For 32-bit ARM, `armcpu.c` detects NEON only on Linux, and `arm_neon.h` rejects soft-float
+    // targets. The fixed-point kernels also need assembly, which this script does not compile.
+    let mut arm_may_have_neon_intr = target_arch == "arm"
+        && !fixed_point
+        && matches!(
+            env::var("CARGO_CFG_TARGET_OS").as_deref(),
+            Ok("linux" | "android")
+        )
+        && supports_flags("-mfpu=neon -includearm_neon.h");
     let mut arm_presume_aarch64_neon_intr = false;
     let mut arm_may_have_dotprod = false;
 
@@ -262,19 +270,13 @@ fn build_opus() {
                     ));
                 }
             }
-        } else if target_arch == "arm" {
-            // `armcpu.c` selects the NEON kernels at run time, as opurs does, so only their files
-            // are compiled for NEON.
+        } else if target_arch == "arm" && arm_may_have_neon_intr {
+            // `armcpu.c` selects the NEON kernels at run time, so only their files are compiled
+            // for NEON.
             sources.extend(get_sources(&celt_sources_mk, "CELT_SOURCES_ARM_RTCD"));
             sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES_ARM_RTCD"));
             let mut neon_sources = get_sources(&celt_sources_mk, "CELT_SOURCES_ARM_NEON_INTR");
             neon_sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES_ARM_NEON_INTR"));
-            if fixed_point {
-                neon_sources.extend(get_sources(
-                    &silk_sources_mk,
-                    "SILK_SOURCES_FIXED_ARM_NEON_INTR",
-                ));
-            }
             if let Some(ref lpcnet_mk) = lpcnet_sources_mk {
                 sources.extend(get_sources(lpcnet_mk, "DNN_SOURCES_ARM_RTCD"));
                 neon_sources.extend(get_sources(lpcnet_mk, "DNN_SOURCES_NEON"));
@@ -442,7 +444,7 @@ fn build_opus() {
     let mut config = CONFIG_H.to_string();
     // Without the custom API and QEXT, C decodes stereo with a NEON kernel on aarch64, and opurs
     // follows that build.
-    let custom_modes = stock_flags || qext || !arm_may_have_neon_intr;
+    let custom_modes = stock_flags || qext || !arm_presume_aarch64_neon_intr;
     if custom_modes && env::var_os(NO_CUSTOM_MODES_ENV).is_none() {
         config.push_str("#define ENABLE_OPUS_CUSTOM_API 1\n");
     }
@@ -500,7 +502,7 @@ fn build_opus() {
                 // GCC/Clang: use __get_cpuid from <cpuid.h>
                 config.push_str("#define CPU_INFO_BY_C 1\n");
             }
-        } else if target_arch == "arm" {
+        } else if target_arch == "arm" && arm_may_have_neon_intr {
             config.push_str("#define OPUS_ARM_MAY_HAVE_NEON_INTR 1\n");
             config.push_str("#define OPUS_ARM_MAY_HAVE_NEON 1\n");
             config.push_str("#define OPUS_ARM_MAY_HAVE_MEDIA 1\n");
