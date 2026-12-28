@@ -68,6 +68,7 @@
 //! - [`custom`]: the CELT-only Opus Custom codec.
 
 #![no_std]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(
     clippy::alloc_instead_of_core,
     clippy::expect_used,
