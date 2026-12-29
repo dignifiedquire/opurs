@@ -26,12 +26,12 @@
 //! natural function to work with when enumerating the pulse vector codebooks,
 //! not `V(n, k)`.
 //!
-//! `U(n, k)` is not well-defined for `n = 0`, but with `U(0, 0) = 1` and `U(0,
-//! k) = 0` for all other `k`, the function becomes symmetric: `U(n, k) = U(k,
-//! n)`. With this extension, `V(n, k) = U(n, k) + U(n, k + 1)`. Thus `U(n, k +
-//! 1)` represents the number of combinations where the first element is
-//! positive or zero, and `U(n, k)` represents the number of combinations where
-//! it is negative.
+//! `U(n, k)` is not well-defined for `n = 0`, but with `U(0, 0) = 1` and
+//! `U(0, k) = 0` for all other `k`, the function becomes symmetric:
+//! `U(n, k) = U(k, n)`. With this extension, `V(n, k) = U(n, k) + U(n, k + 1)`.
+//! Thus `U(n, k + 1)` represents the number of combinations where the first
+//! element is positive or zero, and `U(n, k)` represents the number of
+//! combinations where it is negative.
 //!
 //! Both functions obey the same recurrence relation, with different initial
 //! conditions at `n = 0` or `k = 0`:
@@ -48,11 +48,11 @@ use crate::celt::range_coder::RangeCoder;
 
 /// The values `U(n, k)` for `n <= k`, at `[n][k]`.
 ///
-/// For each `V(n, k)` supported, we will access element `U(min(n, k + 1),
-/// max(n, k + 1))`. Thus, the last entry in row `i` is the larger of the
-/// maximum number of pulses we will ever allocate for a given `n = i` (128, or
-/// however many fit in 32 bits, whichever is smaller), plus one, and the
-/// maximum `n` for which `i - 1` pulses fit in 32 bits.
+/// For each `V(n, k)` supported, we will access element
+/// `U(min(n, k + 1), max(n, k + 1))`. Thus, the last entry in row `i` is the
+/// larger of the maximum number of pulses we will ever allocate for a given
+/// `n = i` (128, or however many fit in 32 bits, whichever is smaller), plus
+/// one, and the maximum `n` for which `i - 1` pulses fit in 32 bits.
 ///
 /// We can limit things to the set of `n` which can be achieved by splitting a
 /// band from a standard Opus mode: 176, 144, 96, 88, 72, 64, 48, 44, 36, 32,
@@ -255,8 +255,8 @@ fn load_pvq_u(n: usize, k: usize) -> u32 {
 
 /// Computes the next row or column of a recurrence, with `ui0` as its base case.
 ///
-/// The recurrence obeys the relation `u[i][j] = u[i - 1][j] + u[i][j - 1] + u[i
-/// - 1][j - 1]`.
+/// The recurrence obeys the relation
+/// `u[i][j] = u[i - 1][j] + u[i][j - 1] + u[i - 1][j - 1]`.
 // Upstream C: celt/cwrs.c:unext
 #[inline]
 fn unext(u: &mut [u32], mut ui0: u32) {

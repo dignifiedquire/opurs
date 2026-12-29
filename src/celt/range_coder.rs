@@ -755,10 +755,11 @@ impl<'a> RangeCoder<'a> {
     /// Encodes a symbol given an "inverse" CDF table.
     ///
     /// `s` is the index of the symbol to encode. `icdf` is the "inverse" CDF,
-    /// such that symbol `s` falls in the range `ft - icdf[s - 1]..ft -
-    /// icdf[s]`, which starts at 0 for the first symbol, and where `ft` is `1
-    /// << ftb`. The values must be monotonically non-increasing, and the last
-    /// value must be 0. The range of the symbol must not be empty.
+    /// such that symbol `s` falls in the range
+    /// `ft - icdf[s - 1]..ft - icdf[s]`, which starts at 0 for the first
+    /// symbol, and where `ft` is `1 << ftb`. The values must be monotonically
+    /// non-increasing, and the last value must be 0. The range of the symbol
+    /// must not be empty.
     ///
     /// `ftb` is the number of bits of precision in the cumulative distribution,
     /// at most 23.
