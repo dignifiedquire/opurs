@@ -14,6 +14,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # In milliseconds. The search for a smaller failing case prints nothing, and without a limit it
+  # can last until the time limit of the test, which hides the failure.
+  PROPTEST_MAX_SHRINK_TIME: 60000
 
 permissions:
   contents: read

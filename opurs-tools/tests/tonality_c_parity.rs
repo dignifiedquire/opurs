@@ -17,6 +17,18 @@ use test_common::{
     sound::{Sound, SoundRenderer, sound},
 };
 
+/// The logarithms that gcc and opurs round differently on 32-bit x86, as the bits of opurs and of C.
+///
+/// `log` returns 80 bits there. gcc rounds them to `f64` and then to `f32`, and rustc and clang
+/// round them to `f32` at once. With glibc, the results differ for five of all `f32` arguments.
+const TWICE_ROUNDED_LOGS: [(u32, u32); 5] = [
+    (0xc08e_158f, 0xc08e_1590),
+    (0x400f_e5e7, 0x400f_e5e8),
+    (0x418f_034b, 0x418f_034a),
+    (0x4254_d1f9, 0x4254_d1f8),
+    (0x4284_5a89, 0x4284_5a88),
+];
+
 // Upstream C: celt/celt.h:AnalysisInfo
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -397,6 +409,14 @@ impl AnalysisPair {
             .find_difference(&read_c_state(&self.c))
             .or_else(|| Some(format!("result {}", fields.find_difference(&c_fields)?)))
     }
+
+    /// Returns the first logarithm of a band energy that differs, as the bits of opurs and of C.
+    fn find_log_difference(&self) -> Option<(u32, u32)> {
+        let logs = self.rust.log_e.as_flattened().iter();
+        logs.zip(self.c.log_e.as_flattened())
+            .map(|(rust, c)| (rust.to_bits(), c.to_bits()))
+            .find(|(rust, c)| rust != c)
+    }
 }
 
 fn segment() -> impl Strategy<Value = Segment> {
@@ -472,6 +492,14 @@ fn run(scenario: &Scenario) -> Result<(), TestCaseError> {
                 segment.lsb_depth,
             );
             if let Some(difference) = difference {
+                // The values computed from this logarithm differ too, so the case ends here.
+                if cfg!(target_arch = "x86")
+                    && difference.starts_with("log_e[")
+                    && let Some(logs) = pair.find_log_difference()
+                    && TWICE_ROUNDED_LOGS.contains(&logs)
+                {
+                    return Ok(());
+                }
                 return Err(TestCaseError::fail(format!(
                     "run_analysis, call {frame}: {difference}"
                 )));
