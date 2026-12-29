@@ -5,7 +5,7 @@ use core::result;
 use crate::enums::c_enum;
 
 c_enum! {
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     impl TryFrom<i32, Error = i32> else |code| code;
     /// An error of an Opus call, one per upstream `OPUS_*` error code.
     ///
@@ -70,7 +70,7 @@ mod tests {
         assert_eq!(Error::AllocFail as i32, -7);
     }
 
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[test]
     fn error_code_from_unknown_values() {
         for code in [0, 1, -8, -100, i32::MIN] {
@@ -78,7 +78,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[test]
     fn error_code_roundtrip() {
         let errors = [

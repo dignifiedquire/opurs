@@ -49,7 +49,7 @@ More examples are in the [`examples/`](examples) directory.
 #### Development
 
 Without optimization, as in the default dev profile, opurs takes tens of times as
-long. So it is recommend to add this to your `Cargo.toml`.
+long. So it is recommended to add this to your `Cargo.toml`.
 
 ```toml
 [profile.dev.package.opurs]
@@ -103,10 +103,6 @@ opurs, and only `Input::Lost` conceals a loss.
 | `osce` | no | LACE and NoLACE speech enhancement at decoder complexity 6 and above, and bandwidth extension |
 | `dnn` | no | Enables `deep-plc`, `dred` and `osce` |
 | `builtin-weights` | no | Compiles the models of the enabled DNN features into the binary and loads them at creation. Without it, `set_dnn_blob` loads them. Enables `std` |
-| `assertions` | no | Upstream's internal assertions |
-| `ent-dump` | no | Prints entropy coder calls, for tracing a divergence from C |
-| `osce-dump-debug` | no | Writes OSCE intermediates to files, for debugging |
-| `internals` | no | Hidden hooks for the parity tools, without stability guarantees |
 
 Without `simd`, opurs runs the scalar code and matches libopus at its scalar
 level. The DNN features are the exception on x86_64 and aarch64: C always uses
@@ -114,7 +110,7 @@ its SSE2 or NEON kernels for them, so their output can differ in the last bits.
 
 ## `no_std` builds
 
-`opurs` builds can build without std, and then needs the `libm` feature to provide the necessary mathetmatical functions.
+`opurs` can be built without std, and then needs the `libm` feature to provide the necessary mathematical functions.
 
 ```bash
 cargo add opurs --no-default-features --features libm
@@ -131,7 +127,7 @@ Rust 1.89.
 ## Parity and performance
 
 - [PARITY.md](PARITY.md) lists what is ported, how each part is compared with libopus, and what is not compared yet.
-- [BENCHMARKS.md](BENCHMARKS.md) compares speed, memory and binary size with the libopus builds commonly ship.
+- [BENCHMARKS.md](BENCHMARKS.md) compares speed, memory and binary size with the libopus builds that commonly ship.
 - [DEVELOPMENT.md](DEVELOPMENT.md) covers building, testing and tooling.
 
 ## Credits

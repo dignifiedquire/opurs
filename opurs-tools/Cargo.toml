@@ -9,7 +9,7 @@ publish = false
 release = false
 
 [dependencies]
-opurs = { path = "..", default-features = false, features = ["internals"] }
+opurs = { path = "..", default-features = false, features = ["__internals"] }
 libopus-sys = { path = "../libopus-sys" }
 clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
@@ -46,10 +46,8 @@ osce = ["opurs/osce", "libopus-sys/osce"]
 builtin-weights = ["opurs/builtin-weights", "libopus-sys/builtin-weights"]
 # All DNN features on both sides, with the models compiled in.
 dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn"]
-ent-dump = ["opurs/ent-dump"]
-assertions = ["opurs/assertions", "libopus-sys/assertions"]
 # The functions that the hot_functions benchmark times and some parity tests compare, on both sides.
-hot-functions = ["opurs/hot-functions", "libopus-sys/hot-functions"]
+hot-functions = ["opurs/__hot-functions", "libopus-sys/hot-functions"]
 
 [[bin]]
 name = "dnn_codegen"

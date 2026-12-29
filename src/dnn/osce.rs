@@ -5,11 +5,11 @@
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 use alloc::string::ToString;
 use alloc::sync::Arc;
 use core::array;
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 use std::{eprintln, fs::File, io, sync::LazyLock};
 
 use crate::{
@@ -188,7 +188,7 @@ impl OsceModel {
         // Scale input to float [-1, 1]
         let in_buffer: [f32; 320] = array::from_fn(|i| f32::from(xq[i]) * (1.0 / 32768.0));
 
-        #[cfg(feature = "osce-dump-debug")]
+        #[cfg(opurs_osce_dump)]
         {
             static FEAT_FILE: DebugDump =
                 DebugDump::new(|| File::create("/tmp/osce_rs_features.bin"));
@@ -248,7 +248,7 @@ impl OsceModel {
             }
         }
 
-        #[cfg(feature = "osce-dump-debug")]
+        #[cfg(opurs_osce_dump)]
         {
             static IN_F: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_in_buffer.bin"));
             static OUT_F: DebugDump =
@@ -379,11 +379,11 @@ impl Default for OsceState {
 }
 
 /// A debug output file, created on its first use.
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 type DebugDump = LazyLock<io::Result<File>>;
 
 /// Appends `bytes` to `dump`, or prints why that failed.
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
     use std::io::Write;
 

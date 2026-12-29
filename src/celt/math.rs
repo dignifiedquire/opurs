@@ -211,7 +211,7 @@ pub(crate) fn cos_norm(x: f32) -> f32 {
 // Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-#[cfg(any(feature = "qext", feature = "osce", feature = "internals"))]
+#[cfg(any(feature = "qext", feature = "osce", feature = "__internals"))]
 #[must_use]
 pub fn cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A0: f32 = 9.999999403953552246093750000000e-01;

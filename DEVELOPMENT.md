@@ -98,10 +98,18 @@ cargo run --release -p opurs-tools --features libm --bin libm_sweep
 
 `scripts/check_float_symbols.sh` fails in CI when opurs calls a float function that `libm_sweep` does not compare. Then add the expression to the tool, and the function to the script.
 
-### Entropy coder debugging
+### Debug output and assertions
+
+Three compiler flags help with tracing a divergence from C. They are not Cargo features, so no dependency can turn them on. The two that write output need a target with std:
+
+| Flag | Effect |
+|---|---|
+| `opurs_ent_dump` | Prints the calls of the entropy coder |
+| `opurs_osce_dump` | Writes intermediate values of OSCE to files in `/tmp` |
+| `opurs_assertions` | Turns on the assertions of upstream, in opurs and in `libopus-sys` |
 
 ```bash
-cargo test --features ent-dump
+RUSTFLAGS="--cfg opurs_ent_dump" cargo nextest run
 ```
 
 ## Benchmarks
@@ -352,11 +360,11 @@ The next release needs this tag to find its commits.
    cargo publish -p opurs --dry-run --features dnn,builtin-weights,qext
    ```
 
-3. Run the tests of the package. A published crate cannot depend on itself, so its tests need `internals` as an argument:
+3. Run the tests of the package. A published crate cannot depend on itself, so its tests need `__internals` as an argument:
 
    ```bash
    VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
-   (cd "${CARGO_TARGET_DIR:-target}/package/opurs-$VERSION" && cargo nextest run --release --features internals)
+   (cd "${CARGO_TARGET_DIR:-target}/package/opurs-$VERSION" && cargo nextest run --release --features __internals)
    ```
 
 4. Look at what the release would do. `LEVEL` is `patch`, `minor` or `major`:

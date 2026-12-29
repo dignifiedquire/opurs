@@ -100,7 +100,7 @@
 //! this module does not support.
 
 use alloc::{vec, vec::Vec};
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 use core::mem;
 
 #[cfg(feature = "qext")]
@@ -687,7 +687,7 @@ impl Decoder {
         self.celt.reset();
     }
 
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[doc(hidden)]
     #[must_use]
     pub fn complexity(&self) -> i32 {
@@ -695,7 +695,7 @@ impl Decoder {
     }
 
     /// Returns the error flag and clears it.
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[doc(hidden)]
     pub fn take_error(&mut self) -> bool {
         mem::take(&mut self.celt.error)

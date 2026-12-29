@@ -22,7 +22,7 @@ use crate::{
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u8)]
 #[cfg_attr(
-    not(feature = "internals"),
+    not(feature = "__internals"),
     allow(dead_code, reason = "no model uses softmax or swish")
 )]
 pub enum Activation {

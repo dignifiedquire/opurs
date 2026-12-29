@@ -301,7 +301,7 @@
     clippy::unwrap_used
 )]
 #![cfg_attr(
-    not(feature = "hot-functions"),
+    not(feature = "__hot-functions"),
     allow(
         unreachable_pub,
         reason = "`internals` and its `hot_functions` module export these items"
@@ -316,7 +316,7 @@ mod readme {}
 compile_error!("opurs needs the feature `std`, or the feature `libm` for builds without std");
 
 extern crate alloc;
-#[cfg(feature = "std")]
+#[cfg(any(feature = "std", opurs_ent_dump, opurs_osce_dump))]
 extern crate std;
 
 mod enums;
@@ -330,7 +330,7 @@ mod celt;
 pub mod custom;
 #[cfg(feature = "dred")]
 pub mod dred;
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 #[doc(hidden)]
 pub mod internals;
 pub mod multistream;
