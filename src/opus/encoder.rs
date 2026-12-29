@@ -523,6 +523,8 @@ impl Encoder {
     /// Returns [`Error::BadArg`] if `pcm` holds no valid frame or `output` is
     /// empty, and [`Error::BufferTooSmall`] for a 100 ms frame with a single
     /// byte of `output`.
+    ///
+    /// The length of `pcm` has to be a multiple of the channel count.
     // Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;

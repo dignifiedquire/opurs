@@ -190,6 +190,14 @@
 //! allocate nothing. The same is true for the decoders of [`multistream`] and
 //! [`projection`].
 //!
+//! Without the neural features, an [`Encoder`] has 49 kB and a [`Decoder`] 10 kB,
+//! apart from their heap memory. A [`Box`](std::boxed::Box) keeps them small in an
+//! enum or in an async task. The constructors need more stack than other calls,
+//! up to about 220 kB for an encoder and 45 kB for a decoder. [BENCHMARKS.md]
+//! lists the stack of each call.
+//!
+//! [BENCHMARKS.md]: https://github.com/dignifiedquire/opurs/blob/main/BENCHMARKS.md#memory
+//!
 //! [`Encoder`] and [`Decoder`] are [`Send`] and [`Sync`], so different streams
 //! can run on different threads.
 //!

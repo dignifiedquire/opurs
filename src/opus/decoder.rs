@@ -169,7 +169,8 @@ pub(crate) enum Clip {
 ///
 /// The codec delays the audio, so the output starts with
 /// [`Encoder::lookahead`](crate::Encoder::lookahead) samples per channel from
-/// before the recording. A player drops them.
+/// before the recording. A player drops them. They count at the sample rate of
+/// the encoder, so a decoder at another rate has to convert the number.
 ///
 /// After a jump in a recording, the first packets can sound wrong, because the
 /// decoder lacks the ones before them. RFC 7845 recommends starting 80 ms
@@ -317,6 +318,8 @@ impl Decoder {
     /// [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
     /// [`Error::BadArg`] if `pcm` has no valid frame size. The decoder can then
     /// go on, and conceal a malformed packet with [`Input::Lost`].
+    ///
+    /// The length of `pcm` has to be a multiple of the channel count.
     // Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
