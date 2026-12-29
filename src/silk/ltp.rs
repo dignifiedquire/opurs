@@ -274,10 +274,10 @@ pub struct VqWmatEcResult {
     pub gain_q7: i32,
 }
 
-/// Entropy constrained matrix-weighted VQ for a single input data vector.
+/// Finds the codebook vector with the least rate and distortion for one input data vector.
 ///
-/// Hard-coded to 5-element vectors. Finds the codebook vector with the least
-/// rate and distortion.
+/// This is an entropy constrained matrix-weighted VQ, hard-coded to 5-element
+/// vectors.
 // Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
 pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {

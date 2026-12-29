@@ -31,7 +31,7 @@ pub(crate) const DELTA_GAIN_ICDF: [u8; 41] = [
     17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
 ];
 
-/// Gain scalar quantization with hysteresis, uniform on log scale.
+/// Quantizes the gains with hysteresis, uniform on log scale.
 ///
 /// `gain_q16` receives the quantized gains. `prev_ind` is the last index in the
 /// previous frame, and becomes the last one in this frame. The first gain is
@@ -92,7 +92,7 @@ pub(crate) fn quantize_gains(
     }
 }
 
-/// Gains scalar dequantization, uniform on log scale.
+/// Dequantizes the gains, uniform on log scale.
 ///
 /// `prev_ind` and `cond_coding` are as in [`quantize_gains`].
 // Upstream C: silk/gain_quant.c:silk_gains_dequant

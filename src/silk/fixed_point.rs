@@ -201,7 +201,7 @@ fn clz_frac(in_0: i32) -> (i32, i32) {
     (lz, ror32(in_0, 24 - lz) & 0x7f)
 }
 
-/// Approximation of square root, or 0 if `x` is negative.
+/// Returns an approximation of the square root, or 0 if `x` is negative.
 ///
 /// The error is below 10% for output values above 15, and below 3% for output
 /// values above 120.
@@ -308,7 +308,7 @@ pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
     }
 }
 
-/// Approximation of `128 * log2(in_lin)`, a very close inverse of [`log2lin`].
+/// Returns an approximation of `128 * log2(in_lin)`, a very close inverse of [`log2lin`].
 // Upstream C: silk/lin2log.c:silk_lin2log
 #[must_use]
 pub(crate) fn lin2log(in_lin: i32) -> i32 {
@@ -318,7 +318,7 @@ pub(crate) fn lin2log(in_lin: i32) -> i32 {
         + ((31 - lz) << 7)
 }
 
-/// Approximation of `2^(in_log_q7 / 128)`, a very close inverse of [`lin2log`].
+/// Returns an approximation of `2^(in_log_q7 / 128)`, a very close inverse of [`lin2log`].
 ///
 /// The result is 0 for a negative input, and `i32::MAX` from 3967 on.
 // Upstream C: silk/log2lin.c:silk_log2lin

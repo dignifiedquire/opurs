@@ -26,7 +26,7 @@ pub fn inner_product(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 {
     inner_product_scalar(data1, data2)
 }
 
-/// Inner product of two `f32` slices, with result as `f64`.
+/// Returns the inner product of two `f32` slices as `f64`.
 ///
 /// This adds four products at a time, as the C code does. The encoder's output
 /// depends on this order.
@@ -112,7 +112,7 @@ pub(crate) fn autocorrelation(results: &mut [f32], input: &[f32], arch: Arch) {
     }
 }
 
-/// Sum of squares of an `f32` slice, with result as `f64`.
+/// Returns the sum of squares of an `f32` slice as `f64`.
 ///
 /// The order of the sum is the same at every SIMD level.
 // Upstream C: silk/float/SigProc_FLP.h:silk_energy_FLP

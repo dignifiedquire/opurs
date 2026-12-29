@@ -312,7 +312,7 @@ fn neon_smlawb_lane1(
     vaddq_s32(out_s32x4, vqdmulhq_lane_s32::<1>(in_s32x4, coef_s32x2))
 }
 
-/// Short-term prediction for 4 states at the same time.
+/// Computes the short-term prediction for 4 states at the same time.
 ///
 /// `buf32` has the oldest sample first, and `a_q12_arch` is the result of
 /// [`reverse_prediction_coefs`].
@@ -632,7 +632,7 @@ fn neon_copy_winner_state(
     }
 }
 
-/// Noise shape quantizer for one subframe, with 4 delayed decision states in parallel.
+/// Quantizes one subframe with noise shaping, with 4 delayed decision states in parallel.
 ///
 /// `p_off` and `xq_off` are the positions of the subframe in `pulses` and
 /// `nsq.xq`.

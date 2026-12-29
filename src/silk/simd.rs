@@ -409,7 +409,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
-/// Noise shape quantizer for one subframe, with delayed decisions and SSE4.1.
+/// Quantizes one subframe with noise shaping and delayed decisions, with SSE4.1.
 // Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_noise_shape_quantizer_del_dec_sse4_1
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]

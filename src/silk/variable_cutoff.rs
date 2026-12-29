@@ -57,7 +57,7 @@ pub struct LowPassState {
 }
 
 impl LowPassState {
-    /// Low-pass filter with variable cutoff frequency, for `frame` in place.
+    /// Applies the low-pass filter with variable cutoff frequency to `frame` in place.
     ///
     /// It is based on piece-wise linear interpolation between elliptic filters,
     /// and the cutoff frequency moves with each frame. Start by setting `mode`
@@ -185,7 +185,7 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     }
 }
 
-/// Second-order ARMA filter for `signal` in place, with slowly varying coefficients.
+/// Applies a second-order ARMA filter with slowly varying coefficients to `signal` in place.
 ///
 /// `b_q28` holds the MA coefficients, and `a_q28` the AR coefficients without
 /// the leading 1. The length of `signal` must be even.

@@ -134,7 +134,7 @@ pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
     lpc_inverse_pred_gain_qa_scalar(atmp_qa)
 }
 
-/// LPC analysis filter. Subtracts the prediction with the coefficients `b` from `input`.
+/// Subtracts the prediction with the coefficients `b` from `input` (LPC analysis filter).
 ///
 /// `b` holds MA prediction coefficients in Q12. The filter always starts with
 /// zero state, and the first `b.len()` output samples are set to zero.

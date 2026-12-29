@@ -220,7 +220,7 @@ pub(crate) fn vad_energy_sse2(x: &[i16]) -> i32 {
     result
 }
 
-/// Inner product of two `f32` slices, with result as `f64`, with AVX2 and FMA.
+/// Returns the inner product of two `f32` slices as `f64`, with AVX2 and FMA.
 ///
 /// This adds eight products at a time with fused multiply-add. The result can
 /// differ from the one of `inner_product_scalar`.
@@ -445,7 +445,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     }
 }
 
-/// Noise shape quantizer for one subframe, with delayed decisions and SSE4.1.
+/// Quantizes one subframe with noise shaping and delayed decisions, with SSE4.1.
 ///
 /// Only the short-term and long-term predictions are vectorized.
 // Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_noise_shape_quantizer_del_dec_sse4_1
@@ -825,10 +825,10 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     }
 }
 
-/// Entropy constrained matrix-weighted VQ for a single input data vector, with SSE4.1.
+/// Finds the best codebook vector like `vq_wmat_ec_scalar`, with SSE4.1.
 ///
-/// Hard-coded to 5-element vectors. Only the first row of the matrix is
-/// vectorized.
+/// This is an entropy constrained matrix-weighted VQ, hard-coded to 5-element
+/// vectors. Only the first row of the matrix is vectorized.
 // Upstream C: silk/x86/VQ_WMat_EC_sse4_1.c:silk_VQ_WMat_EC_sse4_1
 #[target_feature(enable = "sse4.1")]
 #[must_use]
@@ -1245,7 +1245,7 @@ fn select_winner(num: __m128i, selector: __m128i) -> i32 {
     _mm_cvtsi128_si32(_mm_shuffle_epi8(num, selector))
 }
 
-/// Short-term prediction for 4 states at the same time.
+/// Computes the short-term prediction for 4 states at the same time.
 ///
 /// `samples` has the oldest sample first, and `coefs_q28` its coefficient. The
 /// coefficients are shifted left by 16.
@@ -1268,7 +1268,7 @@ fn noise_shape_quantizer_short_prediction_x4(
     cvtepi64_epi32_high(out)
 }
 
-/// LPC analysis filter. Subtracts the prediction with the coefficients `b` from `input`.
+/// Subtracts the prediction with the coefficients `b` from `input` (LPC analysis filter).
 ///
 /// `b` holds MA prediction coefficients in Q12. The filter always starts with
 /// zero state, and the first `order` output samples are set to zero.
@@ -1386,7 +1386,7 @@ impl NsqDelDecAvx2 {
     }
 }
 
-/// Noise shape quantizer for one subframe, with 4 delayed decision states in parallel.
+/// Quantizes one subframe with noise shaping, with 4 delayed decision states in parallel.
 ///
 /// The lanes set in `mask_del_dec` are not in use.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_noise_shape_quantizer_del_dec_avx2

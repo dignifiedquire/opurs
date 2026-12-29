@@ -196,7 +196,7 @@ pub fn burg_modified_scalar(
 }
 
 impl CommonEncoderState {
-    /// LPC analysis. Computes NLSFs, and searches for the best interpolation factor.
+    /// Computes NLSFs with LPC analysis, and searches for the best interpolation factor.
     ///
     /// An interpolated first half is only used if its residual energy is lower.
     /// The search stops when the energy rises, and can miss the lowest one.
@@ -334,7 +334,7 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
     }
 }
 
-/// LPC analysis filter. Writes the LPC residual of `s` to `r_lpc`.
+/// Writes the LPC residual of `s` to `r_lpc` (LPC analysis filter).
 ///
 /// The filter always starts with zero state, and the first `order` output
 /// samples are set to zero.
@@ -384,7 +384,7 @@ pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: usize) -> f
     backward[0] as f32
 }
 
-/// Step up function, converts reflection coefficients to prediction coefficients.
+/// Converts reflection coefficients to prediction coefficients (step up function).
 // Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
 pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: usize) {
     for (k, &rck) in rc[..order].iter().enumerate() {

@@ -141,7 +141,7 @@ impl NsqState {
     }
 }
 
-/// Floating-point SILK LTP quantization wrapper.
+/// Quantizes LTP gains like [`quant_ltp_gains`], with floating-point arguments.
 ///
 /// Returns the periodicity index and the prediction gain in dB. `xx` and `x_x`
 /// are the results of [`find_ltp`](super::ltp::find_ltp).

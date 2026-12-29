@@ -503,7 +503,7 @@ impl DecoderState {
         };
     }
 
-    /// Core decoder. Performs inverse NSQ operation LTP + LPC, from `pulses` to the speech `xq`.
+    /// Performs inverse NSQ operation LTP + LPC, from `pulses` to the speech `xq`.
     // Upstream C: silk/decode_core.c:silk_decode_core
     #[inline]
     fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {

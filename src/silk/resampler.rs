@@ -48,7 +48,7 @@ pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
  *              48        AF     AF     AF     d      c
  *
  * c   -> Copy (no resampling)
- * d   -> Allpass-based 2x downsampling
+ * d   -> AR2 filter followed by a FIR filter for 2x downsampling
  * U   -> Allpass-based 2x upsampling
  * UF  -> Allpass-based 2x upsampling followed by FIR interpolation
  * AF  -> AR2 filter followed by FIR interpolation

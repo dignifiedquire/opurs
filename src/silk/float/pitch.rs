@@ -37,7 +37,7 @@ struct PitchIndices {
     contour: i8,
 }
 
-/// Core pitch analysis function. Returns `None` for an unvoiced frame.
+/// Performs the core pitch analysis of a frame, and returns `None` if it is unvoiced.
 ///
 /// `frame` holds 20 ms of history and `nb_subfr` subframes of 5 ms. The search
 /// runs at 4 kHz, at 8 kHz and at a higher `fs_khz`. `pitch_out` receives a
