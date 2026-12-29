@@ -116,3 +116,21 @@ fn multistream_packet_pad_bad_arg_parity() {
     assert_eq!(rust_ret, Err(Error::BadArg));
     assert_eq!(c_ret, i32::from(Error::BadArg));
 }
+
+#[test]
+fn multistream_packet_pad_rejects_a_packet_without_its_last_stream() {
+    let first = to_self_delimited_single_frame(&encode_mono_packet(0x1357));
+    let new_len = first.len() + 8;
+    let mut rust_buf = first.clone();
+    rust_buf.resize(new_len, 0);
+    let mut c_buf = rust_buf.clone();
+
+    let rust_ret = pad_multistream(&mut rust_buf, first.len(), 2);
+    // SAFETY: `c_buf` holds `new_len` bytes, and the packet takes the first `first.len()` of them.
+    let c_ret = unsafe {
+        c_multistream_packet_pad(c_buf.as_mut_ptr(), first.len() as i32, new_len as i32, 2)
+    };
+
+    assert_eq!(rust_ret, Err(Error::BadArg));
+    assert_eq!(c_ret, i32::from(Error::BadArg));
+}
