@@ -1,7 +1,8 @@
 //! Vector math primitives for neural network inference.
 //!
-//! Pure Rust scalar implementations (no SIMD). These are the generic fallback
-//! functions from `dnn/vec.h` — sgemv, cgemv, tanh approximation, etc.
+//! The scalar functions are the generic fallback functions, such as sgemv,
+//! cgemv and the tanh approximation. The functions with an `arch` parameter run
+//! a SIMD kernel with the feature `simd`, and the scalar one without it.
 // Upstream C: `dnn/vec.h` (generic/no-optimization path)
 
 use alloc::vec::Vec;
@@ -12,8 +13,9 @@ pub(crate) const MAX_INPUTS: usize = 2048;
 
 /// The most input columns the int8 kernels accept.
 ///
-/// The AVX2 input quantizer stores 32 bytes at each multiple of 8 below the column count, so it
-/// writes up to byte `8 * (cols / 8) + 23` of its `MAX_INPUTS`-byte buffer.
+/// The AVX2 input quantizer stores 32 bytes for each full block of 8 columns,
+/// so it writes up to byte `8 * (cols / 8) + 23` of its `MAX_INPUTS`-byte
+/// buffer.
 #[cfg(feature = "simd")]
 pub(crate) const MAX_INT8_COLS: usize = MAX_INPUTS - 20;
 
@@ -91,7 +93,9 @@ impl SparseIndex {
         self.cols
     }
 
-    /// Returns the number of 8x4 blocks; the weights hold `32 * blocks` values.
+    /// Returns the number of 8x4 blocks.
+    ///
+    /// The weights hold 32 values for each one.
     #[must_use]
     pub fn blocks(&self) -> usize {
         self.blocks
@@ -114,14 +118,17 @@ fn x86_f64_to_i32(v: f64) -> i32 {
     }
 }
 
-/// Quantizes an input as `vec.h` does: `(int)floor(.5+127*x)`, with `127*x` in float.
+/// Quantizes an input to `(int)floor(.5+127*x)`, with `127*x` in float.
+// Upstream C: dnn/vec.h:cgemv8x4 (non-USE_SU_BIAS path)
 #[inline]
 fn quantize_to_i8(x: f32) -> i8 {
     x86_f64_to_i32(float::floor(0.5f64 + f64::from(127.0f32 * x))) as i8
 }
 
-/// Quantizes an input as `vec_avx.h` does without AVX2: `127+(int)floor(.5+127*x)`, with
-/// `127*x` in float and the sum wrapped into an `unsigned char`.
+/// Quantizes an input to `127+(int)floor(.5+127*x)`, as the x86 kernels without AVX2 do.
+///
+/// `127*x` is computed in float, and the sum wraps into an `unsigned char`.
+// Upstream C: dnn/vec_avx.h:vector_ps_to_epi8 (non-AVX2 path)
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 #[inline]
 #[must_use]
@@ -132,7 +139,10 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 }
 
 // Keep float literals aligned with upstream C constants.
-/// Fast 2^x approximation via IEEE 754 bit manipulation.
+/// Approximates 2^x via IEEE 754 bit manipulation.
+///
+/// Returns 0 for NaN and for inputs up to -50. Inputs above 50 give the result
+/// of 50.
 // Upstream C: dnn/vec.h:lpcnet_exp2
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[must_use]
@@ -151,7 +161,7 @@ pub(crate) fn exp2_approx(x: f32) -> f32 {
     f
 }
 
-/// Fast e^x approximation: `exp2_approx(x * 1.44269504)`
+/// Approximates e^x as `exp2_approx(x * 1.44269504)`.
 // Upstream C: dnn/vec.h:lpcnet_exp
 #[allow(
     clippy::approx_constant,
@@ -163,7 +173,10 @@ pub(crate) fn exp_approx(x: f32) -> f32 {
     exp2_approx(x * 1.44269504)
 }
 
-/// Fast tanh approximation using Padé rational function.
+/// Approximates tanh() using a Pade-like rational function.
+///
+/// `tanh(x) ~= x * (N0 + N1*x^2 + N2*x^4)/(D0 + D1*x^2 + D2*x^4)`, subject to
+/// the +/- 1 bounds. The max error is around 6e-5.
 // Upstream C: dnn/vec.h:tanh_approx
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[must_use]
@@ -182,14 +195,14 @@ pub(crate) fn tanh_approx(x: f32) -> f32 {
     result.clamp(-1.0, 1.0)
 }
 
-/// Fast sigmoid approximation: `0.5 + 0.5 * tanh(0.5 * x)`
+/// Approximates the sigmoid function as `0.5 + 0.5 * tanh(0.5 * x)`.
 // Upstream C: dnn/vec.h:sigmoid_approx
 #[must_use]
 pub(crate) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tanh_approx(0.5 * x)
 }
 
-/// Batch softmax (unnormalized exp) — scalar implementation.
+/// Computes the unnormalized softmax of a slice, exp() of each value, in scalar code.
 // Upstream C: dnn/vec.h:softmax
 #[cfg_attr(
     all(feature = "simd", target_arch = "aarch64"),
@@ -201,7 +214,7 @@ pub fn softmax_scalar(x: &mut [f32]) {
     }
 }
 
-/// Batch tanh approximation — scalar implementation.
+/// Approximates tanh() for a slice, in scalar code.
 // Upstream C: dnn/vec.h:vec_tanh
 #[cfg_attr(
     all(feature = "simd", target_arch = "aarch64"),
@@ -213,7 +226,7 @@ pub fn vec_tanh_scalar(x: &mut [f32]) {
     }
 }
 
-/// Batch sigmoid approximation — scalar implementation.
+/// Approximates the sigmoid function for a slice, in scalar code.
 // Upstream C: dnn/vec.h:vec_sigmoid
 #[cfg_attr(
     all(feature = "simd", target_arch = "aarch64"),
@@ -227,11 +240,10 @@ pub fn vec_sigmoid_scalar(x: &mut [f32]) {
 
 // -- Dispatch wrappers --
 
-/// Returns `true` when the active int8 GEMV path uses unsigned u8 quantization,
-/// meaning `subias` should be used instead of `bias` for int8 weight layers.
+/// Returns `true` when the active int8 GEMV path uses unsigned u8 quantization.
 ///
-/// Upstream C defines `USE_SU_BIAS` for all x86 `vec_avx.h` variants (AVX2 and
-/// SSE2/SSE4 emulation paths), not just AVX2.
+/// The int8 layers then use `subias` instead of `bias`. On x86, this is the case
+/// for all arch tiers, not just AVX2.
 // Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[cfg(feature = "simd")]
 #[inline]
@@ -240,7 +252,7 @@ pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     super::simd::has_su_kernels(arch)
 }
 
-/// Scalar-only build: always `false` (scalar cgemv8x4 uses signed i8 quantization).
+/// Returns `false`, because [`cgemv8x4_scalar`] quantizes to `i8`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[must_use]
@@ -248,49 +260,49 @@ pub(crate) fn has_su_kernels(_arch: Arch) -> bool {
     false
 }
 
-/// Dispatch wrapper for `softmax`.
+/// Dispatches [`softmax_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn softmax(x: &mut [f32], arch: Arch) {
     super::simd::softmax(x, arch);
 }
 
-/// Dispatch wrapper for `softmax` (scalar-only build).
+/// Runs [`softmax_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn softmax(x: &mut [f32], _arch: Arch) {
     softmax_scalar(x);
 }
 
-/// Dispatch wrapper for `vec_tanh`.
+/// Dispatches [`vec_tanh_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_tanh(x: &mut [f32], arch: Arch) {
     super::simd::vec_tanh(x, arch);
 }
 
-/// Dispatch wrapper for `vec_tanh` (scalar-only build).
+/// Runs [`vec_tanh_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_tanh(x: &mut [f32], _arch: Arch) {
     vec_tanh_scalar(x);
 }
 
-/// Dispatch wrapper for `vec_sigmoid`.
+/// Dispatches [`vec_sigmoid_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_sigmoid(x: &mut [f32], arch: Arch) {
     super::simd::vec_sigmoid(x, arch);
 }
 
-/// Dispatch wrapper for `vec_sigmoid` (scalar-only build).
+/// Runs [`vec_sigmoid_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
     vec_sigmoid_scalar(x);
 }
 
-/// Dispatch wrapper for `sgemv`.
+/// Dispatches [`sgemv_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sgemv(
@@ -305,7 +317,7 @@ pub fn sgemv(
     super::simd::sgemv(out, weights, rows, cols, col_stride, x, arch);
 }
 
-/// Dispatch wrapper for `sgemv` (scalar-only build).
+/// Runs [`sgemv_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sgemv(
@@ -320,21 +332,24 @@ pub fn sgemv(
     sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
-/// Dispatch wrapper for `sparse_sgemv8x4`.
+/// Dispatches [`sparse_sgemv8x4_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], arch: Arch) {
     super::simd::sparse_sgemv8x4(out, w, idx, x, arch);
 }
 
-/// Dispatch wrapper for `sparse_sgemv8x4` (scalar-only build).
+/// Runs [`sparse_sgemv8x4_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
     sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x);
 }
 
-/// Dispatch wrapper for `cgemv8x4`.
+/// Dispatches [`cgemv8x4_scalar`] to the best kernel for `arch`.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn cgemv8x4(
@@ -349,7 +364,7 @@ pub fn cgemv8x4(
     super::simd::cgemv8x4(out, w, scale, rows, cols, x, arch);
 }
 
-/// Dispatch wrapper for `cgemv8x4` (scalar-only build).
+/// Runs [`cgemv8x4_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn cgemv8x4(
@@ -364,7 +379,10 @@ pub fn cgemv8x4(
     cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
-/// Dispatch wrapper for `sparse_cgemv8x4`.
+/// Dispatches [`sparse_cgemv8x4_scalar`] to the best kernel for `arch`.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sparse_cgemv8x4(
@@ -378,7 +396,7 @@ pub fn sparse_cgemv8x4(
     super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch);
 }
 
-/// Dispatch wrapper for `sparse_cgemv8x4` (scalar-only build).
+/// Runs [`sparse_cgemv8x4_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sparse_cgemv8x4(
@@ -392,7 +410,7 @@ pub fn sparse_cgemv8x4(
     sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x);
 }
 
-/// Dense float matrix-vector multiply: out = weights^T * x — scalar implementation.
+/// Multiplies a dense float matrix with a vector: `out = weights * x`, in scalar code.
 ///
 /// Weights are stored column-major with `col_stride` elements per column.
 /// `out` has `rows` elements, `x` has `cols` elements.
@@ -442,7 +460,7 @@ pub fn sgemv_scalar(
     }
 }
 
-/// Sparse float matrix-vector multiply (8x4 block sparse) — scalar implementation.
+/// Multiplies an 8x4 block-sparse float matrix with a vector, in scalar code.
 ///
 /// `idx` contains: for each 8-row block, first the number of column-blocks,
 /// then for each column-block, the starting column position.
@@ -478,7 +496,7 @@ pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usi
     }
 }
 
-/// Dense int8 matrix-vector multiply (8x4 blocking) — scalar implementation.
+/// Multiplies a dense int8 matrix, stored in 8x4 blocks, with a vector, in scalar code.
 ///
 /// Input `_x` is quantized to int8 via `floor(0.5 + 127*x)`, dotted with int8
 /// weights, then scaled per-output by `scale[i]`.
@@ -525,10 +543,10 @@ pub fn cgemv8x4_scalar(
     }
 }
 
-/// Dense int8 matrix-vector multiply (8x4 blocking), SU-bias variant.
+/// Multiplies a dense int8 matrix, stored in 8x4 blocks, with a vector, as the SU-bias variant.
 ///
-/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`,
-/// matching x86 `USE_SU_BIAS` behavior in upstream C (`vec_avx.h` and `vec.h`).
+/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`, as in
+/// the x86 kernels without AVX2.
 // Upstream C: dnn/vec.h:cgemv8x4 (USE_SU_BIAS path)
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 pub(crate) fn cgemv8x4_scalar_su(
@@ -565,7 +583,7 @@ pub(crate) fn cgemv8x4_scalar_su(
     }
 }
 
-/// Sparse int8 matrix-vector multiply (8x4 block sparse) — scalar implementation.
+/// Multiplies an 8x4 block-sparse int8 matrix with a vector, in scalar code.
 ///
 /// Same quantization as `cgemv8x4` but with sparse block indices.
 // Upstream C: dnn/vec.h:sparse_cgemv8x4 (non-USE_SU_BIAS path)
@@ -617,10 +635,10 @@ pub fn sparse_cgemv8x4_scalar(
     }
 }
 
-/// Sparse int8 matrix-vector multiply (8x4 block sparse), SU-bias variant.
+/// Multiplies an 8x4 block-sparse int8 matrix with a vector, as the SU-bias variant.
 ///
-/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`,
-/// matching x86 `USE_SU_BIAS` behavior in upstream C.
+/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`, as in
+/// the x86 kernels without AVX2.
 // Upstream C: dnn/vec.h:sparse_cgemv8x4 (USE_SU_BIAS path)
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 pub(crate) fn sparse_cgemv8x4_scalar_su(
@@ -732,11 +750,12 @@ pub(crate) fn conv2d_3x3(
     );
 }
 
-/// Convolves `input` with the 3x3 kernels `weights` without padding, and writes one frame.
+/// Computes non-padded convolution with 3x3 kernels, processing one frame at a time.
 ///
-/// `input` holds three frames with `height + 2` values for each input channel. `weights` holds a
-/// kernel for each pair of an output and an input channel. The output channels are `hstride` values
-/// apart.
+/// `input` is `[3 x in_channels x (height + 2)]` and `weights` is
+/// `[out_channels x in_channels x 3 x 3]`. The output is stored as
+/// `[out_channels x height]`, with `hstride` values from one channel to the
+/// next.
 // Upstream C: dnn/nnet_arch.h:conv2d_3x3_float
 #[cfg(feature = "deep-plc")]
 #[inline(always)]

@@ -142,11 +142,12 @@ const BAND_WEIGHTS_NOISY: [f32; 18] = [
     0.080000000000,
 ];
 
-/// Precomputed 320-sample sine window, matching the static table in osce_features.c.
+/// Precomputed 320-sample sine window.
 ///
 /// Values are `sin(PI * (i + 0.5) / 320)` for i in 0..160, mirrored for 160..320.
 /// Stored as hex literals for bit-exact reproducibility across platforms (different
 /// libm implementations of `sin()` can differ by 1 ULP).
+// Upstream C: dnn/osce_features.c:osce_window
 #[rustfmt::skip]
 const OSCE_WINDOW: [f32; 320] = [
     f32::from_bits(0x3ba0d951), f32::from_bits(0x3c7143fe), f32::from_bits(0x3cc90ab0), f32::from_bits(0x3d0cb735), f32::from_bits(0x3d34e59a),
@@ -258,9 +259,15 @@ impl OsceFeatureState {
 
     /// Calculates OSCE features from a decoded SILK frame.
     ///
-    /// `xq` is decoded speech (i16), `pred_coef_q12` is \[num_subframes/2\]\[lpc_order\],
-    /// `pitch_l` is per-subframe pitch lags, `ltp_coef_q14` is [num_subframes * 5],
-    /// `gains_q16` is per-subframe gains. `numbits` receives `num_bits` and its smoothed value.
+    /// `xq` is decoded speech (i16), `pred_coef_q12` has `lpc_order`
+    /// coefficients for each pair of subframes, `pitch_l` is per-subframe pitch
+    /// lags, `ltp_coef_q14` has 5 coefficients for each subframe, `gains_q16`
+    /// is per-subframe gains, and `num_bits` is the size of the SILK payload in
+    /// bits.
+    ///
+    /// `features` receives [`OSCE_FEATURE_DIM`] input features for each
+    /// subframe, `numbits` receives `num_bits` and its smoothed value, and
+    /// `periods` receives the pitch lags on subframe basis.
     // Upstream C: dnn/osce_features.c:osce_calculate_features
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn calculate_features(
@@ -379,7 +386,7 @@ impl OsceBweFeatureState {
         last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
     };
 
-    /// Calculate BWE features (log magnitude spectrum + instantaneous frequency).
+    /// Calculates the BWE features: the log magnitude spectrum and the instantaneous frequency.
     // Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
     pub fn calculate_features(&mut self, features: &mut [f32], xq: &[i16], num_samples: usize) {
         debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
@@ -480,7 +487,7 @@ impl Default for OsceBweFeatureState {
 
 // ========== Feature Extraction ==========
 
-/// Apply filterbank to spectral data.
+/// Applies a filterbank of `num_bands` triangular bands to the spectrum `x_in`.
 // Upstream C: dnn/osce_features.c:apply_filterbank
 fn apply_filterbank(
     x_out: &mut [f32],
@@ -507,7 +514,7 @@ fn apply_filterbank(
     x_out[num_bands - 1] += band_weights[num_bands - 1] * x_in[center_bins[num_bands - 1]];
 }
 
-/// Compute magnitude spectrum (one-sided) of 320-sample windowed signal.
+/// Computes the one-sided magnitude spectrum of 320 samples.
 // Upstream C: dnn/osce_features.c:mag_spec_320_onesided
 fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_NUM_FREQS];
@@ -519,7 +526,7 @@ fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     }
 }
 
-/// Calculate log spectrum from LPC coefficients.
+/// Calculates the log of the LPC spectrum `1 / |A|` in bands, scaled by 0.3.
 // Upstream C: dnn/osce_features.c:calculate_log_spectrum_from_lpc
 fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: usize) {
     let mut buffer = [0.0f32; OSCE_SPEC_WINDOW_SIZE];
@@ -547,13 +554,14 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 
     for i in 0..OSCE_CLEAN_SPEC_NUM_BANDS {
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
-        // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
+        // black_box is a precaution against a vector version of ln(), which could round
+        // differently.
         let val = f64::from(filtered[i] + 1e-9);
         spec[i] = (f64::from(0.3f32) * float::log(hint::black_box(val))) as f32;
     }
 }
 
-/// Calculate cepstrum from signal.
+/// Calculates the cepstrum of 320 samples from 18 bands.
 // Upstream C: dnn/osce_features.c:calculate_cepstrum
 fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
     let osce_window = &OSCE_WINDOW;
@@ -573,7 +581,8 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
 
     for spec_n in spec.iter_mut().take(OSCE_NOISY_SPEC_NUM_BANDS) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
-        // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
+        // black_box is a precaution against a vector version of ln(), which could round
+        // differently.
         let val = f64::from(*spec_n + 1e-9);
         *spec_n = float::log(hint::black_box(val)) as f32;
     }
@@ -583,7 +592,7 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
     dct(cepstrum, &spec);
 }
 
-/// Calculate autocorrelation around pitch lag.
+/// Calculates the normalized autocorrelation at the lags `lag + 2` down to `lag - 2`.
 // Upstream C: dnn/osce_features.c:calculate_acorr
 fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag: usize) {
     for k in 0..5 {
@@ -602,7 +611,7 @@ fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag:
     }
 }
 
-/// Cross-fade enhanced signal with original over 10ms.
+/// Cross-fades from `x_in` to `x_enhanced` over 10 ms at 16 kHz.
 // Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
 pub(crate) fn cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
@@ -654,7 +663,10 @@ const BAND_WEIGHTS_BWE: [f32; 32] = [
     0.181818182,
 ];
 
-/// Cross-fade BWE output with resampled fallback over 10ms.
+/// Cross-fades from `x_fadeout` to `x_fadein` over 10 ms at 48 kHz.
+///
+/// `x_fadein` receives the result. One of the signals is the BWE output and the
+/// other one the resampled signal.
 // Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
 pub(crate) fn cross_fade_10ms_i16(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);

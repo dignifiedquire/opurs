@@ -1,13 +1,16 @@
 //! SIMD-accelerated DNN vector primitives.
 //!
 //! This module provides SIMD dispatch for performance-critical DNN functions.
-//! On x86/x86_64, the arch tier selects the AVX2+FMA, SSE4.1 or SSE2 path, as C's RTCD tables do.
-//! On aarch64, NEON is always available and selected at compile time. On 32-bit ARM, runtime
-//! detection selects it, and the kernels need the feature `nightly`.
-//! On other architectures (or with the `simd` feature disabled), falls through to scalar.
+//! On x86/x86_64, the arch tier selects the AVX2+FMA, SSE4.1 or SSE2 path, as
+//! C's RTCD tables do. On aarch64, NEON is always available and selected at
+//! compile time, and the arch tier selects the int8 kernels with DOTPROD. On
+//! 32-bit ARM, runtime detection selects NEON, and the kernels need the feature
+//! `nightly`. On other architectures (or with the `simd` feature disabled),
+//! falls through to scalar.
 //!
-//! Each kernel matches the C kernel of its tier bit for bit. A fused multiply-add therefore stands
-//! exactly where C has one, and the results of two tiers can differ, as they do in C.
+//! Each kernel matches the C kernel of its tier bit for bit. A fused
+//! multiply-add therefore stands exactly where C has one, and the results of
+//! two tiers can differ, as they do in C.
 
 #![allow(
     unsafe_code,
@@ -69,7 +72,7 @@ fn has_sse4_1_kernels(arch: Arch) -> bool {
 // Each function selects the best available SIMD implementation at runtime,
 // falling back to the scalar version.
 
-/// SIMD-accelerated dense float matrix-vector multiply.
+/// Dispatches [`super::kernels::sgemv_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn sgemv(
     out: &mut [f32],
@@ -120,7 +123,7 @@ pub(crate) fn sgemv(
     super::kernels::sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
-/// SIMD-accelerated sparse float matrix-vector multiply (8x4 block sparse).
+/// Dispatches [`super::kernels::sparse_sgemv8x4_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn sparse_sgemv8x4(
     out: &mut [f32],
@@ -162,7 +165,10 @@ pub(crate) fn sparse_sgemv8x4(
     }
 }
 
-/// SIMD-accelerated dense int8 matrix-vector multiply (8x4 blocking).
+/// Dispatches [`super::kernels::cgemv8x4_scalar`] to the best kernel for the arch tier.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[inline]
 pub(crate) fn cgemv8x4(
     out: &mut [f32],
@@ -227,7 +233,10 @@ pub(crate) fn cgemv8x4(
     super::kernels::cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
-/// SIMD-accelerated sparse int8 matrix-vector multiply (8x4 block sparse).
+/// Dispatches [`super::kernels::sparse_cgemv8x4_scalar`] to the best kernel for the arch tier.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[inline]
 pub(crate) fn sparse_cgemv8x4(
     out: &mut [f32],
@@ -293,7 +302,7 @@ pub(crate) fn sparse_cgemv8x4(
     super::kernels::sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x);
 }
 
-/// SIMD-accelerated batch tanh approximation.
+/// Dispatches [`super::kernels::vec_tanh_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn vec_tanh(x: &mut [f32], _arch: Arch) {
     #[cfg(any(
@@ -329,7 +338,7 @@ pub(crate) fn vec_tanh(x: &mut [f32], _arch: Arch) {
     super::kernels::vec_tanh_scalar(x);
 }
 
-/// SIMD-accelerated batch sigmoid approximation.
+/// Dispatches [`super::kernels::vec_sigmoid_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
     #[cfg(any(
@@ -367,9 +376,8 @@ pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
 
 /// Returns `true` when the active int8 GEMV path uses unsigned u8 quantization.
 ///
-/// On x86, upstream C defines `USE_SU_BIAS` for both AVX2 and SSE2/SSE4.1
-/// variants in `vec_avx.h`, so int8 GEMV uses unsigned input quantization and
-/// the `subias` correction path.
+/// On x86, int8 GEMV uses unsigned input quantization and the `subias`
+/// correction path at all arch tiers.
 ///
 /// On aarch64 NEON (signed i8) and non-x86 scalar fallback, regular `bias` is
 /// used.
@@ -396,7 +404,7 @@ pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     }
 }
 
-/// SIMD-accelerated batch softmax (unnormalized exp).
+/// Dispatches [`super::kernels::softmax_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn softmax(x: &mut [f32], _arch: Arch) {
     #[cfg(any(

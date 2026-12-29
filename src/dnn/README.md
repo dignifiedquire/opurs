@@ -5,7 +5,7 @@ implementation in `dnn/`. Provides three codec enhancements:
 
 - **Deep PLC** — Neural packet loss concealment using LPCNet/FARGAN vocoder
 - **DRED** — Deep REDundancy coding via RDOVAE for loss recovery
-- **OSCE** — Online Speech Coding Enhancement (LACE and NoLACE adaptive filtering)
+- **OSCE** — Opus Speech Coding Enhancement (LACE and NoLACE adaptive filtering)
 
 ## References
 

@@ -1,14 +1,13 @@
 //! aarch64 DOTPROD implementations of the int8 DNN kernels.
-//!
-//! Port of `dnn/vec_neon.h` under `__ARM_FEATURE_DOTPROD`.
+// Upstream C: `dnn/vec_neon.h` (__ARM_FEATURE_DOTPROD path)
 
 use core::arch::{aarch64::*, asm};
 
 use super::neon::{dup_s8x4, ld1q_f32, ld1q_s8, quantize_inputs, st1q_f32};
 use crate::dnn::kernels::MAX_INPUTS;
 
-/// DOTPROD native implementation of int8x16 dot product accumulate.
-/// Port of `vec_neon.h:vdotprod` under `__ARM_FEATURE_DOTPROD`.
+/// Adds the dot product of each 4 bytes of `a` and `b` to `acc`, with DOTPROD.
+// Upstream C: dnn/vec_neon.h:vdotprod (__ARM_FEATURE_DOTPROD path)
 #[inline]
 #[target_feature(enable = "dotprod")]
 fn vdotprod_native(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
