@@ -610,11 +610,11 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `len` was less than 1 or `buf` is shorter than
-/// `len`, [`Error::InvalidPacket`] if `buf[..len]` did not contain a valid
-/// multistream packet or the padding of its last stream holds invalid extensions,
-/// and [`Error::BufferTooSmall`] as for [`pad`]. The contents of `buf` are
-/// unspecified after an error.
+/// Returns [`Error::BadArg`] if `len` was less than 1, `buf` is shorter than `len`
+/// or `buf[..len]` ends before the last stream, [`Error::InvalidPacket`] if it did
+/// not contain a valid multistream packet or the padding of its last stream holds
+/// invalid extensions, and [`Error::BufferTooSmall`] as for [`pad`]. The contents of
+/// `buf` are unspecified after an error.
 // Upstream C: src/repacketizer.c:opus_multistream_packet_pad
 pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()> {
     if len == 0 || len > buf.len() {
