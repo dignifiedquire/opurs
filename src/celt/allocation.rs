@@ -24,7 +24,9 @@ use crate::float;
 /// Bits subtracted from the share of the fine energy, in eighths.
 // Upstream C: celt/rate.h:FINE_OFFSET
 const FINE_OFFSET: i32 = 21;
-/// The most fine energy bits of a band in one channel, because the shape is no more precise.
+/// The most fine energy bits of a band in one channel.
+///
+/// More than that is useless because that's about as far as PVQ can go.
 // Upstream C: celt/rate.h:MAX_FINE_BITS
 pub(crate) const MAX_FINE_BITS: i32 = 8;
 /// The value of [`QTHETA_OFFSET`] for a stereo band of two bins.
@@ -47,13 +49,15 @@ const LOG2_FRAC_TABLE: [u8; 24] = [
 // Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
-/// Choices of the encoder that shape the allocation. The decoder reads them from the packet.
+/// Choices of the encoder that shape the allocation. The decoder only reads their results.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct AllocationChoices {
-    /// First band in intensity stereo.
+    /// First band to use intensity stereo.
     pub intensity: usize,
     pub stereo_coding: StereoCoding,
-    /// Coded bands of the frame before.
+    /// [`Allocation::coded_bands`] of the frames before, with a change of at most 1 per frame.
+    ///
+    /// The first frame after a reset sets the value directly.
     pub prev_coded_bands: usize,
     /// Last band with a relevant signal.
     pub signal_bandwidth: usize,
@@ -68,11 +72,13 @@ pub(crate) struct Allocation {
     pub fine_quant: [i32; MAX_BANDS],
     /// Bands that get remaining bits only after the others.
     pub fine_priority: [bool; MAX_BANDS],
-    /// Bands with bits for more than their energy.
+    /// Last band to receive bits + 1. The bands from here on only have bits for their energy.
     pub coded_bands: usize,
-    /// Bits left over for the shapes, in eighths.
+    /// Remaining bits over the cap for the rebalancing in [`quant_all_bands`], in eighths.
+    ///
+    /// [`quant_all_bands`]: crate::celt::band_quantizer::quant_all_bands
     pub balance: i32,
-    /// First band in intensity stereo.
+    /// First band to use intensity stereo.
     pub intensity: usize,
     pub stereo_coding: StereoCoding,
 }
@@ -130,8 +136,9 @@ pub fn pulses2bits(m: &CustomMode, band: usize, lm: i32, pulses: usize) -> i32 {
     }
 }
 
-/// Fits an allocation between `bits1` and `bits1 + bits2` into `total`, and divides the bits of
-/// each band between its shape and its fine energy.
+/// Fits an allocation between `bits1` and `bits1 + bits2` into `total`.
+///
+/// This divides the bits of each band between its shape and its fine energy.
 ///
 /// All amounts are in eighths of a bit. The bands up to `skip_start` are never skipped. Above them,
 /// the last band with shape bits reaches its `thresh`. `skip_rsv` pays for the end of the skipping.
@@ -774,7 +781,9 @@ pub fn compute_extra_allocation(
     allocation
 }
 
-/// Returns the most bits each band can use, in eighths.
+/// Returns the maximum rate for each band, in eighths of a bit.
+///
+/// At this rate we'll reliably use as many bits as we ask for.
 // Upstream C: celt/celt.c:init_caps
 #[must_use]
 pub(crate) fn init_caps(range: &BandRange<'_>) -> [i32; MAX_BANDS] {

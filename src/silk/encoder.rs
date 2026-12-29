@@ -23,13 +23,16 @@ use crate::{
     },
 };
 
-/// Whether a call only fills the buffers of the encoder, with 10 ms of audio.
+/// Whether `Encoder::encode` only prefills buffers, without coding.
+///
+/// If it does, the input must contain 10 ms of audio, irrespective of what
+/// [`EncoderControl::payload_size_ms`] is set to.
 // Upstream C: silk/enc_API.c:silk_Encode
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Prefill {
     Off,
     On,
-    /// Also continues a bandwidth transition across the reset.
+    /// Also saves the low-pass filter, so bandwidth switching can keep handling transitions.
     KeepLowPass,
 }
 
@@ -620,8 +623,9 @@ impl Encoder {
     }
 }
 
-/// Settings of `Encoder::encode`, and its results from `internal_sample_rate` on.
+/// Controls encoder operation.
 ///
+/// The fields from `internal_sample_rate` on are outputs of `Encoder::encode`.
 /// Sample rates are in Hz. The internal ones are 8000, 12000 or 16000.
 // Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
@@ -629,43 +633,56 @@ impl Encoder {
 pub struct EncoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
-    /// A rate accepted by `api_sample_rate_supported`.
+    /// Input signal sampling rate: 8000, 12000, 16000, 24000 or 48000, and 96000 with `qext`.
+    ///
+    /// The check of the settings also accepts 32000 and 44100, but the
+    /// resampler rejects them, with an error or a failed debug assertion.
     pub api_sample_rate: u32,
     pub max_internal_sample_rate: u32,
     pub min_internal_sample_rate: u32,
-    /// Waits for [`Self::opus_can_switch`] while the current rate is within the two limits.
+    /// Soft request for the internal sampling rate.
+    ///
+    /// Waits for [`Self::opus_can_switch`] while the current rate is within the
+    /// two limits.
     pub desired_internal_sample_rate: u32,
-    /// Either 10, 20, 40 or 60.
+    /// Duration of the Opus frame in milliseconds: 10, 20, 40 or 60.
     pub payload_size_ms: u32,
-    /// In bits per second for all channels together.
+    /// Bitrate during active speech in bits per second, for all channels together.
     pub bit_rate: i32,
     pub packet_loss_percentage: u8,
-    /// From 0, the fastest, to 10.
+    /// Complexity mode. 0 is lowest, 10 is highest complexity.
     pub complexity: u8,
     pub use_in_band_fec: bool,
     pub use_dred: bool,
-    /// Whether the frames of this packet are also coded as redundancy for the next one.
+    /// Whether to code the frames of this packet again, as in-band FEC in the next packet.
     pub lbrr_coded: bool,
     pub use_dtx: bool,
     pub use_cbr: bool,
-    /// The limit for the whole packet. The encoder lowers it when a bandwidth switch is pending.
+    /// Maximum number of bits allowed for the Opus frame.
+    ///
+    /// The encoder lowers it when a bandwidth switch is pending.
     pub max_bits: i32,
-    /// Fades out the side channel, so that the next packet can be mono.
+    /// Causes a smooth downmix to mono, so that the next packet can be mono.
     pub to_mono: bool,
-    /// Permits the bandwidth switch announced by [`Self::switch_ready`].
+    /// Whether the Opus encoder is allowing the bandwidth switch [`Self::switch_ready`] announces.
     pub opus_can_switch: bool,
+    /// Makes frames as independent as possible, but still uses LPC.
+    ///
     /// Codes the first frame of every packet like the first one after a reset.
     pub reduced_dependency: bool,
     pub internal_sample_rate: u32,
-    /// Set when the speech activity is low enough for a bandwidth switch.
+    /// Whether bandwidth switching is allowed, because of low voice activity.
     pub allow_bandwidth_switch: bool,
-    /// Set at 16 kHz outside of a bandwidth transition.
+    /// Whether SILK runs in WB mode without variable LP filter.
+    ///
+    /// Used for switching between WB, SWB and FB. The encoder sets it at an
+    /// internal sampling rate of 16 kHz with `low_pass.mode == 0`.
     pub in_wb_mode_without_variable_lp: bool,
     pub stereo_width_q14: i32,
-    /// Set when a bandwidth switch only waits for [`Self::opus_can_switch`].
+    /// Tells the Opus encoder that SILK is ready to switch, once [`Self::opus_can_switch`] is set.
     pub switch_ready: bool,
     pub signal_type: SignalType,
-    /// The quantization offset in Q10.
+    /// SILK offset (dithering) in Q10.
     pub offset: i32,
 }
 

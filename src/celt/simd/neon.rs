@@ -66,7 +66,7 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
     unsafe { vst1q_s16(v.as_mut_ptr(), a) }
 }
 
-/// Writes the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
+/// Computes 4 correlation values and stores them in `sum`, for the lags 0 to 3.
 ///
 /// The scalar version adds to `sum`, and rounds after every product, because it
 /// has no fused multiply-add.
@@ -118,7 +118,7 @@ fn add_products_neon(
     mul_add_lane(sum, vextq_f32(y0, y1, 3), vget_high_f32(x), 1)
 }
 
-/// NEON implementation of `inner_prods`.
+/// Runs `inner_prods` with NEON.
 // Upstream C: celt/arm/pitch_neon_intr.c:celt_inner_prod_neon
 // Upstream C: celt/arm/pitch_neon_intr.c:dual_inner_prod_neon
 #[target_feature(enable = "neon")]
@@ -144,8 +144,10 @@ pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: 
     })
 }
 
-/// NEON implementation of `pitch_xcorr`.
-/// Processes 4 correlations at a time using `xcorr_kernel_neon`.
+/// Runs `pitch_xcorr` with NEON, 4 lags at a time.
+///
+/// In case the number of lags isn't a multiple of 4, [`inner_prods_neon`]
+/// computes the last ones.
 // Upstream C: celt/arm/celt_neon_intr.c:celt_pitch_xcorr_float_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]

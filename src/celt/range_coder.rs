@@ -1,7 +1,18 @@
 //! Range coder, the entropy coder of all Opus layers.
 //!
-//! G. N. N. Martin describes the algorithm in "Range encoding: an algorithm for removing redundancy
-//! from a digitised message", 1979.
+//! This is an entropy coder based upon "Range encoding: an algorithm for
+//! removing redundancy from a digitised message" by G. N. N. Martin (1979),
+//! which is itself a rediscovery of the FIFO arithmetic code introduced by
+//! "Source coding algorithms for fast data compression" by R. C. Pasco (1976).
+//! It is very similar to arithmetic encoding, except that encoding is done with
+//! digits in any base, instead of with bits, and so it is faster when using
+//! larger bases (i.e. a byte).
+//!
+//! End of stream is handled by writing out the smallest number of bits that
+//! ensures that the stream will be correctly decoded regardless of the value of
+//! any subsequent bits. [`RangeCoder::tell`] can be used to determine how many
+//! bits were needed to decode all the symbols thus far. Other data can be
+//! packed in the remaining bits of the input buffer.
 // Upstream C: `celt/entcode.c`
 // Upstream C: `celt/entcode.h`
 // Upstream C: `celt/entdec.c`
@@ -18,48 +29,56 @@ use std::eprintln;
 
 use crate::celt::math::{ilog, udiv};
 
-/// The number of bits in a byte, the unit of output of the range coder.
+/// The number of bits to output at a time.
 // Upstream C: celt/mfrngcod.h:EC_SYM_BITS
 const SYM_BITS: i32 = 8;
 
-/// The number of bits of `val` and `rng` in [`RangeCoder`].
+/// The total number of bits in each of the state registers, `val` and `rng` of [`RangeCoder`].
 // Upstream C: celt/mfrngcod.h:EC_CODE_BITS
 const CODE_BITS: i32 = 32;
 
-/// The largest byte.
+/// The maximum symbol value.
 // Upstream C: celt/mfrngcod.h:EC_SYM_MAX
 const SYM_MAX: u32 = (1_u32 << SYM_BITS).wrapping_sub(1);
 
-/// The position in `val` of the next byte to write.
+/// The bits to shift by to move a symbol into the high-order position.
 // Upstream C: celt/mfrngcod.h:EC_CODE_SHIFT
 const CODE_SHIFT: i32 = CODE_BITS - SYM_BITS - 1;
 
-/// The largest size of the range, and the carry bit in the `val` of an encoder.
+/// The carry bit of the high-order range symbol.
+///
+/// This is also the largest size of the range.
 // Upstream C: celt/mfrngcod.h:EC_CODE_TOP
 const CODE_TOP: u32 = 1_u32 << (CODE_BITS - 1);
 
-/// The size up to which the range is too small for the next symbol.
+/// The low-order bit of the high-order range symbol.
+///
+/// A range of at most this size is too small for the next symbol.
 // Upstream C: celt/mfrngcod.h:EC_CODE_BOT
 const CODE_BOT: u32 = CODE_TOP >> SYM_BITS;
 
-/// The number of high bits of the last byte read that a decoder has already used.
+/// The number of bits available for the last, partial symbol in the code field.
+///
+/// A decoder has already used this many high bits of the last byte read.
 // Upstream C: celt/mfrngcod.h:EC_CODE_EXTRA
 const CODE_EXTRA: i32 = (CODE_BITS - 2) % SYM_BITS + 1;
 
-/// The number of high bits of an integer that [`RangeCoder::encode_uint`] codes as a symbol.
+/// The number of bits to use for the range-coded part of unsigned integers.
 // Upstream C: celt/entcode.h:EC_UINT_BITS
 const UINT_BITS: i32 = 8;
 
 // Upstream C: celt/entcode.h:EC_WINDOW_SIZE
 const WINDOW_SIZE: i32 = size_of::<Window>() as i32 * 8;
 
-/// The number of fractional bits of an amount of bits in eighths.
+/// The resolution of fractional-precision bit usage measurements, i.e. 3 for 1/8th bits.
 // Upstream C: celt/entcode.h:BITRES
 pub(crate) const BITRES: i32 = 3;
 
-/// Holds raw bits on the way to or from the buffer.
+/// The raw bits on the way to or from the buffer.
 ///
-/// It needs at least 32 bits, because up to 25 bits are added to as many as 7.
+/// This must be at least 32 bits, because up to 25 bits are added to as many as
+/// 7. If you have fast arithmetic on a larger type, you can speed up the
+/// decoder by using it here.
 // Upstream C: celt/entcode.h:ec_window
 type Window = u32;
 
@@ -70,7 +89,10 @@ pub enum Direction {
     Decode,
 }
 
-/// The state of an encoder or a decoder over the bytes of one packet.
+/// The entropy encoder/decoder context.
+///
+/// The same structure is used for both, so that common functions like
+/// [`Self::tell`] can be used on either one.
 ///
 /// Symbols use the packet from the front, and raw bits use it from the end. Each symbol narrows
 /// the range to a part in proportion to its probability. Before each symbol, the range has more
@@ -91,36 +113,37 @@ pub struct RangeCoder<'a> {
     /// The bytes to encode to. Empty in a decoder, where writing sets `error`.
     #[debug(skip)]
     buf: &'a mut [u8],
-    /// The number of bytes written or read at the end of the packet.
+    /// The offset from the end at which the last byte containing raw bits was read or written.
     end_offs: usize,
-    /// Raw bits that wait to be written or used, the next ones at the lowest position.
+    /// The bits that will be read from or written at the end, the next ones at the lowest position.
     end_window: Window,
-    /// The number of bits in `end_window`.
+    /// The number of valid bits in `end_window`.
     nend_bits: i32,
     /// The number of bits used so far plus the number of bits in `rng`.
     nbits_total: i32,
-    /// The number of bytes written or read at the front of the packet.
+    /// The offset at which the next range coder byte will be read or written.
     offs: usize,
-    /// The number of values in the range.
+    /// The number of values in the current range.
     rng: u32,
-    /// In an encoder, the lowest value of the range.
+    /// In an encoder, the low end of the current range.
     ///
-    /// In a decoder, the distance from the input up to the highest value of the range.
+    /// In a decoder, the difference between the top of the current range and
+    /// the input value, minus one.
     val: u32,
-    /// In an encoder, the number of bytes of 0xFF after `rem` that wait for a carry.
+    /// In an encoder, the number of outstanding carry propagating symbols, all 0xFF, after `rem`.
     ///
-    /// In a decoder, the number of values for a frequency of 1, from [`Self::decode`] to
-    /// [`Self::update_decoder`].
+    /// In a decoder, the saved normalization factor from [`Self::decode`], the
+    /// number of values in the range for a frequency of 1.
     ext: u32,
-    /// In an encoder, the last byte before those of `ext`, or -1 before the first byte.
+    /// In an encoder, the buffered symbol, awaiting carry propagation, or -1 before the first one.
     ///
-    /// In a decoder, the last byte read. Its lowest bit is not used yet.
+    /// In a decoder, the last symbol read. Its lowest bit is not used yet.
     rem: i32,
     error: bool,
 }
 
 impl<'a> RangeCoder<'a> {
-    /// Returns an encoder that writes to `buf`.
+    /// Initializes an encoder with the buffer to store output bytes in.
     ///
     /// The raw bits go to the end of `buf`, so it has the length of the packet.
     // Upstream C: celt/entenc.c:ec_enc_init
@@ -143,7 +166,7 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Returns a decoder of the packet `input`.
+    /// Initializes a decoder with the input buffer to use.
     ///
     /// `input` needs the exact length of the packet, because the raw bits start at its end.
     // Upstream C: celt/entdec.c:ec_dec_init
@@ -211,7 +234,7 @@ impl<'a> RangeCoder<'a> {
         self.error = saved.error;
     }
 
-    /// Returns whether the coder has failed.
+    /// Returns whether an error occurred.
     ///
     /// An encoder fails if its buffer is too small, or if [`Self::patch_initial_bits`] finds too
     /// few bits. A decoder fails if [`Self::decode_uint`] reads a value past the limit.
@@ -222,7 +245,7 @@ impl<'a> RangeCoder<'a> {
         self.error
     }
 
-    /// Returns the current size of the range.
+    /// Returns the number of values in the current range.
     ///
     /// After the last symbol this is the final range of the packet.
     #[inline]
@@ -261,11 +284,13 @@ impl<'a> RangeCoder<'a> {
         (self.input.len() + self.buf.len()) as i32 * 8
     }
 
-    /// Returns the number of bits used so far, rounded up.
+    /// Returns the number of bits "used" by the encoded or decoded symbols so far.
     ///
-    /// The number includes 1 bit for the end of the packet, so it starts at 1. A packet of this
-    /// many bits holds everything coded so far. Encoder and decoder agree on the number after the
-    /// same symbols, so it can control how the next symbols are coded.
+    /// This same number can be computed in either the encoder or the decoder,
+    /// and is suitable for making coding decisions. It will always be slightly
+    /// larger than the exact value, because all rounding error is in the
+    /// positive direction. A newly initialized encoder or decoder claims to
+    /// have used 1 bit.
     // Upstream C: celt/entcode.h:ec_tell (macro in C)
     #[inline]
     #[must_use]
@@ -285,7 +310,16 @@ impl<'a> RangeCoder<'a> {
         self.nbits_total += bits - self.tell();
     }
 
-    /// Returns the same number as [`Self::tell`] in eighths of a bit, rounded up to an eighth.
+    /// Returns the number of bits "used" by the encoded or decoded symbols so far, in 1/8th bits.
+    ///
+    /// This same number can be computed in either the encoder or the decoder,
+    /// and is suitable for making coding decisions. It will always be slightly
+    /// larger than the exact value, because all rounding error is in the
+    /// positive direction.
+    ///
+    /// This takes advantage of the low (1/8 bit) resolution to use just a
+    /// linear function followed by a lookup to determine the exact transition
+    /// thresholds.
     // Upstream C: celt/entcode.c:ec_tell_frac
     #[must_use]
     pub fn tell_frac(&self) -> i32 {
@@ -326,7 +360,9 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Reads bytes until the range is large enough for the next symbol.
+    /// Normalizes `val` and `rng` so that `rng` lies entirely in the high-order symbol.
+    ///
+    /// This reads bytes until the range is large enough for the next symbol.
     // Upstream C: celt/entdec.c:ec_dec_normalize
     #[inline]
     fn normalize_decoder(&mut self) {
@@ -344,10 +380,19 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Returns a cumulative frequency of the next symbol out of `ft`.
+    /// Calculates the cumulative frequency for the next symbol.
     ///
-    /// The result is in the `fl..fh` of the symbol, as described at [`Self::encode`]. Exactly one
-    /// call of [`Self::update_decoder`] has to follow. `ft` is the same as in the encoder.
+    /// This can then be fed into the probability model to determine what that
+    /// symbol is, and the additional frequency information required to advance
+    /// to the next symbol. This function cannot be called more than once
+    /// without a corresponding call to [`Self::update_decoder`], or decoding
+    /// will not proceed correctly.
+    ///
+    /// `ft` is the total frequency of the symbols in the alphabet the next
+    /// symbol was encoded with. If the cumulative frequency of all the symbols
+    /// before the one that was encoded was `fl`, and the cumulative frequency
+    /// of all the symbols up to and including the one encoded is `fh`, then the
+    /// returned value will fall in the range `fl..fh`.
     // Upstream C: celt/entdec.c:ec_decode
     #[inline]
     pub fn decode(&mut self, ft: u32) -> u32 {
@@ -359,7 +404,7 @@ impl<'a> RangeCoder<'a> {
         ))
     }
 
-    /// Returns the result of [`Self::decode`] for an `ft` of `1 << bits`.
+    /// Returns the result of [`Self::decode`] with an `ft` of `1 << bits`.
     ///
     /// `bits` is at most 23.
     // Upstream C: celt/entdec.c:ec_decode_bin
@@ -374,10 +419,16 @@ impl<'a> RangeCoder<'a> {
         ))
     }
 
-    /// Moves past the symbol that [`Self::decode`] or [`Self::decode_bin`] has found.
+    /// Advances the decoder past the next symbol using the frequencies it was encoded with.
     ///
-    /// `fl` and `fh` are the cumulative frequencies before and after the symbol. `ft` is the same
-    /// as in that call.
+    /// Exactly one call to [`Self::decode`] or [`Self::decode_bin`] must have
+    /// been made so that all necessary intermediate calculations are performed.
+    ///
+    /// `fl` is the cumulative frequency of all symbols that come before the
+    /// symbol decoded, and `fh` that of all symbols up to and including the
+    /// symbol decoded. Together they define the range `fl..fh` in which the
+    /// value returned by that call must fall. `ft` must be the same as passed
+    /// to that call.
     // Upstream C: celt/entdec.c:ec_dec_update
     #[inline]
     pub fn update_decoder(&mut self, fl: u32, fh: u32, ft: u32) {
@@ -391,7 +442,7 @@ impl<'a> RangeCoder<'a> {
         self.normalize_decoder();
     }
 
-    /// Decodes a flag that is true with the probability `1 / (1 << logp)`.
+    /// Decodes a bit that has a `1 / (1 << logp)` probability of being a one.
     ///
     /// `logp` is from 1 to 23.
     // Upstream C: celt/entdec.c:ec_dec_bit_logp
@@ -410,7 +461,10 @@ impl<'a> RangeCoder<'a> {
         ret
     }
 
-    /// Decodes a symbol that [`Self::encode_icdf`] has coded with the same `icdf` and `ftb`.
+    /// Decodes a symbol given an "inverse" CDF table.
+    ///
+    /// No call to [`Self::update_decoder`] is necessary after this call. `icdf`
+    /// and `ftb` are the same as in [`Self::encode_icdf`].
     // Upstream C: celt/entdec.c:ec_dec_icdf
     #[inline]
     pub fn decode_icdf(&mut self, icdf: &[u8], ftb: u32) -> i32 {
@@ -436,7 +490,10 @@ impl<'a> RangeCoder<'a> {
         ret
     }
 
-    /// Decodes a symbol that [`Self::encode_icdf16`] has coded with the same `icdf` and `ftb`.
+    /// Decodes a symbol given an "inverse" CDF table of 16-bit values.
+    ///
+    /// No call to [`Self::update_decoder`] is necessary after this call. `icdf`
+    /// and `ftb` are the same as in [`Self::encode_icdf16`].
     // Upstream C: celt/entdec.c:ec_dec_icdf16
     #[inline]
     #[cfg(feature = "dred")]
@@ -462,7 +519,12 @@ impl<'a> RangeCoder<'a> {
         ret
     }
 
-    /// Decodes an integer that [`Self::encode_uint`] has coded with the same `ft`.
+    /// Extracts a raw unsigned integer with a non-power-of-2 range from the stream.
+    ///
+    /// The bits must have been encoded with [`Self::encode_uint`]. No call to
+    /// [`Self::update_decoder`] is necessary after this call. `ft` is the
+    /// number of integers that can be decoded (one more than the max). This
+    /// must be at least 2.
     ///
     /// If the packet holds a value of `ft` or more, this sets the error and returns `ft - 1`.
     // Upstream C: celt/entdec.c:ec_dec_uint
@@ -489,9 +551,11 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Reads `bits` raw bits from the end of the input.
+    /// Extracts a sequence of raw bits from the stream.
     ///
-    /// `bits` is at most 25.
+    /// The bits must have been encoded with [`Self::encode_bits`]. No call to
+    /// [`Self::update_decoder`] is necessary after this call. `bits` is the
+    /// number of bits to extract. This must be between 0 and 25, inclusive.
     // Upstream C: celt/entdec.c:ec_dec_bits
     #[inline]
     pub fn decode_bits(&mut self, bits: u32) -> u32 {
@@ -554,10 +618,19 @@ impl<'a> RangeCoder<'a> {
         self.buf[i] = value as u8;
     }
 
-    /// Takes the lowest 8 bits of `c` as the next byte, and bit 8 as a carry into the bytes before.
+    /// Outputs a symbol, with a carry bit.
     ///
-    /// A carry changes the byte before it and passes through bytes of 0xFF. So `rem` keeps the last
-    /// byte, `ext` counts the bytes of 0xFF after it, and all of them wait for another byte.
+    /// The lowest 8 bits of `c` are the symbol, and bit 8 is the carry. If
+    /// there is a potential to propagate a carry over several symbols, they are
+    /// buffered until it can be determined whether or not an actual carry will
+    /// occur. `rem` keeps the last symbol before them, and `ext` counts them,
+    /// because all of them are 0xFF.
+    ///
+    /// If the counter for the buffered symbols overflows, then the stream
+    /// becomes undecodable. This gives a theoretical limit of a few billion
+    /// symbols in a single packet. The alternative is to truncate the range in
+    /// order to force a carry, but requires similar carry tracking in the
+    /// decoder, needlessly slowing it down.
     // Upstream C: celt/entenc.c:ec_enc_carry_out
     #[inline]
     fn carry_out(&mut self, c: i32) {
@@ -582,7 +655,7 @@ impl<'a> RangeCoder<'a> {
         };
     }
 
-    /// Writes bytes if the range is too small for the next symbol.
+    /// Outputs some bits and rescales the range if it is too small.
     // Upstream C: celt/entenc.c:ec_enc_normalize
     #[inline]
     fn normalize_encoder(&mut self) {
@@ -603,11 +676,19 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Encodes a symbol with the cumulative frequencies `fl..fh` out of `ft`.
+    /// Encodes a symbol given its frequency information.
     ///
-    /// `fl` is the sum of the frequencies before the symbol, and `fh` includes its own, so
-    /// `fl < fh <= ft`. `ft` is at most 2^23. The decoder needs the frequencies before it knows the
-    /// symbol, so they can depend only on what comes earlier in the packet.
+    /// The frequency information must be discernible by the decoder, assuming
+    /// it has read only the previous symbols from the stream. It is allowable
+    /// to change the frequency information, or even the entire source alphabet,
+    /// so long as the decoder can tell from the context of the previously
+    /// encoded information that it is supposed to do so as well.
+    ///
+    /// `fl` is the cumulative frequency of all symbols that come before the one
+    /// to be encoded, and `fh` that of all symbols up to and including the one
+    /// to be encoded. Together they define the range `fl..fh` in which the
+    /// decoded value will fall. `ft` is the sum of the frequencies of all the
+    /// symbols, at most 2^23, and `fl < fh <= ft`.
     // Upstream C: celt/entenc.c:ec_encode
     #[inline]
     pub fn encode(&mut self, fl: u32, fh: u32, ft: u32) {
@@ -626,7 +707,7 @@ impl<'a> RangeCoder<'a> {
         self.normalize_encoder();
     }
 
-    /// Encodes a symbol as [`Self::encode`] does for an `ft` of `1 << bits`.
+    /// Encodes a symbol as [`Self::encode`] does with an `ft` of `1 << bits`.
     ///
     /// `bits` is at most 23.
     // Upstream C: celt/entenc.c:ec_encode_bin
@@ -650,7 +731,7 @@ impl<'a> RangeCoder<'a> {
         self.normalize_encoder();
     }
 
-    /// Encodes a flag that is true with the probability `1 / (1 << logp)`.
+    /// Encodes a bit that has a `1 / (1 << logp)` probability of being a one.
     ///
     /// `logp` is from 1 to 23.
     // Upstream C: celt/entenc.c:ec_enc_bit_logp
@@ -671,10 +752,17 @@ impl<'a> RangeCoder<'a> {
         self.normalize_encoder();
     }
 
-    /// Encodes the symbol `s` of a distribution with frequencies out of `1 << ftb`.
+    /// Encodes a symbol given an "inverse" CDF table.
     ///
-    /// `icdf[s]` is the sum of the frequencies after the symbol `s`, so the values never increase
-    /// and the last one is 0. The symbol needs a frequency above 0. `ftb` is at most 23.
+    /// `s` is the index of the symbol to encode. `icdf` is the "inverse" CDF,
+    /// such that symbol `s` falls in the range
+    /// `ft - icdf[s - 1]..ft - icdf[s]`, which starts at 0 for the first
+    /// symbol, and where `ft` is `1 << ftb`. The values must be monotonically
+    /// non-increasing, and the last value must be 0. The range of the symbol
+    /// must not be empty.
+    ///
+    /// `ftb` is the number of bits of precision in the cumulative distribution,
+    /// at most 23.
     // Upstream C: celt/entenc.c:ec_enc_icdf
     #[inline]
     pub fn encode_icdf(&mut self, s: i32, icdf: &[u8], ftb: u32) {
@@ -699,7 +787,9 @@ impl<'a> RangeCoder<'a> {
         self.normalize_encoder();
     }
 
-    /// Encodes the symbol `s` as [`Self::encode_icdf`] does, for frequencies of up to 16 bits.
+    /// Encodes a symbol given an "inverse" CDF table of 16-bit values.
+    ///
+    /// The parameters are those of [`Self::encode_icdf`].
     // Upstream C: celt/entenc.c:ec_enc_icdf16
     #[inline]
     #[cfg(feature = "dred")]
@@ -721,10 +811,12 @@ impl<'a> RangeCoder<'a> {
         self.normalize_encoder();
     }
 
-    /// Encodes the integer `fl` out of `ft` values with equal probabilities.
+    /// Encodes a raw unsigned integer in the stream.
     ///
-    /// `fl` is below `ft`, and `ft` is at least 2. If `ft - 1` has more than 8 bits, the highest 8
-    /// are coded as a symbol and the others as raw bits.
+    /// `fl` is the integer to encode. `ft` is the number of integers that can
+    /// be encoded (one more than the max). This must be at least 2. If `ft - 1`
+    /// has more than 8 bits, the highest 8 are coded as a symbol and the others
+    /// as raw bits.
     // Upstream C: celt/entenc.c:ec_enc_uint
     #[inline]
     pub fn encode_uint(&mut self, fl: u32, ft: u32) {
@@ -744,9 +836,11 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Writes the lowest `bits` bits of `fl` as raw bits to the end of the buffer.
+    /// Encodes a sequence of raw bits in the stream.
     ///
-    /// `bits` is from 1 to 25, and all higher bits of `fl` are 0.
+    /// `fl` holds the bits to encode, and all higher bits of it are 0. `bits`
+    /// is the number of bits to encode. This must be between 1 and 25,
+    /// inclusive.
     // Upstream C: celt/entenc.c:ec_enc_bits
     #[inline]
     pub fn encode_bits(&mut self, fl: u32, bits: u32) {
@@ -774,12 +868,21 @@ impl<'a> RangeCoder<'a> {
         self.nbits_total = (self.nbits_total as u32).wrapping_add(bits) as i32;
     }
 
-    /// Overwrites the first `nbits` bits of the packet with the lowest bits of `val`.
+    /// Overwrites a few bits at the very start of a stream, after they have already been encoded.
     ///
-    /// This is for flags at the start whose values are known only after later symbols. The decoder
-    /// reads the highest bit of `val` first. `nbits` is at most 8, and all of these bits must be
-    /// coded already with probabilities that are powers of two. If fewer bits are coded, this sets
-    /// the error, but it cannot check the probabilities.
+    /// This makes it possible to have a few flags up front, where it is easy
+    /// for decoders to access them without parsing the whole stream, even if
+    /// their values are not determined until late in the encoding process,
+    /// without having to buffer all the intermediate symbols in the encoder.
+    ///
+    /// In order for this to work, at least `nbits` bits must have already been
+    /// encoded using probabilities that are an exact power of two. If fewer
+    /// bits are encoded, this sets the error, but it cannot check this latter
+    /// condition.
+    ///
+    /// `val` holds the bits to encode in the least `nbits` significant bits.
+    /// They will be decoded in order from most-significant to least. `nbits` is
+    /// the number of bits to overwrite. This must be no more than 8.
     // Upstream C: celt/entenc.c:ec_enc_patch_initial_bits
     pub fn patch_initial_bits(&mut self, val: u32, nbits: u32) {
         #[cfg(opurs_ent_dump)]
@@ -802,9 +905,12 @@ impl<'a> RangeCoder<'a> {
         };
     }
 
-    /// Shortens the buffer to `new_size` bytes and moves the raw bits to its new end.
+    /// Compacts the data to fit in the target size.
     ///
-    /// All bytes written so far have to fit into the new size.
+    /// This moves the raw bits at the end of the current buffer so they are at
+    /// the end of the new buffer size. `new_size` is the number of bytes in the
+    /// new buffer. This must be large enough to contain the bits already
+    /// written, and must be no larger than the existing size.
     // Upstream C: celt/entenc.c:ec_enc_shrink
     pub(crate) fn shrink(&mut self, new_size: usize) {
         #[cfg(opurs_ent_dump)]
@@ -839,10 +945,15 @@ impl<'a> RangeCoder<'a> {
         (before, after)
     }
 
-    /// Writes the bits that wait in the state, and sets the unused bytes of the buffer to 0.
+    /// Indicates that there are no more symbols to encode.
     ///
-    /// The symbols decode correctly whatever bits follow them. The last raw bits can share a byte
-    /// with them. If the raw bits do not fit, this sets the error.
+    /// All remaining output bytes are flushed to the output buffer, and any
+    /// excess space is cleared. This outputs the minimum number of bits that
+    /// ensures that the symbols encoded thus far will be decoded correctly
+    /// regardless of the bits that follow. The last raw bits can share a byte
+    /// with them. If they do not fit, this sets the error.
+    ///
+    /// The encoder cannot be used again after this call.
     // Upstream C: celt/entenc.c:ec_enc_done
     pub fn finish(&mut self) {
         let mut window: Window;

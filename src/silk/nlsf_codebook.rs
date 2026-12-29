@@ -69,11 +69,12 @@ impl NlsfCodebook {
         &self.cb1_icdf[offset..]
     }
 
-    /// Quantizes the NLSFs in place, and returns the rate-distortion cost in Q25.
+    /// Encodes an NLSF vector, and returns the RD value in Q25.
     ///
-    /// `nlsf_indices` gets the index of the first stage, and then a residual index
-    /// for each NLSF. `nlsf_mu_q20` is the weight of the rate. The second stage
-    /// tries the best `n_survivors` vectors of the first one.
+    /// `p_nlsf_q15` is quantized in place. `nlsf_indices` receives the codebook
+    /// path vector: the index of the first stage, and then a residual index for
+    /// each NLSF. `nlsf_mu_q20` is the rate weight for the RD optimization, and
+    /// `n_survivors` the maximum number of survivors after the first stage.
     // Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
     pub(crate) fn encode(
         &self,
@@ -169,7 +170,7 @@ impl NlsfCodebook {
         ret
     }
 
-    /// Restores the NLSFs from the indices of [`Self::encode`].
+    /// Decodes an NLSF vector from the codebook path vector of [`Self::encode`].
     // Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
     pub(crate) fn decode(&self, p_nlsf_q15: &mut [i16], nlsf_indices: &[i8]) {
         assert_eq!(p_nlsf_q15.len(), self.order);
@@ -206,9 +207,10 @@ impl NlsfCodebook {
         nlsf_stabilize(p_nlsf_q15, self.delta_min_q15);
     }
 
-    /// Looks up the entropy tables and the predictors of the first-stage vector `cb1_index`.
+    /// Unpacks predictor values and indices for entropy coding tables.
     ///
-    /// `ec_ix` gets an offset into `ec_icdf` and `ec_rates_q5` for each NLSF.
+    /// `cb1_index` is the index of the vector in the first codebook. `ec_ix`
+    /// receives an offset into `ec_icdf` and `ec_rates_q5` for each NLSF.
     // Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
     pub(crate) fn unpack(&self, ec_ix: &mut [i16], pred_q8: &mut [u8], cb1_index: usize) {
         let mut entry: u8;
@@ -226,10 +228,11 @@ impl NlsfCodebook {
     }
 }
 
-/// Quantizes an NLSF residual with delayed decisions, and returns its cost in Q25.
+/// Quantizes NLSF residuals with delayed decisions, and returns the RD value in Q25.
 ///
-/// `pred_coef_q8` predicts each element from the next one. `mu_q20` is the
-/// weight of the rate.
+/// `pred_coef_q8` holds backward predictor coefficients: each element is
+/// predicted from the next one. `mu_q20` is the R/D tradeoff, the weight of the
+/// rate.
 // Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
 fn nlsf_del_dec_quant(
     indices: &mut [i8],
@@ -388,7 +391,7 @@ fn nlsf_del_dec_quant(
     min_q25
 }
 
-/// Computes the weighted quantization error of `in_q15` for each codebook vector.
+/// Computes the weighted quantization errors of `in_q15` for all vectors of a VQ codebook.
 // Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
 fn nlsf_vq(
     // Quantization errors [k]
@@ -432,7 +435,7 @@ fn nlsf_vq(
     }
 }
 
-/// Restores an NLSF residual from the last element to the first, each predicted from the next.
+/// Dequantizes NLSF residuals from last to first, each predicted from the next one.
 // Upstream C: silk/NLSF_decode.c:silk_NLSF_residual_dequant
 #[inline]
 fn nlsf_residual_dequant(

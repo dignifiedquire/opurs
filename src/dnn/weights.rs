@@ -90,12 +90,12 @@ impl<T> Deref for AlignedVec<T> {
     }
 }
 
-/// Find a named array in the weight list.
+/// Finds a named array in the weight list.
 fn find_array<'a>(arrays: &'a [WeightArray], name: &str) -> Option<&'a WeightArray> {
     arrays.iter().find(|a| a.name == name)
 }
 
-/// Find a named array and verify its size matches.
+/// Finds a named array, and returns its data if the size matches.
 #[must_use]
 pub(super) fn find_array_check<'a>(
     arrays: &'a [WeightArray],
@@ -106,7 +106,7 @@ pub(super) fn find_array_check<'a>(
     if a.size == size { Some(&a.data) } else { None }
 }
 
-/// Find an optional named array and validate size when present.
+/// Finds an optional named array, and checks its size if it is present.
 // Upstream C: dnn/parse_lpcnet_weights.c:opt_array_check
 #[must_use]
 pub(super) fn opt_array_check<'a>(
@@ -121,7 +121,7 @@ pub(super) fn opt_array_check<'a>(
     }
 }
 
-/// Helper to interpret raw bytes as a slice of f32.
+/// Converts little-endian bytes to `f32` values.
 #[must_use]
 pub(super) fn bytes_as_f32(data: &[u8]) -> Vec<f32> {
     data.chunks_exact(4)
@@ -129,14 +129,14 @@ pub(super) fn bytes_as_f32(data: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-/// Helper to interpret raw bytes as a slice of i32.
+/// Converts little-endian bytes to `i32` values.
 fn bytes_as_i32(data: &[u8]) -> Vec<i32> {
     data.chunks_exact(4)
         .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
 
-/// Validate sparse index stream shape and bounds.
+/// Finds a named sparse index, and checks its shape and bounds.
 // Upstream C: dnn/parse_lpcnet_weights.c:find_idx_check
 #[must_use]
 pub(super) fn find_idx_check(
@@ -149,13 +149,13 @@ pub(super) fn find_idx_check(
     SparseIndex::new(bytes_as_i32(&idx_array.data), nb_outputs, nb_inputs)
 }
 
-/// Helper to interpret raw bytes as a slice of i8.
+/// Converts bytes to `i8` values.
 #[must_use]
 pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
     data.iter().map(|&b| b as i8).collect()
 }
 
-/// Parse a binary weight blob into named arrays.
+/// Parses a binary weight blob into named arrays.
 // Upstream C: dnn/parse_lpcnet_weights.c:parse_weights
 #[must_use]
 pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
@@ -166,10 +166,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
             return None;
         }
         // Parse header (64 bytes)
-        let head = &data[pos..pos + 4];
-        if head != b"DNNw" {
-            return None;
-        }
+        // signature at offset 0, which upstream does not check
         // version at offset 4
         // type at offset 8
         let type_id =
@@ -218,7 +215,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
     Some(arrays)
 }
 
-/// Serialize weight arrays to the binary "DNNw" blob format.
+/// Serializes weight arrays to the binary "DNNw" blob format.
 ///
 /// This is the inverse of [`parse_weights`]. Each array is written as a 64-byte
 /// header followed by the data padded to a 64-byte boundary.
@@ -247,12 +244,12 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     out
 }
 
-/// Return all compiled-in weight arrays.
+/// Returns all compiled-in weight arrays.
 ///
 /// This collects weights from all enabled DNN feature modules.
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
-/// Requires the `builtin-weights` feature.
+/// Requires the features `builtin-weights` and `__internals`.
 #[cfg(all(feature = "builtin-weights", feature = "__internals"))]
 #[must_use]
 pub fn builtin_weights() -> Vec<WeightArray> {

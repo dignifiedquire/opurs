@@ -71,9 +71,10 @@ fn compute_masking<const C: usize>(
     (total, max)
 }
 
-/// Returns the temporal noise-to-mask ratio of each channel, normalized by the bitrate.
+/// Computes the ratio of the frame energy over the harmonic mean of the masking energies.
 ///
-/// The ratio is the frame energy over the harmonic mean of the masking energies.
+/// This essentially corresponds to a bitrate-normalized temporal noise-to-mask
+/// ratio. The result has a ratio for each channel.
 fn compute_mask_metrics<const C: usize>(
     channels: [&[[f32; 2]]; C],
     forward_decay: f32,
@@ -119,7 +120,7 @@ fn compute_mask_metrics<const C: usize>(
 pub enum WeakTransients {
     /// They code as short blocks, as all transients do.
     ShortBlocks,
-    /// They code as a long block, to keep the energy stable at low bitrates.
+    /// They code as a long block, to avoid unstable energy and partial collapse at low bitrates.
     LongBlock,
 }
 
@@ -211,7 +212,7 @@ pub fn transient_analysis(
     }
 }
 
-/// Returns whether the band energies rise as suddenly as in a transient.
+/// Looks for sudden increases of energy to decide whether we need to patch the transient decision.
 // Upstream C: celt/celt_encoder.c:patch_transient_decision
 #[must_use]
 pub(crate) fn patch_transient_decision(

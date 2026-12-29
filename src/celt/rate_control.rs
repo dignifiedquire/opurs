@@ -18,7 +18,10 @@ use crate::{
     float,
 };
 
-/// Returns the stereo coding that takes fewer bits, by the magnitudes of the low bands.
+/// Returns the stereo coding that takes fewer bits in the 13 lowest bands.
+///
+/// This uses the L1 norm to model the entropy of the L/R signal vs the M/S
+/// signal.
 // Upstream C: celt/celt_encoder.c:stereo_analysis
 #[must_use]
 pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32) -> StereoCoding {
@@ -567,7 +570,7 @@ impl Encoder {
         }
     }
 
-    /// Returns the target size of a frame in eighths of a bit.
+    /// Returns the target rate in 8th bits per frame.
     ///
     /// `surround_masking` is present if the encoder has a surround mask.
     // Upstream C: celt/celt_encoder.c:compute_vbr

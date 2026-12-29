@@ -40,7 +40,7 @@ pub(crate) const UNIFORM6_ICDF: [u8; 6] = [213, 171, 128, 85, 43, 0];
 pub(crate) const UNIFORM8_ICDF: [u8; 8] = [224, 192, 160, 128, 96, 64, 32, 0];
 const NLSF_EXT_ICDF: [u8; 7] = [100, 40, 16, 7, 3, 1, 0];
 
-/// Kind of signal in a frame.
+/// Signal type of a frame.
 // Upstream C: silk/define.h:TYPE_VOICED
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
@@ -245,7 +245,9 @@ impl CommonEncoderState {
 }
 
 impl DecoderState {
-    /// Decodes the side information of frame `frame_index` in the packet to `self.indices`.
+    /// Decodes side-information parameters from payload to `self.indices`.
+    ///
+    /// `frame_index` is the position of the frame in the packet.
     // Upstream C: silk/decode_indices.c:silk_decode_indices
     #[inline]
     pub(crate) fn decode_indices(

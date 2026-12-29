@@ -78,44 +78,43 @@ const OPUS_AUTO: i32 = -1000;
 pub(crate) const OPUS_BITRATE_MAX: i32 = -1;
 
 c_enum! {
-    /// An application profile, the use an encoder tunes its mode decisions for.
+    /// The intended application of an encoder.
     ///
-    /// [`Voip`](Self::Voip) suits calls, and [`Audio`](Self::Audio) suits
-    /// everything else. The restricted profiles fix the codec mode, for programs
-    /// without a use for the other modes.
+    /// [`Encoder::new`](crate::Encoder::new) describes the coding modes.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     #[non_exhaustive]
     pub enum Application {
-        /// Speech for calls, favoring intelligibility.
+        /// Best for most VoIP/videoconference applications where listening quality and
+        /// intelligibility matter most.
         ///
         /// The encoder keeps its speech modes up to higher bitrates, and filters
-        /// out frequencies below a cutoff of 60 to 100 Hz. The output can
-        /// therefore sound different from the input at any bitrate.
+        /// out frequencies below a cutoff of 60 to 100 Hz.
         Voip = 2048,
-        /// Music, mixed content and broadcast, favoring fidelity to the input.
+        /// Best for broadcast/high-fidelity application where the decoded audio should be as
+        /// close as possible to the input.
         Audio = 2049,
-        /// Every frame in CELT, with the lowest delay.
+        /// Only use when lowest-achievable latency is what matters most.
         ///
-        /// The codec adds 2.5 ms to the duration of a frame, and 6.5 ms with
-        /// [`Voip`](Self::Voip) and [`Audio`](Self::Audio). Speech at low
-        /// bitrates sounds worse without the speech modes.
+        /// Voice-optimized modes cannot be used. The codec adds 2.5 ms to the
+        /// duration of a frame, and 6.5 ms with [`Voip`](Self::Voip) and
+        /// [`Audio`](Self::Audio).
         RestrictedLowDelay = 2051,
-        /// Every frame in SILK, for experts.
+        /// Experts only: forces SILK encoding.
         ///
+        /// It disables [`Encoder::set_application`](crate::Encoder::set_application).
         /// Frames last at least 10 ms, and the bandwidth is wideband at most.
-        /// The encoder accepts no other application later.
         RestrictedSilk = 2052,
-        /// Every frame in CELT, for experts.
+        /// Experts only: forces CELT encoding.
         ///
+        /// It disables [`Encoder::set_application`](crate::Encoder::set_application).
         /// The encoder codes as with
-        /// [`RestrictedLowDelay`](Self::RestrictedLowDelay), and accepts no other
-        /// application later.
+        /// [`RestrictedLowDelay`](Self::RestrictedLowDelay).
         RestrictedCelt = 2053,
     }
 }
 
 c_enum! {
-    /// A channel count of an Opus encoder or decoder.
+    /// The number of channels (1 or 2) of an Opus encoder or decoder.
     ///
     /// The two sides of a stream can differ, because a decoder converts packets to
     /// its own count. More channels need a [`multistream`](crate::multistream)
@@ -197,16 +196,20 @@ impl Bandwidth {
 }
 
 c_enum! {
-    /// A signal type hint, biasing the encoder's mode decisions.
+    /// The type of signal being encoded.
     ///
-    /// Without a hint, the encoder detects speech and music at complexity 7 and
-    /// above, for input at 16 to 48 kHz. Elsewhere it goes by the
-    /// [`Application`]. A hint helps if the caller knows the signal better.
+    /// This is a hint which helps the encoder's mode selection. Without a hint, the
+    /// encoder detects speech and music at complexity 7 and above, for input at 16
+    /// to 48 kHz. Elsewhere it goes by the [`Application`].
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Signal {
-        /// A speech signal, biasing toward SILK and hybrid modes.
+        /// Signal being encoded is voice.
+        ///
+        /// Bias thresholds towards choosing LPC or Hybrid modes.
         Voice = 3001,
-        /// A music signal, biasing toward CELT.
+        /// Signal being encoded is music.
+        ///
+        /// Bias thresholds towards choosing MDCT modes.
         Music = 3002,
     }
 }
@@ -215,7 +218,8 @@ c_enum! {
     /// A duration of a coded frame.
     ///
     /// 20 ms suits most uses. Shorter frames lower the delay, and cost quality at
-    /// the same bitrate. Below 10 ms the encoder has no speech modes.
+    /// the same bitrate. A duration of less than 10 ms will prevent the encoder from
+    /// using the LPC or hybrid modes.
     ///
     /// Longer frames save the overhead of packet headers at low bitrates. They
     /// raise the delay, and each lost packet loses more audio.
@@ -243,11 +247,11 @@ c_enum! {
 }
 
 c_enum! {
-    /// A sample rate of the audio an encoder takes or a decoder produces.
+    /// The sampling rate of the input signal of an encoder, or the one to decode at.
     ///
-    /// 48 kHz suits most uses. Packets do not carry the rate, so the encoder and
-    /// the decoder of a stream can run at different ones. Audio at any other
-    /// rate, such as 44.1 kHz, needs a resampler.
+    /// 48 kHz should be the default value. Packets do not carry the rate, so the
+    /// encoder and the decoder of a stream can run at different ones. Audio at any
+    /// other rate, such as 44.1 kHz, needs a resampler.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     #[non_exhaustive]
     pub enum SampleRate {
@@ -310,15 +314,18 @@ impl TryFrom<u32> for SampleRate {
 /// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Bitrate {
-    /// A bitrate the encoder derives from its sample rate, channels and frame size.
+    /// Auto/default setting.
     ///
-    /// At 48 kHz with 20 ms frames, it is 51 kb/s for mono and 99 kb/s for stereo.
+    /// The bitrate is determined based on the number of channels, the input sampling
+    /// rate and the frame duration. At 48 kHz with 20 ms frames, it is 51 kb/s for
+    /// mono and 99 kb/s for stereo.
     Auto,
-    /// The highest bitrate the output buffer allows.
+    /// Maximum bitrate.
     ///
-    /// The length of the buffer then controls the bitrate of each packet.
+    /// The codec uses as much rate as it can, which is useful for controlling the
+    /// rate by adjusting the output buffer size.
     Max,
-    /// A bitrate in bits per second.
+    /// Bitrate in bits per second.
     ///
     /// A frame holds at most 1275 bytes, or 510 kb/s for 20 ms.
     BitsPerSecond(NonZeroU32),
@@ -418,7 +425,7 @@ macro_rules! bounded_u8 {
 pub(crate) use bounded_u8;
 
 bounded_u8!(
-    /// A complexity from 0 to 10, trading CPU time for quality.
+    /// A computational complexity, 0-10 inclusive with 10 representing the highest complexity.
     ///
     /// An [`Encoder`](crate::Encoder) starts at 9. A lower value makes it faster, and costs quality
     /// at the same bitrate. From 7, it also analyzes input at 16 to 48 kHz for speech, music and
@@ -431,28 +438,27 @@ bounded_u8!(
 );
 
 bounded_u8!(
-    /// An expected packet loss percentage from 0 to 100.
+    /// A loss percentage in the range 0-100, inclusive.
     ///
-    /// An encoder starts at 0. A higher value makes the audio more robust against loss, and
-    /// costs quality while nothing is lost. [`InbandFec`] needs a value above 0, and DRED gets
-    /// more bits with a higher one.
+    /// An encoder starts at 0, and becomes more loss resistant with higher values.
+    /// [`InbandFec`] needs a value above 0, and DRED gets more bits with a higher one.
     PacketLoss,
     0..=100
 );
 
 bounded_u8!(
-    /// An input bit depth from 8 to 24.
+    /// An input precision in bits, between 8 and 24.
     ///
-    /// An encoder starts at 24. The depth helps it to recognize silence, because it takes
-    /// anything below the lowest bit for noise. 16 suits 16-bit audio converted to `f32`, and
-    /// 14 suits G.711 u-law. For `i16` input, the encoder uses 16 at most.
+    /// An encoder starts at 24.
+    /// [`Encoder::set_lsb_depth`](crate::Encoder::set_lsb_depth) gives appropriate
+    /// values.
     LsbDepth,
     8..=24
 );
 
 #[cfg(feature = "dred")]
 bounded_u8!(
-    /// A DRED duration from 0 to 104 frames of 10 ms.
+    /// A maximum number of 10 ms redundant frames of Deep Redundancy (DRED), from 0 to 104.
     ///
     /// An encoder starts at 0, without DRED. A longer duration covers longer losses. The
     /// redundancy takes its bits from the bitrate, and more of them as [`PacketLoss`] rises.
@@ -463,49 +469,56 @@ bounded_u8!(
     0..=104
 );
 
-/// Bitrate control mode of the encoder.
+/// The use of variable bitrate (VBR) in the encoder.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum RateControl {
-    /// Constant bitrate.
+    /// Hard CBR.
     ///
-    /// Every packet has the same length, except those [`Dtx`] shortens. This suits
-    /// transports with a fixed packet size. It costs quality, most of all for
-    /// speech at very low bitrates.
+    /// For LPC/hybrid modes at very low bit-rate, this can cause noticeable quality
+    /// degradation. Every packet has the same length, except those [`Dtx`] shortens.
+    /// This suits transports with a fixed packet size.
     Cbr,
-    /// Variable bitrate without a constraint.
+    /// Unconstrained VBR.
     ///
     /// The bitrate then stands for a quality. It is close to the average over many
     /// different recordings, and a single one can need more or less.
     Vbr,
-    /// Variable bitrate with at most one frame of buffering delay at the nominal bitrate (default).
+    /// Constrained VBR (default).
     ///
-    /// Only [`Mode::CeltOnly`] frames obey the constraint.
+    /// This creates a maximum of one frame of buffering delay assuming a transport
+    /// with a serialization speed of the nominal bitrate.
+    ///
+    /// Only the MDCT mode of Opus currently heeds the constraint. Speech mode and
+    /// hybrid mode ignore it completely.
     ConstrainedVbr,
 }
 
 c_enum! {
-    /// In-band forward error correction setting of the encoder.
+    /// The encoder's use of in-band forward error correction (FEC).
+    ///
+    /// This is only applicable to the LPC layer.
     ///
     /// Each packet then repeats the speech of the packet before it at a lower
     /// quality, and [`Input::Fec`](crate::Input::Fec) recovers a lost packet from
     /// the next one. The copy takes its bits from the packet, so it costs quality
     /// while nothing is lost.
     ///
-    /// Only SILK and hybrid frames can carry it. The encoder adds it while the
-    /// expected [`PacketLoss`] is above 0 and the bitrate is high enough.
+    /// The encoder adds it while the expected [`PacketLoss`] is above 0 and the
+    /// bitrate is high enough.
     /// [`Encoder::set_inband_fec`](crate::Encoder::set_inband_fec) lists the
     /// bitrates.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     #[non_exhaustive]
     pub enum InbandFec {
-        /// No in-band FEC (default).
+        /// Disable in-band FEC (default).
         Disabled = 0,
-        /// In-band FEC, switching to SILK to carry it.
+        /// In-band FEC enabled.
         ///
-        /// The switch happens at any expected loss for speech, and from 9 percent
-        /// for music.
+        /// If the packet loss rate is sufficiently high, Opus will automatically switch
+        /// to SILK even at high rates to enable use of that FEC. This happens at any
+        /// expected loss for speech, and from 9 percent for music.
         Enabled = 1,
-        /// In-band FEC without a switch to SILK for music.
+        /// In-band FEC enabled, but does not necessarily switch to SILK if we have music.
         EnabledWithoutSilkSwitch = 2,
     }
 }
@@ -517,7 +530,7 @@ c_enum! {
     /// fixes it.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Mode {
-        /// SILK only, for speech at low bitrates.
+        /// SILK only, the LPC mode for speech at low bitrates.
         ///
         /// Frames of 10 to 60 ms, from narrowband to wideband.
         SilkOnly = 1000,
@@ -526,7 +539,7 @@ c_enum! {
         /// Frames of 10 or 20 ms, in superwideband or fullband. The bands meet at
         /// 8 kHz.
         Hybrid = 1001,
-        /// CELT only, for music and low delay.
+        /// CELT only, the MDCT mode for music and low delay.
         ///
         /// Frames of 2.5 to 20 ms, in every bandwidth except mediumband.
         CeltOnly = 1002,
@@ -534,7 +547,7 @@ c_enum! {
 }
 
 c_enum! {
-    /// Discontinuous transmission setting of the encoder.
+    /// The encoder's use of discontinuous transmission (DTX).
     ///
     /// It saves bitrate during silence and background noise. After 200 ms without
     /// activity, the encoder returns packets of 1 or 2 bytes for up to 400 ms. It
@@ -549,9 +562,9 @@ c_enum! {
     /// frames only save digital silence.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Dtx {
-        /// Every frame is sent (default).
+        /// Disable DTX (default).
         Disabled = 0,
-        /// Silent frames are reduced to occasional comfort noise updates.
+        /// Enable DTX.
         Enabled = 1,
     }
 }
@@ -562,7 +575,7 @@ c_enum! {
     #[allow(unnameable_types, reason = "`internals` exports it")]
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Lfe {
-        /// The stream carries a full-band channel (default).
+        /// The stream carries no low-frequency effects channel (default).
         Disabled = 0,
         /// The stream carries a low-frequency effects channel.
         Enabled = 1,
@@ -570,81 +583,87 @@ c_enum! {
 }
 
 c_enum! {
-    /// Stereo phase inversion setting of intensity stereo.
+    /// The use of phase inversion for intensity stereo.
     ///
     /// Encoders and stereo decoders start with [`Enabled`](Self::Enabled), and
     /// mono decoders with [`Disabled`](Self::Disabled). The two sides of a stream
     /// can differ.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum PhaseInversion {
-        /// Intensity stereo may invert the phase of a channel, for better stereo.
+        /// Enable phase inversion.
         Enabled = 0,
-        /// No phase inversion, for better mono downmixes at a small cost in stereo quality.
+        /// Disable phase inversion.
+        ///
+        /// This improves the quality of mono downmixes, but slightly reduces normal
+        /// stereo quality.
         Disabled = 1,
     }
 }
 
 c_enum! {
-    /// Inter-frame prediction setting of the encoder.
+    /// The encoder's use of prediction.
     ///
     /// Without prediction, a lost packet damages less of the audio after it.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Prediction {
-        /// Frames may depend on earlier frames (default).
+        /// Enable prediction (default).
         Enabled = 0,
-        /// Frames are almost independent of earlier frames, at a cost in quality.
+        /// Disable almost all use of prediction.
+        ///
+        /// This makes frames almost completely independent, and reduces quality.
         Disabled = 1,
     }
 }
 
 #[cfg(feature = "qext")]
 c_enum! {
-    /// Quality extension (Opus HD) setting of the encoder.
+    /// The encoder's use of the quality extension (QEXT), also called Opus HD.
     ///
-    /// The extension takes a part of the bitrate above 80 kb/s per channel. It lowers
-    /// the quality except at very high bitrates.
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** The extension takes a part of the bitrate above 80 kb/s per channel.
     ///
-    /// Its format is that of libopus after 1.6.1. Older versions of libopus use
-    /// another format, and packets do not say which one they have. All versions share
-    /// the format of the standard part, which decoders play alone with
+    /// Its format is that of the current libopus sources. The releases up to 1.6.1
+    /// use another format, and packets do not say which one they have. All versions
+    /// share the format of the standard part, which decoders play alone with
     /// [`Extensions::Disabled`].
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Qext {
-        /// Standard Opus packets (default).
+        /// Disable the quality extension (default).
         Disabled = 0,
-        /// Packets with the extended bands and precision of the quality extension.
+        /// Enable the quality extension.
         ///
-        /// Only [`Mode::CeltOnly`] frames have them. Decoders without the extension
-        /// ignore them, and play the standard part of the packet.
+        /// Packets then have its extended bands and precision, but only those with
+        /// [`Mode::CeltOnly`] frames. Decoders without the extension ignore them, and play
+        /// the standard part of the packet.
         Enabled = 1,
     }
 }
 
 #[cfg(feature = "osce")]
 c_enum! {
-    /// OSCE bandwidth extension setting of the decoder.
+    /// The decoder's use of blind bandwidth extension for wideband signals.
     ///
-    /// The extension makes up the missing frequencies of wideband speech above
-    /// 8 kHz, at a cost in CPU time.
+    /// It needs a decoding sampling rate of 48 kHz. The extension makes up the
+    /// missing frequencies of wideband speech above 8 kHz, at a cost in CPU time.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum OsceBwe {
-        /// The extension never runs (default).
+        /// Disable bandwidth extension (default).
         Disabled = 0,
-        /// The extension may extend wideband SILK to fullband.
+        /// Enable bandwidth extension.
         Enabled = 1,
     }
 }
 
 c_enum! {
-    /// Packet extension setting of the decoder.
+    /// The decoder's use of the extensions found in the padding area.
     ///
-    /// It covers the quality extension, and has no effect without the `qext`
-    /// feature. DRED is parsed separately, whatever the setting.
+    /// This does not affect DRED, which is decoded separately. It covers the quality
+    /// extension, and has no effect without the `qext` feature.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Extensions {
-        /// Extensions in the packet padding are decoded (default).
+        /// The decoder decodes the extensions (default).
         Enabled = 0,
-        /// Extensions are ignored.
+        /// The decoder will ignore all extensions found in the padding area.
         Disabled = 1,
     }
 }

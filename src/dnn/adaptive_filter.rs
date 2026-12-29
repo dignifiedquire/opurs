@@ -65,7 +65,7 @@ impl AdaConvState {
             * ADACONV_MAX_OUTPUT_CHANNELS],
     };
 
-    /// Adaptive convolution filter.
+    /// Applies the adaptive convolution filter to `x_in[..in_channels * frame_size]`.
     // Upstream C: dnn/nndsp.c:adaconv_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub fn process_frame(
@@ -427,7 +427,7 @@ impl Default for AdaShapeState {
     }
 }
 
-/// Compute overlap window (raised cosine).
+/// Computes the overlap window, the falling half of a raised cosine.
 // Upstream C: dnn/nndsp.c:compute_overlap_window
 pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
     for (i, win_i) in window.iter_mut().enumerate().take(overlap_size) {
@@ -436,7 +436,9 @@ pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
     }
 }
 
-/// Normalize kernel over input channel and kernel dimension.
+/// Normalizes (2-norm) the kernel over input channel and kernel dimension.
+///
+/// Each output channel is then scaled by its `gain`.
 // Upstream C: dnn/nndsp.c:scale_kernel
 pub fn scale_kernel(
     kernel: &mut [f32],
@@ -464,7 +466,7 @@ pub fn scale_kernel(
     }
 }
 
-/// Transform gains with exp(a*x + b).
+/// Transforms gains with `exp(a * x + b)`.
 // Upstream C: dnn/nndsp.c:transform_gains
 pub(crate) fn transform_gains(
     gains: &mut [f32],
@@ -474,7 +476,8 @@ pub(crate) fn transform_gains(
 ) {
     for gain in gains.iter_mut().take(num_gains) {
         // C uses double-precision exp(): float promotes to double, exp in double, truncate back
-        // black_box prevents LLVM auto-vectorization of exp() (see compute_overlap_window comment).
+        // black_box is a precaution against a vector version of exp(), which could round
+        // differently.
         let val = f64::from(filter_gain_a * *gain + filter_gain_b);
         *gain = float::exp(hint::black_box(val)) as f32;
     }

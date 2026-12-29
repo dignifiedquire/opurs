@@ -20,9 +20,10 @@ use crate::{
 
 // Correlation matrix computations for LS estimate.
 
-/// Correlates `t` with `x` at the lags 0 to `xt.len() - 1`.
+/// Calculates correlation vector `X' * t`.
 ///
-/// `x` starts `xt.len() - 1` samples before the window at lag 0.
+/// `X` holds the windows of `x` at the lags 0 to `xt.len() - 1` as columns. `x`
+/// starts `xt.len() - 1` samples before the window at lag 0.
 // Upstream C: silk/float/corrMatrix_FLP.c:silk_corrVector_FLP
 pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     let len = t.len();
@@ -34,10 +35,11 @@ pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     }
 }
 
-/// Correlates the windows of `x` at the lags 0 to `order - 1` with each other.
+/// Calculates correlation matrix `X' * X`.
 ///
-/// A window has `len` samples, and `x` starts `order - 1` samples before the
-/// one at lag 0. `xx` receives a symmetric matrix of `order * order` values.
+/// `X` holds the windows of `x` at the lags 0 to `order - 1` as columns. A
+/// window has `len` samples, and `x` starts `order - 1` samples before the one
+/// at lag 0. `xx` receives a symmetric matrix of `order * order` values.
 // Upstream C: silk/float/corrMatrix_FLP.c:silk_corrMatrix_FLP
 pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Arch) {
     assert_eq!(x.len(), len + order - 1);
@@ -115,7 +117,8 @@ pub(crate) fn find_ltp(
 ///
 /// `x_offset` is the position in `x` of the samples before the first subframe.
 /// The longest lag plus `LTP_ORDER / 2` samples have to precede it. `b` holds
-/// [`LTP_ORDER`] coefficients per subframe, and `inv_gains` scales the result.
+/// [`LTP_ORDER`] coefficients per subframe. The result is scaled with
+/// `inv_gains`, the inverse quantization gains.
 // Upstream C: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
 pub(crate) fn ltp_analysis_filter(
     ltp_res: &mut [f32],

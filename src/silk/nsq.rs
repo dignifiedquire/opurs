@@ -13,9 +13,10 @@ use crate::{
     },
 };
 
-/// Read-only config fields needed by the NSQ quantization pipeline.
-/// Extracted from `CommonEncoderState` to avoid borrow conflicts when
-/// the caller also needs mutable access to `indices`, `nsq`, and `pulses`.
+/// The fields of `CommonEncoderState` for the noise shaping quantizer.
+///
+/// With a copy of them, the caller can borrow `indices`, `nsq` and `pulses`
+/// mutably.
 #[derive(Copy, Clone, Debug)]
 pub struct NsqConfig {
     pub nb_subfr: usize,
@@ -33,7 +34,7 @@ pub struct NsqConfig {
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct NsqState {
-    /// The `ltp_mem_length` last samples, followed by the quantized output of the frame.
+    /// Buffer for quantized output signal, after the last `ltp_mem_length` samples before it.
     #[debug(skip)]
     pub xq: [i16; 640],
     #[debug(skip)]
@@ -56,9 +57,9 @@ impl NsqState {
     /// Quantizes a frame to `pulses`, and shapes the spectrum of the quantization noise.
     ///
     /// `gains_q16` holds the quantization step size of each subframe. `ar_q13`
-    /// holds the short-term shaping coefficients, [`MAX_SHAPE_LPC_ORDER`] per
-    /// subframe, and `harm_shape_gain_q14` the gains of the long-term shaping.
-    /// `lambda_q10` weighs the rate against the distortion.
+    /// holds the noise shaping coefficients, [`MAX_SHAPE_LPC_ORDER`] per
+    /// subframe, and `harm_shape_gain_q14` the long-term shaping coefficients.
+    /// `lambda_q10` is the rate/distortion tradeoff.
     // Upstream C: silk/NSQ.c:silk_NSQ_c
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
@@ -448,10 +449,10 @@ impl NsqState {
             .copy_within(length..length + NSQ_LPC_BUF_LENGTH, 0);
     }
 
-    /// Divides the input by the gain, and adapts the states to a changed gain.
+    /// Scales the input with 1 / gain, and adapts the states to a changed gain.
     ///
-    /// After a rewhitening, `s_ltp` holds the LTP state without a gain, and
-    /// `s_ltp_q15` receives it in the scale of the input.
+    /// After a rewhitening, `s_ltp` holds the re-whitened LTP state in Q0, and
+    /// `s_ltp_q15` receives the LTP state matching the scaled input.
     // Upstream C: silk/NSQ.c:silk_nsq_scale_states
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -566,7 +567,9 @@ pub struct PredictionCoefs<'a> {
 impl<'a> PredictionCoefs<'a> {
     /// Prepares the coefficients for the prediction code of the CPU.
     ///
-    /// The NEON code multiplies them with the samples in memory order.
+    /// For the vectorized calculation with NEON, this reverses the
+    /// coefficients, converts them to 32 bits, and shifts them for
+    /// `vqdmulhq_s32`.
     // Upstream C: silk/arm/NSQ_neon.h:silk_short_prediction_create_arch_coef
     #[inline]
     #[must_use]
@@ -660,7 +663,7 @@ pub fn nsq_noise_shape_feedback_loop_scalar(
     out
 }
 
-/// Dispatch wrapper for short prediction — routes to SIMD when available.
+/// Dispatches [`noise_shape_quantizer_short_prediction_scalar`] to the best kernel for `arch`.
 ///
 /// `buf32` must hold [`MAX_LPC_ORDER`] values at every order.
 // Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
@@ -676,7 +679,7 @@ pub fn noise_shape_quantizer_short_prediction(
     super::simd::noise_shape_quantizer_short_prediction(buf32, coefs, order, arch)
 }
 
-/// Dispatch wrapper for short prediction (scalar-only build).
+/// Calls [`noise_shape_quantizer_short_prediction_scalar`], in a build without SIMD.
 // Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[cfg(not(feature = "simd"))]
 #[inline]
@@ -690,7 +693,7 @@ pub fn noise_shape_quantizer_short_prediction(
     noise_shape_quantizer_short_prediction_scalar(buf32, coefs.a_q12, order)
 }
 
-/// Dispatch wrapper for noise shape feedback loop — routes to SIMD when available.
+/// Dispatches [`nsq_noise_shape_feedback_loop_scalar`] to the best kernel for `arch`.
 // Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[cfg(feature = "simd")]
 #[inline(always)]
@@ -704,7 +707,7 @@ pub fn nsq_noise_shape_feedback_loop(
     super::simd::nsq_noise_shape_feedback_loop(data0, data1, coef, order, arch)
 }
 
-/// Dispatch wrapper for noise shape feedback loop (scalar-only build).
+/// Calls [`nsq_noise_shape_feedback_loop_scalar`], in a build without SIMD.
 // Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[cfg(not(feature = "simd"))]
 #[inline]

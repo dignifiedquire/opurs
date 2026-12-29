@@ -77,16 +77,25 @@ pub struct AnalysisInfo {
     pub noisiness: f32,
     pub activity: f32,
     pub music_prob: f32,
-    /// The value for a frame after speech. It is low until a switch to music pays off.
+    /// The threshold for switching to music if we're currently encoding for speech.
+    ///
+    /// It is low until a switch to music pays off.
     pub music_prob_min: f32,
-    /// The value for a frame after music. It is high until a switch to speech pays off.
+    /// The threshold for switching from music to speech.
+    ///
+    /// It is high until a switch to speech pays off.
     pub music_prob_max: f32,
     /// Number of bands up to the highest audible one.
     pub bandwidth: usize,
     pub activity_probability: f32,
     /// Energy below 3.2 kHz relative to the energy above, at most 1.
     pub max_pitch_ratio: f32,
-    /// Boosts against the leakage between bands, in 1/64 of an energy step of 6 dB.
+    /// Boosts against the leakage between bands, in steps of 6 dB, stored as Q6 to save space.
+    ///
+    /// The first of two terms represents the boost needed to overcome the
+    /// amount of analysis leakage caused in a weaker band by louder neighboring
+    /// bands. The second applies to a loud band for which the quantization
+    /// noise causes synthesis leakage to the weaker neighboring bands.
     pub leak_boost: [u8; LEAK_BANDS],
 }
 
@@ -100,7 +109,10 @@ pub(crate) struct SilkInfo {
     pub offset: i32,
 }
 
-/// State of a CELT encoder.
+/// State of the CELT encoder.
+///
+/// One encoder state is needed for each stream. It is initialized once at the
+/// beginning of the stream. Do *not* re-initialize the state for every frame.
 ///
 /// The band energies have the unit of [`amp2_log2`], and each array of them holds the bands of two
 /// channels.
@@ -116,6 +128,9 @@ pub struct Encoder {
     pub(crate) force_intra: bool,
     pub(crate) clip: bool,
     /// Turns off the pitch prefilter, because its postfilter reads the output of earlier frames.
+    ///
+    /// Only short term interframe prediction is allowed then, and none together
+    /// with `force_intra`.
     pub(crate) disable_pf: bool,
     pub(crate) complexity: u8,
     /// Samples of the mode for each input sample.
@@ -128,7 +143,9 @@ pub struct Encoder {
     pub(crate) vbr: bool,
     /// Packets start with a header byte.
     pub(crate) signalling: bool,
-    /// `vbr_reservoir` limits the size of a VBR frame.
+    /// Limits the size of a VBR frame with `vbr_reservoir`.
+    ///
+    /// If false, VBR can do whatever it likes with the rate.
     pub(crate) constrained_vbr: bool,
     /// Expected packet loss in percent.
     pub(crate) loss_rate: u8,
@@ -136,12 +153,17 @@ pub struct Encoder {
     pub(crate) lfe: bool,
     pub(crate) disable_inv: bool,
     pub(crate) arch: Arch,
-    /// Final range of the last frame, and the seed of the noise in the next one.
+    /// Final state of the entropy coder in the last frame, and seed of the noise in the next one.
+    ///
+    /// The encoder and decoder state should be identical after coding a
+    /// payload.
     pub rng: u32,
     pub spread_decision: Spread,
     pub delayed_intra: f32,
     pub tonal_average: i32,
     /// Number of coded bands. The value follows the count of each frame in steps of 1.
+    ///
+    /// The first frame after a reset sets the value directly.
     pub last_coded_bands: usize,
     pub hf_average: i32,
     /// Taps for the prefilter of the next frame.
@@ -156,11 +178,11 @@ pub struct Encoder {
     /// State of the pre-emphasis filter of each channel.
     #[debug(skip)]
     pub preemph_mem_e: [f32; 2],
-    /// Bits that earlier frames took beyond the target of constrained VBR, in eighths.
+    /// Bits used in excess of what we're allowed in constrained VBR, in eighths.
     pub vbr_reservoir: i32,
     /// Average miss of the target without `vbr_offset`, in eighths of a bit for the longest frame.
     pub vbr_drift: i32,
-    /// Correction of the target in the unit of `vbr_drift`.
+    /// The offset we need to apply in order to reach the target, in the unit of `vbr_drift`.
     pub vbr_offset: i32,
     /// Frames in the average of `vbr_drift`, at most 970.
     pub vbr_count: usize,
@@ -181,8 +203,10 @@ pub struct Encoder {
     /// The last `overlap` samples of each channel after the prefilter.
     #[debug(skip)]
     pub in_mem: [f32; 2 * 240],
-    /// For each channel, the last QEXT_SCALE(COMBFILTER_MAXPERIOD) samples before the prefilter
-    /// and room for a frame after them.
+    /// The last samples of each channel before the prefilter, and room for a frame after them.
+    ///
+    /// There are `COMBFILTER_MAXPERIOD` old samples at 48 kHz, and twice as
+    /// many at 96 kHz.
     #[debug(skip)]
     pub prefilter_mem: Vec<f32>,
     /// Coded band energies of the last frame.
@@ -191,8 +215,9 @@ pub struct Encoder {
     /// Errors of the coded energies in the last frame, at most half a step.
     #[debug(skip)]
     pub energy_error: [f32; 2 * 21],
-    /// Scratch for a frame's input and its analysis, and then for its spectrum and the coding of
-    /// its bands. Every user writes the values it reads.
+    /// Scratch for a frame's input and its analysis, and then for its spectrum and its bands.
+    ///
+    /// Every user writes the values it reads.
     #[debug(skip)]
     pub(crate) scratch: Vec<f32>,
     #[cfg(feature = "qext")]
@@ -317,7 +342,7 @@ impl Encoder {
         Ok(st)
     }
 
-    /// Clears the state a frame leaves for the next one, and keeps the settings.
+    /// Resets the state to be equivalent to a freshly initialized one, and keeps the settings.
     // Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
@@ -385,9 +410,13 @@ impl Encoder {
         Ok(())
     }
 
-    /// Encodes a frame of interleaved PCM and returns the bytes of its packet.
+    /// Encodes a frame of audio, and returns the number of bytes of its packet.
     ///
-    /// The frame goes to `enc`, or to `compressed` without a coder.
+    /// `pcm` holds interleaved audio with a normal range of +/-1.0, and there
+    /// must be `frame_size` samples per channel. `nb_compressed_bytes` is the
+    /// maximum number of bytes to use for compressing the frame, and can change
+    /// from one frame to another. The frame goes to `enc`, or to `compressed`
+    /// without a coder.
     ///
     /// # Errors
     ///
@@ -1660,10 +1689,11 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
     }
 }
 
-/// Transforms the input of each channel into a spectrum, with the bins of short blocks interleaved.
+/// Applies the window and computes the MDCT for all sub-frames and all channels in a frame.
 ///
-/// Stereo input becomes mono if `channels` is 1. The spectrum of upsampled input ends at the
-/// bandwidth of the input.
+/// The bins of short blocks are interleaved. Stereo input becomes mono if
+/// `channels` is 1. The spectrum of upsampled input ends at the bandwidth of
+/// the input.
 // Upstream C: celt/celt_encoder.c:compute_mdcts
 fn compute_mdcts(
     mode: &CustomMode,
@@ -1715,11 +1745,14 @@ fn compute_mdcts(
 pub enum InputClipping {
     /// The input is used as it is.
     Pass,
-    /// The input is limited to twice full scale.
+    /// The input is clipped to twice full scale, to avoid encoding non-portable files.
     Clip,
 }
 
-/// Filters the first channel of interleaved PCM into `inp`, a frame at the rate of the mode.
+/// Applies the pre-emphasis to the first channel of interleaved PCM, and writes a frame to `inp`.
+///
+/// `inp` has the rate of the mode, with zeros between the samples of upsampled
+/// input.
 // Upstream C: celt/celt_encoder.c:celt_preemphasis
 pub(crate) fn preemphasis(
     pcmp: &[f32],

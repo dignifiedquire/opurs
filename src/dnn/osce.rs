@@ -87,7 +87,6 @@ impl OsceBweState {
         state: BbweNetState::ZERO,
     };
 
-    /// Reset OSCE BWE state.
     // Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
         *self = Self::ZERO;
@@ -113,7 +112,8 @@ pub struct OsceModel {
 }
 
 impl OsceModel {
-    /// Load OSCE models from parsed weight arrays.
+    /// Loads the OSCE models from parsed weight arrays.
+    // Upstream C: dnn/osce.c:osce_load_models
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.lace = Lace::from_weights(arrays).map(Arc::new);
         self.nolace = NoLace::from_weights(arrays).map(Arc::new);
@@ -133,7 +133,11 @@ impl OsceModel {
         self.loaded
     }
 
-    /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
+    /// Enhances one decoded SILK frame using OSCE (LACE or NoLACE).
+    ///
+    /// `num_bits` is the size of the SILK payload in bits. Enhancement is only
+    /// implemented for 20 ms frames at 16 kHz, and any other frame resets the
+    /// state.
     // Upstream C: dnn/osce.c:osce_enhance_frame
     pub(crate) fn enhance_frame(
         &self,
@@ -350,7 +354,7 @@ impl OsceState {
         method: OsceMethod::None,
     };
 
-    /// Reset OSCE state for given method.
+    /// Clears the features and the state of `method`, and selects it.
     // Upstream C: dnn/osce.c:osce_reset
     pub(crate) fn reset(&mut self, method: OsceMethod) {
         self.features = OsceFeatureState::ZERO;

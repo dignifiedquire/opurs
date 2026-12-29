@@ -30,23 +30,25 @@ use crate::{
     },
 };
 
-/// Pitch lags of a voiced frame, as indices for the entropy coder.
+/// Lag index and pitch contour index of a voiced frame, for the entropy coder.
 #[derive(Copy, Clone, Debug, Default)]
 struct PitchIndices {
     lag: i16,
     contour: i8,
 }
 
-/// Finds the pitch lag of each subframe, or returns `None` for an unvoiced frame.
+/// Performs the core pitch analysis of a frame, and returns `None` if it is unvoiced.
 ///
 /// `frame` holds 20 ms of history and `nb_subfr` subframes of 5 ms. The search
-/// runs at 4 kHz, at 8 kHz and at a higher `fs_khz`.
+/// runs at 4 kHz, at 8 kHz and at a higher `fs_khz`. `pitch_out` receives a
+/// pitch lag for each subframe.
 ///
 /// `ltp_corr` is the normalized correlation of the previous frame, and receives
-/// the new one. `prev_lag` is 0 after an unvoiced frame. The first stage drops
-/// lags with less than `search_thres1` times the best correlation. The
-/// normalized correlation of a voiced frame, averaged over the subframes, is
-/// above `search_thres2`. Both lie between 0 and 1.
+/// the new one. `prev_lag` is the last lag of the previous frame, or 0 if it
+/// was unvoiced. `search_thres1` is the first stage threshold for lag
+/// candidates, relative to the best correlation. `search_thres2` is the final
+/// threshold for the normalized correlation, averaged over the subframes. Both
+/// lie between 0 and 1.
 // Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn pitch_analysis_core(
@@ -519,7 +521,7 @@ fn pitch_analysis_core(
     Some(indices)
 }
 
-/// Computes the cross-correlations for the last stage of the pitch search.
+/// Calculates the correlations used in stage 3 search.
 ///
 /// They are indexed by the subframe, the codebook entry and the lag relative to
 /// `start_lag`. The entries share lags within [`LAG_RANGE_STAGE3`], so each
@@ -598,7 +600,9 @@ fn calc_corr_st3(
     }
 }
 
-/// Computes the energies of the lagged signal, in the layout of [`calc_corr_st3`].
+/// Calculates the energies used in stage 3 search, in the layout of [`calc_corr_st3`].
+///
+/// The energies are calculated recursively, from one lag to the next.
 // Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_energy_st3
 fn calc_energy_st3(
     energies_st3: &mut [[[f32; 5]; 34]; 4],
@@ -775,7 +779,8 @@ impl EncoderState {
 
 /// Sorts the `k` largest of `l` values to the front of `a`, and writes their positions to `idx`.
 ///
-/// Values displaced from the front are lost.
+/// This is an insertion sort, fast for already almost sorted arrays. Values
+/// displaced from the front are lost.
 // Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
 fn insertion_sort_decreasing(a: &mut [f32], idx: &mut [usize], l: usize, k: usize) {
     let mut value: f32;
