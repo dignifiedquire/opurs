@@ -225,7 +225,7 @@ $benchmark report runs
 
 How it measures:
 
-- **A run** is a process of `codec_cycles` that codes the same 5 seconds of audio several times. The first pass is not timed, and its output is checked. All decoders get the packets that opurs encodes at complexity 10.
+- **A run** is a process of `codec_time` that codes the same 5 seconds of audio several times. The first pass is not timed, and its output is checked. All decoders get the packets that opurs encodes at complexity 10.
 - **The time** is the wall-clock time of the other passes. The files also have the CPU cycles and instructions, but no result uses them. If the time of a run changes and its cycles do not, the CPU had another clock rate.
 - **A round** has one run of each build in each case. The builds take turns, and another build starts in each round.
 - **Function order:** the order of the functions in a program changes its speed. Each program therefore exists in eight orders, and the rounds take them in turn. The shipped libraries keep their order.
@@ -241,21 +241,21 @@ A change to opurs alone does not need new runs of C. Measure C again with `measu
 - The cases, passes or builds in `plan.rs` have changed.
 - A shipped library, or the compiler or flags of a control have changed.
 - The CPU or `--core` is another one, or a control differs by more than 1 percent between the files.
-- `codec_cycles` calls libopus in another way. No check notices this.
+- `codec_time` calls libopus in another way. No check notices this.
 
-### codec_cycles
+### codec_time
 
 Code 5 seconds of a test vector with opurs or libopus, and measure the time. `benchmark` starts it for each run.
 
 ```bash
 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-  ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_cycles
-cycles=target/bench-chromium/release/codec_cycles
+  ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_time
+codec_time=target/bench-chromium/release/codec_time
 
-$cycles opurs encode music64k 10
-$cycles libopus encode music64k 10
+$codec_time opurs encode music64k 10
+$codec_time libopus encode music64k 10
 # With a shared library in place of the libopus built above
-$cycles libopus --library /opt/homebrew/lib/libopus.dylib encode music64k 10
+$codec_time libopus --library /opt/homebrew/lib/libopus.dylib encode music64k 10
 ```
 
 It prints the nanoseconds of 20 passes, and the CPU cycles and instructions. Linux counts these two in user mode, and `/proc/sys/kernel/perf_event_paranoid` must be 2 or less. On macOS they include the kernel, and the cycles are an estimate: the cycles for each instruction on the performance cores, times all instructions.

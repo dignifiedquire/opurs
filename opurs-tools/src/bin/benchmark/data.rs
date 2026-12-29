@@ -286,7 +286,7 @@ pub(crate) fn parse_count(text: &str) -> Option<u64> {
     text.parse().ok().filter(|count| *count > 0)
 }
 
-/// A single process of `codec_cycles`.
+/// A single process of `codec_time`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Run {
     pub(crate) round: u32,

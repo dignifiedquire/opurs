@@ -30,7 +30,7 @@ const SUMMARY: [&str; 8] = [
 ];
 /// The build of C in the summary.
 pub(crate) const SUMMARY_BUILD: &str = "Chromium";
-/// Seconds of audio that `codec_cycles` codes in each pass.
+/// Seconds of audio that `codec_time` codes in each pass.
 const CLIP_SECONDS: u32 = 5;
 /// The commit of this repository whose `libopus-sys` has libopus 1.6.1.
 pub(crate) const RELEASE_COMMIT: &str = "8cb57a937d74f59f197e6803d92cfef7f03b9373";
@@ -176,7 +176,7 @@ enum Side {
     All,
 }
 
-/// `codec_cycles` with opurs and a libopus.
+/// `codec_time` with opurs and a libopus.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Program {
     pub(crate) file: &'static str,
@@ -402,7 +402,7 @@ const I686_BUILDS: &[Build] = &[OPURS, CHROMIUM_C];
 /// A codec setting to measure.
 #[derive(Debug)]
 pub(crate) struct Case {
-    /// The operation, the signal and the complexity, as `codec_cycles` takes them.
+    /// The operation, the signal and the complexity, as `codec_time` takes them.
     pub(crate) arguments: &'static str,
     pub(crate) passes: u32,
     pub(crate) title: &'static str,

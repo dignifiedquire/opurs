@@ -1,4 +1,4 @@
-//! Runs `benchmark` with a script in place of `codec_cycles`.
+//! Runs `benchmark` with a script in place of `codec_time`.
 
 #![cfg(unix)]
 

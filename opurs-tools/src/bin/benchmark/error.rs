@@ -122,7 +122,7 @@ pub(crate) enum Error {
     Rounds { file: String, rounds: u32 },
     #[error("{file}.csv has no round {round}")]
     NoRound { file: String, round: u32 },
-    #[error("codec_cycles printed no `{0}`, or zero")]
+    #[error("codec_time printed no `{0}`, or zero")]
     NoCount(&'static str),
     #[error("the document has no place for the table `{0}`")]
     MissingTable(String),

@@ -30,7 +30,7 @@ use crate::error::Error;
 enum Cli {
     /// Downloads the shipped libraries, the test vectors and the DNN models.
     Fetch(fetch::Fetch),
-    /// Builds `codec_cycles` with opurs and libopus, from the last commit.
+    /// Builds `codec_time` with opurs and libopus, from the last commit.
     Build(build::Build),
     /// Runs all builds in turn and writes a row for each run.
     ///

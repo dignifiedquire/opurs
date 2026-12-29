@@ -22,7 +22,7 @@ rand_core = "0.10.1"
 thiserror = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-# the CPU counters of codec_cycles
+# the CPU counters of codec_time
 libc = "0.2"
 
 [dev-dependencies]

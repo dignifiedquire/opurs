@@ -225,7 +225,7 @@ impl Measure {
         self.dir.join("copies")
     }
 
-    /// Runs a case and returns the lines that `codec_cycles` prints.
+    /// Runs a case and returns the lines that `codec_time` prints.
     fn start(&self, build: &Build, case: &str, passes: u32) -> Result<String, Error> {
         let copies = env::current_dir()
             .map_err(Error::file("."))?
