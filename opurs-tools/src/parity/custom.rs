@@ -17,7 +17,7 @@ use libopus_sys::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, PhaseInversion, SampleRate,
+    Bitrate, Channels, Complexity, Error, Input, LsbDepth, PacketLoss, PhaseInversion, SampleRate,
     custom::{self, EndBand, Header, InterframePrediction},
     internals::CustomMode,
 };
@@ -485,11 +485,16 @@ impl CustomDecoderPair {
     ) -> Result<(), Divergence> {
         let len = usize::from(frame_size) * self.channels;
         let frame_size = i32::from(frame_size);
+        let input = if packet.is_empty() {
+            Input::Lost
+        } else {
+            Input::Packet(packet)
+        };
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = to_status(self.rust.decode(packet, &mut rust));
+                let rust_ret = to_status(self.rust.decode(input, &mut rust));
                 let c_ret = self.c.decode16(packet, &mut c, frame_size);
                 compare_output(rust_ret, c_ret, &rust, &c, self.channels, |s| {
                     u32::from(s.cast_unsigned())
@@ -498,7 +503,7 @@ impl CustomDecoderPair {
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = to_status(self.rust.decode24(packet, &mut rust));
+                let rust_ret = to_status(self.rust.decode24(input, &mut rust));
                 let c_ret = self.c.decode24(packet, &mut c, frame_size);
                 compare_output(
                     rust_ret,
@@ -512,7 +517,7 @@ impl CustomDecoderPair {
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret = to_status(self.rust.decode_float(packet, &mut rust));
+                let rust_ret = to_status(self.rust.decode_float(input, &mut rust));
                 let c_ret = self.c.decode_float(packet, &mut c, frame_size);
                 compare_output(rust_ret, c_ret, &rust, &c, self.channels, f32::to_bits)
             }
