@@ -1,6 +1,5 @@
 //! x86/x86_64 SSE2, SSE4.1 and AVX2+FMA implementations of the DNN vector primitives.
-//!
-//! Port of `dnn/vec_avx.h`.
+// Upstream C: `dnn/vec_avx.h`
 
 #[cfg(target_arch = "x86")]
 use core::arch::x86::*;
@@ -95,8 +94,8 @@ fn set1_u8x4(v: &[u8], i: usize) -> __m128i {
 // Activation helpers
 // =========================================================================
 
-/// AVX2 fast 2^x approximation via IEEE 754 bit manipulation.
-/// Port of `vec_avx.h:exp8_approx` (AVX2 path).
+/// AVX2 fast e^x approximation via IEEE 754 bit manipulation.
+// Upstream C: dnn/vec_avx.h:exp8_approx (AVX2 path)
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(
     clippy::approx_constant,
@@ -126,9 +125,15 @@ fn exp8_approx(x: __m256) -> __m256 {
     _mm256_castsi256_ps(_mm256_add_epi32(i, _mm256_castps_si256(y)))
 }
 
-/// Approximates tanh to within 5e-4.
+/// Approximates tanh() using a Pade-like rational function.
 ///
-/// The rational function is accurate to 7e-5, and `_mm256_rcp_ps` adds the rest.
+/// `tanh(x) ~= x * (N0 + N1*x^2 + N2*x^4)/(D0 + D1*x^2 + D2*x^4)`, subject to
+/// the +/- 1 bounds.
+///
+/// The coefficients were determined by gradient descent trying to minimize the
+/// maximum deviation over the whole range (this is only possible because of the
+/// bounds). The max error is around 3e-4 and is dominated by the reciprocal
+/// approximation (the max error of the rational function is around 6e-5).
 // Upstream C: dnn/vec_avx.h:tanh8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
@@ -151,10 +156,15 @@ fn tanh8_approx(x: __m256) -> __m256 {
     _mm256_max_ps(min_out, _mm256_min_ps(max_out, num))
 }
 
-/// Approximates the sigmoid function to within 3e-4.
+/// Approximates the sigmoid function using a Pade-like rational function.
 ///
-/// The coefficients are those of [`tanh8_approx`], scaled for
-/// `0.5 + 0.5 * tanh(x / 2)`.
+/// `1/(1+exp(-x)) ~= 0.5 + x * (N0 + N1*x^2 + N2*x^4)/(D0 + D1*x^2 + D2*x^4)`,
+/// subject to the [0, 1] bounds.
+///
+/// The coefficients are directly derived by dividing the tanh() coefficients by
+/// powers of two to get the correct scaling. The max error is around 1.5e-4 and
+/// is dominated by the reciprocal approximation (the max error of the rational
+/// function is around 3e-5).
 // Upstream C: dnn/vec_avx.h:sigmoid8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
@@ -178,8 +188,8 @@ fn sigmoid8_approx(x: __m256) -> __m256 {
     _mm256_max_ps(min_out, _mm256_min_ps(max_out, num))
 }
 
-/// SSE2 fast tanh approximation using Padé rational function.
-/// Port of non-AVX `vec_avx.h:tanh4_approx`.
+/// SSE2 fast tanh approximation using a Pade-like rational function.
+// Upstream C: dnn/vec_avx.h:tanh4_approx (non-AVX path)
 #[target_feature(enable = "sse2")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn tanh4_approx_sse2(x: __m128) -> __m128 {
@@ -201,8 +211,8 @@ fn tanh4_approx_sse2(x: __m128) -> __m128 {
     _mm_max_ps(min_out, _mm_min_ps(max_out, num))
 }
 
-/// SSE2 fast sigmoid approximation using Padé rational function.
-/// Port of non-AVX `vec_avx.h:sigmoid4_approx`.
+/// SSE2 fast sigmoid approximation using a Pade-like rational function.
+// Upstream C: dnn/vec_avx.h:sigmoid4_approx (non-AVX path)
 #[target_feature(enable = "sse2")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
@@ -225,8 +235,8 @@ fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
     _mm_max_ps(min_out, _mm_min_ps(max_out, num))
 }
 
-/// SSE2 fast 2^x approximation via IEEE 754 bit manipulation.
-/// Port of non-AVX `vec_avx.h:exp4_approx`.
+/// SSE2 fast e^x approximation via IEEE 754 bit manipulation.
+// Upstream C: dnn/vec_avx.h:exp4_approx (non-AVX2 path)
 #[target_feature(enable = "sse2")]
 #[allow(clippy::approx_constant, reason = "keeps the C literals")]
 fn exp4_approx_sse2(x: __m128) -> __m128 {
@@ -270,7 +280,8 @@ fn exp4_approx_sse2(x: __m128) -> __m128 {
 // of true division, and exp8_approx omits the sign-bit mask that scalar lpcnet_exp2
 // applies. We must match this behavior for bit-exactness with C.
 
-/// Scalar tanh via AVX2 broadcast. Port of `vec_avx.h:tanh_approx` (AVX path).
+/// Scalar tanh via AVX2 broadcast.
+// Upstream C: dnn/vec_avx.h:tanh_approx (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 #[must_use]
 pub(super) fn tanh_approx_avx2(x: f32) -> f32 {
@@ -279,7 +290,8 @@ pub(super) fn tanh_approx_avx2(x: f32) -> f32 {
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
 }
 
-/// Scalar sigmoid via AVX2 broadcast. Port of `vec_avx.h:sigmoid_approx` (AVX path).
+/// Scalar sigmoid via AVX2 broadcast.
+// Upstream C: dnn/vec_avx.h:sigmoid_approx (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 #[must_use]
 pub(super) fn sigmoid_approx_avx2(x: f32) -> f32 {
@@ -288,7 +300,8 @@ pub(super) fn sigmoid_approx_avx2(x: f32) -> f32 {
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
 }
 
-/// Scalar tanh via SSE2 broadcast. Port of non-AVX `vec_avx.h:tanh_approx`.
+/// Scalar tanh via SSE2 broadcast.
+// Upstream C: dnn/vec_avx.h:tanh_approx (non-AVX path)
 #[target_feature(enable = "sse2")]
 #[must_use]
 pub(super) fn tanh_approx_sse2(x: f32) -> f32 {
@@ -297,7 +310,8 @@ pub(super) fn tanh_approx_sse2(x: f32) -> f32 {
     _mm_cvtss_f32(yv)
 }
 
-/// Scalar sigmoid via SSE2 broadcast. Port of non-AVX `vec_avx.h:sigmoid_approx`.
+/// Scalar sigmoid via SSE2 broadcast.
+// Upstream C: dnn/vec_avx.h:sigmoid_approx (non-AVX path)
 #[target_feature(enable = "sse2")]
 #[must_use]
 pub(super) fn sigmoid_approx_sse2(x: f32) -> f32 {
@@ -306,7 +320,8 @@ pub(super) fn sigmoid_approx_sse2(x: f32) -> f32 {
     _mm_cvtss_f32(yv)
 }
 
-/// Scalar exp via AVX2 broadcast. Port of `vec_avx.h:lpcnet_exp` (AVX path).
+/// Scalar exp via AVX2 broadcast.
+// Upstream C: dnn/vec_avx.h:lpcnet_exp (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 #[must_use]
 pub(super) fn exp_approx_avx2(x: f32) -> f32 {
@@ -315,7 +330,8 @@ pub(super) fn exp_approx_avx2(x: f32) -> f32 {
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
 }
 
-/// Scalar exp via SSE2 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
+/// Scalar exp via SSE2 broadcast.
+// Upstream C: dnn/vec_avx.h:lpcnet_exp (non-AVX path)
 #[target_feature(enable = "sse2")]
 #[must_use]
 pub(super) fn exp_approx_sse2(x: f32) -> f32 {
@@ -329,7 +345,7 @@ pub(super) fn exp_approx_sse2(x: f32) -> f32 {
 // =========================================================================
 
 /// AVX2 batch tanh approximation.
-/// Port of `vec_avx.h:vec_tanh` (AVX path).
+// Upstream C: dnn/vec_avx.h:vec_tanh (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn vec_tanh_avx2(x: &mut [f32]) {
     let mut chunks = x.chunks_exact_mut(8);
@@ -344,7 +360,7 @@ pub(super) fn vec_tanh_avx2(x: &mut [f32]) {
 }
 
 /// AVX2 batch sigmoid approximation.
-/// Port of `vec_avx.h:vec_sigmoid` (AVX path).
+// Upstream C: dnn/vec_avx.h:vec_sigmoid (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn vec_sigmoid_avx2(x: &mut [f32]) {
     let mut chunks = x.chunks_exact_mut(8);
@@ -357,7 +373,8 @@ pub(super) fn vec_sigmoid_avx2(x: &mut [f32]) {
     }
 }
 
-/// SSE2 batch tanh approximation. Port of non-AVX `vec_avx.h:vec_tanh`.
+/// SSE2 batch tanh approximation.
+// Upstream C: dnn/vec_avx.h:vec_tanh (non-AVX path)
 #[target_feature(enable = "sse2")]
 pub(super) fn vec_tanh_sse2(x: &mut [f32]) {
     let mut chunks = x.chunks_exact_mut(4);
@@ -369,7 +386,8 @@ pub(super) fn vec_tanh_sse2(x: &mut [f32]) {
     }
 }
 
-/// SSE2 batch sigmoid approximation. Port of non-AVX `vec_avx.h:vec_sigmoid`.
+/// SSE2 batch sigmoid approximation.
+// Upstream C: dnn/vec_avx.h:vec_sigmoid (non-AVX path)
 #[target_feature(enable = "sse2")]
 pub(super) fn vec_sigmoid_sse2(x: &mut [f32]) {
     let mut chunks = x.chunks_exact_mut(4);
@@ -382,7 +400,7 @@ pub(super) fn vec_sigmoid_sse2(x: &mut [f32]) {
 }
 
 /// AVX2 batch softmax (unnormalized exp).
-/// Port of `vec_avx.h:softmax`.
+// Upstream C: dnn/vec_avx.h:softmax (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn softmax_avx2(x: &mut [f32]) {
     let mut chunks = x.chunks_exact_mut(8);
@@ -395,7 +413,8 @@ pub(super) fn softmax_avx2(x: &mut [f32]) {
     }
 }
 
-/// SSE2 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
+/// SSE2 batch softmax (unnormalized exp).
+// Upstream C: dnn/vec_avx.h:softmax (non-AVX path)
 #[target_feature(enable = "sse2")]
 pub(super) fn softmax_sse2(x: &mut [f32]) {
     let mut chunks = x.chunks_exact_mut(4);
@@ -411,8 +430,8 @@ pub(super) fn softmax_sse2(x: &mut [f32]) {
 // Dense float GEMV
 // =========================================================================
 
-/// AVX2+FMA dense float matrix-vector multiply: out = weights^T * x.
-/// Port of `vec_avx.h:sgemv`.
+/// AVX2+FMA dense float matrix-vector multiply: `out = weights * x`.
+// Upstream C: dnn/vec_avx.h:sgemv (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn sgemv_avx2(
     out: &mut [f32],
@@ -473,8 +492,8 @@ pub(super) fn sgemv_avx2(
     }
 }
 
-/// SSE2 dense float matrix-vector multiply: out = weights^T * x.
-/// Port of non-AVX `vec_avx.h:sgemv`.
+/// SSE2 dense float matrix-vector multiply: `out = weights * x`.
+// Upstream C: dnn/vec_avx.h:sgemv (non-AVX path)
 #[target_feature(enable = "sse2")]
 pub(super) fn sgemv_sse2(
     out: &mut [f32],
@@ -511,7 +530,7 @@ pub(super) fn sgemv_sse2(
 // =========================================================================
 
 /// AVX2+FMA sparse float matrix-vector multiply (8x4 block sparse).
-/// Port of `vec_avx.h:sparse_sgemv8x4`.
+// Upstream C: dnn/vec_avx.h:sparse_sgemv8x4 (AVX path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn sparse_sgemv8x4_avx2(
     out: &mut [f32],
@@ -552,7 +571,7 @@ pub(super) fn sparse_sgemv8x4_avx2(
 }
 
 /// SSE2 sparse float matrix-vector multiply (8x4 block sparse).
-/// Port of non-AVX `vec_avx.h:sparse_sgemv8x4`.
+// Upstream C: dnn/vec_avx.h:sparse_sgemv8x4 (non-AVX path)
 #[target_feature(enable = "sse2")]
 pub(super) fn sparse_sgemv8x4_sse2(
     out: &mut [f32],
@@ -605,8 +624,11 @@ fn quantize_avx2(x: f32) -> u8 {
     (i.clamp(0, 65535) as u16 as i16).clamp(0, 255) as u8
 }
 
-/// Quantize f32 input to u8: x[i] = 127 + round(127 * _x[i]).
-/// Port of `vec_avx.h:vector_ps_to_epi8` (AVX2 path).
+/// Quantizes `src` to u8: `dst[i] = round(127 * src[i] + 127)`.
+///
+/// The sum is fused, ties round to even, and the result saturates as in
+/// [`quantize_avx2`].
+// Upstream C: dnn/vec_avx.h:vector_ps_to_epi8 (AVX2 path)
 #[target_feature(enable = "avx2", enable = "fma")]
 fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
     let const127 = _mm256_set1_ps(127.0);
@@ -631,10 +653,9 @@ fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
     }
 }
 
-/// Emulated dpbusds: unsigned*signed dot product and accumulate.
+/// Adds the dot product of each 4 unsigned bytes of `a` with the signed bytes of `b` to `src`.
 ///
-/// Computes: for each group of 4 bytes in a (unsigned) and b (signed),
-/// sum(a[k]*b[k]) and accumulate into src (i32x8).
+/// Each sum of two adjacent byte products saturates to 16 bits.
 // Upstream C: dnn/vec_avx.h:opus_mm256_dpbusds_epi32
 #[inline]
 #[target_feature(enable = "avx2")]
@@ -646,9 +667,9 @@ fn dpbusds_avx2(src: __m256i, a: __m256i, b: __m256i) -> __m256i {
 }
 
 /// Adds the dot product of each 4 unsigned bytes of `a` with the signed bytes of `b` to `src`.
-/// Port of the SSE2 `vec_avx.h:mm_dpbusds_epi32`.
 ///
 /// Each 32-bit sum is exact.
+// Upstream C: dnn/vec_avx.h:mm_dpbusds_epi32 (SSE2 path)
 #[inline]
 #[target_feature(enable = "sse2")]
 fn dpbusds_sse2(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
@@ -661,9 +682,9 @@ fn dpbusds_sse2(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
 }
 
 /// Adds the dot product of each 4 unsigned bytes of `a` with the signed bytes of `b` to `src`.
-/// Port of the SSSE3 `vec_avx.h:opus_mm256_dpbusds_epi32`.
 ///
 /// Each sum of two adjacent byte products saturates to 16 bits.
+// Upstream C: dnn/vec_avx.h:opus_mm256_dpbusds_epi32 (SSSE3 path)
 #[inline]
 #[target_feature(enable = "ssse3")]
 fn dpbusds_ssse3(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
@@ -674,9 +695,9 @@ fn dpbusds_ssse3(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
 }
 
 /// AVX2 dense int8 matrix-vector multiply (8x4 blocking).
-/// Port of `vec_avx.h:cgemv8x4`.
 ///
-/// Uses unsigned u8 quantization (127 + round(127*x)) with dpbusds emulation.
+/// Uses unsigned u8 quantization, `round(127*x + 127)`, with dpbusds emulation.
+// Upstream C: dnn/vec_avx.h:cgemv8x4 (AVX2 path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn cgemv8x4_avx2(
     out: &mut [f32],
@@ -751,7 +772,7 @@ pub(super) fn cgemv8x4_avx2(
 // to the sums on its own, so the unrolling does not change the result.
 
 /// SSE2 dense int8 matrix-vector multiply (8x4 blocking).
-/// Port of non-AVX2 `vec_avx.h:cgemv8x4` with the SSE2 dot product.
+// Upstream C: dnn/vec_avx.h:cgemv8x4 (SSE2 path)
 #[target_feature(enable = "sse2")]
 pub(super) fn cgemv8x4_sse2(
     out: &mut [f32],
@@ -787,7 +808,7 @@ pub(super) fn cgemv8x4_sse2(
 }
 
 /// SSE4.1 dense int8 matrix-vector multiply (8x4 blocking).
-/// Port of non-AVX2 `vec_avx.h:cgemv8x4` with the SSSE3 dot product.
+// Upstream C: dnn/vec_avx.h:cgemv8x4 (SSSE3 path)
 #[target_feature(enable = "sse4.1")]
 pub(super) fn cgemv8x4_sse4_1(
     out: &mut [f32],
@@ -827,7 +848,7 @@ pub(super) fn cgemv8x4_sse4_1(
 // =========================================================================
 
 /// AVX2 sparse int8 matrix-vector multiply (8x4 block sparse).
-/// Port of `vec_avx.h:sparse_cgemv8x4`.
+// Upstream C: dnn/vec_avx.h:sparse_cgemv8x4 (AVX2 path)
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(super) fn sparse_cgemv8x4_avx2(
     out: &mut [f32],
@@ -873,7 +894,7 @@ pub(super) fn sparse_cgemv8x4_avx2(
 }
 
 /// SSE2 sparse int8 matrix-vector multiply (8x4 block sparse).
-/// Port of non-AVX2 `vec_avx.h:sparse_cgemv8x4` with the SSE2 dot product.
+// Upstream C: dnn/vec_avx.h:sparse_cgemv8x4 (SSE2 path)
 #[target_feature(enable = "sse2")]
 pub(super) fn sparse_cgemv8x4_sse2(
     out: &mut [f32],
@@ -916,7 +937,7 @@ pub(super) fn sparse_cgemv8x4_sse2(
 }
 
 /// SSE4.1 sparse int8 matrix-vector multiply (8x4 block sparse).
-/// Port of non-AVX2 `vec_avx.h:sparse_cgemv8x4` with the SSSE3 dot product.
+// Upstream C: dnn/vec_avx.h:sparse_cgemv8x4 (SSSE3 path)
 #[target_feature(enable = "sse4.1")]
 pub(super) fn sparse_cgemv8x4_sse4_1(
     out: &mut [f32],

@@ -1,13 +1,16 @@
 //! SIMD-accelerated DNN vector primitives.
 //!
 //! This module provides SIMD dispatch for performance-critical DNN functions.
-//! On x86/x86_64, the arch tier selects the AVX2+FMA, SSE4.1 or SSE2 path, as C's RTCD tables do.
-//! On aarch64, NEON is always available and selected at compile time. On 32-bit ARM, runtime
-//! detection selects it, and the kernels need the feature `nightly`.
-//! On other architectures (or with the `simd` feature disabled), falls through to scalar.
+//! On x86/x86_64, the arch tier selects the AVX2+FMA, SSE4.1 or SSE2 path, as
+//! C's RTCD tables do. On aarch64, NEON is always available and selected at
+//! compile time, and the arch tier selects the int8 kernels with DOTPROD. On
+//! 32-bit ARM, runtime detection selects NEON, and the kernels need the feature
+//! `nightly`. On other architectures (or with the `simd` feature disabled),
+//! falls through to scalar.
 //!
-//! Each kernel matches the C kernel of its tier bit for bit. A fused multiply-add therefore stands
-//! exactly where C has one, and the results of two tiers can differ, as they do in C.
+//! Each kernel matches the C kernel of its tier bit for bit. A fused
+//! multiply-add therefore stands exactly where C has one, and the results of
+//! two tiers can differ, as they do in C.
 
 #![allow(
     unsafe_code,
