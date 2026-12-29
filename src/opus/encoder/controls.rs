@@ -593,7 +593,10 @@ impl Encoder {
         }
     }
 
-    /// Forces the coding mode of every frame, or lets the encoder choose with `None`.
+    /// Forces the coding mode, or lets the encoder choose with `None`.
+    ///
+    /// The restricted applications, the LFE channel and frames below 10 ms ignore it.
+    /// The bandwidth decides between SILK and hybrid frames.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub(crate) fn set_force_mode(&mut self, mode: Option<Mode>) {
         self.user_forced_mode = mode;

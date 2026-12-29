@@ -67,10 +67,11 @@ const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 /// The extensions of a packet padded without any.
 const NO_EXTENSIONS: &[ExtensionData] = &[];
 
-/// The equivalent bitrates between the bandwidths for mono voice, each with its hysteresis.
+/// Transition table for mono voice, in equivalent bitrates.
 ///
-/// The first pair is between narrowband and mediumband, the last one between superwideband and
-/// fullband.
+/// The first value of each pair is the middle (memoryless) threshold. The second
+/// one is the hysteresis (difference with the middle). The first pair is between
+/// narrowband and mediumband, the last one between superwideband and fullband.
 // Upstream C: src/opus_encoder.c:mono_voice_bandwidth_thresholds
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
@@ -88,15 +89,15 @@ const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
 const STEREO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
-/// The equivalent bitrate between mono and stereo for voice.
+/// Threshold bitrate for switching between mono and stereo with voice, as an equivalent bitrate.
 // Upstream C: src/opus_encoder.c:stereo_voice_threshold
 const STEREO_VOICE_THRESHOLD: i32 = 19000;
 
-/// The equivalent bitrate between mono and stereo for music.
+/// Threshold bitrate for switching between mono and stereo with music, as an equivalent bitrate.
 // Upstream C: src/opus_encoder.c:stereo_music_threshold
 const STEREO_MUSIC_THRESHOLD: i32 = 17000;
 
-/// The equivalent bitrates between SILK or hybrid frames and CELT frames.
+/// Threshold bitrate for switching between SILK/hybrid and CELT-only, as an equivalent bitrate.
 ///
 /// The rows are for mono and stereo, the columns for voice and music.
 // Upstream C: src/opus_encoder.c:mode_thresholds
@@ -278,9 +279,10 @@ pub struct Encoder {
     pub(crate) silk_mode: EncoderControl,
     pub(crate) application: Application,
     pub(crate) channels: Channels,
-    /// The delay aligning CELT with SILK, 4 ms in samples per channel.
+    /// Delay compensation of 4 ms, in samples per channel.
     ///
-    /// SILK needs 2.5 ms of extra look-ahead, and 1.5 ms for resampling and stereo prediction.
+    /// It has 2.5 ms for SILK's extra look-ahead, and 1.5 ms for SILK resamplers and
+    /// stereo prediction.
     pub(crate) delay_compensation: usize,
     pub(crate) force_channels: Option<Channels>,
     pub(crate) signal_type: Option<Signal>,
@@ -298,6 +300,7 @@ pub struct Encoder {
     pub(crate) encoder_buffer: usize,
     pub(crate) lfe: bool,
     pub(crate) arch: Arch,
+    /// General DTX for both SILK and CELT.
     pub(crate) use_dtx: bool,
     pub(crate) fec_config: InbandFec,
     #[debug(skip)]
@@ -313,12 +316,13 @@ pub struct Encoder {
     pub(crate) prev_channels: Option<Channels>,
     pub(crate) prev_framesize: usize,
     pub(crate) bandwidth: Bandwidth,
+    /// Bandwidth determined automatically from the rate (before any other adjustment).
     pub(crate) auto_bandwidth: Option<Bandwidth>,
     pub(crate) silk_bw_switch: bool,
     pub(crate) first: bool,
-    /// Whether the next inactive frame would be dropped by DTX.
+    /// DTX is in progress: the next inactive frame would be dropped.
     pub(crate) in_dtx: bool,
-    /// Whether DTX dropped the last frame.
+    /// Previous frame was dropped by DTX.
     pub(crate) prev_dtx: bool,
     /// Energy mask for surround encoding (set by multistream encoder).
     /// `energy_masking_len == 0` means no mask is active.
@@ -360,7 +364,7 @@ pub struct Encoder {
     /// The delayed and filtered input of a single frame.
     #[debug(skip)]
     pcm_buf: Vec<f32>,
-    /// The start of the delay buffer, kept for the CELT prefill.
+    /// The 2.5 ms of input before `pcm_buf`, kept for the CELT prefill.
     #[debug(skip)]
     tmp_prefill: Vec<f32>,
     /// The frames of a packet coded as several frames.
@@ -391,7 +395,9 @@ fn initial_activity(pcm: &[f32], lsb_depth: u8) -> OpusActivity {
     }
 }
 
-/// Advances `delay_buffer` by a frame of `frame_len` samples, so that it ends as `pcm_buf` does.
+/// Keeps the end of the (delay-compensated) input for the next frame.
+///
+/// `pcm_buf` has the delay, and then the `frame_len` new samples of all channels.
 // Upstream C: src/opus_encoder.c:update_delay_buffer
 fn update_delay_buffer(delay_buffer: &mut [f32], pcm_buf: &[f32], frame_len: usize) {
     if let Some(kept) = delay_buffer.len().checked_sub(pcm_buf.len()) {
@@ -752,7 +758,9 @@ impl Encoder {
         self.dred_encoder.reset();
     }
 
-    /// Writes a packet without audio for a bitrate too low to encode at. The decoder conceals it.
+    /// Emits 'PLC' frames, because the space is too low to do something useful.
+    ///
+    /// The packet has no audio, and the decoder conceals it.
     // Upstream C: src/opus_encoder.c:opus_encode_native
     #[cold]
     #[inline(never)]
@@ -824,8 +832,10 @@ impl Encoder {
             .reset(self.arch, &mut EncoderControl::default());
     }
 
-    /// Grows the scratch to what a call of `frame_size` samples per channel can need in any mode,
-    /// so later calls of that size never allocate.
+    /// Grows the scratch for a call of `frame_size` samples per channel, in any mode.
+    ///
+    /// `out_data_bytes` is the length of the output. Later calls with the same sizes
+    /// and settings never allocate.
     fn reserve_scratch(&mut self, frame_size: usize, out_data_bytes: usize) {
         let channels = self.channels as usize;
         let fs = self.fs as usize;
