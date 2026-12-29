@@ -421,7 +421,7 @@ impl Encoder {
     /// - `channels`: Number of channels (1 or 2) in the input signal.
     /// - `application`: Coding mode.
     ///
-    /// There are three coding modes, and two more for experts:
+    /// There are three coding modes, and [`Application`] describes two more for experts:
     ///
     /// - [`Application::Voip`] gives best quality at a given bitrate for voice signals.
     ///   It enhances the input signal by high-pass filtering. Optionally it includes
@@ -589,6 +589,11 @@ impl Encoder {
     ///   the instant bitrate, but should not be used as the only bitrate control. Use
     ///   [`Encoder::set_bitrate`] to control the bitrate.
     ///
+    /// A frame with a sum of squares of 1e9 or more after the high-pass filter, with
+    /// full scale as 1.0, is coded as silence. `i16` samples reach this only after
+    /// samples far above full scale in [`encode_float`](Self::encode_float), because
+    /// the filter continues from frame to frame.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `pcm` holds no valid frame or `output` is
@@ -636,7 +641,8 @@ impl Encoder {
     /// - `output`: Output payload, as for [`encode`](Self::encode).
     ///
     /// The LPC and hybrid modes clip samples beyond +/-1.0 in the encoder. A frame
-    /// with a NaN, or with a sum of squares of 1e9 or more, is coded as silence.
+    /// with a NaN, or with a sum of squares of 1e9 or more after the high-pass
+    /// filter, is coded as silence.
     ///
     /// # Errors
     ///
@@ -672,6 +678,9 @@ impl Encoder {
     ///   exceeding) 24-bit values, as [`Decoder::decode24`](crate::Decoder::decode24)
     ///   returns them. The number of samples is as for [`encode`](Self::encode).
     /// - `output`: Output payload, as for [`encode`](Self::encode).
+    ///
+    /// A frame far above full scale is coded as silence, by the same rule as for
+    /// [`encode`](Self::encode).
     ///
     /// # Errors
     ///

@@ -176,7 +176,8 @@ impl Encoder {
     /// - `data`: Output payload, as for [`encode`](Self::encode).
     ///
     /// The LPC and hybrid modes clip samples beyond +/-1.0 in the encoder. A stream
-    /// with a NaN, or with a sum of squares of 1e9 or more, is coded as silence.
+    /// with a NaN, or with a sum of squares of 1e9 or more after the high-pass
+    /// filter, is coded as silence.
     // Upstream C: include/opus_projection.h:opus_projection_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
         self.encoder.encode_native(

@@ -118,6 +118,9 @@ impl Encoder {
     /// For [`Bitrate::Auto`] and [`Bitrate::Max`], it depends on the duration of the last frame.
     /// Before the first frame, the encoder assumes 2.5 ms. At 48 kHz, `Auto` then
     /// gives 72 kb/s for mono and 120 kb/s for stereo.
+    ///
+    /// The value counts at most 1276 bytes for each frame. After a frame of 20 ms, it
+    /// is at most 510.4 kb/s, and can be less than the bitrate that was set.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn bitrate(&self) -> u32 {
