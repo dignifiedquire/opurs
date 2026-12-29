@@ -212,6 +212,10 @@ of C does.
 An empty packet returns `Error::InvalidPacket`, because RFC 7845 (section 3) treats it as malformed.
 The decode calls of C conceal a loss for it instead, as opurs does only for `Input::Lost`.
 
+Creating a projection decoder with a matrix of more than 65004 bytes returns `Error::BadArg`, as
+`opus_projection_decoder_init` does. `opus_projection_decoder_create` returns `OPUS_ALLOC_FAIL` for
+it.
+
 On 32-bit ARM, the compiler decides which output of C opurs matches:
 
 | opurs | Output of C |
