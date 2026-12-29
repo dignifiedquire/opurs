@@ -264,8 +264,7 @@ impl PlcState {
         true
     }
 
-    /// Installs the shared built-in PLC, FARGAN and PitchDNN models, as [`Self::load_model`]
-    /// does for parsed arrays.
+    /// Installs the shared built-in PLC, FARGAN and PitchDNN models, as [`Self::load_model`] does.
     // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
@@ -281,7 +280,9 @@ impl PlcState {
         true
     }
 
-    /// Add FEC features to the PLC state.
+    /// Queues the FEC features of a frame.
+    ///
+    /// Each `None` makes one frame use the prediction before the queue is read.
     // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
     #[cfg(feature = "dred")]
     pub(crate) fn add_fec(&mut self, features: Option<&[f32]>) {

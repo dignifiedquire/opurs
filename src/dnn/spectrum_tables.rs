@@ -1,5 +1,6 @@
-//! Pre-computed FFT twiddles, bit-reversal tables, window, and DCT table
-//! for the 320-point LPCNet FFT.
+//! Pre-computed FFT, window and DCT tables of the 320-point LPCNet analysis.
+//!
+//! Upstream generates them with `dnn/dump_lpcnet_tables.c`.
 // Upstream C: `dnn/lpcnet_tables.c`
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
@@ -368,7 +369,7 @@ const FFT_TWIDDLES: [Complex32; 320] = {
 
 /// The 320-point FFT state used by the DNN frequency analysis.
 ///
-/// Factors: 320 = 5 × 4 × 4 × 4
+/// Factors: 320 = 5 * 4 * 4 * 4
 // Upstream C: dnn/lpcnet_tables.c:kfft
 #[must_use]
 pub(crate) fn kfft() -> FftState<'static> {
@@ -391,8 +392,7 @@ pub(crate) fn kfft() -> FftState<'static> {
     }
 }
 
-/// Half-window for overlap-add in the DNN frame processing.
-/// Length: OVERLAP_SIZE (160 samples).
+/// The rising half of the analysis window, `sin(pi/2 * sin(pi/2 * (i + 0.5) / 160)^2)`.
 // Upstream C: dnn/lpcnet_tables.c:half_window
 #[cfg(feature = "deep-plc")]
 pub(crate) const HALF_WINDOW: [f32; 160] = [
@@ -558,8 +558,10 @@ pub(crate) const HALF_WINDOW: [f32; 160] = [
     1.00000000,
 ];
 
-/// DCT-II basis matrix for NB_BANDS (18) bands.
-/// Stored row-major: `dct_table[j * NB_BANDS + i]` = basis function.
+/// DCT-II basis of 18 bands, with `cos(pi / 18 * (j + 0.5) * i)` at `j * NB_BANDS + i`.
+///
+/// `j` is the band and `i` the coefficient. The values for `i == 0` are scaled
+/// by `sqrt(0.5)`.
 // Upstream C: dnn/lpcnet_tables.c:dct_table
 pub(crate) const DCT_TABLE: [f32; 18 * 18] = [
     0.707106769,

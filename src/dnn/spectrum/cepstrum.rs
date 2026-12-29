@@ -67,7 +67,7 @@ fn inverse_transform(out: &mut [f32], input: &[Complex32]) {
 
 // --- Band energy ---
 
-/// Compute band energy from FFT magnitudes using triangular overlap.
+/// Computes the energy of each band of the spectrum `x`, with triangular bands that overlap.
 // Upstream C: dnn/freq.c:lpcn_compute_band_energy
 pub(crate) fn compute_band_energy(band_e: &mut [f32], x: &[Complex32]) {
     let mut sum = [0.0f32; NB_BANDS];
@@ -86,7 +86,7 @@ pub(crate) fn compute_band_energy(band_e: &mut [f32], x: &[Complex32]) {
     band_e[..NB_BANDS].copy_from_slice(&sum);
 }
 
-/// Compute inverse band energy from FFT magnitudes.
+/// Sums the reciprocal of the energy of each bin over the bands of [`compute_band_energy`].
 // Upstream C: dnn/freq.c:compute_band_energy_inverse
 fn compute_band_energy_inverse(band_e: &mut [f32], x: &[Complex32]) {
     let mut sum = [0.0f32; NB_BANDS];
@@ -225,7 +225,7 @@ pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
 
 // --- Windowing ---
 
-/// Apply analysis/synthesis window (in-place).
+/// Applies the analysis window to `x` in place.
 // Upstream C: dnn/freq.c:apply_window
 pub(crate) fn apply_window(x: &mut [f32]) {
     for i in 0..OVERLAP_SIZE {
@@ -298,8 +298,8 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
 
 /// Compute burg cepstral features from a full frame of PCM.
 ///
-/// Produces 2 * NB_BANDS cepstral coefficients: first half-frame average
-/// and second half-frame difference.
+/// The first `NB_BANDS` values are the average of the cepstra of both halves of
+/// the frame, and the next `NB_BANDS` are the first half minus the second.
 // Upstream C: dnn/freq.c:burg_cepstral_analysis
 pub(crate) fn burg_cepstral_analysis(ceps: &mut [f32], x: &[f32]) {
     let half = FRAME_SIZE / 2;
