@@ -38,6 +38,12 @@ pub(crate) enum Error {
         ordered: usize,
         all: usize,
     },
+    #[error("the file {file} has the columns `{columns}`, but needs `{expected}`: {}", write_again(.file))]
+    Columns {
+        file: String,
+        columns: String,
+        expected: &'static str,
+    },
     #[error("{file}, line {line} is not a run: {text}: {}", write_again(.file))]
     Row {
         file: String,
@@ -124,8 +130,12 @@ pub(crate) enum Error {
     OpenTable(String),
     #[error("the document has a place for the table `{0}`, which the runs do not give")]
     UnknownTable(String),
-    #[error("the document has `{old}`, but the runs give `{new}`")]
-    Stale { old: String, new: String },
+    #[error("{path} has `{old}`, but the runs give `{new}`: run `benchmark report --write`")]
+    Stale {
+        path: PathBuf,
+        old: String,
+        new: String,
+    },
 }
 
 impl Error {

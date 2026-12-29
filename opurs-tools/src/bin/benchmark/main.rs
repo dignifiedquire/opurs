@@ -1,4 +1,4 @@
-//! Compares the CPU cycles of opurs with those of the libopus builds people ship.
+//! Compares the speed of opurs with that of the libopus builds people ship.
 
 #![deny(
     clippy::expect_used,
@@ -26,7 +26,7 @@ use clap::Parser;
 use crate::error::Error;
 
 #[derive(Parser)]
-#[command(about = "Compares the CPU cycles of opurs with those of the libopus builds people ship")]
+#[command(about = "Compares the speed of opurs with that of the libopus builds people ship")]
 enum Cli {
     /// Downloads the shipped libraries, the test vectors and the DNN models.
     Fetch(fetch::Fetch),
@@ -37,17 +37,17 @@ enum Cli {
     /// Every file also gets a few cases of C as controls. They show how much the speed of the
     /// machine differs between two sessions.
     ///
-    /// Linux counts the cycles in user mode. On macOS the cycles are an estimate, with those of
-    /// the kernel: the cycles for each instruction on the performance cores, times all
-    /// instructions. A run stops if less than 90 percent of its instructions ran on performance
+    /// A row has the wall-clock time of all passes, and also the cycles and instructions of the
+    /// CPU. On macOS a run stops if less than 90 percent of its instructions ran on performance
     /// cores.
     Measure(measure::Measure),
-    /// Prints the tables of BENCHMARKS.md for measured runs, and their controls.
+    /// Prints the tables of BENCHMARKS.md for measured runs, and then the ranges of all numbers.
     ///
-    /// Each ratio has a 95 percent range for the differences between the rounds. If opurs and C
-    /// were measured in two sessions, both ends are wider by the largest difference of a control
-    /// between the sessions. The range does not cover other machines, other audio, the position of
-    /// the codec's state on the heap or a difference between the sessions that no control shows.
+    /// Each number has a 95 percent range for the differences between the rounds. If opurs and C
+    /// were measured in two sessions, both ends of "times as fast" are wider by the largest
+    /// difference of a control between the sessions. The range does not cover other machines, other
+    /// audio, the position of the codec's state on the heap or a difference between the sessions
+    /// that no control shows.
     Report(report::Report),
 }
 

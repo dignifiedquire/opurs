@@ -179,6 +179,7 @@ impl Measure {
                     case: case.arguments.to_owned(),
                     passes: case.passes,
                     input: value(&lines, "input")?.to_owned(),
+                    nanoseconds: count("nanoseconds")?,
                     cycles: count("cycles")?,
                     instructions: count("instructions")?,
                     output: value(&lines, "output")?.to_owned(),
