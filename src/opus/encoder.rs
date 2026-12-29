@@ -376,6 +376,10 @@ impl Encoder {
     ///
     /// `sample_rate` and `channels` describe the input. The decoder can use
     /// others.
+    ///
+    /// # Errors
+    ///
+    /// Returns no error today, because every combination of arguments is valid.
     // Upstream C: src/opus_encoder.c:opus_encoder_init
     pub fn new(
         sample_rate: SampleRate,

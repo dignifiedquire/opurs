@@ -320,6 +320,8 @@ enum Error {
     NoFec,
     #[error("the FEC data does not change the output")]
     UnusedFec,
+    #[error("an input is neither a packet, a loss nor FEC data")]
+    UnknownInput,
     #[error(transparent)]
     Resampler(#[from] SilkError),
     #[error(transparent)]
@@ -608,8 +610,8 @@ impl Libopus {
                     create(
                         sample_rate,
                         channels,
-                        layout.streams() as c_int,
-                        layout.coupled_streams() as c_int,
+                        c_int::from(layout.streams()),
+                        c_int::from(layout.coupled_streams()),
                         layout.mapping().as_ptr(),
                         &raw mut error,
                     )
@@ -633,8 +635,8 @@ impl Libopus {
                     create(
                         sample_rate,
                         channels,
-                        layout.streams() as c_int,
-                        layout.coupled_streams() as c_int,
+                        c_int::from(layout.streams()),
+                        c_int::from(layout.coupled_streams()),
                         matrix.as_ptr().cast_mut(),
                         matrix.len() as i32,
                         &raw mut error,
@@ -723,6 +725,7 @@ unsafe fn start_decoder<S: 'static>(
             Input::Packet(packet) => (Some(packet), 0),
             Input::Fec(packet) => (Some(packet), 1),
             Input::Lost => (None, 0),
+            _ => return Err(Error::UnknownInput),
         };
         let (data, len) = packet.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len() as i32));
         let frame_size = (pcm.len() / channels) as c_int;
@@ -911,6 +914,7 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
             Input::Lost => (0, [].as_slice()),
             Input::Packet(packet) => (1, packet),
             Input::Fec(packet) => (2, packet),
+            _ => return Err(Error::UnknownInput),
         };
         input.add([kind]);
         input.add_packet(packet);
@@ -1036,6 +1040,7 @@ mod tests {
             pcm.fill(match input {
                 Input::Packet(packet) | Input::Fec(packet) => packet[0].into(),
                 Input::Lost => 0,
+                _ => panic!("the clips have no {input:?}"),
             });
             Ok(samples)
         })

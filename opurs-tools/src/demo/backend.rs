@@ -706,7 +706,7 @@ mod rust_backend {
             } else {
                 Extensions::Enabled
             };
-            for stream in 0..st.layout().streams() {
+            for stream in 0..usize::from(st.layout().streams()) {
                 if let Some(decoder) = st.stream_mut(stream) {
                     decoder.set_extensions(extensions);
                 }

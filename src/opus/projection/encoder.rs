@@ -109,7 +109,7 @@ impl Encoder {
         let rows = self.demixing_matrix.rows();
         let data = self.demixing_matrix.data();
         let layout = self.layout();
-        let input_channels = layout.streams() + layout.coupled_streams();
+        let input_channels = layout.decoded_channels();
         let output_channels = layout.channels();
         let mut bytes = Vec::with_capacity(2 * input_channels * output_channels);
         for i in 0..input_channels {

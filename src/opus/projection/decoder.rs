@@ -45,7 +45,7 @@ impl Decoder {
         matrix: &DemixingMatrix,
     ) -> Result<Self, Error> {
         let channels = layout.channels();
-        let input_channels = layout.streams() + layout.coupled_streams();
+        let input_channels = layout.decoded_channels();
         let expected_matrix_size = 2 * channels * input_channels;
         let is_identity = (0..)
             .zip(layout.mapping())

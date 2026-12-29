@@ -247,7 +247,7 @@ impl Encoder {
     ) -> Result<Self, Error> {
         let layout = surround_layout(channels, family)?;
         let has_lfe = family == MappingFamily::Vorbis && channels >= 6;
-        let lfe_stream = has_lfe.then(|| layout.streams() - 1);
+        let lfe_stream = has_lfe.then(|| usize::from(layout.streams()) - 1);
         let mapping_type = if channels > 2 && family == MappingFamily::Vorbis {
             MappingType::Surround
         } else if family == MappingFamily::Ambisonics {
@@ -271,9 +271,9 @@ impl Encoder {
             return Err(Error::BadArg);
         }
 
-        let mut encoders = Vec::with_capacity(layout.streams());
-        for stream in 0..layout.streams() {
-            let stream_channels = if stream < layout.coupled_streams() {
+        let mut encoders = Vec::with_capacity(usize::from(layout.streams()));
+        for stream in 0..usize::from(layout.streams()) {
+            let stream_channels = if stream < usize::from(layout.coupled_streams()) {
                 Channels::Stereo
             } else {
                 Channels::Mono
@@ -756,7 +756,7 @@ impl Encoder {
     /// Every stream gets at least 500 bits per second. The sum can exceed a low bitrate.
     // Upstream C: src/opus_multistream_encoder.c:rate_allocation
     fn rate_allocation(&self, frame_size: usize, rates: &mut [i32]) -> u32 {
-        let rates = &mut rates[..self.layout.streams()];
+        let rates = &mut rates[..usize::from(self.layout.streams())];
         if self.mapping_type == MappingType::Ambisonics {
             self.ambisonics_rate_allocation(frame_size, rates);
         } else {
@@ -775,9 +775,9 @@ impl Encoder {
     fn surround_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
         let frame_rate = fs / frame_size as i32;
-        let streams = self.layout.streams() as i32;
+        let streams = i32::from(self.layout.streams());
         let nb_lfe = i32::from(self.lfe_stream.is_some());
-        let nb_coupled = self.layout.coupled_streams() as i32;
+        let nb_coupled = i32::from(self.layout.coupled_streams());
         let nb_uncoupled = streams - nb_coupled - nb_lfe;
         let nb_normal = 2 * nb_coupled + nb_uncoupled;
 
@@ -812,7 +812,7 @@ impl Encoder {
 
         // The products with `channel_rate` wrap if many channels share a stream at a high bitrate.
         for (i, rate) in rates.iter_mut().enumerate() {
-            *rate = if i < self.layout.coupled_streams() {
+            *rate = if i < usize::from(self.layout.coupled_streams()) {
                 2 * channel_offset
                     + 0.max(stream_offset + (channel_rate.wrapping_mul(coupled_ratio) >> 8))
             } else if Some(i) != self.lfe_stream {
@@ -827,8 +827,8 @@ impl Encoder {
     // Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
     fn ambisonics_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
-        let streams = self.layout.streams() as i32;
-        let coupled = self.layout.coupled_streams() as i32;
+        let streams = i32::from(self.layout.streams());
+        let coupled = i32::from(self.layout.coupled_streams());
         let nb_channels = streams + coupled;
         let total_rate = match self.requested_bitrate {
             Bitrate::Auto => {
@@ -852,8 +852,8 @@ impl Encoder {
         samples: DownmixInput<'_>,
         loud_input: LoudInput,
     ) -> Result<usize, Error> {
-        let streams = self.layout.streams();
-        let coupled = self.layout.coupled_streams();
+        let streams = usize::from(self.layout.streams());
+        let coupled = usize::from(self.layout.coupled_streams());
         let channels = self.layout.channels();
         let application = self.application;
         let analysis_frame_size = frame_size(samples.len(), channels)?;

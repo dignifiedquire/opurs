@@ -80,8 +80,8 @@ fn create_rust_encoder(
     .expect("rust projection encoder create");
     enc.set_bitrate(Bitrate::try_from(bitrate).unwrap());
     enc.set_complexity(Complexity::try_from(complexity).unwrap());
-    let streams = enc.layout().streams() as i32;
-    let coupled_streams = enc.layout().coupled_streams() as i32;
+    let streams = i32::from(enc.layout().streams());
+    let coupled_streams = i32::from(enc.layout().coupled_streams());
     (enc, streams, coupled_streams)
 }
 

@@ -45,6 +45,7 @@ use crate::{
 /// A decoder needs an input for every packet of the stream, also for the lost
 /// ones. The page of [`Decoder`] describes the choice after a loss.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Input<'a> {
     /// A received packet.
     ///
@@ -236,6 +237,11 @@ impl Decoder {
     ///
     /// Both arguments describe the output, and can differ from those of the
     /// encoder. 48 kHz in stereo suits every packet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InternalError`] if a model of the feature
+    /// `builtin-weights` does not load. Every combination of arguments is valid.
     // Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = sample_rate as u32;

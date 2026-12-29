@@ -179,6 +179,11 @@
 //! cause a panic, and tests and fuzzers run the codec with random packets,
 //! signals and settings.
 //!
+//! Some enums, such as [`Error`] and [`SampleRate`], are `#[non_exhaustive]`. A
+//! `match` on them needs an arm for other values, because a new version can add
+//! some. The feature `qext` adds a sample rate for the whole program, also if
+//! only another crate enables it.
+//!
 //! [`Encoder`] and [`Decoder`] allocate memory when they are created, and when
 //! a call needs more than all calls before it. An example is the first call
 //! with a longer frame. Further calls with the same frame size and settings

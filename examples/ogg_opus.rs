@@ -120,9 +120,13 @@ fn read_opus(path: &Path) -> Result<Vec<[f32; 2]>, Box<dyn Error>> {
     // 120 ms, the longest packet.
     let mut pcm = [0f32; 2 * 5760];
     while let Some(packet) = ogg.read_packet()? {
+        end = usize::try_from(packet.absgp_page())?;
+        // RFC 7845 counts a packet without data as malformed.
+        if packet.data.is_empty() {
+            continue;
+        }
         let samples = decoder.decode_float(Input::Packet(&packet.data), &mut pcm)?;
         audio.extend_from_slice(&pcm.as_chunks::<2>().0[..samples]);
-        end = usize::try_from(packet.absgp_page())?;
     }
     audio.truncate(end);
     Ok(audio.split_off(audio.len().min(pre_skip.into())))
