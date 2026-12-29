@@ -318,24 +318,6 @@ impl Machine {
         }
         rows
     }
-
-    /// Counts the cases with equal output of opurs and each build.
-    fn equal_outputs(&self) -> Vec<(String, String)> {
-        let count = |build: &Build, c: &Comparison| {
-            let cases = self.platform.cases().filter(|case| (build.covers)(case));
-            let is_equal = cases.map(|case| {
-                let [opurs, c] = self.runs(build, c, case).map(|mut runs| runs.next());
-                opurs.map(|run| &run.output) == c.map(|run| &run.output)
-            });
-            let is_equal: Vec<bool> = is_equal.collect();
-            let equal = is_equal.iter().filter(|equal| **equal).count();
-            format!("{equal} of {}", is_equal.len())
-        };
-        let rows = self
-            .c_builds()
-            .map(|(build, c)| (build.label.to_owned(), count(build, c)));
-        rows.collect()
-    }
 }
 
 /// A table of the document, between `<!-- table KEY -->` and `<!-- end of table -->`.
@@ -372,11 +354,6 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
     add(
         "summary".to_owned(),
         join_machines("C build", machines, &extremes),
-    );
-    let outputs: Vec<_> = machines.iter().map(Machine::equal_outputs).collect();
-    add(
-        "output".to_owned(),
-        join_machines("C build", machines, &outputs),
     );
     for machine in machines {
         let select = |cases| {
@@ -538,12 +515,24 @@ mod tests {
             "| i686 | Chromium | libopus 1.6.1 | clang 1 | first | 8 | none |",
         );
         has("summary", &format!("| Chromium | {ratio} to {ratio} |"));
-        has("output", "| Chromium | 0 of 28 |");
         has("i686", &format!("| Encode voice, 12 kbps | 5 | {ratio} |"));
         has(
             "i686 more",
             &format!("| Encode voice, 12 kbps | 2 | {ratio} |"),
         );
+    }
+
+    #[test]
+    fn opurs_has_the_output_of_upstream_on_x86_64() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/x86_64");
+        let machine = Machine::read(&folder).unwrap();
+        let mut builds = machine.c_builds();
+        let (build, c) = builds.find(|(b, _)| b.label == "Upstream").unwrap();
+        for case in machine.platform.cases().filter(|case| (build.covers)(case)) {
+            let runs = machine.runs(build, c, case);
+            let [opurs, c] = runs.map(|mut runs| &runs.next().unwrap().output);
+            assert_eq!(opurs, c, "{}", case.arguments);
+        }
     }
 
     #[test]
