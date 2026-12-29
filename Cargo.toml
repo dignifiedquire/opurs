@@ -117,22 +117,22 @@ workspace = true
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
 ogg = "0.9.2"
-# The crate's own tests and benchmarks use std and `opurs::internals` in every feature
-# configuration.
-opurs = { path = ".", default-features = false, features = ["__internals", "std"] }
 rand_core = "0.10.1"
 
 [[bench]]
 name = "pitch"
 harness = false
+required-features = ["__internals"]
 
 [[bench]]
 name = "silk"
 harness = false
+required-features = ["__internals"]
 
 [[bench]]
 name = "vq"
 harness = false
+required-features = ["__internals"]
 
 [[bench]]
 name = "codec"
@@ -141,12 +141,85 @@ harness = false
 [[bench]]
 name = "dnn"
 harness = false
-required-features = ["deep-plc"]
+required-features = ["__internals", "deep-plc"]
 
 [[bench]]
 name = "dnn_codec"
 harness = false
 required-features = ["dnn", "builtin-weights"]
+
+# Cargo skips these tests without the feature.
+[[test]]
+name = "celt_cwrs32"
+required-features = ["__internals"]
+
+[[test]]
+name = "celt_dft"
+required-features = ["__internals"]
+
+[[test]]
+name = "celt_entropy"
+required-features = ["__internals"]
+
+[[test]]
+name = "celt_laplace"
+required-features = ["__internals"]
+
+[[test]]
+name = "celt_mathops"
+required-features = ["__internals"]
+
+[[test]]
+name = "celt_mdct"
+required-features = ["__internals"]
+
+[[test]]
+name = "celt_rotation"
+required-features = ["__internals"]
+
+[[test]]
+name = "dnn_integration"
+required-features = ["__internals"]
+
+[[test]]
+name = "extensions_fuzzer_regressions"
+required-features = ["__internals"]
+
+[[test]]
+name = "extensions_repacketizer_parity"
+required-features = ["__internals"]
+
+[[test]]
+name = "extensions_upstream_port"
+required-features = ["__internals"]
+
+[[test]]
+name = "opus_encode"
+required-features = ["__internals"]
+
+[[test]]
+name = "opus_projection_upstream_port"
+required-features = ["__internals"]
+
+[[test]]
+name = "per_call_allocations"
+required-features = ["__internals"]
+
+[[test]]
+name = "qext_payload_cap"
+required-features = ["__internals"]
+
+[[test]]
+name = "silk_lpc_inv_pred_gain"
+required-features = ["__internals"]
+
+[[test]]
+name = "silk_short_prediction"
+required-features = ["__internals"]
+
+[[test]]
+name = "simd_bounds"
+required-features = ["__internals"]
 
 [[example]]
 name = "dred"

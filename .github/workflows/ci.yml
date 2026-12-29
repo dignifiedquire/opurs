@@ -200,7 +200,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-dnn-${{ matrix.cache-key }}
-      - run: cargo clippy -p opurs --all-targets --features "${{ matrix.features }}" -- -D warnings
+      - run: cargo clippy -p opurs --all-targets --features "__internals,${{ matrix.features }}" -- -D warnings
       - run: cargo clippy -p opurs --lib --features "${{ matrix.features }}" -- -D warnings
 
   clippy-features:
@@ -233,7 +233,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-features-${{ matrix.cache-key }}
-      - run: cargo clippy -p opurs --all-targets ${{ matrix.cargo-args }} -- -D warnings
+      - run: cargo clippy -p opurs --all-targets --features __internals ${{ matrix.cargo-args }} -- -D warnings
       - run: cargo clippy -p opurs --lib ${{ matrix.cargo-args }} -- -D warnings
 
   clippy-tools-dnn:
@@ -267,12 +267,11 @@ jobs:
             features: >-
               __internals __hot-functions deep-plc dred osce dnn builtin-weights qext
               deep-plc,builtin-weights dred,builtin-weights osce,builtin-weights qext,dnn
-          # Test targets turn on `__internals` through the crate's dev-dependency on itself, so
-          # the library alone is checked without it.
-          - name: opurs-lib
-            cargo-args: -p opurs --lib
+          # Cargo skips the tests and benchmarks that need `__internals` without it.
+          - name: opurs-internals
+            cargo-args: -p opurs --all-targets --features __internals
             features: >-
-              __internals __hot-functions deep-plc dred osce dnn builtin-weights qext
+              __hot-functions deep-plc dred osce dnn builtin-weights qext
               deep-plc,builtin-weights dred,builtin-weights osce,builtin-weights qext,dnn
           - name: workspace
             cargo-args: --workspace --all-targets
@@ -319,6 +318,36 @@ jobs:
             cargo check --workspace --all-targets --features opurs-tools/dnn,opurs-tools/qext
           done
 
+  # `dnn` only turns on other features, and `nightly` changes nothing on this target.
+  feature-powerset:
+    name: Check all feature combinations (${{ matrix.partition }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        partition: [1, 2, 3, 4]
+      fail-fast: false
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: feature-powerset
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-hack
+      - name: Check the library with every combination
+        run: >-
+          cargo hack check -p opurs --lib --feature-powerset
+          --exclude-features default,nightly,dnn
+          --at-least-one-of std,libm
+          --partition ${{ matrix.partition }}/4
+
   no-std:
     name: Check without std
     runs-on: ubuntu-latest
@@ -363,13 +392,13 @@ jobs:
         with:
           key: bench-smoke
       - name: Build function-level benches (pitch, silk, vq, codec)
-        run: cargo bench --bench pitch --bench silk --bench vq --bench codec --no-run
+        run: cargo bench --features __internals --bench pitch --bench silk --bench vq --bench codec --no-run
       - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
         run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
       - name: Build the benchmark of the hot functions
         run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions --no-run
       - name: Build DNN function-level bench
-        run: cargo bench --features deep-plc --bench dnn --no-run
+        run: cargo bench --features __internals,deep-plc --bench dnn --no-run
       - name: Build DNN codec end-to-end bench
         run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec --no-run
       - name: Run short multistream encode bench slices
@@ -563,7 +592,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ${{ matrix.packages }}
       - name: Run tests
-        run: cargo nextest run -p opurs --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
+        run: cargo nextest run -p opurs --features __internals --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
 
   test-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
@@ -623,7 +652,7 @@ jobs:
         with:
           tool: nextest
       - name: Run tests
-        run: cargo nextest run -p opurs --cargo-profile=release --features "${{ matrix.features }}"
+        run: cargo nextest run -p opurs --cargo-profile=release --features "__internals,${{ matrix.features }}"
 
   test-dnn-macos:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
@@ -654,7 +683,7 @@ jobs:
             os: ubuntu-latest
             feature-name: qext-no-simd
             cache-key: linux-qext-no-simd
-            cargo-args: --no-default-features --features qext
+            cargo-args: --no-default-features --features std,qext
           - name: linux-x86_64
             os: ubuntu-latest
             feature-name: qext-osce
@@ -680,7 +709,7 @@ jobs:
         with:
           tool: nextest
       - name: Run tests
-        run: cargo nextest run -p opurs --cargo-profile=release ${{ matrix.cargo-args }}
+        run: cargo nextest run -p opurs --cargo-profile=release --features __internals ${{ matrix.cargo-args }}
 
   test-dnn-weights:
     name: Test DNN weights
@@ -1089,6 +1118,30 @@ jobs:
       fail-fast: false
     steps: *vectors-dnn-steps
 
+  # The library as its users build it, without `__internals`.
+  test-public-api:
+    name: Test public API (linux-x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: public-api
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
+      - name: Run tests with the default features
+        run: cargo nextest run -p opurs --cargo-profile=release
+      - name: Run tests without std and SIMD
+        run: cargo nextest run -p opurs --cargo-profile=release --no-default-features --features libm
+      - name: Run tests with every codec feature
+        run: cargo nextest run -p opurs --cargo-profile=release --features dnn,builtin-weights,qext
+
   test-no-simd:
     name: Test no-simd (linux-x86_64)
     runs-on: ubuntu-latest
@@ -1106,9 +1159,9 @@ jobs:
         with:
           tool: nextest
       - name: Run tests (no default features)
-        run: cargo nextest run -p opurs --no-default-features
+        run: cargo nextest run -p opurs --no-default-features --features std,__internals
       - name: Run DNN tests (scalar-only, no SIMD)
-        run: cargo nextest run -p opurs --no-default-features --features deep-plc
+        run: cargo nextest run -p opurs --no-default-features --features std,__internals,deep-plc
 
   cross-compile:
     name: Cross (${{ matrix.name }})

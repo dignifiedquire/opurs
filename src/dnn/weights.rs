@@ -289,11 +289,11 @@ pub(super) fn shared_builtin<M>(
 #[cfg(test)]
 mod tests {
     use alloc::vec;
-    #[cfg(feature = "builtin-weights")]
+    #[cfg(all(feature = "builtin-weights", feature = "__internals"))]
     use core::slice;
 
     use super::*;
-    #[cfg(feature = "builtin-weights")]
+    #[cfg(all(feature = "builtin-weights", feature = "__internals"))]
     use crate::dnn::layers::LinearLayer;
 
     fn is_aligned<T>(values: &[T]) -> bool {
@@ -312,7 +312,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "builtin-weights")]
+    #[cfg(all(feature = "builtin-weights", feature = "__internals"))]
     #[test]
     fn layers_of_builtin_and_loaded_weights_start_on_a_boundary() {
         let builtin = builtin_weights();

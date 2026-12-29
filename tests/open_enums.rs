@@ -82,7 +82,7 @@ fn a_match_on_errors_needs_a_wildcard_arm() {
             Error::AllocFail => -7,
             _ => 0,
         };
-        assert_eq!(matched, i32::from(error));
+        assert_eq!(matched, error as i32);
     }
 }
 

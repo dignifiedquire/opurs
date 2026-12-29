@@ -1,6 +1,6 @@
 //! Benchmarks for DNN vector primitives: scalar vs SIMD dispatch.
 //!
-//! Run with: `cargo bench --features deep-plc --bench dnn`
+//! Run with: `cargo bench --features __internals,deep-plc --bench dnn`
 
 #[path = "../tests/test_common/rng.rs"]
 mod test_rng;
