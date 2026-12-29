@@ -1,7 +1,5 @@
 //! Pre-computed FFT, window and DCT tables of the 320-point LPCNet analysis.
-//!
-//! Upstream generates them with `dnn/dump_lpcnet_tables.c`.
-// Upstream C: `dnn/lpcnet_tables.c`
+// Upstream C: `dnn/lpcnet_tables.c`, `dnn/dump_lpcnet_tables.c`
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 

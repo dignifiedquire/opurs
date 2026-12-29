@@ -132,7 +132,7 @@ fn exp8_approx(x: __m256) -> __m256 {
 ///
 /// The coefficients were determined by gradient descent trying to minimize the
 /// maximum deviation over the whole range (this is only possible because of the
-/// bounds). The max error is around 3e-4 and is dominated by the reciprocal
+/// bounds). The result is within 5e-4. The error is dominated by the reciprocal
 /// approximation (the max error of the rational function is around 6e-5).
 // Upstream C: dnn/vec_avx.h:tanh8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
@@ -162,9 +162,9 @@ fn tanh8_approx(x: __m256) -> __m256 {
 /// subject to the [0, 1] bounds.
 ///
 /// The coefficients are directly derived by dividing the tanh() coefficients by
-/// powers of two to get the correct scaling. The max error is around 1.5e-4 and
-/// is dominated by the reciprocal approximation (the max error of the rational
-/// function is around 3e-5).
+/// powers of two to get the correct scaling. The result is within 3e-4. The
+/// error is dominated by the reciprocal approximation (the max error of the
+/// rational function is around 3e-5).
 // Upstream C: dnn/vec_avx.h:sigmoid8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]

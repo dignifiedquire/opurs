@@ -376,9 +376,8 @@ pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
 
 /// Returns `true` when the active int8 GEMV path uses unsigned u8 quantization.
 ///
-/// On x86, upstream C defines `USE_SU_BIAS` for both AVX2 and SSE2/SSE4.1
-/// variants in `vec_avx.h`, so int8 GEMV uses unsigned input quantization and
-/// the `subias` correction path.
+/// On x86, int8 GEMV uses unsigned input quantization and the `subias`
+/// correction path at all arch tiers.
 ///
 /// On aarch64 NEON (signed i8) and non-x86 scalar fallback, regular `bias` is
 /// used.

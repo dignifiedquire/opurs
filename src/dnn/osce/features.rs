@@ -142,11 +142,12 @@ const BAND_WEIGHTS_NOISY: [f32; 18] = [
     0.080000000000,
 ];
 
-/// Precomputed 320-sample sine window, matching the static table in osce_features.c.
+/// Precomputed 320-sample sine window.
 ///
 /// Values are `sin(PI * (i + 0.5) / 320)` for i in 0..160, mirrored for 160..320.
 /// Stored as hex literals for bit-exact reproducibility across platforms (different
 /// libm implementations of `sin()` can differ by 1 ULP).
+// Upstream C: dnn/osce_features.c:osce_window
 #[rustfmt::skip]
 const OSCE_WINDOW: [f32; 320] = [
     f32::from_bits(0x3ba0d951), f32::from_bits(0x3c7143fe), f32::from_bits(0x3cc90ab0), f32::from_bits(0x3d0cb735), f32::from_bits(0x3d34e59a),
@@ -553,7 +554,8 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 
     for i in 0..OSCE_CLEAN_SPEC_NUM_BANDS {
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
-        // black_box keeps LLVM from using a vector version of ln(), which can round differently.
+        // black_box is a precaution against a vector version of ln(), which could round
+        // differently.
         let val = f64::from(filtered[i] + 1e-9);
         spec[i] = (f64::from(0.3f32) * float::log(hint::black_box(val))) as f32;
     }
@@ -579,7 +581,8 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
 
     for spec_n in spec.iter_mut().take(OSCE_NOISY_SPEC_NUM_BANDS) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
-        // black_box keeps LLVM from using a vector version of ln(), which can round differently.
+        // black_box is a precaution against a vector version of ln(), which could round
+        // differently.
         let val = f64::from(*spec_n + 1e-9);
         *spec_n = float::log(hint::black_box(val)) as f32;
     }

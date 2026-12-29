@@ -574,7 +574,8 @@ pub(super) fn compute_numbits_embedding(
     };
     let x = clipped - (max_val + min_val) / 2.0;
     for i in 0..8 {
-        // black_box keeps LLVM from using a vector version of sin(), which can round differently.
+        // black_box is a precaution against a vector version of sin(), which could round
+        // differently.
         let val = f64::from(x * scales[i] - 0.5);
         emb[i] = float::sin(hint::black_box(val)) as f32;
     }

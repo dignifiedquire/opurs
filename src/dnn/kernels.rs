@@ -1,9 +1,8 @@
 //! Vector math primitives for neural network inference.
 //!
-//! The scalar functions are the generic fallback functions from `dnn/vec.h`,
-//! such as sgemv, cgemv and the tanh approximation. The functions with an
-//! `arch` parameter run a SIMD kernel with the feature `simd`, and the scalar
-//! one without it.
+//! The scalar functions are the generic fallback functions, such as sgemv,
+//! cgemv and the tanh approximation. The functions with an `arch` parameter run
+//! a SIMD kernel with the feature `simd`, and the scalar one without it.
 // Upstream C: `dnn/vec.h` (generic/no-optimization path)
 
 use alloc::vec::Vec;
@@ -119,15 +118,17 @@ fn x86_f64_to_i32(v: f64) -> i32 {
     }
 }
 
-/// Quantizes an input as `vec.h` does: `(int)floor(.5+127*x)`, with `127*x` in float.
+/// Quantizes an input to `(int)floor(.5+127*x)`, with `127*x` in float.
+// Upstream C: dnn/vec.h:cgemv8x4 (non-USE_SU_BIAS path)
 #[inline]
 fn quantize_to_i8(x: f32) -> i8 {
     x86_f64_to_i32(float::floor(0.5f64 + f64::from(127.0f32 * x))) as i8
 }
 
-/// Quantizes an input as `vec_avx.h` does without AVX2: `127+(int)floor(.5+127*x)`.
+/// Quantizes an input to `127+(int)floor(.5+127*x)`, as the x86 kernels without AVX2 do.
 ///
 /// `127*x` is computed in float, and the sum wraps into an `unsigned char`.
+// Upstream C: dnn/vec_avx.h:vector_ps_to_epi8 (non-AVX2 path)
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 #[inline]
 #[must_use]
@@ -241,9 +242,8 @@ pub fn vec_sigmoid_scalar(x: &mut [f32]) {
 
 /// Returns `true` when the active int8 GEMV path uses unsigned u8 quantization.
 ///
-/// The int8 layers then use `subias` instead of `bias`. Upstream C defines
-/// `USE_SU_BIAS` for all x86 `vec_avx.h` variants (AVX2 and SSE2/SSE4 emulation
-/// paths), not just AVX2.
+/// The int8 layers then use `subias` instead of `bias`. On x86, this is the case
+/// for all arch tiers, not just AVX2.
 // Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[cfg(feature = "simd")]
 #[inline]
@@ -545,8 +545,8 @@ pub fn cgemv8x4_scalar(
 
 /// Multiplies a dense int8 matrix, stored in 8x4 blocks, with a vector, as the SU-bias variant.
 ///
-/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`,
-/// matching x86 `USE_SU_BIAS` behavior in upstream C (`vec_avx.h` and `vec.h`).
+/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`, as in
+/// the x86 kernels without AVX2.
 // Upstream C: dnn/vec.h:cgemv8x4 (USE_SU_BIAS path)
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 pub(crate) fn cgemv8x4_scalar_su(
@@ -637,8 +637,8 @@ pub fn sparse_cgemv8x4_scalar(
 
 /// Multiplies an 8x4 block-sparse int8 matrix with a vector, as the SU-bias variant.
 ///
-/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`,
-/// matching x86 `USE_SU_BIAS` behavior in upstream C.
+/// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`, as in
+/// the x86 kernels without AVX2.
 // Upstream C: dnn/vec.h:sparse_cgemv8x4 (USE_SU_BIAS path)
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 pub(crate) fn sparse_cgemv8x4_scalar_su(

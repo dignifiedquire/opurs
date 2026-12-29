@@ -476,7 +476,8 @@ pub(crate) fn transform_gains(
 ) {
     for gain in gains.iter_mut().take(num_gains) {
         // C uses double-precision exp(): float promotes to double, exp in double, truncate back
-        // black_box keeps LLVM from using a vector version of exp(), which can round differently.
+        // black_box is a precaution against a vector version of exp(), which could round
+        // differently.
         let val = f64::from(filter_gain_a * *gain + filter_gain_b);
         *gain = float::exp(hint::black_box(val)) as f32;
     }
