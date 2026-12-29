@@ -173,7 +173,7 @@ impl CustomMode {
     }
 }
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 impl CustomMode {
     #[doc(hidden)]
     #[must_use]

@@ -10,10 +10,10 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "ent-dump")]
+#[cfg(opurs_ent_dump)]
 use alloc::{format, string::String};
 use core::mem;
-#[cfg(feature = "ent-dump")]
+#[cfg(opurs_ent_dump)]
 use std::eprintln;
 
 use crate::celt::math::{ilog, udiv};
@@ -125,7 +125,7 @@ impl<'a> RangeCoder<'a> {
     /// The raw bits go to the end of `buf`, so it has the length of the packet.
     // Upstream C: celt/entenc.c:ec_enc_init
     pub fn new_encoder(buf: &'a mut [u8]) -> Self {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_init()");
         RangeCoder {
             input: &[],
@@ -523,7 +523,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_write_byte
     #[inline]
     fn write_byte(&mut self, value: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_write_byte(0x{:x} @ 0x{:x})", value, self.offs);
         let len = self.buf.len();
         match self.buf.get_mut(self.offs) {
@@ -539,7 +539,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_write_byte_at_end
     #[inline]
     fn write_byte_at_end(&mut self, value: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!(
             "ec_write_byte_at_end(0x{:x} @ 0x{:x})",
             value, self.end_offs
@@ -611,7 +611,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_encode
     #[inline]
     pub fn encode(&mut self, fl: u32, fh: u32, ft: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_encode({}, {}, {})", fl, fh, ft);
 
         let r: u32 = udiv(self.rng, ft);
@@ -632,7 +632,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_encode_bin
     #[inline]
     pub fn encode_bin(&mut self, fl: u32, fh: u32, bits: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_encode_bin({}, {}, {})", fl, fh, bits);
 
         let r: u32 = self.rng >> bits;
@@ -656,7 +656,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_enc_bit_logp
     #[inline]
     pub fn encode_bit_logp(&mut self, val: bool, logp: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_bit_logp({}, {})", i32::from(val), logp);
         let mut r: u32;
 
@@ -679,7 +679,7 @@ impl<'a> RangeCoder<'a> {
     #[inline]
     pub fn encode_icdf(&mut self, s: i32, icdf: &[u8], ftb: u32) {
         // Upstream does not know the length of `icdf`, so its dump ends at `s`.
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_icdf({}, {:?}, {})", s, &icdf[..=(s as usize)], ftb);
 
         let r: u32 = self.rng >> ftb;
@@ -728,7 +728,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_enc_uint
     #[inline]
     pub fn encode_uint(&mut self, fl: u32, ft: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_uint({}, {})", fl, ft);
         debug_assert!(ft > 1);
         let last = ft.wrapping_sub(1);
@@ -750,7 +750,7 @@ impl<'a> RangeCoder<'a> {
     // Upstream C: celt/entenc.c:ec_enc_bits
     #[inline]
     pub fn encode_bits(&mut self, fl: u32, bits: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_bits({}, {})", fl, bits);
         let mut window: Window;
         let mut used: i32;
@@ -782,7 +782,7 @@ impl<'a> RangeCoder<'a> {
     /// the error, but it cannot check the probabilities.
     // Upstream C: celt/entenc.c:ec_enc_patch_initial_bits
     pub fn patch_initial_bits(&mut self, val: u32, nbits: u32) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_patch_initial_bits({}, {})", val, nbits);
 
         debug_assert!(nbits <= 8);
@@ -807,7 +807,7 @@ impl<'a> RangeCoder<'a> {
     /// All bytes written so far have to fit into the new size.
     // Upstream C: celt/entenc.c:ec_enc_shrink
     pub(crate) fn shrink(&mut self, new_size: usize) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_shrink({})", new_size);
         debug_assert!(self.offs + self.end_offs <= new_size);
 
@@ -894,7 +894,7 @@ impl<'a> RangeCoder<'a> {
             }
         }
 
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!(
             "ec_enc_done(): {}",
             self.buf

@@ -175,7 +175,7 @@ pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch) -> f32 {
 
 /// Steps of the encoders whose results the tests compare with C.
 // These exports need the feature for the reason given at `hot_functions`.
-#[cfg(feature = "hot-functions")]
+#[cfg(feature = "__hot-functions")]
 pub mod frame_analysis {
     pub use crate::{
         celt::encoder::AnalysisInfo,
@@ -199,7 +199,7 @@ pub mod frame_analysis {
 }
 
 /// Access to the state that the encoders keep between packets.
-#[cfg(feature = "hot-functions")]
+#[cfg(feature = "__hot-functions")]
 pub mod encoder_state {
     use crate::{Bandwidth, Channels, Encoder, Mode, multistream};
     pub use crate::{celt::encoder::Encoder as CeltEncoder, opus::stereo_width::StereoWidthState};
@@ -263,7 +263,7 @@ pub mod encoder_state {
 /// Functions the `hot_functions` benchmark times.
 // Exporting a private function can stop the compiler from inlining it in the codec. These exports
 // therefore have a feature of their own.
-#[cfg(feature = "hot-functions")]
+#[cfg(feature = "__hot-functions")]
 pub mod hot_functions {
     use core::mem;
 

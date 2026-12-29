@@ -265,23 +265,21 @@ jobs:
           - name: opurs
             cargo-args: -p opurs --all-targets
             features: >-
-              assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
-              osce-dump-debug qext deep-plc,builtin-weights dred,builtin-weights
-              osce,builtin-weights qext,dnn
-          # Test targets turn on `internals` through the crate's dev-dependency on itself, so
+              __internals __hot-functions deep-plc dred osce dnn builtin-weights qext
+              deep-plc,builtin-weights dred,builtin-weights osce,builtin-weights qext,dnn
+          # Test targets turn on `__internals` through the crate's dev-dependency on itself, so
           # the library alone is checked without it.
           - name: opurs-lib
             cargo-args: -p opurs --lib
             features: >-
-              assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
-              osce-dump-debug qext deep-plc,builtin-weights dred,builtin-weights
-              osce,builtin-weights qext,dnn
+              __internals __hot-functions deep-plc dred osce dnn builtin-weights qext
+              deep-plc,builtin-weights dred,builtin-weights osce,builtin-weights qext,dnn
           - name: workspace
             cargo-args: --workspace --all-targets
             features: >-
               opurs-tools/qext opurs-tools/deep-plc opurs-tools/dred opurs-tools/osce
-              opurs-tools/builtin-weights opurs-tools/dnn opurs-tools/ent-dump opurs-tools/assertions
-              opurs-tools/hot-functions opurs-tools/deep-plc,opurs-tools/builtin-weights
+              opurs-tools/builtin-weights opurs-tools/dnn opurs-tools/hot-functions
+              opurs-tools/deep-plc,opurs-tools/builtin-weights
               opurs-tools/dred,opurs-tools/builtin-weights
               opurs-tools/osce,opurs-tools/builtin-weights opurs-tools/qext,opurs-tools/dnn
       fail-fast: false
@@ -309,6 +307,16 @@ jobs:
           for features in ${{ matrix.features }}; do
             cargo check ${{ matrix.cargo-args }} --no-default-features --features "std,$features"
             cargo check ${{ matrix.cargo-args }} --features "$features"
+          done
+      - name: Check the debug flags
+        if: matrix.name == 'workspace'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for flag in opurs_assertions opurs_ent_dump opurs_osce_dump; do
+            export RUSTFLAGS="-D warnings --cfg $flag"
+            cargo check -p opurs --lib --no-default-features --features libm,dnn
+            cargo check --workspace --all-targets --features opurs-tools/dnn
           done
 
   no-std:

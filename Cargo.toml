@@ -47,6 +47,7 @@ missing_copy_implementations = "warn"
 missing_debug_implementations = "warn"
 trivial_casts = "warn"
 trivial_numeric_casts = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(opurs_assertions, opurs_ent_dump, opurs_osce_dump)"] }
 unnameable_types = "warn"
 unreachable_pub = "warn"
 unused_lifetimes = "warn"
@@ -118,7 +119,7 @@ criterion = { version = "0.5", features = ["html_reports"] }
 ogg = "0.9.2"
 # The crate's own tests and benchmarks use std and `opurs::internals` in every feature
 # configuration.
-opurs = { path = ".", default-features = false, features = ["internals", "std"] }
+opurs = { path = ".", default-features = false, features = ["__internals", "std"] }
 rand_core = "0.10.1"
 
 [[bench]]
@@ -160,9 +161,6 @@ std = []
 # Float functions from the libm crate, for builds without std. `std` takes precedence.
 libm = ["dep:libm"]
 
-# Enable upstream-style assertion mode.
-assertions = []
-
 # SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64, and with `nightly` on
 # 32-bit ARM)
 simd = ["dep:cpufeatures"]
@@ -172,15 +170,13 @@ simd = ["dep:cpufeatures"]
 # it does so for the whole program.
 nightly = []
 
-# dumps calls to entropy coder to console for easier upstream divergence debugging
-# (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)
-ent-dump = ["std"]
+# Private, can change in every release. The hidden `opurs::internals` module and test hooks for the
+# tests, benchmarks and parity tools of this repository.
+__internals = []
 
-# The hidden `opurs::internals` module and test hooks for tests, benchmarks and the parity tools.
-internals = []
-
-# For the `hot_functions` benchmark and the parity tests only: exports private functions.
-hot-functions = ["internals"]
+# Private, can change in every release. Exports the functions that the `hot_functions` benchmark and
+# some parity tests call.
+__hot-functions = ["__internals"]
 
 # DNN features (neural audio processing)
 deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
@@ -188,7 +184,6 @@ dred = ["deep-plc"]    # DRED: deep-plc + rdovae + extensions + dred enc/dec
 osce = []              # OSCE: nnet + freq + nndsp + lace/nolace/bbwenet
 dnn = ["deep-plc", "dred", "osce"]  # All DNN features
 builtin-weights = ["std"]  # Compile the weight data of the enabled DNN features into the binary
-osce-dump-debug = ["osce", "std"]  # Dump OSCE intermediates for debugging
 
 # Quality Extension (Opus HD): 96 kHz support, extended bandwidth, 32-bit samples
 qext = []

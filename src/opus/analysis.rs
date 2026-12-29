@@ -7,7 +7,7 @@ mod tables;
 
 use alloc::{vec, vec::Vec};
 use core::{cmp::Ordering, f64::consts::PI};
-#[cfg(feature = "ent-dump")]
+#[cfg(opurs_ent_dump)]
 use std::eprintln;
 
 use num_complex::Complex32;
@@ -992,7 +992,7 @@ impl TonalityAnalysisState {
         self.info[info_idx].noisiness = frame_noisiness;
         self.info[info_idx].valid = true;
 
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!(
             "tonality_analysis: \
     tonality=0x{:x} tonality_slope=0x{:x} noisiness=0x{:x} activity=0x{:x} music_prob=0x{:x} \
