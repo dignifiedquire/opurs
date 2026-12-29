@@ -9,11 +9,11 @@ use crate::{
 // Upstream C: celt/celt_lpc.h:CELT_LPC_ORDER
 pub(crate) const LPC_ORDER: usize = 24;
 
-/// Computes the coefficients of a whitening filter for [`fir`] with the Levinson-Durbin recursion.
+/// Computes the LPC coefficients of a whitening filter for [`fir`].
 ///
-/// `ac` holds the autocorrelation at the lags 0 to `lpc.len()`. The recursion
-/// stops when the prediction error has at most `min_error` times the energy of
-/// the signal, and leaves the other coefficients at 0.
+/// This is the Levinson-Durbin recursion. `ac` holds the autocorrelation values
+/// at the lags 0 to `lpc.len()`. The recursion bails out once the prediction
+/// error drops to `min_error * ac[0]`, and leaves the other coefficients at 0.
 // Upstream C: celt/celt_lpc.c:_celt_lpc
 #[inline]
 pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32], min_error: f32) {

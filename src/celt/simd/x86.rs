@@ -1,7 +1,8 @@
 //! x86/x86_64 SIMD implementations for CELT functions.
 //!
-//! SSE, SSE2, SSE4.1, and AVX2 intrinsics for pitch analysis and related functions.
-//! All functions require `#[target_feature]` and are called only after runtime feature detection.
+//! SSE, SSE2, AVX, AVX2 and FMA intrinsics for pitch analysis and related
+//! functions. All functions require `#[target_feature]` and are called only
+//! after runtime feature detection.
 
 use alloc::vec;
 #[cfg(target_arch = "x86")]
@@ -90,7 +91,7 @@ fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
     unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
 }
 
-/// SSE implementation of `xcorr_kernel`.
+/// Runs `xcorr_kernel` with SSE.
 // Upstream C: celt/x86/pitch_sse.c:xcorr_kernel_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
@@ -143,7 +144,7 @@ pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
     storeu_ps(sum, 0, _mm_add_ps(xsum1, xsum2));
 }
 
-/// Writes the correlations of `x` and `y` at the lags 0 to 7 to `sum`.
+/// Computes 8 results at a time, and writes the correlations at the lags 0 to 7 to `sum`.
 ///
 /// `x` holds at least `len` values and `y` at least `len + 7`.
 // Upstream C: celt/x86/pitch_avx.c:xcorr_kernel_avx
@@ -217,9 +218,9 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     storeu_ps256(sum, 0, xsum0);
 }
 
-/// AVX2 implementation of `pitch_xcorr`.
-/// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
-/// Tail uses `inner_prods_sse`, matching C.
+/// Runs `pitch_xcorr` with AVX2, 8 lags at a time.
+///
+/// The last 1 to 7 lags use [`inner_prods_sse`], as in C.
 // Upstream C: celt/x86/pitch_avx.c:celt_pitch_xcorr_avx2
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
@@ -253,7 +254,7 @@ pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
     }
 }
 
-/// SSE implementation of `inner_prods`.
+/// Runs `inner_prods` with SSE.
 // Upstream C: celt/x86/pitch_sse.c:celt_inner_prod_sse
 // Upstream C: celt/x86/pitch_sse.c:dual_inner_prod_sse
 #[target_feature(enable = "sse")]
@@ -297,7 +298,7 @@ pub(crate) fn pvq_search_sse2_large(x_in: &mut [f32], iy: &mut [i32], k: i32) ->
     pvq_search_sse2(x_in, iy, k, &mut x, &mut y, &mut signy)
 }
 
-/// SSE2 PVQ search in caller-provided scratch of `n + 3` values each.
+/// Runs the PVQ search with SSE2 in caller-provided scratch of `n + 3` values each.
 ///
 /// The approximate reciprocal square root of `_mm_rsqrt_ps` can give other results than the scalar
 /// search, as it does in C.
@@ -482,9 +483,10 @@ pub(crate) fn pvq_search_sse2(
     yy
 }
 
-/// SSE implementation of `comb_filter_const`.
+/// Runs `comb_filter_const` with SSE.
 ///
-/// Leaves out the last `y.len() % 4` samples, as C does without custom modes.
+/// It leaves out the last `y.len() % 4` samples, as C does without custom
+/// modes.
 // Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_sse(
@@ -538,9 +540,9 @@ pub(crate) fn comb_filter_const_sse(
     // Tail handling exists in C only under CUSTOM_MODES.
 }
 
-/// SSE implementation of in-place `comb_filter_const`.
+/// Runs `comb_filter_const_inplace` with SSE.
 ///
-/// Leaves out the last samples like [`comb_filter_const_sse`].
+/// It leaves out the last samples like [`comb_filter_const_sse`].
 // Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_inplace_sse(
@@ -588,7 +590,7 @@ pub(crate) fn comb_filter_const_inplace_sse(
     // Intentionally no scalar tail: upstream SSE path only processes i < N-3.
 }
 
-/// SSE2 implementation of `float2int16_slice`, equal to the scalar form for every input.
+/// Runs `float2int16_slice` with SSE2, with the results of the scalar form for every input.
 ///
 /// Upstream has no x86 kernel for this conversion.
 #[target_feature(enable = "sse2")]
