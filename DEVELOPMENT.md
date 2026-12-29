@@ -74,8 +74,8 @@ Start them with `cargo run --release -p opurs-tools --bin TOOL -- --help`:
 | `opus_multistream_demo` | The same for multistream |
 | `opus_compare` | Compares the quality of two PCM files |
 | `repacketizer_demo` | Merges and splits packets |
-| `dnn_codegen` | Writes the models in `opurs-weights` |
-| `libm_sweep` | Compares the float functions of `libm` with those of std |
+| `dnn_codegen` | Writes the models in `opurs-weights`. Needs `--features dnn` |
+| `libm_sweep` | Compares the float functions of `libm` with those of std. Needs `--features libm` |
 
 ## Release
 

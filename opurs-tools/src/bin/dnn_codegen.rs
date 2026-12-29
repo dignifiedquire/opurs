@@ -28,7 +28,7 @@ enum Error {
     Write { path: PathBuf, source: io::Error },
 }
 
-/// Model descriptor for code generation.
+/// A model, and the functions of the C library that write it.
 struct ModelDesc {
     /// File in the data folder of `opurs-weights`.
     file: &'static str,
