@@ -1,15 +1,70 @@
-//! Encodes and decodes surround sound and other audio of up to 255 channels.
+//! Combines individual Opus streams into a single packet, enabling support for up to 255 channels.
 //!
-//! An Opus stream has one or two channels. Audio with more channels is split
-//! into several streams, and each multistream packet holds a packet of every
-//! stream. All of them cover the same time.
+//! Unlike an elementary Opus stream, the encoder and decoder must negotiate the
+//! channel configuration before the decoder can successfully interpret the data
+//! in the packets produced by the encoder. Some basic information, such as
+//! packet duration, can be computed without any special negotiation.
 //!
-//! Mono and stereo audio needs only [`crate::Encoder`] and [`crate::Decoder`].
+//! The format for multistream Opus packets is defined in [RFC 7845] and is based
+//! on the self-delimited Opus framing described in Appendix B of [RFC 6716].
+//! Normal Opus packets are just a degenerate case of multistream Opus packets,
+//! and can be encoded or decoded with the multistream API by setting `streams`
+//! to `1` when creating the [`Layout`] of the encoder or decoder.
+//!
+//! Multistream Opus streams can contain up to 255 elementary Opus streams. These
+//! may be either "uncoupled" or "coupled", indicating that the decoder is
+//! configured to decode them to either 1 or 2 channels, respectively. The
+//! streams are ordered so that all coupled streams appear at the beginning.
+//!
+//! A `mapping` table defines which decoded channel `i` should be used for each
+//! input/output (I/O) channel `j`. This table is provided to [`Layout::new`] as
+//! a slice of `u8`. Let `i = mapping[j]` be the index for I/O channel `j`. If
+//! `i < 2 * coupled_streams`, then I/O channel `j` is encoded as the left
+//! channel of stream `i / 2` if `i` is even, or as the right channel of stream
+//! `i / 2` if `i` is odd. Otherwise, I/O channel `j` is encoded as mono in stream
+//! `i - coupled_streams`, unless it has the special value 255, in which case it
+//! is omitted from the encoding entirely (the decoder will reproduce it as
+//! silence). Each value `i` must either be the special value 255 or be less than
+//! `streams + coupled_streams`.
+//!
+//! The output channels specified by the encoder should use the [Vorbis channel
+//! ordering](#channel-order-of-surround-sound). A decoder may wish to apply an
+//! additional permutation to the mapping the encoder used to achieve a different
+//! output channel order (e.g. for outputting in WAV order).
+//!
+//! Each multistream packet contains an Opus packet for each stream, and all of
+//! the Opus packets in a single multistream packet must have the same duration.
+//! Therefore the duration of a multistream packet can be extracted from the TOC
+//! sequence of the first stream, which is located at the beginning of the
+//! packet, just like an elementary Opus stream:
+//!
+//! ```
+//! # use opurs::{Application, multistream::{Encoder, MappingFamily}};
+//! use opurs::{SampleRate, packet::count_samples};
+//!
+//! # let family = MappingFamily::Vorbis;
+//! # let mut encoder = Encoder::surround(SampleRate::Hz48000, 6, family, Application::Audio)?;
+//! # let mut buffer = [0u8; 8000];
+//! # let len = encoder.encode(&[0i16; 6 * 960], &mut buffer)?;
+//! # let packet = &buffer[..len];
+//! // `packet` holds 20 ms of 5.1 surround sound.
+//! let samples = count_samples(packet, SampleRate::Hz48000)?;
+//! assert_eq!(samples, 960);
+//! # Ok::<(), opurs::Error>(())
+//! ```
+//!
+//! The general encoding and decoding process proceeds exactly the same as in the
+//! normal [`crate::Encoder`] and [`crate::Decoder`] APIs. See their documentation
+//! for an overview of how to use the corresponding multistream functions.
+//!
+//! Most settings of [`crate::Encoder`] and [`crate::Decoder`] may be applied to a
+//! multistream encoder or decoder as well. In addition, you may retrieve the
+//! encoder or decoder state for a specific stream via [`Encoder::stream_mut`] or
+//! [`Decoder::stream_mut`] and apply settings to it individually.
 //!
 //! # Example
 //!
-//! This example codes 5.1 surround, and decodes it in the channel order of WAV
-//! files:
+//! This example encodes 5.1 surround sound, and outputs it in WAV order:
 //!
 //! ```
 //! use opurs::{
@@ -51,25 +106,25 @@
 //!
 //! # Choosing the streams
 //!
-//! Two channels with similar sound, such as front left and front right, need
-//! fewer bits in a stereo stream than in two mono streams. The stereo streams
-//! are the coupled streams of a [`Layout`].
+//! Mono and stereo audio needs only [`crate::Encoder`] and [`crate::Decoder`].
+//! With more channels, two of them with similar sound, such as front left and
+//! front right, need fewer bits in a coupled stream than in two uncoupled ones.
 //!
 //! [`Encoder::surround`] chooses the streams for a [`MappingFamily`]:
 //!
 //! | Audio | Family | Channels | Streams |
 //! |---|---|---|---|
-//! | Surround sound | [`Vorbis`](MappingFamily::Vorbis) | 1 to 8 | Stereo for each pair of left and right, mono for the others |
-//! | Ambisonics | [`Ambisonics`](MappingFamily::Ambisonics) | 1, 4, 9, 16 and so on up to 225, or two more | Mono for each channel, stereo for the two extra ones |
-//! | Unrelated channels | [`Discrete`](MappingFamily::Discrete) | 1 to 255 | Mono for each channel |
+//! | Surround sound | [`Vorbis`](MappingFamily::Vorbis) | 1 to 8 | Coupled for each pair of left and right, uncoupled for the others |
+//! | Ambisonics | [`Ambisonics`](MappingFamily::Ambisonics) | 1, 4, 9, 16 and so on up to 225, or two more | Uncoupled for each channel, coupled for the two extra ones |
+//! | Unrelated channels | [`Discrete`](MappingFamily::Discrete) | 1 to 255 | Uncoupled for each channel |
 //!
 //! The two extra channels of Ambisonics are stereo sound that stays in place
 //! when the listener turns, such as narration. The module
 //! [`projection`](crate::projection) also codes Ambisonics, and mixes the
 //! channels by a matrix first.
 //!
-//! [`Encoder::new`] takes any other [`Layout`]. This one has three stereo
-//! pairs, for example a film in three languages:
+//! [`Encoder::new`] takes any other [`Layout`]. This one has three coupled
+//! streams, for example for a film in three languages:
 //!
 //! ```
 //! use opurs::multistream::Layout;
@@ -81,10 +136,10 @@
 //!
 //! # Channel order of surround sound
 //!
-//! The samples are interleaved. [`MappingFamily::Vorbis`] expects this order,
-//! which the Ogg Opus format shares:
+//! [`MappingFamily::Vorbis`] uses the Vorbis channel ordering, as Ogg Opus files
+//! do:
 //!
-//! | Channels | Order | Streams | Stereo streams | Mapping for the order of WAV |
+//! | Channels | Order | Streams | Coupled streams | Mapping for WAV order |
 //! |---|---|---|---|---|
 //! | 1 | Mono | 1 | 0 | `[0]` |
 //! | 2 | Left, right | 1 | 1 | `[0, 1]` |
@@ -97,8 +152,8 @@
 //!
 //! WAV and FLAC files have another order for three channels, and for five and
 //! more. The encoder needs its input in the order of the table. A decoder with
-//! the mapping of the last column writes the order of WAV files, as the example
-//! above shows.
+//! the mapping of the last column outputs in WAV order, as the example above
+//! shows.
 //!
 //! The channel for low frequency effects (LFE) carries sound up to about
 //! 400 Hz. Everything above is lost.
@@ -106,8 +161,8 @@
 //! # Bitrate
 //!
 //! [`Encoder::set_bitrate`] sets the bitrate of all streams together. The
-//! encoder gives a stereo stream more than a mono stream, and the LFE channel
-//! only a little.
+//! encoder gives a coupled stream more than an uncoupled one, and the LFE
+//! channel only a little.
 //!
 //! **Surround sound of three or more channels needs an explicit bitrate.** With
 //! [`Bitrate::Auto`](crate::Bitrate::Auto), the default, 5.1 takes about
@@ -133,54 +188,46 @@
 //!
 //! # Encoding
 //!
-//! [`Encoder::encode`] takes a frame with the samples of all channels, and fits
-//! the packet to the output buffer. 1300 bytes for each stream and each 20 ms
-//! have room for the largest packet without the quality extension (feature
-//! `qext`). The combination of [`Bitrate::Max`](crate::Bitrate::Max) and
+//! An output buffer of 1300 bytes for each stream and each 20 ms has room for
+//! the largest packet without the quality extension (feature `qext`). The
+//! combination of [`Bitrate::Max`](crate::Bitrate::Max) and
 //! [`RateControl::Cbr`](crate::RateControl::Cbr) fills any buffer completely.
 //! Less than two bytes for each stream, or three with packets of 100 ms, can
 //! return [`Error::BufferTooSmall`](crate::Error::BufferTooSmall).
 //!
 //! A setting applies to every stream, and its getter returns the value of the
-//! first one. [`Encoder::stream_mut`] changes a single stream.
+//! first one.
 //!
 //! # Decoding
 //!
-//! A packet contains neither the number of its streams nor their channels. The
-//! receiver has to learn three things about the [`Layout`] of the encoder:
-//!
-//! - [`Layout::streams`], the number of streams
-//! - [`Layout::coupled_streams`], the number of stereo streams
-//! - [`Layout::mapping`], the place of each channel in the streams
-//!
-//! An Ogg Opus file has them in its header, and a call has to send them ahead.
-//! **The decoder cannot detect most wrong layouts.** It returns
+//! The channel configuration consists of [`Layout::streams`],
+//! [`Layout::coupled_streams`] and [`Layout::mapping`]. An Ogg Opus file has them
+//! in its header, and a call has to send them ahead. **The decoder cannot detect
+//! most wrong configurations.** It returns
 //! [`Error::InvalidPacket`](crate::Error::InvalidPacket) if the packet has too
 //! few streams, and usually wrong audio without an error in other cases.
 //!
-//! The two numbers have to be those of the encoder. The entries of the mapping
-//! select the output channels, so a decoder can use others:
-//!
-//! - Another order of the entries changes the order of the channels.
-//! - An entry of 255 gives a silent channel.
-//! - A channel without an entry is left out.
+//! The decoder needs the two stream counts of the encoder, and only its mapping
+//! can differ. A decoded channel without an entry in the mapping is left out of
+//! the output.
 //!
 //! The decoder does not mix channels. For surround sound on two speakers,
-//! section 5.1.1.5 of [RFC 7845](https://www.rfc-editor.org/rfc/rfc7845) has
-//! the factors to mix with.
+//! section 5.1.1.5 of [RFC 7845] has the factors to mix with.
 //!
 //! # Lost packets
 //!
 //! A lost packet is missing in all channels, and [`Input::Lost`] conceals all
-//! of them. See [`crate::Decoder`] for the calls after a loss.
+//! of them. [`crate::Decoder`] describes the calls after a loss.
 //!
 //! [`Input::Fec`] helps only streams with speech. With three or more channels,
-//! the stereo streams of [`MappingFamily::Vorbis`] never carry FEC data, and
+//! the coupled streams of [`MappingFamily::Vorbis`] never carry FEC data, and
 //! neither does any stream of [`MappingFamily::Ambisonics`]. The module has no
 //! call for deep redundancy (DRED).
 //!
 //! [`Input::Lost`]: crate::Input::Lost
 //! [`Input::Fec`]: crate::Input::Fec
+//! [RFC 6716]: https://www.rfc-editor.org/rfc/rfc6716
+//! [RFC 7845]: https://www.rfc-editor.org/rfc/rfc7845
 
 pub use crate::opus::multistream::{
     decoder::Decoder,
@@ -249,6 +296,87 @@ mod tests {
         assert_eq!(layout.channels(), 4);
         assert_eq!(Layout::new(1, 0, &[]), Err(Error::BadArg));
         assert_eq!(Layout::new(1, 0, &[0; 256]), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn packets_with_a_single_stream_are_ordinary_packets() {
+        let rate = SampleRate::Hz48000;
+        let layout = Layout::new(1, 1, &[0, 1]).unwrap();
+        let mut multi_enc = Encoder::new(rate, &layout, Application::Audio).unwrap();
+        let mut multi_dec = Decoder::new(rate, &layout).unwrap();
+        let mut enc = crate::Encoder::new(rate, Channels::Stereo, Application::Audio).unwrap();
+        let mut dec = crate::Decoder::new(rate, Channels::Stereo).unwrap();
+        let input: Vec<i16> = (0..2 * 960).map(|i| (i % 100 * 50) as i16).collect();
+        let mut packet = [0u8; 4000];
+        for frame in 0..10 {
+            let len = if frame < 5 {
+                multi_enc.encode(&input, &mut packet).unwrap()
+            } else {
+                enc.encode(&input, &mut packet).unwrap()
+            };
+            let packet = Input::Packet(&packet[..len]);
+            let (mut multi_pcm, mut pcm) = ([0f32; 2 * 960], [1f32; 2 * 960]);
+            assert_eq!(multi_dec.decode_float(packet, &mut multi_pcm), Ok(960));
+            assert_eq!(dec.decode_float(packet, &mut pcm), Ok(960));
+            assert_eq!(multi_pcm, pcm);
+        }
+    }
+
+    #[test]
+    fn encoder_rejects_streams_without_an_input_channel() {
+        let create = |streams, coupled, mapping: &[u8]| {
+            let layout = Layout::new(streams, coupled, mapping).unwrap();
+            Encoder::new(SampleRate::Hz48000, &layout, Application::Audio).err()
+        };
+        assert_eq!(create(1, 1, &[0, 255]), Some(Error::BadArg));
+        assert_eq!(create(1, 1, &[1, 1]), Some(Error::BadArg));
+        assert_eq!(create(2, 0, &[0, 0]), Some(Error::BadArg));
+        assert_eq!(create(1, 1, &[0]), Some(Error::BadArg));
+        assert_eq!(create(1, 0, &[0, 255, 0]), None);
+    }
+
+    #[test]
+    fn encode_uses_the_first_channel_of_an_entry() {
+        let layout = Layout::new(1, 0, &[0, 255, 0]).unwrap();
+        let encode = |others: i16| {
+            let mut enc = Encoder::new(SampleRate::Hz48000, &layout, Application::Audio).unwrap();
+            let input: Vec<i16> = (0..960)
+                .flat_map(|i| [i % 100 * 50, others, others])
+                .collect();
+            let mut packet = vec![0u8; 4000];
+            let len = enc.encode(&input, &mut packet).unwrap();
+            packet.truncate(len);
+            packet
+        };
+        assert_eq!(encode(0), encode(20_000));
+    }
+
+    #[test]
+    fn decode_conceals_fec_without_data() {
+        let layout = Layout::new(2, 1, &[0, 1, 2]).unwrap();
+        let rate = SampleRate::Hz48000;
+        let mut enc = Encoder::new(rate, &layout, Application::Audio).unwrap();
+        let mut lost = Decoder::new(rate, &layout).unwrap();
+        let input: Vec<i16> = (0..3 * 960).map(|i| (i % 100 * 50) as i16).collect();
+        let mut packet = [0u8; 4000];
+        let mut len = 0;
+        for _ in 0..5 {
+            len = enc.encode(&input, &mut packet).unwrap();
+            lost.decode(Input::Packet(&packet[..len]), &mut [0; 3 * 960])
+                .unwrap();
+        }
+        let mut fec = lost.clone();
+        let (mut lost_pcm, mut fec_pcm) = ([0i16; 3 * 960], [1i16; 3 * 960]);
+        lost.decode(Input::Lost, &mut lost_pcm).unwrap();
+        fec.decode(Input::Fec(&packet[..len]), &mut fec_pcm)
+            .unwrap();
+        assert_eq!(lost_pcm, fec_pcm);
+        for (samples, error) in [(480, Error::BufferTooSmall), (1000, Error::BadArg)] {
+            assert_eq!(
+                fec.decode(Input::Fec(&packet[..len]), &mut vec![0; 3 * samples]),
+                Err(error)
+            );
+        }
     }
 
     #[test]
