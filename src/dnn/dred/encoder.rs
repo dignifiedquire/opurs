@@ -1,5 +1,4 @@
-//! Full DRED encoder: extracts features, encodes to RDOVAE latents,
-//! and writes entropy-coded DRED data.
+//! DRED encoder: extracts features, encodes them to RDOVAE latents and writes the DRED data.
 // Upstream C: `dnn/dred_encoder.c`, `dnn/dred_encoder.h`
 
 use alloc::{sync::Arc, vec, vec::Vec};
@@ -94,8 +93,7 @@ impl DredEncoder {
         true
     }
 
-    /// Installs the shared built-in RDOVAE encoder and PitchDNN models, as
-    /// [`Self::load_model`] does for parsed arrays.
+    /// Installs the shared built-in models, as [`Self::load_model`] does for parsed arrays.
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
         let (Some(model), Some(pitchdnn)) = (RdovaeEnc::builtin(), PitchDnn::builtin()) else {
@@ -228,9 +226,10 @@ impl DredEncoder {
         }
     }
 
-    /// Encode DRED data into a byte buffer using entropy coding.
+    /// Encodes the DRED data into `buf`, and returns the number of bytes written.
     ///
-    /// Returns number of bytes written, or 0 if DRED should not be sent.
+    /// Returns 0 if it has not been able to code one chunk, and to avoid
+    /// sending empty DRED packets.
     // Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
     pub fn encode_payload(
         &mut self,
@@ -383,7 +382,7 @@ fn filter_df2t(
     }
 }
 
-/// Convert audio from encoder sample rate to 16kHz.
+/// Converts audio from the encoder sample rate to mono at 16 kHz, in the range of `i16`.
 // Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[inline(never)]
@@ -610,7 +609,10 @@ fn encode_latents(
     }
 }
 
-/// Check if voice is active at a given offset.
+/// Returns whether voice is active in the 40 ms that the latent at `offset` covers.
+///
+/// `activity_mem` has an entry for every 2.5 ms, from the newest to the oldest,
+/// and latents are 20 ms apart.
 // Upstream C: dnn/dred_encoder.c:dred_voice_active
 fn is_voice_active(activity_mem: &[u8], offset: usize) -> bool {
     (0..16).any(|i| activity_mem.get(8 * offset + i) == Some(&1))

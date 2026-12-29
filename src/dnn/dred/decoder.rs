@@ -51,9 +51,10 @@ impl Dred {
         }
     }
 
-    /// Parse and decode DRED data from entropy-coded bytes.
+    /// Decodes the DRED data in `bytes`, and returns the number of latent vectors.
     ///
-    /// Returns number of latent frames decoded.
+    /// `dred_frame_offset` is in 2.5 ms units, and `max_dred_features` is in 10
+    /// ms units.
     // Upstream C: dnn/dred_decoder.c:dred_ec_decode
     pub(crate) fn decode_payload(
         &mut self,

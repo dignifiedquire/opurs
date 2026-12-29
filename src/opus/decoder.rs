@@ -899,7 +899,7 @@ impl Decoder {
         self.range_final = 0;
     }
 
-    /// Internal decoder invariant checks used in debug builds.
+    /// Checks the invariants of the decoder in debug builds.
     // Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
         debug_assert!(self.dec_control.api_sample_rate == self.fs as u32);
@@ -1423,9 +1423,10 @@ impl Decoder {
         celt_ret.map(|_| audiosize)
     }
 
-    /// Core decode path shared by the typed decode entry points.
+    /// Decodes a packet for all public decode functions, or conceals a loss if `data` is empty.
     ///
-    /// Returns the samples per channel, and the bytes of `data` the packet takes.
+    /// For FEC/PLC, `frame_size` has to be a multiple of 2.5 ms. Returns the
+    /// samples per channel, and the bytes of `data` that the packet takes.
     // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn decode_native(
         &mut self,
