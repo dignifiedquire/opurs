@@ -132,10 +132,10 @@ impl EncoderState {
     }
 }
 
-/// Computes the LPC residual energy of each subframe times its squared gain.
+/// Calculates residual energies of subframes with `lpc_order` of preceding samples each.
 ///
-/// Each subframe of `x` starts with the `lpc_order` samples preceding it. `a`
-/// holds the coefficients for both halves of the frame.
+/// `a` holds the AR coefficients for each frame half. The energies are
+/// multiplied with the squared quantization `gains`.
 // Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
 fn residual_energy(
     nrgs: &mut [f32],

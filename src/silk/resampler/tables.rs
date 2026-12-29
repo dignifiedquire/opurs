@@ -46,7 +46,7 @@ pub(super) const RESAMPLER_1_6_COEFS: [i16; 20] = [
 
 pub(super) const RESAMPLER_2_3_COEFS_LQ: [i16; 6] = [-2797, -6507, 4697, 10739, 1567, 8276];
 
-/// First halves of the interpolation filters in Q15, for the fractions 1/24, 3/24, ..., 23/24.
+/// Interpolation filters for fractions of 1/24, 3/24, ..., 23/24, first halves in Q15.
 pub(super) const RESAMPLER_FRAC_FIR_12: [[i16; 4]; 12] = [
     [189, -600, 617, 30567],
     [117, -159, -1070, 29704],

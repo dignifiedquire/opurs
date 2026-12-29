@@ -38,10 +38,12 @@ const SAMPLES_PER_PASS: usize = 4;
 /// The longest slope of a window, 6 ms at 16 kHz.
 const MAX_LENGTH: usize = 96;
 
-/// Returns the gain that gives a warped filter a zero-mean log response in linear frequency.
+/// Computes the gain for a zero mean log frequency response on a non-warped frequency scale.
 ///
-/// `coefs` holds the prediction coefficients of the monic filter, without its
-/// leading 1.
+/// With it, the warped filter can be implemented with a minimum-phase monic
+/// filter. A monic filter is one with the first coefficient equal to 1.0. In
+/// SILK we omit the first coefficient in an array of coefficients, for monic
+/// filters.
 // Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
 #[must_use]
@@ -55,10 +57,11 @@ fn warped_gain(coefs: &[f32], mut lambda: f32, order: usize) -> f32 {
     1.0f32 / (1.0f32 - lambda * gain)
 }
 
-/// Converts true warped coefficients to monic ones, and reduces magnitudes above `limit`.
+/// Converts warped filter coefficients to monic pseudo-warped coefficients.
 ///
-/// Up to 10 steps expand the bandwidth of the true coefficients. The result of
-/// the last one is not checked.
+/// This limits the maximum amplitude of the monic coefficients to `limit`, by
+/// using bandwidth expansion on the true coefficients. The result of the last
+/// of 10 steps is not checked.
 // Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
 #[inline]
 fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: usize) {
@@ -137,7 +140,7 @@ fn limit_coefs(coefs: &mut [f32], limit: f32, order: usize) {
 }
 
 impl EncoderState {
-    /// Computes the noise shaping filters and the initial gains of a frame.
+    /// Computes noise shaping coefficients and initial gain values.
     ///
     /// `pitch_res` is the LPC residual of the frame from the pitch analysis.
     /// `x` holds the frame with `la_shape` more samples on each side.
@@ -371,7 +374,10 @@ impl Mul for Pair {
     }
 }
 
-/// Computes the first `order + 1` autocorrelations of two windows.
+/// Computes the autocorrelations of two windows for a warped frequency axis.
+///
+/// `corr` receives the lags 0 to `order`, and `warping` is the warping
+/// coefficient.
 // Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
 pub fn warped_autocorrelation(
     corr: &mut [[f32; MAX_SHAPE_LPC_ORDER + 1]; 2],
@@ -432,9 +438,9 @@ pub fn warped_autocorrelation(
 /// Direction of a sine window.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Slope {
-    /// From 0 to 1.
+    /// From 0 to pi/2, rising from 0 to 1.
     Rising,
-    /// From 1 to 0.
+    /// From pi/2 to pi, falling from 1 to 0.
     Falling,
 }
 
@@ -481,7 +487,7 @@ impl SineSlope {
         }
     }
 
-    /// Writes the windowed `px` to `px_win`.
+    /// Applies the sine window to the signal `px`, and writes the result to `px_win`.
     pub(super) fn apply(&self, px_win: &mut [f32], px: &[f32]) {
         let weights = iter::zip(&self.scales[..self.length], &self.sines[..self.length]);
         for ((px_win, &px), (&scale, &sine)) in px_win.iter_mut().zip(px).zip(weights) {

@@ -15,11 +15,11 @@ use crate::silk::{
     },
 };
 
-/// The numerators of the low-pass filters at the interpolation points of a bandwidth transition.
+/// Numerators of elliptic/Cauer filters, at the interpolation points of a bandwidth transition.
 ///
-/// The elliptic filters have a passband ripple of 0.1 dB, and cutoff
-/// frequencies from 0.95 to 0.35 of the Nyquist frequency in steps of 0.15.
-/// They reach their attenuation of 80 dB close to the Nyquist frequency.
+/// The filters are designed with 0.1 dB passband ripple, 80 dB minimum stopband
+/// attenuation, and [0.95 : 0.15 : 0.35] normalized cut off frequencies. They
+/// reach the attenuation close to the Nyquist frequency.
 const TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [250767114, 501534038, 250767114],
     [209867381, 419732057, 209867381],
@@ -43,21 +43,25 @@ const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
 pub struct LowPassState {
     #[debug(skip)]
     pub in_lp_state: [i32; 2],
-    /// From 0, the lowest cutoff frequency, to `TRANSITION_FRAMES`, the highest one.
-    pub transition_frame_no: i32,
-    /// The step of `transition_frame_no` per frame, negative before a switch to a lower rate.
+    /// Counter mapped to a cutoff frequency.
     ///
-    /// The filter is off at 0.
+    /// It goes from 0, the lowest frequency, to `TRANSITION_FRAMES`, the
+    /// highest one.
+    pub transition_frame_no: i32,
+    /// Operating mode, negative: switch down, positive: switch up, 0: do nothing.
+    ///
+    /// This is the step of `transition_frame_no` per frame.
     pub mode: i32,
-    /// The internal rate from before a reset that keeps this state, otherwise 0.
+    /// If nonzero, holds the last sample rate before a bandwidth switching reset, in kHz.
     pub saved_fs_khz: usize,
 }
 
 impl LowPassState {
-    /// Filters `frame` in place, unless `mode` is 0.
+    /// Applies the low-pass filter with variable cutoff frequency to `frame` in place.
     ///
-    /// The cutoff frequency moves with each frame, by linear interpolation
-    /// between elliptic filters.
+    /// It is based on piece-wise linear interpolation between elliptic filters,
+    /// and the cutoff frequency moves with each frame. Start by setting `mode`
+    /// to a nonzero value, and deactivate by setting it to 0.
     // Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
     pub fn filter(&mut self, frame: &mut [i16]) {
         assert!(
@@ -82,7 +86,7 @@ impl LowPassState {
     }
 }
 
-/// Interpolates the filter coefficients between the points `ind` and `ind + 1`.
+/// Interpolates the filter taps between the points `ind` and `ind + 1`.
 // Upstream C: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
 #[inline]
 fn lp_interpolate_filter_taps(
@@ -141,7 +145,9 @@ fn lp_interpolate_filter_taps(
     };
 }
 
-/// Adapts the cutoff frequency of the high-pass filter to the low end of the pitch range.
+/// Adapts the cutoff frequency of the high-pass filter based on pitch lag statistics.
+///
+/// It follows the low end of the pitch range.
 // Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
 pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let quality_q15: i32;
@@ -179,9 +185,10 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     }
 }
 
-/// Filters `signal` in place with a second-order ARMA filter.
+/// Applies a second-order ARMA filter with slowly varying coefficients to `signal` in place.
 ///
-/// The length of `signal` must be even.
+/// `b_q28` holds the MA coefficients, and `a_q28` the AR coefficients without
+/// the leading 1. The length of `signal` must be even.
 // Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
 fn biquad_alt_stride1(b_q28: &[i32; 3], a_q28: &[i32; 2], s: &mut [i32; 2], signal: &mut [i16]) {
     /* DIRECT FORM II TRANSPOSED (uses 2 element state vector) */

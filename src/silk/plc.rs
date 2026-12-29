@@ -30,10 +30,10 @@ use crate::{
 
 // const BWE_COEF: f64 = 0.99;
 
-/// 0.7 in Q14
+/// 0.7 in Q14.
 const V_PITCH_GAIN_START_MIN_Q14: i32 = 11469;
 
-/// 0.95 in Q14
+/// 0.95 in Q14.
 const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
 const RAND_BUF_MASK: i32 = RAND_BUF_SIZE as i32 - 1;
 const RAND_BUF_SIZE: usize = 128;
@@ -52,23 +52,23 @@ pub(crate) enum Reception {
     Lost,
 }
 
-/// What the concealment of a lost frame uses from earlier frames.
+/// State of the packet loss concealment, with the parameters of earlier frames.
 // Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct ConcealmentState {
-    /// Pitch lag to use for voiced concealment
+    /// Pitch lag to use for voiced concealment.
     pub pitch_l_q8: i32,
-    /// LTP coefficients to use for voiced concealment
+    /// LTP coefficients to use for voiced concealment.
     #[debug(skip)]
     pub ltp_coef_q14: [i16; LTP_ORDER],
     #[debug(skip)]
     pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
-    /// Was previous frame lost
+    /// Whether the previous frame was lost.
     pub last_frame_lost: bool,
-    /// seed for unvoiced signal generation
+    /// Seed for unvoiced signal generation.
     pub rand_seed: i32,
-    /// Scaling of unvoiced random signal
+    /// Scaling of the unvoiced random signal.
     pub rand_scale_q14: i16,
     pub conc_energy: i32,
     pub conc_energy_shift: i32,
@@ -77,7 +77,7 @@ pub(crate) struct ConcealmentState {
     pub fs_khz: usize,
     pub nb_subfr: usize,
     pub subfr_length: usize,
-    /// Whether Deep PLC is enabled (complexity >= 5)
+    /// Whether Deep PLC is enabled, at complexity 5 and above.
     pub enable_deep_plc: bool,
     /// The last samples of the last received frame, as OSCE left them.
     #[cfg(feature = "osce")]
@@ -134,7 +134,7 @@ impl DecoderState {
         };
     }
 
-    /// Keeps the pitch, filters and gains of a received frame for a later loss.
+    /// Updates the state of PLC with the pitch, filters and gains of a received frame.
     // Upstream C: silk/PLC.c:silk_PLC_update
     #[inline]
     fn update_concealment(&mut self, ps_dec_ctrl: &mut DecoderFrameParams) {
@@ -460,7 +460,10 @@ impl DecoderState {
         ps_dec_ctrl.pitch_l.fill(lag);
     }
 
-    /// Fades in the first frame after a loss if it has more energy than the concealed one.
+    /// Glues concealed frames with new good received frames.
+    ///
+    /// Fades in the first frame after a loss if it has more energy than the
+    /// concealed one.
     // Upstream C: silk/PLC.c:silk_PLC_glue_frames
     pub(crate) fn glue_frames(&mut self, frame: &mut [i16]) {
         let ps_plc = &mut self.plc;

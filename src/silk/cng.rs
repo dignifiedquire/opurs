@@ -42,7 +42,7 @@ impl Default for ComfortNoiseState {
     }
 }
 
-/// Fills `exc_q14` with samples drawn at random from the start of `exc_buf_q14`.
+/// Generates excitation for CNG LPC synthesis, with random samples of `exc_buf_q14`.
 // Upstream C: silk/CNG.c:silk_CNG_exc
 #[inline]
 fn cng_excitation(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
@@ -77,7 +77,9 @@ impl DecoderState {
         self.cng.rand_seed = 3176576;
     }
 
-    /// Updates the comfort noise in inactive frames, and adds it to a lost `frame`.
+    /// Updates the CNG estimate, and applies the CNG to `frame` when the packet was lost.
+    ///
+    /// The estimate comes from received frames without voice activity.
     // Upstream C: silk/CNG.c:silk_CNG
     #[inline]
     pub(crate) fn add_comfort_noise(

@@ -23,7 +23,10 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
-/// Returns the result of [`lpc_inverse_pred_gain_scalar`], and overwrites `a_qa`.
+/// Computes the inverse of the LPC prediction gain, and tests if the filter is stable.
+///
+/// In a stable filter, all poles are within the unit circle. The result is as
+/// in [`lpc_inverse_pred_gain_scalar`], and `a_qa` is overwritten.
 // Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
 fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     let order = a_qa.len();
@@ -104,7 +107,7 @@ fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     }
 }
 
-/// Returns the inverse of the prediction gain in Q30, in the energy domain.
+/// Returns the inverse prediction gain in the energy domain in Q30, for input in Q12.
 ///
 /// The result is 0 if the filter is unstable, or if its gain is above
 /// `MAX_PREDICTION_POWER_GAIN`.
@@ -131,10 +134,10 @@ pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
     lpc_inverse_pred_gain_qa_scalar(atmp_qa)
 }
 
-/// Writes the prediction error of the LPC coefficients `b` in Q12 to `out`.
+/// Subtracts the prediction with the coefficients `b` from `input` (LPC analysis filter).
 ///
-/// The first `b.len()` samples of `out` are 0, because `input` has no samples
-/// to predict them from.
+/// `b` holds MA prediction coefficients in Q12. The filter always starts with
+/// zero state, and the first `b.len()` output samples are set to zero.
 // Upstream C: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
 #[inline]
 pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
@@ -174,10 +177,11 @@ pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     out[..d].fill(0);
 }
 
-/// Converts LPC coefficients from Q`qin` to Q`qout`, and makes them fit in an `i16`.
+/// Converts `i32` coefficients to `i16` ones, and makes sure there is no wrap-around.
 ///
-/// If a coefficient is too large, the bandwidth of `a_qin` is expanded. What is
-/// still too large after 10 rounds is clipped.
+/// The input is in Q`qin` and the output in Q`qout`. If a coefficient is too
+/// large, `a_qin` is bandwidth expanded in place. After 10 rounds, too large
+/// coefficients are clipped.
 // Upstream C: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
 pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
@@ -227,9 +231,10 @@ pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32
     };
 }
 
-/// Expands the bandwidth of an LPC filter by scaling `ar[i]` with `chirp^(i + 1)`.
+/// Chirps (bandwidth expands) an LP AR filter, without its leading 1.
 ///
-/// `ar` has no leading 1. The chirp factor is usually between 0 and 1.
+/// This scales `ar[i]` with `chirp^(i + 1)`. The chirp factor is in Q16, and
+/// typically in the range 0 to 1.
 // Upstream C: silk/bwexpander.c:silk_bwexpander
 pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     let d = ar.len();
@@ -246,7 +251,7 @@ pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     ar[d - 1] = rshift_round(chirp_q16 * i32::from(ar[d - 1]), 16) as i16;
 }
 
-/// Expands the bandwidth of a 32-bit LPC filter as in [`bwexpander`].
+/// Chirps (bandwidth expands) an LP AR filter with 32-bit coefficients, as [`bwexpander`].
 // Upstream C: silk/bwexpander_32.c:silk_bwexpander_32
 pub(crate) fn bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
     let d = ar.len();
