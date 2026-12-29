@@ -1,25 +1,49 @@
 //! Encodes and decodes audio in the Opus format, with the same output as libopus.
 //!
-//! Opus is a lossy codec for speech and music, standardized by the IETF in
-//! [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716). It is made for live
-//! audio over networks, such as calls, conferences and games, and also suits
-//! streaming and stored audio. It reaches from speech at 6 kb/s to stereo music
-//! of high quality, and a stream can change its bitrate at any packet.
+//! The Opus codec is designed for interactive speech and audio transmission
+//! over the Internet. It is designed by the IETF Codec Working Group and
+//! incorporates technology from Skype's SILK codec and Xiph.Org's CELT codec.
+//! Opus is specified by IETF
+//! [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716).
 //!
-//! This crate is a port of libopus, the reference implementation of Opus. It is
+//! The Opus codec is designed to handle a wide range of interactive audio
+//! applications, including Voice over IP, videoconferencing, in-game chat, and
+//! even remote live music performances. It can scale from low bit-rate
+//! narrowband speech to very high quality stereo music. Its main features are:
+//!
+//! - Sampling rates from 8 to 48 kHz
+//! - Bit-rates from 6 kb/s to 510 kb/s
+//! - Support for both constant bit-rate (CBR) and variable bit-rate (VBR)
+//! - Audio bandwidth from narrowband to fullband
+//! - Support for speech and music
+//! - Support for mono and stereo
+//! - Support for multichannel (up to 255 channels)
+//! - Frame sizes from 2.5 ms to 120 ms
+//! - Good loss robustness and packet loss concealment (PLC)
+//! - Floating point implementation
+//!
+//! Opus, when coupled with an appropriate container format, is also suitable
+//! for non-realtime stored-file applications such as music distribution, game
+//! soundtracks, portable music players, jukeboxes, and other applications that
+//! have historically used high latency formats such as MP3, AAC, or Vorbis.
+//!
+//! Raw Opus bitstreams should be used over RTP according to
+//! [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587). Opus stored in files
+//! should use the Ogg encapsulation for Opus which is described in
+//! [RFC 7845](https://www.rfc-editor.org/rfc/rfc7845).
+//!
+//! opurs is a port of libopus, the reference implementation of Opus. It is
 //! written in Rust and needs no C compiler. Any Opus decoder plays its packets,
-//! and it decodes the packets of any Opus encoder.
+//! and it decodes the packets of any Opus encoder. It also has:
 //!
-//! - Speech and music in mono and stereo, at 6 to 510 kb/s
-//! - Audio bandwidths of 4 to 20 kHz, and sample rates of 8 to 48 kHz
-//! - Packets of 2.5 to 120 ms, and a delay as low as 5 ms
-//! - Variable and constant bitrate, and almost no data during silence
-//! - Concealment of lost packets, and redundant data to recover them
-//! - Up to 255 channels, with layouts for surround sound and Ambisonics
-//! - SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also for
-//!   [32-bit ARM](#32-bit-arm), selected at run time
-//! - Optional Cargo features for 96 kHz audio, neural concealment of losses and
-//!   neural enhancement of speech
+//! - A total delay as low as 5 ms
+//! - In-band forward error correction (FEC) and discontinuous transmission
+//!   (DTX)
+//! - Layouts for surround sound and Ambisonics
+//! - SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also
+//!   for [32-bit ARM](#32-bit-arm), selected at run time
+//! - Optional Cargo features for 96 kHz audio, deep packet loss concealment,
+//!   deep redundancy (DRED) and neural enhancement of speech
 //!
 //! # Example
 //!
@@ -44,30 +68,42 @@
 //!
 //! # Streams
 //!
-//! Packets depend on the packets before them. Each stream therefore needs an
-//! encoder and a decoder of its own, and keeps them from its first packet to
-//! its last one.
+//! Opus is a stateful codec with overlapping blocks and as a result Opus packets
+//! are not coded independently of each other. Packets must be passed into the
+//! decoder serially and in the correct order for a correct decode.
+//!
+//! An encoder state **must not** be used for more than one stream at the same
+//! time. Similarly, the encoder state **must not** be re-initialized for each
+//! frame. Separate streams must be decoded with separate decoder states.
 //!
 //! A packet contains neither its length nor its position in the stream. The
 //! transport or the file has to deliver both.
 //!
 //! # Encoding
 //!
-//! [`Encoder::encode`] turns a frame of samples into a packet. Input at 48 kHz
-//! and frames of 20 ms suit most uses. The page of [`Encoder`] has a guide from
-//! the first call to the last, and a list of all settings with their defaults.
+//! To encode a frame, [`Encoder::encode`] or [`Encoder::encode_float`] must be
+//! called with exactly one frame (2.5, 5, 10, 20, 40, 60, 80, 100 or 120 ms) of
+//! audio data. Input at 48 kHz and frames of 20 ms suit most uses. The page of
+//! [`Encoder`] has a guide from the first call to the last.
 //!
 //! # Choosing settings
+//!
+//! It is possible to change some of the encoder's settings. All these settings
+//! already default to the recommended value, so they should only be changed when
+//! necessary. The most common settings one may want to change are
+//! [`Encoder::set_bitrate`], [`Encoder::set_complexity`] and
+//! [`Encoder::set_signal`]. The page of [`Encoder`] lists all of them with their
+//! defaults.
 //!
 //! RFC 6716 gives these bitrates as good ones for frames of 20 ms:
 //!
 //! | Audio | [`Application`] | [`Bitrate`] |
 //! |---|---|---|
-//! | Speech up to 4 kHz, as on a telephone | [`Voip`](Application::Voip) | 8 to 12 kb/s |
-//! | Speech up to 8 kHz | [`Voip`](Application::Voip) | 16 to 20 kb/s |
-//! | Speech up to 20 kHz | [`Voip`](Application::Voip) | 28 to 40 kb/s |
-//! | Music in mono | [`Audio`](Application::Audio) | 48 to 64 kb/s |
-//! | Music in stereo | [`Audio`](Application::Audio) | 64 to 128 kb/s |
+//! | Narrowband speech, up to 4 kHz as on a telephone | [`Voip`](Application::Voip) | 8 to 12 kb/s |
+//! | Wideband speech, up to 8 kHz | [`Voip`](Application::Voip) | 16 to 20 kb/s |
+//! | Fullband speech, up to 20 kHz | [`Voip`](Application::Voip) | 28 to 40 kb/s |
+//! | Fullband mono music | [`Audio`](Application::Audio) | 48 to 64 kb/s |
+//! | Fullband stereo music | [`Audio`](Application::Audio) | 64 to 128 kb/s |
 //!
 //! Other uses need further settings:
 //!
@@ -77,7 +113,7 @@
 //!   5 ms. Shorter frames need a higher bitrate for the same quality. By the
 //!   encoder's own estimate, stereo needs 5 kb/s more with 10 ms frames,
 //!   15 kb/s more with 5 ms and 35 kb/s more with 2.5 ms.
-//! - **Fixed channel capacity:** [`RateControl::Cbr`] gives every packet the
+//! - **Constant bit-rate (CBR):** [`RateControl::Cbr`] gives every packet the
 //!   same length, such as 160 bytes for 64 kb/s and 20 ms. The bitrate does not
 //!   cover the headers of the transport. RTP over UDP and IPv4 adds 40 bytes to
 //!   each packet, or 16 kb/s with 20 ms frames.
@@ -86,15 +122,20 @@
 //!
 //! # Decoding
 //!
-//! A decoder converts every packet to its own sample rate and channel count,
-//! whatever the encoder used. Packets go in one at a time and in order. Their
-//! duration can change at any time, and output for 120 ms has room for all of
-//! them. That is 5760 samples per channel at 48 kHz.
+//! To decode a frame, [`Decoder::decode`] or [`Decoder::decode_float`] must be
+//! called with a packet of compressed audio data. They return the number of
+//! samples (per channel) decoded from the packet.
+//!
+//! A decoder converts every packet to its own sampling rate and channel count,
+//! whatever the encoder used. The duration of the packets can change at any
+//! time, and output for 120 ms has room for all of them. That is 5760 samples
+//! per channel at 48 kHz.
 //!
 //! # Lost packets
 //!
-//! A decoder needs a call for each lost packet too, or the audio after it comes
-//! too early. There are three ways to fill the gap:
+//! Lost packets can be replaced with loss concealment by calling the decoder
+//! with [`Input::Lost`] for the missing packet. Without a call for it, the audio
+//! after it comes too early. There are three ways to fill the gap:
 //!
 //! | Input | Fills | Needs |
 //! |---|---|---|
@@ -191,20 +232,21 @@
 //! [`projection`].
 //!
 //! Without the neural features, an [`Encoder`] has 49 kB and a [`Decoder`] 10 kB,
-//! apart from their heap memory. A [`Box`](std::boxed::Box) keeps them small in an
+//! apart from their heap memory. A [`Box`](alloc::boxed::Box) keeps them small in an
 //! enum or in an async task. The constructors need more stack than other calls,
 //! up to about 220 kB for an encoder and 45 kB for a decoder. [BENCHMARKS.md]
 //! lists the stack of each call.
 //!
 //! [BENCHMARKS.md]: https://github.com/dignifiedquire/opurs/blob/main/BENCHMARKS.md#memory
 //!
-//! [`Encoder`] and [`Decoder`] are [`Send`] and [`Sync`], so different streams
-//! can run on different threads.
+//! A single codec state may only be accessed from a single thread at a time, and
+//! the compiler checks this. Separate streams can be encoded and decoded in
+//! parallel, because [`Encoder`] and [`Decoder`] are [`Send`] and [`Sync`].
 //!
 //! # Modules
 //!
-//! - [`multistream`]: several mono and stereo streams in one packet, for
-//!   surround sound.
+//! - [`multistream`]: individual Opus streams combined into a single packet, for
+//!   up to 255 channels.
 //! - [`projection`]: Ambisonics coded through mixing and demixing matrices.
 //! - [`packet`]: packet parsing, repacketizing, padding and soft clipping.
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
