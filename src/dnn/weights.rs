@@ -166,10 +166,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
             return None;
         }
         // Parse header (64 bytes)
-        let head = &data[pos..pos + 4];
-        if head != b"DNNw" {
-            return None;
-        }
+        // signature at offset 0, which upstream does not check
         // version at offset 4
         // type at offset 8
         let type_id =

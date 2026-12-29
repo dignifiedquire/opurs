@@ -72,7 +72,7 @@ pub struct TonalityAnalysisState {
     pub d2_angle: [f32; 240],
     #[debug(skip)]
     pub inmem: [f32; 720],
-    /// The number of samples in `inmem`.
+    /// The number of usable samples in the buffer `inmem`.
     pub mem_fill: usize,
     #[debug(skip)]
     pub prev_band_tonality: [f32; 18],
@@ -167,7 +167,9 @@ impl TonalityAnalysisState {
         self.reset();
     }
 
-    /// Clears all state but the sample rate, for a discontinuity of the input.
+    /// Resets a `TonalityAnalysisState` struct.
+    ///
+    /// Call this when there's a discontinuity in the data. It keeps `arch` and `fs`.
     // Upstream C: src/analysis.c:tonality_analysis_reset
     pub fn reset(&mut self) {
         self.angle = [0.0; 240];

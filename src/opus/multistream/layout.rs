@@ -75,13 +75,11 @@ c_enum! {
     }
 }
 
-/// A mapping of channels to the streams of a multistream packet.
+/// Describes the channel configuration of a multistream encoder or decoder.
 ///
-/// The streams decode to `streams + coupled_streams` channels: the left and right channels of each
-/// coupled stream, then one channel per mono stream.
-///
-/// A packet does not describe its layout, so a decoder needs it from elsewhere, such as the header
-/// of a file. With a single stream, the packets are ordinary Opus packets.
+/// It holds the number of `streams`, the number of `coupled_streams` and the
+/// `mapping` table, as described in [`multistream`](crate::multistream). The
+/// encoder and decoder must negotiate it, because a packet does not contain it.
 // Upstream C: src/opus_private.h:ChannelLayout
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
@@ -91,15 +89,25 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Creates a layout with one channel per entry of `mapping`.
+    /// Creates a layout with one input or output channel per entry of `mapping`.
     ///
-    /// Each entry is the decoded channel the channel carries, or 255 for a silent channel. The
-    /// first `coupled_streams` streams are stereo. A decoder can reorder the entries to produce its
-    /// channels in another order.
+    /// - `streams`: The total number of streams to encode from the input, or coded in
+    ///   the input of a decoder. This must be no more than 255.
+    /// - `coupled_streams`: Number of coupled (2 channel) streams to encode or
+    ///   decode. This must be no larger than the total number of streams.
+    ///   Additionally, the total number of coded channels
+    ///   (`streams + coupled_streams`) must be no more than 255.
+    /// - `mapping`: Mapping from coded channels to input or output channels, as
+    ///   described in [`multistream`](crate::multistream). It has one entry for each
+    ///   input or output channel, and this must be at most 255. The number of
+    ///   channels may be different from the number of coded channels.
+    ///
+    /// [`Encoder::new`](crate::multistream::Encoder::new) has extra constraints.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if a count is out of range or an entry names no decoded channel.
+    /// Returns [`Error::BadArg`] if there is no stream or no channel, or if an
+    /// argument exceeds these limits.
     // Upstream C: src/opus_multistream_decoder.c:opus_multistream_decoder_init
     pub fn new(streams: u8, coupled_streams: u8, mapping: &[u8]) -> Result<Self, Error> {
         if !(1..=255).contains(&mapping.len())
@@ -120,21 +128,21 @@ impl Layout {
         Ok(layout)
     }
 
-    /// Returns the channel count.
+    /// Returns the number of input or output channels.
     #[inline]
     #[must_use]
     pub fn channels(&self) -> usize {
         self.mapping.len()
     }
 
-    /// Returns the stream count.
+    /// Returns the total number of streams.
     #[inline]
     #[must_use]
     pub fn streams(&self) -> u8 {
         self.nb_streams
     }
 
-    /// Returns the number of stereo streams.
+    /// Returns the number of coupled (2 channel) streams.
     #[inline]
     #[must_use]
     pub fn coupled_streams(&self) -> u8 {
@@ -147,7 +155,7 @@ impl Layout {
         usize::from(self.nb_streams) + usize::from(self.nb_coupled_streams)
     }
 
-    /// Returns the decoded channel of each channel, or 255 for a silent one.
+    /// Returns the decoded channel for each input or output channel, or 255 for an omitted one.
     #[inline]
     #[must_use]
     pub fn mapping(&self) -> &[u8] {

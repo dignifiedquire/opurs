@@ -155,11 +155,11 @@ pub fn comb_filter_const_scalar(
     }
 }
 
-/// Filters `x` from `x_start` on into `y`, and fades from `old` to `new` over the length of
-/// `window`.
+/// Filters `x` from `x_start` on into `y`, with a fade from `old` to `new`.
 ///
-/// `x` holds at least the longer period plus 2 samples before `x_start`. An empty `window` applies
-/// `new` from the first sample on.
+/// The fade has the length of `window`, and an empty `window` applies `new`
+/// from the first sample on. `x` holds at least the longer period plus 2
+/// samples before `x_start`.
 // Upstream C: celt/celt.c:comb_filter
 #[inline]
 pub fn comb_filter(
@@ -296,10 +296,10 @@ pub(crate) fn comb_filter_const_inplace_scalar(
     }
 }
 
-/// Filters `buf` from `start` on in place, and fades from `old` to `new` over the length of
-/// `window`.
+/// Filters `buf` from `start` on in place, with a fade from `old` to `new`.
 ///
-/// `buf` holds at least the longer period plus 2 samples before `start`.
+/// The fade has the length of `window`. `buf` holds at least the longer period
+/// plus 2 samples before `start`.
 // Upstream C: celt/celt.c:comb_filter
 #[inline]
 pub(crate) fn comb_filter_inplace(
@@ -368,9 +368,11 @@ pub(crate) fn comb_filter_inplace(
     }
 }
 
-/// Filters the even and the odd samples of a 96 kHz signal, each as a signal of 48 kHz.
+/// Filters a signal at 96 kHz with double the period and double the spacing between taps.
 ///
-/// This doubles the distance between the taps and mirrors the frequency response around 24 kHz.
+/// This is equivalent to creating a mirror image of the filter around 24 kHz.
+/// It also means we can process the even and odd samples completely
+/// independently, each as a signal of 48 kHz.
 // Upstream C: celt/celt.c:comb_filter_qext
 #[cfg(feature = "qext")]
 fn comb_filter_qext(

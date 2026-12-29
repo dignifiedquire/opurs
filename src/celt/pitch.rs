@@ -50,7 +50,7 @@ pub(crate) fn min32(a: f32, b: f32) -> f32 {
 // When the `simd` feature is enabled, these route through the SIMD dispatch layer.
 // Otherwise, they call the scalar implementations directly.
 
-/// Dispatch wrapper for `inner_prods`.
+/// Returns the inner products of the first `n` values of each pair, with the code for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 #[must_use]
@@ -62,7 +62,7 @@ pub(crate) fn inner_prods<const N: usize>(
     super::simd::inner_prods(pairs, n, arch)
 }
 
-/// Dispatch wrapper for `inner_prods` (scalar-only build).
+/// Returns the inner products of the first `n` values of each pair of slices.
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[must_use]
@@ -82,7 +82,9 @@ pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch
     inner_prods([(x, y01), (x, y02)], n, arch).into()
 }
 
-/// Dispatch wrapper for `xcorr_kernel`.
+/// Adds the correlations of `x` and `y` at the lags 0 to 3 to `sum`, with the code for `arch`.
+///
+/// The arguments are those of [`xcorr_kernel_scalar`].
 // Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(feature = "simd")]
 #[inline]
@@ -90,7 +92,9 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: 
     super::simd::xcorr_kernel(x, y, sum, len, arch);
 }
 
-/// Dispatch wrapper for `xcorr_kernel` (scalar-only build).
+/// Adds the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
+///
+/// The arguments are those of [`xcorr_kernel_scalar`].
 // Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(not(feature = "simd"))]
 #[inline]
@@ -107,7 +111,9 @@ pub fn inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
     xy
 }
 
-/// Dispatch wrapper for `pitch_xcorr`.
+/// Computes the correlations of `x` and `y`, with the code for `arch`.
+///
+/// The arguments are those of [`pitch_xcorr_scalar`].
 // Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(feature = "simd")]
 #[inline]
@@ -115,7 +121,9 @@ pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
     super::simd::pitch_xcorr(x, y, xcorr, len, arch);
 }
 
-/// Dispatch wrapper for `pitch_xcorr` (scalar-only build).
+/// Computes the correlations of `x` and `y`.
+///
+/// The arguments are those of [`pitch_xcorr_scalar`].
 // Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(not(feature = "simd"))]
 #[inline]
@@ -147,9 +155,12 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
 
 /// Adds the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
 ///
+/// This is the kernel you really want to optimize. It gets used a lot by the
+/// prefilter and by the PLC.
+///
 /// `x` holds at least `len` values and `y` at least `len + 3`. `len` is at
 /// least 3.
-// Upstream C: celt/pitch.c:xcorr_kernel_c
+// Upstream C: celt/pitch.h:xcorr_kernel_c
 #[inline(always)]
 pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
@@ -260,8 +271,7 @@ fn smooth_and_decimate<const FACTOR: usize>(x: &[f32]) -> impl Iterator<Item = f
     })
 }
 
-/// Writes every `FACTOR`-th sample of the sum of the channels `x` to `out`, each smoothed over its
-/// neighborhood.
+/// Downsamples the sum of the channels `x` by `FACTOR` into `out`, with a smoothing filter.
 // A constant factor lets the loops vectorize.
 fn mix_and_decimate<const FACTOR: usize>(x: &[&[f32]], out: &mut [f32]) {
     let first = |x: &[f32]| 0.25f32 * x[FACTOR / 2] + 0.5f32 * x[0];
@@ -435,7 +445,7 @@ fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
 // Upstream C: celt/pitch.c:second_check
 const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
-/// Checks whether a fraction of the period `t0` fits as well, and returns the gain and the period.
+/// Looks for any pitch at `t0 / k` that fits as well as `t0`, and returns its gain and period.
 ///
 /// `x` has half the rate of the lengths and periods, so the frame starts at `maxperiod / 2`.
 /// `scratch` holds at least [`REMOVE_DOUBLING_SCRATCH_SIZE`] values, and its contents on entry do

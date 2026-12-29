@@ -8,7 +8,9 @@ use crate::{celt, error::Error, opus::encoder::Encoder};
 pub(crate) const MAX_REDUNDANCY_BYTES: usize = 257;
 
 impl Encoder {
-    /// Returns the size of a redundant CELT frame, or 0 if the bitrate is too low.
+    /// Returns the size of a redundant CELT frame in bytes.
+    ///
+    /// It is 0 if we can't get enough bits for redundancy to be worth it.
     // Upstream C: src/opus_encoder.c:compute_redundancy_bytes
     #[must_use]
     pub(crate) fn compute_redundancy_bytes(&self, max_data_bytes: usize, frame_rate: u32) -> usize {
@@ -34,8 +36,7 @@ impl Encoder {
     }
 }
 
-/// Encodes the redundant frame of a switch from CELT to SILK into `data`, and returns its final
-/// range.
+/// Encodes the 5 ms redundant frame for CELT->SILK into `data`, and returns its final range.
 // Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
@@ -63,8 +64,7 @@ pub(crate) fn encode_celt_to_silk_redundancy(
     Ok(redundant_rng)
 }
 
-/// Encodes the redundant frame of a switch from SILK to CELT into `data`, and returns its final
-/// range.
+/// Encodes the 5 ms redundant frame for SILK->CELT into `data`, and returns its final range.
 ///
 /// `pcm` starts with 2.5 ms for the prefill.
 // Upstream C: src/opus_encoder.c:opus_encode_frame_native

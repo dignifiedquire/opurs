@@ -137,7 +137,10 @@ impl FftState<'_> {
         }
     }
 
-    /// Computes the FFT of `fin`, scaled by `1 / nfft`.
+    /// Performs an FFT on the complex input buffer `fin`, and scales by `1 / nfft`.
+    ///
+    /// `fin` should be `f[0], f[1], ..., f[nfft-1]`, and `fout` will be
+    /// `F[0], F[1], ..., F[nfft-1]`.
     // Upstream C: celt/kiss_fft.c:opus_fft_c
     #[inline]
     pub fn transform(&self, fin: &[Complex32], fout: &mut [Complex32]) {

@@ -178,11 +178,11 @@ pub fn parse_frames(data: &[u8], framing: Framing) -> Result<FrameLayout> {
     })
 }
 
-/// A single unit of transmitted Opus data, parsed into frames and padding borrowed from its bytes.
+/// An Opus packet, parsed into one or more frames.
 ///
-/// A [`Decoder`](crate::Decoder) parses each packet itself, so only programs that
-/// inspect packets need this type. The packet describes its audio, but not its own
-/// length or its place in the stream.
+/// [`Decoder`](crate::Decoder) will perform this operation internally so most
+/// applications do not need to use this type. The packet does not copy the frames,
+/// they are slices of the input packet.
 ///
 /// # Examples
 ///
@@ -213,15 +213,18 @@ pub struct Packet<'a> {
 }
 
 impl<'a> Packet<'a> {
-    /// Parses `data` as a single Opus packet, laid out as RFC 6716 section 3 describes.
+    /// Parses an Opus packet into one or more frames.
     ///
-    /// `data` ends with the packet, because the last frame has no coded length. A
-    /// multistream packet with more than one stream has another layout, and
+    /// - `data`: Opus packet to be parsed. It has to end with the packet, because the
+    ///   last frame has no coded length.
+    ///
+    /// A multistream packet with more than one stream has another layout, and
     /// [`count_samples`] returns its duration.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidPacket`] if `data` is not a valid packet.
+    /// Returns [`Error::InvalidPacket`] if `data` is corrupted or of an unsupported
+    /// type.
     // Upstream C: include/opus.h:opus_packet_parse
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let layout = parse_frames(data, Framing::Standard)?;
@@ -237,7 +240,7 @@ impl<'a> Packet<'a> {
         })
     }
 
-    /// Returns the audio bandwidth of the packet.
+    /// Returns the bandwidth of the packet.
     ///
     /// The encoder can change it from packet to packet.
     // Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
@@ -246,7 +249,7 @@ impl<'a> Packet<'a> {
         self.toc.bandwidth()
     }
 
-    /// Returns the channel count of the packet.
+    /// Returns the number of channels of the packet.
     ///
     /// A stereo encoder can code single packets in mono, and a decoder converts
     /// both to its own channel count.
@@ -263,25 +266,29 @@ impl<'a> Packet<'a> {
         self.toc.mode()
     }
 
-    /// Returns the frames of the packet, in order.
+    /// Returns the encapsulated frames, in order.
     ///
-    /// A packet has 1 to 48 frames, all of the same duration. A frame of at most
-    /// 1 byte holds no audio, and a decoder conceals it.
+    /// Their number is the number of frames in the packet, from 1 to 48. All frames
+    /// have the same duration. A frame of at most 1 byte holds no audio, and a decoder
+    /// conceals it.
     pub fn frames(&self) -> impl ExactSizeIterator<Item = &'a [u8]> {
         self.frames.iter().take(self.count).copied()
     }
 
-    /// Returns the samples per channel in each frame at `rate`.
+    /// Returns the number of samples per frame.
+    ///
+    /// The samples are counted for each channel, at the sampling rate `rate`.
     // Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
         self.toc.samples_per_frame(rate as u32)
     }
 
-    /// Returns the samples per channel in the packet at `rate`.
+    /// Returns the number of samples of the packet.
     ///
-    /// They last 120 ms at most. `rate` is usually that of the decoder, because packets do
-    /// not carry the rate of their encoder.
+    /// The samples are counted for each channel, at the sampling rate `rate`. This is
+    /// usually the rate of the decoder, because packets do not carry the rate of their
+    /// encoder. The duration is at most 120 ms.
     // Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
     #[must_use]
     pub fn samples(&self, rate: SampleRate) -> usize {
@@ -296,7 +303,7 @@ impl<'a> Packet<'a> {
         self.padding
     }
 
-    /// Returns whether the first frame carries SILK in-band FEC (LBRR) data.
+    /// Returns whether the packet has LBRR, the in-band forward error correction data.
     ///
     /// [`Input::Fec`](crate::Input::Fec) then recovers the end of the packet before
     /// this one. Without the data, it only conceals the loss.
@@ -337,16 +344,17 @@ pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
     }
 }
 
-/// Returns the samples per channel of `packet` at `rate`.
+/// Returns the number of samples of an Opus packet.
 ///
-/// `packet` can also be a multistream packet, because all its streams have the same
-/// duration. Only the first two bytes are read, so the rest can be invalid. A packet with a
-/// frame count of 0 has 0 samples, and a decoder rejects it.
+/// The samples are counted for each channel, at the sampling rate `rate`. `packet`
+/// can also be a multistream packet, because all its streams have the same
+/// duration. Only the first two bytes are read, so the rest can be invalid. A packet
+/// with a frame count of 0 has 0 samples, and a decoder rejects it.
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `packet` is empty, and [`Error::InvalidPacket`] if the frame count
-/// is missing or the duration exceeds 120 ms.
+/// Returns [`Error::BadArg`] if `packet` is empty, and [`Error::InvalidPacket`] if
+/// the frame count is missing or the duration exceeds 120 ms.
 // Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
 pub fn count_samples(packet: &[u8], rate: SampleRate) -> Result<usize> {
     let count = count_frames(packet)?;
