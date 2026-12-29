@@ -68,7 +68,7 @@ pub fn count_extensions(data: &[u8], nb_frames: usize) -> usize {
 
 /// Counts the number of extensions for each frame, and returns their sum.
 ///
-/// The counts exclude real padding and separators and repeat indicators, but
+/// The counts exclude real padding, separators, and repeat indicators, but
 /// include the repeated extensions. They end at the first malformed extension.
 /// `nb_frame_exts` has an entry for each frame.
 // Upstream C: src/extensions.c:opus_packet_extensions_count_ext

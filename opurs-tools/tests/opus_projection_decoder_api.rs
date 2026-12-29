@@ -209,8 +209,8 @@ fn projection_decoder_rejects_a_matrix_of_more_than_65004_bytes() {
     let _guard = test_guard();
     let bad_arg = Some(opurs::Error::BadArg);
     let cases = [
-        (180, 90, 90, None, OPUS_OK, OPUS_OK),
-        (181, 91, 90, bad_arg, OPUS_ALLOC_FAIL, OPUS_BAD_ARG),
+        (130, 125, 125, None, OPUS_OK, OPUS_OK),
+        (136, 120, 119, bad_arg, OPUS_ALLOC_FAIL, OPUS_BAD_ARG),
     ];
     for (channels, streams, coupled, expected, create_expected, init_expected) in cases {
         let matrix = vec![0u8; (2 * channels * (streams + coupled)) as usize];
@@ -238,13 +238,13 @@ fn projection_decoder_rejects_a_matrix_of_more_than_65004_bytes() {
         assert_eq!(create_error, create_expected);
 
         // SAFETY: C computes the size from the three counts and accesses no memory.
-        let size = unsafe { opus_projection_decoder_get_size(180, 90, 90) };
+        let size = unsafe { opus_projection_decoder_get_size(130, 125, 125) };
         assert!(size > 0);
         let mut state = vec![0u64; 2 * size as usize / size_of::<u64>()];
         // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here. It writes the
         // decoder into `state`, which is aligned at least as a pointer, the strictest alignment
-        // that C uses in its state. `state` has twice the size of a decoder for 180 channels, so
-        // it also has room for 181 channels, with one more mono stream and 722 more matrix bytes.
+        // that C uses in its state. `state` has twice the size of the first decoder, so it also
+        // has room for the second one, with fewer streams and 8 more matrix bytes.
         let init_error = unsafe {
             opus_projection_decoder_init(
                 state.as_mut_ptr().cast(),

@@ -1,8 +1,9 @@
 //! CPU architecture detection and SIMD dispatch support.
 //!
 //! Mirrors the architecture levels that C uses with run-time CPU detection
-//! (RTCD). Encoders and decoders call [`select_arch`] when they are created or
-//! reset, keep the result in their state, and pass it to all dispatch calls.
+//! (RTCD). Encoders and decoders call [`select_arch`] when they are created, and
+//! the SILK decoder again when it is reset. They keep the result in their state,
+//! and pass it to all dispatch calls.
 // Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
 #[cfg(feature = "internals")]
@@ -251,9 +252,9 @@ impl Arch {
 
 /// Detects the highest supported SIMD tier at runtime.
 ///
-/// Encoders and decoders call this when they are created or reset, and pass the
-/// result to the dispatch calls. Without the `simd` feature, it always returns
-/// [`Arch::Scalar`].
+/// Encoders and decoders call this when they are created, and the SILK decoder
+/// again when it is reset. They pass the result to the dispatch calls. Without
+/// the `simd` feature, it always returns [`Arch::Scalar`].
 // Upstream C: celt/x86/x86cpu.c:opus_select_arch, celt/arm/armcpu.c:opus_select_arch
 #[must_use]
 pub fn select_arch() -> Arch {

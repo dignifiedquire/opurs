@@ -578,7 +578,8 @@ impl RdovaeDecState {
 
     /// Decodes a latent vector to a quadruple feature frame.
     ///
-    /// `qframe` has four concatenated frames in reverse order.
+    /// `qframe` has four concatenated frames in reverse order, so the newest comes
+    /// first. Each has [`DRED_NUM_FEATURES`] features.
     // Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
     pub(crate) fn decode_qframe(
         &mut self,

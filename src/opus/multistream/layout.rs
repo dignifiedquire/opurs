@@ -8,8 +8,8 @@ use crate::{enums::c_enum, error::Error};
 
 /// The Vorbis layout of each channel count, where the index is the number of channels - 1.
 ///
-/// The entries are mono, stereo, 1-d surround, quadraphonic surround, 5-channel
-/// surround, 5.1 surround, 6.1 surround and 7.1 surround.
+/// The entries are mono, stereo, left/center/right, quadraphonic surround,
+/// 5-channel surround, 5.1 surround, 6.1 surround and 7.1 surround.
 // Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
