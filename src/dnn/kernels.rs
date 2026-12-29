@@ -252,7 +252,7 @@ pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     super::simd::has_su_kernels(arch)
 }
 
-/// Scalar-only build: always `false` (scalar cgemv8x4 uses signed i8 quantization).
+/// Returns `false`, because [`cgemv8x4_scalar`] quantizes to `i8`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[must_use]
@@ -260,49 +260,49 @@ pub(crate) fn has_su_kernels(_arch: Arch) -> bool {
     false
 }
 
-/// Dispatch wrapper for `softmax`.
+/// Dispatches [`softmax_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn softmax(x: &mut [f32], arch: Arch) {
     super::simd::softmax(x, arch);
 }
 
-/// Dispatch wrapper for `softmax` (scalar-only build).
+/// Runs [`softmax_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn softmax(x: &mut [f32], _arch: Arch) {
     softmax_scalar(x);
 }
 
-/// Dispatch wrapper for `vec_tanh`.
+/// Dispatches [`vec_tanh_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_tanh(x: &mut [f32], arch: Arch) {
     super::simd::vec_tanh(x, arch);
 }
 
-/// Dispatch wrapper for `vec_tanh` (scalar-only build).
+/// Runs [`vec_tanh_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_tanh(x: &mut [f32], _arch: Arch) {
     vec_tanh_scalar(x);
 }
 
-/// Dispatch wrapper for `vec_sigmoid`.
+/// Dispatches [`vec_sigmoid_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_sigmoid(x: &mut [f32], arch: Arch) {
     super::simd::vec_sigmoid(x, arch);
 }
 
-/// Dispatch wrapper for `vec_sigmoid` (scalar-only build).
+/// Runs [`vec_sigmoid_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
     vec_sigmoid_scalar(x);
 }
 
-/// Dispatch wrapper for `sgemv`.
+/// Dispatches [`sgemv_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sgemv(
@@ -317,7 +317,7 @@ pub fn sgemv(
     super::simd::sgemv(out, weights, rows, cols, col_stride, x, arch);
 }
 
-/// Dispatch wrapper for `sgemv` (scalar-only build).
+/// Runs [`sgemv_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sgemv(
@@ -332,21 +332,24 @@ pub fn sgemv(
     sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
-/// Dispatch wrapper for `sparse_sgemv8x4`.
+/// Dispatches [`sparse_sgemv8x4_scalar`] to the best kernel for `arch`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], arch: Arch) {
     super::simd::sparse_sgemv8x4(out, w, idx, x, arch);
 }
 
-/// Dispatch wrapper for `sparse_sgemv8x4` (scalar-only build).
+/// Runs [`sparse_sgemv8x4_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
     sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x);
 }
 
-/// Dispatch wrapper for `cgemv8x4`.
+/// Dispatches [`cgemv8x4_scalar`] to the best kernel for `arch`.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn cgemv8x4(
@@ -361,7 +364,7 @@ pub fn cgemv8x4(
     super::simd::cgemv8x4(out, w, scale, rows, cols, x, arch);
 }
 
-/// Dispatch wrapper for `cgemv8x4` (scalar-only build).
+/// Runs [`cgemv8x4_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn cgemv8x4(
@@ -376,7 +379,10 @@ pub fn cgemv8x4(
     cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
-/// Dispatch wrapper for `sparse_cgemv8x4`.
+/// Dispatches [`sparse_cgemv8x4_scalar`] to the best kernel for `arch`.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sparse_cgemv8x4(
@@ -390,7 +396,7 @@ pub fn sparse_cgemv8x4(
     super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch);
 }
 
-/// Dispatch wrapper for `sparse_cgemv8x4` (scalar-only build).
+/// Runs [`sparse_cgemv8x4_scalar`], the only kernel without the feature `simd`.
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sparse_cgemv8x4(

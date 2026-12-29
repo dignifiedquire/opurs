@@ -87,7 +87,6 @@ impl OsceBweState {
         state: BbweNetState::ZERO,
     };
 
-    /// Reset OSCE BWE state.
     // Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
         *self = Self::ZERO;
@@ -355,7 +354,7 @@ impl OsceState {
         method: OsceMethod::None,
     };
 
-    /// Reset OSCE state for given method.
+    /// Clears the features and the state of `method`, and selects it.
     // Upstream C: dnn/osce.c:osce_reset
     pub(crate) fn reset(&mut self, method: OsceMethod) {
         self.features = OsceFeatureState::ZERO;

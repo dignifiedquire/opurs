@@ -163,7 +163,7 @@ pub struct NoLace {
 }
 
 impl NoLace {
-    /// Initialize NoLACE model from weight arrays.
+    /// Initializes the NoLACE model from weight arrays.
     // Upstream C: dnn/nolace_data.c:init_nolacelayers
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -645,7 +645,7 @@ impl NoLaceState {
         deemph_mem: 0.0,
     };
 
-    /// Run NoLACE feature network.
+    /// Runs the NoLACE feature network.
     // Upstream C: dnn/osce.c:nolace_feature_net
     fn run_feature_net(
         &mut self,
@@ -746,7 +746,7 @@ impl NoLaceState {
         }
     }
 
-    /// Process one 20ms NoLACE frame.
+    /// Processes one 20 ms NoLACE frame.
     // Upstream C: dnn/osce.c:nolace_process_20ms_frame
     pub(crate) fn process_20ms_frame(
         &mut self,

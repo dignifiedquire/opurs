@@ -44,7 +44,7 @@ pub struct PitchDnn {
 }
 
 impl PitchDnn {
-    /// Initialize PitchDNN model from weight arrays.
+    /// Initializes the PitchDNN model from weight arrays.
     // Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {

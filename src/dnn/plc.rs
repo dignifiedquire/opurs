@@ -46,7 +46,7 @@ pub struct PlcModel {
 }
 
 impl PlcModel {
-    /// Initialize PLC model from weight arrays.
+    /// Initializes the PLC model from weight arrays.
     // Upstream C: dnn/plc_data.c:init_plcmodel
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -302,7 +302,7 @@ impl PlcState {
         }
     }
 
-    /// Clear FEC buffer.
+    /// Drops the queued FEC features and the pending `None` entries of [`Self::add_fec`].
     // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
     #[cfg(feature = "dred")]
     pub(crate) fn clear_fec(&mut self) {
@@ -311,7 +311,7 @@ impl PlcState {
         self.fec_skip = 0;
     }
 
-    /// Compute PLC prediction from features.
+    /// Runs the PLC network on `input`, and writes the predicted features to `out`.
     // Upstream C: dnn/lpcnet_plc.c:compute_plc_pred
     fn predict_features(&mut self, out: &mut [f32], input: &[f32], arch: Arch) {
         debug_assert!(self.loaded);
@@ -341,9 +341,9 @@ impl PlcState {
         );
     }
 
-    /// Try to get FEC features, or fall back to prediction.
+    /// Reads the next FEC features, or predicts them if there are none for this frame.
     ///
-    /// Returns true if FEC was available.
+    /// Returns true for FEC features.
     // Upstream C: dnn/lpcnet_plc.c:get_fec_or_pred
     fn read_fec_or_predict(&mut self, out: &mut [f32], arch: Arch) -> bool {
         if self.fec_read_pos != self.fec_fill_pos && self.fec_skip == 0 {
@@ -367,7 +367,7 @@ impl PlcState {
         }
     }
 
-    /// Update PLC state with a good (received) frame.
+    /// Updates the PLC state with a good (received) frame.
     // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
     pub fn update(&mut self, pcm: &[i16]) {
         if self.analysis_pos >= FRAME_SIZE {
@@ -389,7 +389,7 @@ impl PlcState {
         self.blend = false;
     }
 
-    /// Conceal a lost frame using neural PLC.
+    /// Conceals a lost frame using neural PLC.
     // Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
     pub fn conceal(&mut self, pcm: &mut [i16], arch: Arch) {
         debug_assert!(self.loaded);

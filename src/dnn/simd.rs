@@ -72,7 +72,7 @@ fn has_sse4_1_kernels(arch: Arch) -> bool {
 // Each function selects the best available SIMD implementation at runtime,
 // falling back to the scalar version.
 
-/// SIMD-accelerated dense float matrix-vector multiply.
+/// Dispatches [`super::kernels::sgemv_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn sgemv(
     out: &mut [f32],
@@ -123,7 +123,7 @@ pub(crate) fn sgemv(
     super::kernels::sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
-/// SIMD-accelerated sparse float matrix-vector multiply (8x4 block sparse).
+/// Dispatches [`super::kernels::sparse_sgemv8x4_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn sparse_sgemv8x4(
     out: &mut [f32],
@@ -165,7 +165,10 @@ pub(crate) fn sparse_sgemv8x4(
     }
 }
 
-/// SIMD-accelerated dense int8 matrix-vector multiply (8x4 blocking).
+/// Dispatches [`super::kernels::cgemv8x4_scalar`] to the best kernel for the arch tier.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[inline]
 pub(crate) fn cgemv8x4(
     out: &mut [f32],
@@ -230,7 +233,10 @@ pub(crate) fn cgemv8x4(
     super::kernels::cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
-/// SIMD-accelerated sparse int8 matrix-vector multiply (8x4 block sparse).
+/// Dispatches [`super::kernels::sparse_cgemv8x4_scalar`] to the best kernel for the arch tier.
+///
+/// The kernels for x86 quantize to `u8`, so the caller adds `subias` instead of
+/// `bias`.
 #[inline]
 pub(crate) fn sparse_cgemv8x4(
     out: &mut [f32],
@@ -296,7 +302,7 @@ pub(crate) fn sparse_cgemv8x4(
     super::kernels::sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x);
 }
 
-/// SIMD-accelerated batch tanh approximation.
+/// Dispatches [`super::kernels::vec_tanh_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn vec_tanh(x: &mut [f32], _arch: Arch) {
     #[cfg(any(
@@ -332,7 +338,7 @@ pub(crate) fn vec_tanh(x: &mut [f32], _arch: Arch) {
     super::kernels::vec_tanh_scalar(x);
 }
 
-/// SIMD-accelerated batch sigmoid approximation.
+/// Dispatches [`super::kernels::vec_sigmoid_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
     #[cfg(any(
@@ -399,7 +405,7 @@ pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     }
 }
 
-/// SIMD-accelerated batch softmax (unnormalized exp).
+/// Dispatches [`super::kernels::softmax_scalar`] to the best kernel for the arch tier.
 #[inline]
 pub(crate) fn softmax(x: &mut [f32], _arch: Arch) {
     #[cfg(any(

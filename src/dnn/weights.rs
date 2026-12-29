@@ -90,12 +90,12 @@ impl<T> Deref for AlignedVec<T> {
     }
 }
 
-/// Find a named array in the weight list.
+/// Finds a named array in the weight list.
 fn find_array<'a>(arrays: &'a [WeightArray], name: &str) -> Option<&'a WeightArray> {
     arrays.iter().find(|a| a.name == name)
 }
 
-/// Find a named array and verify its size matches.
+/// Finds a named array, and returns its data if the size matches.
 #[must_use]
 pub(super) fn find_array_check<'a>(
     arrays: &'a [WeightArray],
@@ -106,7 +106,7 @@ pub(super) fn find_array_check<'a>(
     if a.size == size { Some(&a.data) } else { None }
 }
 
-/// Find an optional named array and validate size when present.
+/// Finds an optional named array, and checks its size if it is present.
 // Upstream C: dnn/parse_lpcnet_weights.c:opt_array_check
 #[must_use]
 pub(super) fn opt_array_check<'a>(
@@ -136,7 +136,7 @@ fn bytes_as_i32(data: &[u8]) -> Vec<i32> {
         .collect()
 }
 
-/// Validate sparse index stream shape and bounds.
+/// Finds a named sparse index, and checks its shape and bounds.
 // Upstream C: dnn/parse_lpcnet_weights.c:find_idx_check
 #[must_use]
 pub(super) fn find_idx_check(
@@ -155,7 +155,7 @@ pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
     data.iter().map(|&b| b as i8).collect()
 }
 
-/// Parse a binary weight blob into named arrays.
+/// Parses a binary weight blob into named arrays.
 // Upstream C: dnn/parse_lpcnet_weights.c:parse_weights
 #[must_use]
 pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
@@ -218,7 +218,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
     Some(arrays)
 }
 
-/// Serialize weight arrays to the binary "DNNw" blob format.
+/// Serializes weight arrays to the binary "DNNw" blob format.
 ///
 /// This is the inverse of [`parse_weights`]. Each array is written as a 64-byte
 /// header followed by the data padded to a 64-byte boundary.

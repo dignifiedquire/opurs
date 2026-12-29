@@ -42,7 +42,7 @@ const COMPENSATION: [f32; NB_BANDS] = [
     0.173913,
 ];
 
-/// Inverse FFT: complex input (FREQ_SIZE) -> real output (WINDOW_SIZE).
+/// Computes the inverse FFT of `FREQ_SIZE` complex bins, and writes `WINDOW_SIZE` real samples.
 // Upstream C: dnn/freq.c:inverse_transform
 fn inverse_transform(out: &mut [f32], input: &[Complex32]) {
     let fft_state = kfft();
@@ -107,7 +107,7 @@ fn compute_band_energy_inverse(band_e: &mut [f32], x: &[Complex32]) {
     band_e[..NB_BANDS].copy_from_slice(&sum);
 }
 
-/// Interpolate band gains to per-bin gains.
+/// Interpolates the band gains linearly to gains for each bin.
 // Upstream C: dnn/freq.c:interp_band_gain
 fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
     for x in g[..FREQ_SIZE].iter_mut() {
@@ -122,7 +122,7 @@ fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
     }
 }
 
-/// Inverse DCT (type-III) over NB_BANDS values.
+/// Computes the inverse DCT (type III) of `NB_BANDS` values.
 // Upstream C: dnn/freq.c:idct
 fn idct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double
@@ -181,7 +181,7 @@ fn lpc_from_autocorrelation(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usiz
     error
 }
 
-/// Compute LPC coefficients from band energies.
+/// Computes LPC coefficients from band energies, and returns the prediction error.
 // Upstream C: dnn/freq.c:lpc_from_bands
 fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     let mut xr = [0.0f32; FREQ_SIZE];
@@ -207,7 +207,7 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     lpc_from_autocorrelation(lpc, &mut rc, &ac, LPC_ORDER)
 }
 
-/// Compute LPC from cepstral coefficients.
+/// Computes LPC coefficients from a cepstrum, and returns the prediction error.
 // Upstream C: dnn/freq.c:lpc_from_cepstrum
 pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     let mut tmp = [0.0f32; NB_BANDS];
@@ -236,7 +236,7 @@ pub(crate) fn apply_window(x: &mut [f32]) {
 
 // --- Burg cepstral analysis ---
 
-/// Compute burg cepstrum from a PCM segment.
+/// Computes the Burg cepstrum of a PCM segment.
 // Upstream C: dnn/freq.c:compute_burg_cepstrum
 fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, order: usize) {
     debug_assert!(order <= LPC_ORDER);
@@ -296,7 +296,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     burg_cepstrum[0] += -4.0;
 }
 
-/// Computes burg cepstral features from a full frame of PCM.
+/// Computes Burg cepstral features from a full frame of PCM.
 ///
 /// The first `NB_BANDS` values are the average of the cepstra of both halves of
 /// the frame, and the next `NB_BANDS` are the first half minus the second.

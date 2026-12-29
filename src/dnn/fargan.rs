@@ -82,7 +82,7 @@ pub struct Fargan {
 }
 
 impl Fargan {
-    /// Initialize FARGAN model from weight arrays.
+    /// Initializes the FARGAN model from weight arrays.
     // Upstream C: dnn/fargan_data.c:init_fargan
     #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -387,7 +387,7 @@ impl FarganState {
         st
     }
 
-    /// Initialize state like upstream `fargan_init` (including builtin auto-load when enabled).
+    /// Resets the state, and loads the built-in model with the feature `builtin-weights`.
     // Upstream C: dnn/fargan.c:fargan_init
     pub fn reset_and_load_builtin(&mut self) -> bool {
         self.reset();
@@ -434,7 +434,7 @@ impl FarganState {
         self.last_period = 0;
     }
 
-    /// Compute conditioning vector from features and pitch period.
+    /// Computes the conditioning vector from features and the pitch period.
     // Upstream C: dnn/fargan.c:compute_fargan_cond
     fn compute_cond(&mut self, cond: &mut [f32], features: &[f32], period: usize, arch: Arch) {
         let model = &self.model;
@@ -468,7 +468,7 @@ impl FarganState {
             .compute_dense(cond, &fdense2_in, Activation::Tanh, arch);
     }
 
-    /// Run signal network for one subframe (40 samples).
+    /// Runs the signal network for one subframe (40 samples).
     // Upstream C: dnn/fargan.c:run_fargan_subframe
     fn synthesize_subframe(&mut self, pcm: &mut [f32], cond: &[f32], period: usize, arch: Arch) {
         debug_assert!(self.cont_initialized);
@@ -644,7 +644,7 @@ impl FarganState {
         deemphasis(pcm, &mut self.deemph_mem);
     }
 
-    /// Initialize FARGAN from continuation context (5 feature frames + PCM).
+    /// Initializes the state from 5 feature frames and [`FARGAN_CONT_SAMPLES`] samples of PCM.
     // Upstream C: dnn/fargan.c:fargan_cont
     pub fn continue_from(&mut self, pcm0: &[f32], features0: &[f32], arch: Arch) {
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
@@ -690,7 +690,7 @@ impl FarganState {
         self.deemph_mem = pcm0[FARGAN_CONT_SAMPLES - 1];
     }
 
-    /// Synthesize one frame (160 samples) of float PCM from features.
+    /// Synthesizes one frame (160 samples) of `f32` PCM from features.
     // Upstream C: dnn/fargan.c:fargan_synthesize
     pub(crate) fn synthesize(&mut self, pcm: &mut [f32], features: &[f32], arch: Arch) {
         debug_assert!(self.cont_initialized);
@@ -708,7 +708,7 @@ impl FarganState {
         self.last_period = period;
     }
 
-    /// Synthesize one frame (160 samples) of int16 PCM from features.
+    /// Synthesizes one frame (160 samples) of `i16` PCM from features.
     // Upstream C: dnn/fargan.c:fargan_synthesize_int
     pub fn synthesize_i16(&mut self, pcm: &mut [i16], features: &[f32], arch: Arch) {
         let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];

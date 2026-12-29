@@ -107,7 +107,7 @@ pub struct Lace {
 }
 
 impl Lace {
-    /// Initialize LACE model from weight arrays.
+    /// Initializes the LACE model from weight arrays.
     // Upstream C: dnn/lace_data.c:init_lacelayers
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -322,7 +322,7 @@ impl LaceState {
         deemph_mem: 0.0,
     };
 
-    /// Run LACE feature network.
+    /// Runs the LACE feature network.
     // Upstream C: dnn/osce.c:lace_feature_net
     pub(crate) fn run_feature_net(
         &mut self,
@@ -425,7 +425,7 @@ impl LaceState {
         }
     }
 
-    /// Process one 20ms LACE frame.
+    /// Processes one 20 ms LACE frame.
     // Upstream C: dnn/osce.c:lace_process_20ms_frame
     pub(crate) fn process_20ms_frame(
         &mut self,
@@ -547,7 +547,7 @@ impl Default for LaceState {
 
 // ========== LACE Processing ==========
 
-/// Compute numbits embedding (sinusoidal positional encoding).
+/// Computes the numbits embedding, a sinusoidal positional encoding.
 // Upstream C: dnn/osce.c:compute_lace_numbits_embedding
 pub(super) fn compute_numbits_embedding(
     emb: &mut [f32],

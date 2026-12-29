@@ -385,7 +385,7 @@ impl OsceBweFeatureState {
         last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
     };
 
-    /// Calculate BWE features (log magnitude spectrum + instantaneous frequency).
+    /// Calculates the BWE features: the log magnitude spectrum and the instantaneous frequency.
     // Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
     pub fn calculate_features(&mut self, features: &mut [f32], xq: &[i16], num_samples: usize) {
         debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
@@ -486,7 +486,7 @@ impl Default for OsceBweFeatureState {
 
 // ========== Feature Extraction ==========
 
-/// Apply filterbank to spectral data.
+/// Applies a filterbank of `num_bands` triangular bands to the spectrum `x_in`.
 // Upstream C: dnn/osce_features.c:apply_filterbank
 fn apply_filterbank(
     x_out: &mut [f32],
@@ -525,7 +525,7 @@ fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     }
 }
 
-/// Calculate log spectrum from LPC coefficients.
+/// Calculates the log of the LPC spectrum `1 / |A|` in bands, scaled by 0.3.
 // Upstream C: dnn/osce_features.c:calculate_log_spectrum_from_lpc
 fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: usize) {
     let mut buffer = [0.0f32; OSCE_SPEC_WINDOW_SIZE];
@@ -559,7 +559,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
     }
 }
 
-/// Calculate cepstrum from signal.
+/// Calculates the cepstrum of 320 samples from 18 bands.
 // Upstream C: dnn/osce_features.c:calculate_cepstrum
 fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
     let osce_window = &OSCE_WINDOW;
@@ -589,7 +589,7 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
     dct(cepstrum, &spec);
 }
 
-/// Calculate autocorrelation around pitch lag.
+/// Calculates the normalized autocorrelation at the lags `lag + 2` down to `lag - 2`.
 // Upstream C: dnn/osce_features.c:calculate_acorr
 fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag: usize) {
     for k in 0..5 {
@@ -608,7 +608,7 @@ fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag:
     }
 }
 
-/// Cross-fade enhanced signal with original over 10ms.
+/// Cross-fades from `x_in` to `x_enhanced` over 10 ms at 16 kHz.
 // Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
 pub(crate) fn cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
