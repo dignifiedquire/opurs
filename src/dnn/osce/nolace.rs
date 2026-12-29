@@ -45,7 +45,7 @@ pub(crate) const NOLACE_NUMBITS_SCALES: [f32; 8] = [
     8.77063274383545,
 ];
 
-/// The widest layer of the NoLACE feature network.
+/// The most values per subframe that a layer of the NoLACE feature network returns.
 const NOLACE_FNET_MAX_DIM: usize = if NOLACE_COND_DIM > NOLACE_HIDDEN_FEATURE_DIM {
     NOLACE_COND_DIM
 } else {

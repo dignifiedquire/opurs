@@ -273,7 +273,7 @@ impl BbweNetState {
         ],
     };
 
-    /// BBWENet feature network: conv1 → conv2 → tconv → GRU.
+    /// BBWENet feature network: conv1, conv2, tconv and GRU.
     // Upstream C: dnn/osce.c:bbwe_feature_net
     fn run_feature_net(
         &mut self,
@@ -360,7 +360,9 @@ impl BbweNetState {
 
     /// Process frames through BBWENet signal path.
     ///
-    /// Pipeline: AF1 → `upsample_2x` → TDShape1 → AF2 → `interpolate_3_2` → TDShape2 → AF3
+    /// Pipeline: AF1, `upsample_2x`, TDShape1, AF2, `interpolate_3_2`, TDShape2
+    /// and AF3. After each upsampling, TDShape changes the second channel, and
+    /// the Valin activation the third one.
     // Upstream C: dnn/osce.c:bbwenet_process_frames
     pub(super) fn process_frames(
         &mut self,

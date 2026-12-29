@@ -134,6 +134,10 @@ impl OsceModel {
     }
 
     /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
+    ///
+    /// `num_bits` is the size of the SILK payload in bits. Enhancement is only
+    /// implemented for 20 ms frames at 16 kHz, and any other frame resets the
+    /// state.
     // Upstream C: dnn/osce.c:osce_enhance_frame
     pub(crate) fn enhance_frame(
         &self,

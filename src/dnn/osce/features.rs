@@ -258,9 +258,15 @@ impl OsceFeatureState {
 
     /// Calculates OSCE features from a decoded SILK frame.
     ///
-    /// `xq` is decoded speech (i16), `pred_coef_q12` is \[num_subframes/2\]\[lpc_order\],
-    /// `pitch_l` is per-subframe pitch lags, `ltp_coef_q14` is [num_subframes * 5],
-    /// `gains_q16` is per-subframe gains. `numbits` receives `num_bits` and its smoothed value.
+    /// `xq` is decoded speech (i16), `pred_coef_q12` has `lpc_order`
+    /// coefficients for each pair of subframes, `pitch_l` is per-subframe pitch
+    /// lags, `ltp_coef_q14` has 5 coefficients for each subframe, `gains_q16`
+    /// is per-subframe gains, and `num_bits` is the size of the SILK payload in
+    /// bits.
+    ///
+    /// `features` receives [`OSCE_FEATURE_DIM`] input features for each
+    /// subframe, `numbits` receives `num_bits` and its smoothed value, and
+    /// `periods` receives the pitch lags on subframe basis.
     // Upstream C: dnn/osce_features.c:osce_calculate_features
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn calculate_features(
@@ -507,7 +513,7 @@ fn apply_filterbank(
     x_out[num_bands - 1] += band_weights[num_bands - 1] * x_in[center_bins[num_bands - 1]];
 }
 
-/// Compute magnitude spectrum (one-sided) of 320-sample windowed signal.
+/// Compute the one-sided magnitude spectrum of 320 samples.
 // Upstream C: dnn/osce_features.c:mag_spec_320_onesided
 fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_NUM_FREQS];
@@ -654,7 +660,10 @@ const BAND_WEIGHTS_BWE: [f32; 32] = [
     0.181818182,
 ];
 
-/// Cross-fade BWE output with resampled fallback over 10ms.
+/// Cross-fade from `x_fadeout` to `x_fadein` over 10 ms at 48 kHz.
+///
+/// `x_fadein` receives the result. One of the signals is the BWE output and the
+/// other one the resampled signal.
 // Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
 pub(crate) fn cross_fade_10ms_i16(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);

@@ -65,7 +65,7 @@ pub const LACE_AF1_LEFT_PADDING: usize = 15;
 pub const LACE_AF1_IN_CHANNELS: usize = 1;
 pub const LACE_AF1_OUT_CHANNELS: usize = 1;
 
-/// The widest layer of the LACE feature network.
+/// The most values per subframe that a layer of the LACE feature network returns.
 const LACE_FNET_MAX_DIM: usize = if LACE_COND_DIM > LACE_HIDDEN_FEATURE_DIM {
     LACE_COND_DIM
 } else {

@@ -436,7 +436,9 @@ pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
     }
 }
 
-/// Normalize kernel over input channel and kernel dimension.
+/// Normalizes (2-norm) the kernel over input channel and kernel dimension.
+///
+/// Each output channel is then scaled by its `gain`.
 // Upstream C: dnn/nndsp.c:scale_kernel
 pub fn scale_kernel(
     kernel: &mut [f32],
