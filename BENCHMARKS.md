@@ -14,9 +14,6 @@ This compares `opurs` with libopus 1.6.1 as Chromium builds it. Electron and Web
 <!-- table aarch64 summary -->
 <!-- end of table -->
 
-<!-- table i686 summary -->
-<!-- end of table -->
-
 On aarch64, the current libopus is faster than 1.6.1. It is the column "Upstream" [below](#aarch64).
 
 ## All cases

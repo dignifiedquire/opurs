@@ -394,7 +394,10 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
     let mut add = |key: String, text| tables.push(Table { key, text });
     for machine in machines {
         let key = machine.platform.key();
-        add(format!("{key} summary"), machine.summary()?);
+        // The runs of i686 are from the same machine as those of x86_64.
+        if machine.platform != Platform::I686 {
+            add(format!("{key} summary"), machine.summary()?);
+        }
         add(key.to_owned(), machine.time_table(CASES));
         if machine.platform.select(DNN_CASES).next().is_some() {
             add(format!("{key} DNN"), machine.time_table(DNN_CASES));
@@ -540,16 +543,17 @@ mod tests {
 
     #[test]
     fn tables_have_the_times_of_the_runs() {
-        let tables = setup_tables();
-        let has = |key, row: &str| assert!(text(&tables, key).contains(row), "{key}: {row}");
-        has("i686 summary", "i686, a CPU, Linux 1:\n");
-        has(
-            "i686 summary",
-            "| Encode voice, 12 kbps | 30.0 | 40.0 | 1.33 |",
-        );
-        has("i686", "| Encode voice, 12 kbps | 2 | 30.0 | 40.0 |");
-        // A pass costs a third, because the same time is for 60 passes in place of 20.
-        has("i686", "| Decode voice, 12 kbps | 0 | 10.0 | 13.3 |");
+        let summary = setup_machine().summary().unwrap();
+        let table = text(&setup_tables(), "i686");
+        for (text, row) in [
+            (&summary, "i686, a CPU, Linux 1:\n"),
+            (&summary, "| Encode voice, 12 kbps | 30.0 | 40.0 | 1.33 |"),
+            (&table, "| Encode voice, 12 kbps | 2 | 30.0 | 40.0 |"),
+            // A pass costs a third, because the same time is for 60 passes in place of 20.
+            (&table, "| Decode voice, 12 kbps | 0 | 10.0 | 13.3 |"),
+        ] {
+            assert!(text.contains(row), "{row}");
+        }
     }
 
     #[test]

@@ -584,8 +584,8 @@ mod tests {
     }
 
     #[test]
-    fn every_platform_has_the_cases_of_the_summary() {
-        for platform in [Platform::X86_64, Platform::Aarch64, Platform::I686] {
+    fn both_summaries_have_all_their_cases() {
+        for platform in [Platform::X86_64, Platform::Aarch64] {
             let cases = platform.cases().filter(|case| case.is_in_summary());
             assert_eq!(cases.count(), SUMMARY.len());
         }
