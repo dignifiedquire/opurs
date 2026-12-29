@@ -118,9 +118,10 @@ packets. It also covers the `multistream`, `projection`, `packet`, `dred` and
 ## Moving from libopus
 
 Most calls of the crates `opus`, `opus2` and `audiopus` have a direct counterpart.
-These differ more:
+The table has the calls of `opus` and `opus2` that differ more. Some of them look
+different again in `audiopus`:
 
-| `opus`, `opus2` and `audiopus` | opurs |
+| `opus` and `opus2` | opurs |
 |---|---|
 | Sample rate as a number | `SampleRate::Hz48000`, or `SampleRate::try_from(48_000)?` |
 | `Bitrate::Bits(64_000)` | `Bitrate::try_from(64_000)?` |
