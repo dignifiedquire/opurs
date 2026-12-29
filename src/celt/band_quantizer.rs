@@ -76,8 +76,9 @@ struct BandCtx<'a, 'b> {
     tf_change: i32,
     /// The bits left in the frame.
     remaining_bits: i32,
-    /// The amplitudes of the bands, with the second channel from `nb_ebands` on. Unused by the
-    /// decoder.
+    /// The amplitudes of the bands, with the second channel from `nb_ebands` on.
+    ///
+    /// The decoder does not use them.
     #[debug(skip)]
     band_e: &'a [f32],
     /// The state of the noise generator.
@@ -103,8 +104,9 @@ struct BandCtx<'a, 'b> {
     /// The bits of the quality extension for this band.
     #[cfg(feature = "qext")]
     ext_b: i32,
-    /// The most bits of each band in the main stream, for all channels. `None` for the bands coded
-    /// only by the quality extension.
+    /// The most bits of each band in the main stream, for all channels.
+    ///
+    /// It is `None` for the bands coded only by the quality extension.
     #[cfg(feature = "qext")]
     cap: Option<&'b [i32]>,
 }
