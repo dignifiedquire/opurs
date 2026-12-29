@@ -1134,6 +1134,35 @@ fn unusable_float_input_matches_c() {
     }
 }
 
+/// The offset that the high-pass filter keeps from the ramp makes even quiet frames too loud.
+#[test]
+fn input_after_a_ramp_far_above_full_scale_matches_c() {
+    let tone = Signal::Sine {
+        hz: 440,
+        amplitude: 8000,
+    };
+    let ramp: Vec<f32> = (0..200 * 960).map(|i| i as f32 * 0.3).collect();
+    let formats: [fn(&[i16]) -> Pcm; 3] = [
+        |pcm| Pcm::I16(pcm.to_vec()),
+        |pcm| Pcm::I24(pcm.iter().map(|&s| i32::from(s) << 8).collect()),
+        |pcm| Pcm::F32(pcm.iter().map(|&s| f32::from(s) / 32768.0).collect()),
+    ];
+    for format in formats {
+        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+            .expect("valid encoder");
+        let mut t = 0;
+        let quiet = (0..10).map(|_| format(&render(&tone, 960, 1, 48000, &mut t)));
+        let frames = ramp.chunks(960).map(|pcm| Pcm::F32(pcm.to_vec()));
+        for (frame, pcm) in frames.chain(quiet).enumerate() {
+            pair.apply(&EncoderOp::Encode {
+                pcm,
+                max_bytes: MAX_PACKET,
+            })
+            .unwrap_or_else(|d| panic!("frame {frame}: {d:?}"));
+        }
+    }
+}
+
 /// The AVX2 tier must round the residual of these tones, close to `i32::MAX`, without overflow.
 #[test]
 fn silk_quantizer_rounds_at_the_integer_limit_as_c_does() {

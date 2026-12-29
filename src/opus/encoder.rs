@@ -549,7 +549,7 @@ impl Encoder {
                 channels: self.channels as usize,
                 mixed: MixedChannels::All,
             },
-            LoudInput::Keep,
+            LoudInput::Silence,
         );
         self.pcm_in = in_0;
         ret
