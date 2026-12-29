@@ -269,40 +269,79 @@ means that a library does not have the feature.
 
 ## Output
 
-The table counts the cases with equal output, over all cases of a machine. For encoding, the
-output is every packet, and for decoding every sample.
+Against a C build of the same libopus version with the same rounding, every packet and every
+sample of opurs is equal. The row Upstream shows this on x86_64. The parity tests check it on
+x86_64, i686, aarch64 and 32-bit ARM, against a float build without `FLOAT_APPROX` and with
+`-ffp-contract=off`. [PARITY.md](PARITY.md#where-the-comparisons-run) describes them.
 
-<!-- table output -->
+All other numbers compare opurs with another version of libopus, or with a build that rounds in
+other places. A low number says only that the two builds differ:
+
+- **What counts:** each case has 5 seconds of audio, and it counts only if every packet or every
+  sample is equal. A single different bit is enough to leave it out.
+- **Quality and compatibility:** the numbers say nothing about them. Every Opus decoder plays the
+  packets of all these builds.
+- **Number of cases:** Firefox has no projection API, and i686 leaves out 5.1 and projection. Only
+  Debian and Arch have cases with DNN features, and opurs has the same features there.
+
+Encoding, cases with equal packets:
+
+<!-- table output encode -->
 
 | C build | x86_64 | aarch64 | i686 |
 | --- | --- | --- | --- |
-| Chromium | 11 of 34 | 5 of 34 | 9 of 28 |
-| Firefox | 15 of 31 | 16 of 31 | - |
-| Debian | 6 of 38 | - | - |
-| Arch | 13 of 38 | - | - |
-| Homebrew | 5 of 34 | 6 of 34 | - |
-| Upstream | 34 of 34 | 11 of 34 | - |
-| Fixed-point | - | 2 of 34 | - |
+| Chromium | 0 of 22 | 0 of 22 | 0 of 18 |
+| Firefox | 5 of 20 | 5 of 20 | - |
+| Debian | 0 of 22 | - | - |
+| Arch | 0 of 23 | - | - |
+| Homebrew | 0 of 22 | 0 of 22 | - |
+| Upstream | 22 of 22 | 6 of 22 | - |
+| Fixed-point | - | 0 of 22 | - |
 
 <!-- end of table -->
 
-opurs reproduces a float build of the commit it follows, built without `FLOAT_APPROX` and with
-`-ffp-contract=off`. [PARITY.md](PARITY.md) describes how this is tested. The builds above differ
-for these reasons:
+- **libopus 1.6.1** has no equal case. All builds except Firefox and Upstream are of this version.
+  opurs follows a newer commit, which codes almost every SILK packet and the first CELT frame
+  differently. [PARITY.md](PARITY.md#reference) lists all changes.
+- **Firefox** has a version between the two. It has the change to SILK, and five cases with voice
+  are equal.
 
-- **Upstream** has the same libopus. On aarch64, Apple clang fuses multiply-adds in it.
-- **The other builds** have an older libopus. PARITY.md lists the commits after 1.6.1 that change
-  packets or decoded samples.
+Decoding, cases with equal samples. opurs and C decode the same packets:
+
+<!-- table output decode -->
+
+| C build | x86_64 | aarch64 | i686 |
+| --- | --- | --- | --- |
+| Chromium | 11 of 12 | 5 of 12 | 9 of 10 |
+| Firefox | 10 of 11 | 11 of 11 | - |
+| Debian | 6 of 16 | - | - |
+| Arch | 13 of 15 | - | - |
+| Homebrew | 5 of 12 | 6 of 12 | - |
+| Upstream | 12 of 12 | 5 of 12 | - |
+| Fixed-point | - | 2 of 12 | - |
+
+<!-- end of table -->
+
+- **On x86_64 and i686,** Chromium and Arch decode almost every case like opurs. Music with lost
+  packets differs, and for Arch also deep PLC, because the concealment changed after 1.6.1. Firefox
+  differs in the same case with music, but the reason is not known.
+- **On aarch64,** the newer commit has NEON kernels that fuse multiply-adds, so they round once
+  instead of twice. 1.6.1 does not have them. Firefox does, and all its cases are equal.
 - **Debian and Homebrew** use `FLOAT_APPROX`, which replaces `celt_log2` and `celt_exp2` with
-  polynomial approximations.
-- **Fixed-point** rounds in other places.
+  polynomial approximations. No case with music is equal.
+- **Fixed-point** rounds in other places. Its two equal cases are voice with SILK alone, which
+  every build decodes with integers.
+
+**Upstream on aarch64** has the same libopus as opurs, but differs in both tables. The flags of
+CMake let Apple clang fuse multiply-adds in all of the C code. The parity tests build C without
+this, and find no difference.
 
 ## C builds people ship
 
 | Build | Arithmetic | Compiler and flags | `FLOAT_APPROX` | DNN features | C in the tables above |
 |---|---|---|---|---|---|
 | Chromium (also WebRTC and Electron) | float | clang `-O3`, `-ffp-contract=off` | no | none | built with these flags |
-| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, default contraction | no | none | the libraries of Firefox 162.0.2 for Linux and macOS |
+| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, `-ffp-contract=off` | no | none | the libraries of Firefox 162.0.2 for Linux and macOS |
 | Debian, Ubuntu | float, fixed-point on arm, armel, mips and mipsel | autotools, gcc `-O2` | yes (the autotools default on x86, ARM, aarch64, POWER and ia64) | deep PLC, speech enhancement, bandwidth extension | Debian's library |
 | Fedora | float, fixed-point on arm, aarch64 and ppc64 | autotools, gcc `-O2` | yes | none | not measured |
 | Arch | float | Meson, gcc `-O2`, assembly disabled | no (the Meson default) | deep PLC, speech enhancement, DRED | Arch's library |
@@ -322,8 +361,9 @@ Ratios against C include more than the speed of the same code:
   then.
 - **Chromium and Android:** Chromium adds two small patches to 1.6.1, which the tables leave out.
   Android ships libopus 1.5.
-- **Different packets:** where the packets differ, C and opurs do not code the same decisions. The
-  table in [Output](#output) counts these cases. Decoding always has the same packets as input.
+- **Different packets:** in most encoding cases, the packets of C differ from those of opurs, as
+  [Output](#output) explains. The two then make other decisions, and do not do exactly the same
+  work. Decoding always has the same packets as input.
 - **Projection:** opurs and Upstream mix projection audio with newer matrices than 1.6.1, so
   only the column Upstream does the same work when encoding it.
 - **Fixed-point:** this build does other arithmetic than opurs, and it analyzes the signal only

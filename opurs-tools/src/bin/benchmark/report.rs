@@ -320,9 +320,13 @@ impl Machine {
     }
 
     /// Counts the cases with equal output of opurs and each build.
-    fn equal_outputs(&self) -> Vec<(String, String)> {
+    ///
+    /// `operation` is the start of their arguments, "encode" or "decode".
+    fn equal_outputs(&self, operation: &str) -> Vec<(String, String)> {
         let count = |build: &Build, c: &Comparison| {
-            let cases = self.platform.cases().filter(|case| (build.covers)(case));
+            let cases = self.platform.cases();
+            let cases = cases.filter(|case| case.arguments.starts_with(operation));
+            let cases = cases.filter(|case| (build.covers)(case));
             let is_equal = cases.map(|case| {
                 let [opurs, c] = self.runs(build, c, case).map(|mut runs| runs.next());
                 opurs.map(|run| &run.output) == c.map(|run| &run.output)
@@ -373,11 +377,14 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
         "summary".to_owned(),
         join_machines("C build", machines, &extremes),
     );
-    let outputs: Vec<_> = machines.iter().map(Machine::equal_outputs).collect();
-    add(
-        "output".to_owned(),
-        join_machines("C build", machines, &outputs),
-    );
+    for operation in ["encode", "decode"] {
+        let outputs = machines.iter().map(|m| m.equal_outputs(operation));
+        let outputs: Vec<_> = outputs.collect();
+        add(
+            format!("output {operation}"),
+            join_machines("C build", machines, &outputs),
+        );
+    }
     for machine in machines {
         let select = |cases| {
             machine
@@ -538,12 +545,26 @@ mod tests {
             "| i686 | Chromium | libopus 1.6.1 | clang 1 | first | 8 | none |",
         );
         has("summary", &format!("| Chromium | {ratio} to {ratio} |"));
-        has("output", "| Chromium | 0 of 28 |");
+        has("output encode", "| Chromium | 0 of 18 |");
+        has("output decode", "| Chromium | 0 of 10 |");
         has("i686", &format!("| Encode voice, 12 kbps | 5 | {ratio} |"));
         has(
             "i686 more",
             &format!("| Encode voice, 12 kbps | 2 | {ratio} |"),
         );
+    }
+
+    #[test]
+    fn equal_samples_do_not_count_as_equal_packets() {
+        let [mut opurs, mut c] = [OPURS_FILE, "chromium"].map(setup_data);
+        for run in opurs.runs.iter_mut().chain(&mut c.runs) {
+            if run.case.starts_with("decode") {
+                run.output = "samples".into();
+            }
+        }
+        let tables = tables(&[Machine::new(opurs, vec![c]).unwrap()]).unwrap();
+        assert!(text(&tables, "output encode").contains("| Chromium | 0 of 18 |"));
+        assert!(text(&tables, "output decode").contains("| Chromium | 10 of 10 |"));
     }
 
     #[test]
