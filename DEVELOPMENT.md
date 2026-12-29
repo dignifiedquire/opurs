@@ -334,12 +334,12 @@ cargo make format-check
 
 ## Release
 
-`opurs` is the only crate of the workspace on crates.io. An upload is final, because crates.io never replaces a version. A release needs [`cargo-release`](https://github.com/crate-ci/cargo-release), [`git-cliff`](https://git-cliff.org) and a login with `cargo login`.
+The workspace has two crates on crates.io: `opurs`, and `opurs-weights` with the DNN models. An upload is final, because crates.io never replaces a version. A release needs [`cargo-release`](https://github.com/crate-ci/cargo-release), [`git-cliff`](https://git-cliff.org) and a login with `cargo login`.
 
 **Version 0.1.0 is released by hand,** because `cargo release` would add the whole history to the changelog. The date in `CHANGELOG.md` has to be the day of the upload. After steps 1 to 3, run these commands in place of steps 4 and 5:
 
 ```bash
-cargo publish -p opurs
+cargo publish -p opurs-weights -p opurs
 git tag -a v0.1.0 -m "chore: Release opurs version 0.1.0"
 git push origin v0.1.0
 ```
@@ -353,7 +353,7 @@ The next release needs this tag to find its commits.
      --json status,conclusion,url
    ```
 
-2. Try the upload with the default features and with all codec features:
+2. Try the upload with the default features and with all codec features. While crates.io does not have the version of `opurs-weights`, add `-p opurs-weights` to both commands:
 
    ```bash
    cargo publish -p opurs --dry-run
@@ -365,6 +365,12 @@ The next release needs this tag to find its commits.
    ```bash
    VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
    (cd "${CARGO_TARGET_DIR:-target}/package/opurs-$VERSION" && cargo nextest run --release --features __internals)
+   ```
+
+   While crates.io does not have the version of `opurs-weights`, add this to `cargo nextest run`, with that version as `VERSION`:
+
+   ```bash
+   --config "patch.crates-io.opurs-weights.path='../opurs-weights-VERSION'"
    ```
 
 4. Look at what the release would do. `LEVEL` is `patch`, `minor` or `major`:
@@ -381,9 +387,14 @@ The next release needs this tag to find its commits.
 
    This sets the version, and adds the commits since the last release to `CHANGELOG.md`. It then commits, uploads the crate, tags the commit, and pushes `main` and the tag.
 
+`cargo release` does not release `opurs-weights`. Only new models need a new version of it, and it has to be on crates.io before `opurs`:
+
+1. Set the new version in `opurs-weights/Cargo.toml` and in the dependency of `Cargo.toml`, and merge this to `main`.
+2. Run `cargo publish -p opurs-weights`.
+
 If `cargo release` stops in the middle, do not run it again at once, because it would take the next version:
 
 - **The upload failed:** only the release commit exists, and only locally. If crates.io does not have the version, remove the commit with `git reset --hard HEAD~1` before the next try.
 - **The push failed after the upload:** the version is on crates.io, and the commit and the tag exist only locally. Push both with `git push --atomic origin main vVERSION`.
 
-If the upload of 0.1.0 by hand fails, there is no release commit to remove. `git reset --hard HEAD~1` would then drop the last commit of `main`.
+If the upload of 0.1.0 by hand fails, there is no release commit to remove. `git reset --hard HEAD~1` would then drop the last commit of `main`. If only `opurs-weights` was uploaded, go on with `cargo publish -p opurs`.
