@@ -23,7 +23,7 @@ use crate::{
     },
 };
 
-/// What the decoder has of a frame.
+/// What to decode for a frame: no loss, loss, or the in-band FEC data (LBRR).
 // Upstream C: silk/control.h:FLAG_DECODE_NORMAL
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum DecodeMode {
@@ -38,31 +38,33 @@ pub(crate) enum DecodeMode {
 pub(crate) struct DecoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
-    /// In Hz: 8000, 12000, 16000, 24000 or 48000, and 96000 with the `qext` feature.
+    /// Output signal sampling rate in Hertz: 8000, 12000, 16000, 24000, 48000 or 96000 (`qext`).
     pub api_sample_rate: u32,
-    /// In Hz: 8000, 12000 or 16000.
+    /// Internal sampling rate used, in Hertz: 8000, 12000 or 16000.
     pub internal_sample_rate: u32,
-    /// 10, 20, 40 or 60. A value of 0 counts as 10.
+    /// Duration of a packet in milliseconds: 10, 20, 40 or 60.
+    ///
+    /// A value of 0 counts as 10, for a packet loss.
     pub payload_size_ms: u32,
-    /// In samples at 48 kHz, or 0 if the last frame was not voiced.
+    /// Pitch lag of the previous frame (0 if unvoiced), measured in samples at 48 kHz.
     pub prev_pitch_lag: usize,
-    /// Whether Deep PLC is enabled (complexity >= 5)
+    /// Enables Deep PLC, at complexity 5 and above.
     pub enable_deep_plc: bool,
-    /// OSCE enhancement method
+    /// OSCE method.
     #[cfg(feature = "osce")]
     pub osce_method: OsceMethod,
-    /// Whether OSCE bandwidth extension is enabled
+    /// Whether OSCE bandwidth extension is enabled.
     #[cfg(feature = "osce")]
     pub enable_osce_bwe: bool,
-    /// Current extended mode (from packet extensions)
+    /// Extended mode of the current frame.
     #[cfg(feature = "osce")]
     pub osce_extended_mode: Option<OsceMode>,
-    /// Previous extended mode
+    /// Extended mode of the previous frame.
     #[cfg(feature = "osce")]
     pub prev_osce_extended_mode: Option<OsceMode>,
 }
 
-/// Position of a frame in the output of a packet.
+/// Whether this is the first decoder call for a packet.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum FramePosition {
     First,
@@ -80,7 +82,7 @@ pub(crate) struct Decoder {
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
     pub osce_model: OsceModel,
-    /// Scratch for the enhancement of both channels, allocated when enhancement first runs.
+    /// Scratch for the enhancement of both channels, allocated when it is first enabled.
     #[cfg(feature = "osce")]
     #[debug(skip)]
     pub osce_scratch: Vec<f32>,
@@ -109,7 +111,7 @@ impl Decoder {
         }
     }
 
-    /// Reset decoder state without full reinitialization.
+    /// Resets the decoder state, and keeps the channel counts and the OSCE model.
     // Upstream C: silk/dec_API.c:silk_ResetDecoder
     pub(crate) fn reset(&mut self) {
         for ch in self.channel_state.iter_mut() {
