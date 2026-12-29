@@ -500,11 +500,13 @@ impl Default for PlcState {
     }
 }
 
-/// Queue features into the continuation feature buffer.
+/// Queues features into the continuation feature buffer.
+// Upstream C: dnn/lpcnet_plc.c:queue_features
 fn queue_features(cont_features: &mut [f32], features: &[f32]) {
     cont_features.copy_within(NB_FEATURES.., 0);
     cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
 }
 
 /// Attenuation table for increasing loss count.
+// Upstream C: dnn/lpcnet_plc.c:att_table
 const ATT_TABLE: [f32; 10] = [0.0, 0.0, -0.2, -0.2, -0.4, -0.4, -0.8, -0.8, -1.6, -1.6];

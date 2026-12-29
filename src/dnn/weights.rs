@@ -247,7 +247,7 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     out
 }
 
-/// Return all compiled-in weight arrays.
+/// Returns all compiled-in weight arrays.
 ///
 /// This collects weights from all enabled DNN feature modules.
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.

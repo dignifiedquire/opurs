@@ -574,7 +574,7 @@ pub(super) fn compute_numbits_embedding(
     };
     let x = clipped - (max_val + min_val) / 2.0;
     for i in 0..8 {
-        // black_box prevents LLVM auto-vectorization of sin() (see adaptive_filter::compute_overlap_window).
+        // black_box keeps LLVM from using a vector version of sin(), which can round differently.
         let val = f64::from(x * scales[i] - 0.5);
         emb[i] = float::sin(hint::black_box(val)) as f32;
     }

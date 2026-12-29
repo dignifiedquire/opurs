@@ -420,7 +420,8 @@ impl FarganState {
         }
     }
 
-    /// Reset state without reloading model.
+    /// Resets the state and keeps the model.
+    // Upstream C: dnn/fargan.c:fargan_init
     pub fn reset(&mut self) {
         self.cont_initialized = false;
         self.deemph_mem = 0.0;
@@ -747,6 +748,7 @@ fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
 // --- Signal network subframe ---
 
 /// Converts a sample in [-1, 1] to 16 bits.
+// Upstream C: dnn/fargan.c:fargan_synthesize_int
 fn round_sample(x: f32) -> i16 {
     // C adds a double `.5`, so the sum is exact.
     float::floor(0.5 + f64::from((32768.0 * x).clamp(-32767.0, 32767.0))) as i16

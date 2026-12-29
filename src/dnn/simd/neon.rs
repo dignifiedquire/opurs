@@ -124,7 +124,7 @@ pub(super) fn dup_s8x4(v: &[i8], i: usize) -> int8x16_t {
 // Activation helpers
 // =========================================================================
 
-/// NEON fast exp approximation (4-wide).
+/// Approximates e^x for 4 values, with NEON.
 // Upstream C: dnn/vec_neon.h:exp4_approx
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -155,7 +155,7 @@ fn exp4_approx(x: float32x4_t) -> float32x4_t {
     vmulq_f32(y, exponent)
 }
 
-/// NEON fast tanh approximation (4-wide).
+/// Approximates tanh() for 4 values, with NEON.
 // Upstream C: dnn/vec_neon.h:tanh4_approx
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -179,7 +179,7 @@ fn tanh4_approx(x: float32x4_t) -> float32x4_t {
     vmaxq_f32(min_out, vminq_f32(max_out, num))
 }
 
-/// NEON fast sigmoid approximation (4-wide).
+/// Approximates the sigmoid function for 4 values, with NEON.
 // Upstream C: dnn/vec_neon.h:sigmoid4_approx
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -212,7 +212,7 @@ fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
 // vrecpe and, on aarch64, FMA), and extract lane 0. This gives different results
 // than the scalar code due to FMA and approximate reciprocal.
 
-/// Scalar exp via NEON `exp4_approx`.
+/// Approximates e^x for a single value with [`exp4_approx`].
 // Upstream C: dnn/vec_neon.h:lpcnet_exp
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -227,7 +227,7 @@ pub(super) fn exp_approx_neon(x: f32) -> f32 {
 // Batch activation functions
 // =========================================================================
 
-/// NEON batch tanh approximation.
+/// Approximates tanh() for a slice, with NEON.
 // Upstream C: dnn/vec_neon.h:vec_tanh
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -243,7 +243,7 @@ pub(super) fn vec_tanh_neon(x: &mut [f32]) {
     }
 }
 
-/// NEON batch sigmoid approximation.
+/// Approximates the sigmoid function for a slice, with NEON.
 // Upstream C: dnn/vec_neon.h:vec_sigmoid
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -259,7 +259,7 @@ pub(super) fn vec_sigmoid_neon(x: &mut [f32]) {
     }
 }
 
-/// NEON batch softmax (unnormalized exp).
+/// Computes the unnormalized softmax of a slice, exp() of each value, with NEON.
 // Upstream C: dnn/vec_neon.h:softmax
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -278,7 +278,7 @@ pub(super) fn softmax_neon(x: &mut [f32]) {
 // Dense float GEMV
 // =========================================================================
 
-/// NEON dense float matrix-vector multiply: `out = weights * x`.
+/// Multiplies a dense float matrix with a vector: `out = weights * x`, with NEON.
 // Upstream C: dnn/vec_neon.h:sgemv
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -305,7 +305,7 @@ pub(super) fn sgemv_neon(
     }
 }
 
-/// NEON sgemv for 16-aligned rows.
+/// Computes [`sgemv_neon`] for a multiple of 16 rows.
 // Upstream C: dnn/vec_neon.h:sgemv16x1
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -342,7 +342,7 @@ fn sgemv16x1_neon(
     }
 }
 
-/// NEON sgemv for 8-aligned rows.
+/// Computes [`sgemv_neon`] for a multiple of 8 rows.
 // Upstream C: dnn/vec_neon.h:sgemv8x1
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -377,7 +377,7 @@ fn sgemv8x1_neon(
 // Sparse float GEMV
 // =========================================================================
 
-/// NEON sparse float matrix-vector multiply (8x4 block sparse).
+/// Multiplies an 8x4 block-sparse float matrix with a vector, with NEON.
 ///
 /// C has a scalar loop that rounds each product before adding it, so this
 /// multiplies and adds separately instead of using fused operations. On 32-bit
@@ -433,9 +433,7 @@ pub(super) fn sparse_sgemv8x4_neon(
 // Dense int8 GEMV
 // =========================================================================
 
-/// NEON dotprod emulation (no DOTPROD extension required).
-///
-/// Computes dot product of int8x16 vectors and accumulates into int32x4.
+/// Adds the dot product of each 4 bytes of `a` and `b` to `acc`, without DOTPROD.
 // Upstream C: dnn/vec_neon.h:vdotprod (non-DOTPROD path)
 #[inline]
 #[target_feature(enable = "neon")]
@@ -529,7 +527,7 @@ pub(super) fn quantize_inputs(dst: &mut [i8], src: &[f32]) {
     }
 }
 
-/// NEON dense int8 matrix-vector multiply (8x4 blocking).
+/// Multiplies a dense int8 matrix, stored in 8x4 blocks, with a vector, with NEON.
 ///
 /// Uses signed i8 quantization: `round(127 * x)`.
 // Upstream C: dnn/vec_neon.h:cgemv8x4
@@ -584,7 +582,7 @@ pub(super) fn cgemv8x4_neon(
 // Sparse int8 GEMV
 // =========================================================================
 
-/// NEON sparse int8 matrix-vector multiply (8x4 block sparse).
+/// Multiplies an 8x4 block-sparse int8 matrix with a vector, with NEON.
 // Upstream C: dnn/vec_neon.h:sparse_cgemv8x4
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]

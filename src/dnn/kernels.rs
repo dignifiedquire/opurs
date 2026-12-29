@@ -138,7 +138,7 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 }
 
 // Keep float literals aligned with upstream C constants.
-/// Fast 2^x approximation via IEEE 754 bit manipulation.
+/// Approximates 2^x via IEEE 754 bit manipulation.
 ///
 /// Returns 0 for NaN and for inputs up to -50. Inputs above 50 give the result
 /// of 50.
@@ -160,7 +160,7 @@ pub(crate) fn exp2_approx(x: f32) -> f32 {
     f
 }
 
-/// Fast e^x approximation: `exp2_approx(x * 1.44269504)`
+/// Approximates e^x as `exp2_approx(x * 1.44269504)`.
 // Upstream C: dnn/vec.h:lpcnet_exp
 #[allow(
     clippy::approx_constant,
@@ -194,14 +194,14 @@ pub(crate) fn tanh_approx(x: f32) -> f32 {
     result.clamp(-1.0, 1.0)
 }
 
-/// Fast sigmoid approximation: `0.5 + 0.5 * tanh(0.5 * x)`
+/// Approximates the sigmoid function as `0.5 + 0.5 * tanh(0.5 * x)`.
 // Upstream C: dnn/vec.h:sigmoid_approx
 #[must_use]
 pub(crate) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tanh_approx(0.5 * x)
 }
 
-/// Batch softmax (unnormalized exp), scalar implementation.
+/// Computes the unnormalized softmax of a slice, exp() of each value, in scalar code.
 // Upstream C: dnn/vec.h:softmax
 #[cfg_attr(
     all(feature = "simd", target_arch = "aarch64"),
@@ -213,7 +213,7 @@ pub fn softmax_scalar(x: &mut [f32]) {
     }
 }
 
-/// Batch tanh approximation, scalar implementation.
+/// Approximates tanh() for a slice, in scalar code.
 // Upstream C: dnn/vec.h:vec_tanh
 #[cfg_attr(
     all(feature = "simd", target_arch = "aarch64"),
@@ -225,7 +225,7 @@ pub fn vec_tanh_scalar(x: &mut [f32]) {
     }
 }
 
-/// Batch sigmoid approximation, scalar implementation.
+/// Approximates the sigmoid function for a slice, in scalar code.
 // Upstream C: dnn/vec.h:vec_sigmoid
 #[cfg_attr(
     all(feature = "simd", target_arch = "aarch64"),
@@ -404,7 +404,7 @@ pub fn sparse_cgemv8x4(
     sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x);
 }
 
-/// Dense float matrix-vector multiply: `out = weights * x`, scalar implementation.
+/// Multiplies a dense float matrix with a vector: `out = weights * x`, in scalar code.
 ///
 /// Weights are stored column-major with `col_stride` elements per column.
 /// `out` has `rows` elements, `x` has `cols` elements.
@@ -454,7 +454,7 @@ pub fn sgemv_scalar(
     }
 }
 
-/// Sparse float matrix-vector multiply (8x4 block sparse), scalar implementation.
+/// Multiplies an 8x4 block-sparse float matrix with a vector, in scalar code.
 ///
 /// `idx` contains: for each 8-row block, first the number of column-blocks,
 /// then for each column-block, the starting column position.
@@ -490,7 +490,7 @@ pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usi
     }
 }
 
-/// Dense int8 matrix-vector multiply (8x4 blocking), scalar implementation.
+/// Multiplies a dense int8 matrix, stored in 8x4 blocks, with a vector, in scalar code.
 ///
 /// Input `_x` is quantized to int8 via `floor(0.5 + 127*x)`, dotted with int8
 /// weights, then scaled per-output by `scale[i]`.
@@ -537,7 +537,7 @@ pub fn cgemv8x4_scalar(
     }
 }
 
-/// Dense int8 matrix-vector multiply (8x4 blocking), SU-bias variant.
+/// Multiplies a dense int8 matrix, stored in 8x4 blocks, with a vector, as the SU-bias variant.
 ///
 /// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`,
 /// matching x86 `USE_SU_BIAS` behavior in upstream C (`vec_avx.h` and `vec.h`).
@@ -577,7 +577,7 @@ pub(crate) fn cgemv8x4_scalar_su(
     }
 }
 
-/// Sparse int8 matrix-vector multiply (8x4 block sparse), scalar implementation.
+/// Multiplies an 8x4 block-sparse int8 matrix with a vector, in scalar code.
 ///
 /// Same quantization as `cgemv8x4` but with sparse block indices.
 // Upstream C: dnn/vec.h:sparse_cgemv8x4 (non-USE_SU_BIAS path)
@@ -629,7 +629,7 @@ pub fn sparse_cgemv8x4_scalar(
     }
 }
 
-/// Sparse int8 matrix-vector multiply (8x4 block sparse), SU-bias variant.
+/// Multiplies an 8x4 block-sparse int8 matrix with a vector, as the SU-bias variant.
 ///
 /// Input `_x` is quantized to unsigned u8 via `127 + floor(0.5 + 127*x)`,
 /// matching x86 `USE_SU_BIAS` behavior in upstream C.

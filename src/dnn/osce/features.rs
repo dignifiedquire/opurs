@@ -513,7 +513,7 @@ fn apply_filterbank(
     x_out[num_bands - 1] += band_weights[num_bands - 1] * x_in[center_bins[num_bands - 1]];
 }
 
-/// Compute the one-sided magnitude spectrum of 320 samples.
+/// Computes the one-sided magnitude spectrum of 320 samples.
 // Upstream C: dnn/osce_features.c:mag_spec_320_onesided
 fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
     let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_NUM_FREQS];
@@ -553,7 +553,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 
     for i in 0..OSCE_CLEAN_SPEC_NUM_BANDS {
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
-        // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
+        // black_box keeps LLVM from using a vector version of ln(), which can round differently.
         let val = f64::from(filtered[i] + 1e-9);
         spec[i] = (f64::from(0.3f32) * float::log(hint::black_box(val))) as f32;
     }
@@ -579,7 +579,7 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
 
     for spec_n in spec.iter_mut().take(OSCE_NOISY_SPEC_NUM_BANDS) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
-        // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
+        // black_box keeps LLVM from using a vector version of ln(), which can round differently.
         let val = f64::from(*spec_n + 1e-9);
         *spec_n = float::log(hint::black_box(val)) as f32;
     }
@@ -660,7 +660,7 @@ const BAND_WEIGHTS_BWE: [f32; 32] = [
     0.181818182,
 ];
 
-/// Cross-fade from `x_fadeout` to `x_fadein` over 10 ms at 48 kHz.
+/// Cross-fades from `x_fadeout` to `x_fadein` over 10 ms at 48 kHz.
 ///
 /// `x_fadein` receives the result. One of the signals is the BWE output and the
 /// other one the resampled signal.

@@ -113,7 +113,8 @@ pub struct OsceModel {
 }
 
 impl OsceModel {
-    /// Load OSCE models from parsed weight arrays.
+    /// Loads the OSCE models from parsed weight arrays.
+    // Upstream C: dnn/osce.c:osce_load_models
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.lace = Lace::from_weights(arrays).map(Arc::new);
         self.nolace = NoLace::from_weights(arrays).map(Arc::new);
@@ -133,7 +134,7 @@ impl OsceModel {
         self.loaded
     }
 
-    /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
+    /// Enhances one decoded SILK frame using OSCE (LACE or NoLACE).
     ///
     /// `num_bits` is the size of the SILK payload in bits. Enhancement is only
     /// implemented for 20 ms frames at 16 kHz, and any other frame resets the

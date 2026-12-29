@@ -193,7 +193,7 @@ impl PitchDnnState {
         self.xcorr_mem2.fill(0.0);
     }
 
-    /// Compute neural pitch estimate from IF and cross-correlation features.
+    /// Computes the neural pitch estimate from IF and cross-correlation features.
     ///
     /// Returns `log2(256 / period) - 1.5` for a period in samples at 16 kHz.
     // Upstream C: dnn/pitchdnn.c:compute_pitchdnn

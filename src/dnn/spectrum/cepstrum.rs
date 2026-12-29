@@ -217,7 +217,7 @@ pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     idct(&mut ex, &tmp);
     for (ex_i, &comp) in ex.iter_mut().zip(COMPENSATION.iter()).take(NB_BANDS) {
         // C: pow(10.f, Ex[i]) — both floats promoted to double, result truncated back to float.
-        // black_box prevents LLVM auto-vectorization of powf().
+        // black_box keeps LLVM from calling exp10() instead, as it does on macOS.
         *ex_i = (float::pow(hint::black_box(10.0f64), f64::from(*ex_i)) * f64::from(comp)) as f32;
     }
     lpc_from_bands(lpc, &ex)
@@ -296,7 +296,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     burg_cepstrum[0] += -4.0;
 }
 
-/// Compute burg cepstral features from a full frame of PCM.
+/// Computes burg cepstral features from a full frame of PCM.
 ///
 /// The first `NB_BANDS` values are the average of the cepstra of both halves of
 /// the frame, and the next `NB_BANDS` are the first half minus the second.

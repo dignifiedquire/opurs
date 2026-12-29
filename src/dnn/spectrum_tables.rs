@@ -367,7 +367,7 @@ const FFT_TWIDDLES: [Complex32; 320] = {
     t
 };
 
-/// The 320-point FFT state used by the DNN frequency analysis.
+/// Returns the 320-point FFT state used by the DNN frequency analysis.
 ///
 /// Factors: 320 = 5 * 4 * 4 * 4
 // Upstream C: dnn/lpcnet_tables.c:kfft

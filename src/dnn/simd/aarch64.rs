@@ -6,7 +6,7 @@ use core::arch::{aarch64::*, asm};
 use super::neon::{dup_s8x4, ld1q_f32, ld1q_s8, quantize_inputs, st1q_f32};
 use crate::dnn::kernels::MAX_INPUTS;
 
-/// DOTPROD native implementation of int8x16 dot product accumulate.
+/// Adds the dot product of each 4 bytes of `a` and `b` to `acc`, with DOTPROD.
 // Upstream C: dnn/vec_neon.h:vdotprod (__ARM_FEATURE_DOTPROD path)
 #[inline]
 #[target_feature(enable = "dotprod")]
