@@ -37,7 +37,7 @@ pub enum Activation {
 
 // --- Layer types ---
 
-/// Generic sparse/dense affine layer.
+/// Generic sparse or dense affine transformation.
 ///
 /// Used for dense layers, GRU gates, Conv1D, and GLU layers.
 /// Weights can be either int8-quantized (with scale) or float32.

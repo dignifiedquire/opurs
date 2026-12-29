@@ -121,7 +121,7 @@ pub(super) fn opt_array_check<'a>(
     }
 }
 
-/// Helper to interpret raw bytes as a slice of f32.
+/// Converts little-endian bytes to `f32` values.
 #[must_use]
 pub(super) fn bytes_as_f32(data: &[u8]) -> Vec<f32> {
     data.chunks_exact(4)
@@ -129,7 +129,7 @@ pub(super) fn bytes_as_f32(data: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-/// Helper to interpret raw bytes as a slice of i32.
+/// Converts little-endian bytes to `i32` values.
 fn bytes_as_i32(data: &[u8]) -> Vec<i32> {
     data.chunks_exact(4)
         .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -149,7 +149,7 @@ pub(super) fn find_idx_check(
     SparseIndex::new(bytes_as_i32(&idx_array.data), nb_outputs, nb_inputs)
 }
 
-/// Helper to interpret raw bytes as a slice of i8.
+/// Converts bytes to `i8` values.
 #[must_use]
 pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
     data.iter().map(|&b| b as i8).collect()
@@ -252,7 +252,7 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 /// This collects weights from all enabled DNN feature modules.
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
-/// Requires the `builtin-weights` feature.
+/// Requires the features `builtin-weights` and `internals`.
 #[cfg(all(feature = "builtin-weights", feature = "internals"))]
 #[must_use]
 pub fn builtin_weights() -> Vec<WeightArray> {
