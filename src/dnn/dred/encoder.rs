@@ -228,8 +228,8 @@ impl DredEncoder {
 
     /// Encodes the DRED data into `buf`, and returns the number of bytes written.
     ///
-    /// Returns 0 if it has not been able to code one chunk, and to avoid
-    /// sending empty DRED packets.
+    /// Returns 0 if it has not been able to code one chunk, or if no chunk has
+    /// voice. A single chunk of voice before skipped silence is not coded either.
     // Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
     pub fn encode_payload(
         &mut self,
