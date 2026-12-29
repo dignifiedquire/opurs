@@ -417,7 +417,7 @@ mod tests {
     #[cfg(all(feature = "simd", target_arch = "aarch64"))]
     use super::Arch;
 
-    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
+    #[cfg(all(feature = "simd", feature = "__internals", target_arch = "aarch64"))]
     #[test]
     fn dotprod_implies_neon() {
         assert!(Arch::DotProd.has_dotprod());
@@ -426,7 +426,11 @@ mod tests {
         assert!(!Arch::Neon.has_dotprod());
     }
 
-    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(
+        feature = "simd",
+        feature = "__internals",
+        any(target_arch = "x86", target_arch = "x86_64")
+    ))]
     #[test]
     fn x86_detection_matches_std() {
         let ladder = [
