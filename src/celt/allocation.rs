@@ -49,7 +49,7 @@ const LOG2_FRAC_TABLE: [u8; 24] = [
 // Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
-/// Choices of the encoder that shape the allocation. The decoder reads their results from the packet.
+/// Choices of the encoder that shape the allocation. The decoder only reads their results.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct AllocationChoices {
     /// First band to use intensity stereo.

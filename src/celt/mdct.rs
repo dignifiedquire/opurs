@@ -30,10 +30,12 @@ pub struct Mdct<'a> {
 }
 
 impl Mdct<'_> {
-    /// Computes the forward MDCT of the windowed `input`, scaled by `4 / n`.
+    /// Computes a forward MDCT of `input`, and scales by `4 / n`.
     ///
     /// `n` is `self.n >> shift`. `input` holds at least `n / 2 + overlap`
     /// samples, and `out` receives `n / 2` coefficients, `output_stride` apart.
+    /// `window` applies to the first `overlap` samples, and in reverse to the
+    /// last ones.
     // Upstream C: celt/mdct.c:clt_mdct_forward_c
     #[inline]
     pub fn forward(
@@ -165,7 +167,9 @@ impl Mdct<'_> {
         }
     }
 
-    /// Computes the inverse MDCT without scaling, and overlaps it with the previous block.
+    /// Computes a backward MDCT without scaling, and performs weighted overlap-add.
+    ///
+    /// This scales implicitly by 1/2.
     ///
     /// `n` is `self.n >> shift`. `input` holds `n / 2` coefficients,
     /// `input_stride` apart, and `out` holds `n / 2 + overlap` samples. On
