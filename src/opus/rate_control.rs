@@ -30,8 +30,11 @@ impl Encoder {
         user_bitrate.min(max_bitrate)
     }
 
-    /// Returns whether SILK codes the frame with FEC, and narrows the bandwidth if only that
-    /// leaves enough rate.
+    /// Returns whether SILK codes the frame with FEC, for the equivalent bitrate `rate`.
+    ///
+    /// If loss <= 5%, we look at whether we have enough rate to enable FEC. If loss > 5%,
+    /// we decrease the bandwidth until we can enable FEC. The bandwidth stays if none is
+    /// low enough.
     // Upstream C: src/opus_encoder.c:decide_fec
     #[inline(never)]
     pub(crate) fn decide_fec(&mut self, rate: i32) -> bool {
@@ -117,7 +120,7 @@ impl Encoder {
         silk_rate
     }
 
-    /// Returns the equivalent bitrate of 20 ms frames in VBR at complexity 10.
+    /// Returns the equivalent bitrate corresponding to 20 ms frames, complexity 10 VBR operation.
     // Upstream C: src/opus_encoder.c:compute_equiv_rate
     #[inline(never)]
     #[must_use]

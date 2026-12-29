@@ -575,7 +575,7 @@ c_enum! {
     #[allow(unnameable_types, reason = "`internals` exports it")]
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Lfe {
-        /// The stream carries a full-band channel (default).
+        /// The stream carries no low-frequency effects channel (default).
         Disabled = 0,
         /// The stream carries a low-frequency effects channel.
         Enabled = 1,
