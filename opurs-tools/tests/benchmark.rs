@@ -187,6 +187,26 @@ fn measure_adds_only_missing_rounds() {
 }
 
 #[test]
+fn a_stopped_measurement_continues_with_the_missing_round() {
+    let benchmark = setup_benchmark("stopped");
+    let stop = "echo nanoseconds 1000\n[ \"ORDER $2\" != '2 decode' ] || exit 1";
+    benchmark.build("first", stop);
+    let all = ["all", "--rounds", "4"];
+    benchmark.measure(&all).unwrap_err();
+    let old = ["opurs.csv", "chromium.csv"].map(|file| (file, benchmark.read(file)));
+    benchmark.build("first", "echo nanoseconds 2000");
+    let rounds = benchmark.measure(&all).unwrap();
+    let rounds: Vec<_> = rounds.lines().map(|line| &line[..8]).collect();
+    assert_eq!(rounds, ["round 2:", "round 3:"]);
+    for ((file, old), cases) in old.iter().zip([CASES + CONTROLS, CASES]) {
+        assert_eq!(rows(old), 2 * cases);
+        let new = benchmark.read(file);
+        assert!(new.starts_with(old));
+        assert_eq!(rows(&new), 4 * cases);
+    }
+}
+
+#[test]
 fn replace_measures_only_the_disturbed_round_again() {
     let benchmark = setup_benchmark("replace");
     benchmark.measure(&["all", "--rounds", "8"]).unwrap();

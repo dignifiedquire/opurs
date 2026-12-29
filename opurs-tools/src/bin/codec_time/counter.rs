@@ -45,7 +45,7 @@ pub(crate) enum CounterError {
     Open(#[source] io::Error),
     #[error("reading the counters of the CPU")]
     Read(#[source] io::Error),
-    #[error("too few instructions ran on performance cores")]
+    #[error("more than 1 percent of the instructions ran on efficiency cores")]
     EfficiencyCores,
     #[error("cycles can only be counted on Linux and macOS")]
     Unsupported,

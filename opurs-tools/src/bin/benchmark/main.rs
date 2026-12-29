@@ -38,8 +38,8 @@ enum Cli {
     /// machine differs between two sessions.
     ///
     /// A row has the wall-clock time of all passes, and also the cycles and instructions of the
-    /// CPU. On macOS a run stops if less than 90 percent of its instructions ran on performance
-    /// cores.
+    /// CPU. On macOS a run stops if more than 1 percent of its instructions ran on efficiency cores.
+    /// The same command then continues with the missing round.
     Measure(measure::Measure),
     /// Prints the tables of BENCHMARKS.md for measured runs, and then the ranges of all numbers.
     ///

@@ -218,7 +218,7 @@ $benchmark report runs
 - `measure` makes the rounds that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement. A file has only complete rounds from the same programs, libraries, machine and system. For anything else, `--new` starts the file again.
 - **Leave the machine alone while `measure` runs.** Other programs take time from a run, and they can lower the clock rate of the CPU. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again.
 - On Linux, `--core 2` runs everything on one CPU. Take the same `--core` as the line `# core` in the files of C, or `report` stops.
-- On macOS, a run stops if less than 90 percent of its instructions ran on performance cores.
+- On macOS, `measure` stops if more than 1 percent of the instructions of a run were on efficiency cores, because these are slower. The same command then continues with the missing round.
 - `report` warns if a build of C has other sources or flags than the clone, for example after a port of upstream commits. The old runs stay valid for the commit in their file.
 - `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs x86_64 Linux with `gcc-multilib` and `rustup target add i686-unknown-linux-gnu`.
 - `report --check` fails if `BENCHMARKS.md` or `ranges.md` does not fit the runs. A test of `opurs-tools` runs it.
