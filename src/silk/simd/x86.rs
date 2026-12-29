@@ -1,7 +1,6 @@
-//! x86/x86_64 SIMD implementations for SILK functions.
+//! x86 SIMD kernels for SILK functions, with SSE2, SSE4.1 and AVX2.
 //!
-//! SSE4.1 and AVX2 intrinsics for noise shaping, inner products, etc.
-//! All functions require `#[target_feature]` and are called only after runtime feature detection.
+//! They are called only after runtime feature detection.
 
 #[cfg(target_arch = "x86")]
 use core::arch::x86::*;
@@ -84,8 +83,8 @@ fn read_i32_i16(v: &[i16], i: usize) -> i32 {
     i32::from_ne_bytes([a0, a1, b0, b1])
 }
 
-/// SSE4.1 implementation of `noise_shape_quantizer_short_prediction`.
-/// Port of `silk/x86/NSQ_sse4_1.c`.
+/// Predicts a sample like `noise_shape_quantizer_short_prediction_scalar`, with SSE4.1.
+// Upstream C: silk/x86/NSQ_sse4_1.c:silk_noise_shape_quantizer_10_16_sse4_1
 #[target_feature(enable = "sse4.1")]
 #[must_use]
 pub(crate) fn noise_shape_quantizer_short_prediction_sse4_1(
@@ -221,9 +220,10 @@ pub(crate) fn vad_energy_sse2(x: &[i16]) -> i32 {
     result
 }
 
-/// AVX2+FMA implementation of `inner_product`.
-/// f32→f64 inner product using dual 256-bit accumulators with fused multiply-add.
-/// Port of `silk/float/x86/inner_product_FLP_avx2.c`.
+/// Inner product of two `f32` slices, with result as `f64`, with AVX2 and FMA.
+///
+/// This adds eight products at a time with fused multiply-add. The result can
+/// differ from the one of `inner_product_scalar`.
 // Upstream C: silk/float/x86/inner_product_FLP_avx2.c:silk_inner_product_FLP_avx2
 #[target_feature(enable = "avx2", enable = "fma")]
 #[must_use]
@@ -309,7 +309,7 @@ fn scale_i32_sse4_1(values: &mut [i32], gain: i32) {
     }
 }
 
-/// SSE4.1 implementation of `NsqState::scale_states`.
+/// Scales the input and the states like [`NsqState::scale_states`], with SSE4.1.
 // Upstream C: silk/x86/NSQ_sse4_1.c:silk_nsq_scale_states_sse4_1
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -364,8 +364,9 @@ pub(crate) fn nsq_scale_states_sse4_1(
     }
 }
 
-/// SSE4.1 implementation of `nsq_del_dec_scale_states_scalar`.
-/// SIMD-accelerated input scaling and gain adjustment loops.
+/// Scales the input and the states like `nsq_del_dec_scale_states_scalar`, with SSE4.1.
+///
+/// Only the input and the long-term shaping state are vectorized.
 // Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_nsq_del_dec_scale_states_sse4_1
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -444,8 +445,9 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     }
 }
 
-/// SSE4.1 implementation of `noise_shape_quantizer_del_dec_scalar`.
-/// SIMD-accelerated LPC and LTP prediction with scalar noise shaping and quantization.
+/// Noise shape quantizer for one subframe, with delayed decisions and SSE4.1.
+///
+/// Only the short-term and long-term predictions are vectorized.
 // Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_noise_shape_quantizer_del_dec_sse4_1
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -823,12 +825,10 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     }
 }
 
-/// SSE4.1 implementation of `silk_VQ_WMat_EC`.
-/// Port of `silk/x86/VQ_WMat_EC_sse4_1.c`.
+/// Entropy constrained matrix-weighted VQ for a single input data vector, with SSE4.1.
 ///
-/// Entropy-constrained matrix-weighted VQ for 5-element LTP coefficient vectors.
-/// The SSE4.1 optimization accelerates the first row's off-diagonal dot product
-/// using `_mm_mul_epi32` (32x32→64 widening multiply).
+/// Hard-coded to 5-element vectors. Only the first row of the matrix is
+/// vectorized.
 // Upstream C: silk/x86/VQ_WMat_EC_sse4_1.c:silk_VQ_WMat_EC_sse4_1
 #[target_feature(enable = "sse4.1")]
 #[must_use]
@@ -937,8 +937,7 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
 // Port of silk/x86/NSQ_del_dec_avx2.c
 // ============================================================================
 
-/// Extract high 32 bits of each 64-bit lane from a 256-bit vector.
-/// Equivalent to c: `cvtepi64_epi32_high`
+/// Returns the high 32 bits of each 64-bit lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_cvtepi64_epi32_high
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -949,14 +948,14 @@ fn cvtepi64_epi32_high(num: __m256i) -> __m128i {
     ))
 }
 
-/// Extract low 32 bits of each 64-bit lane from a 256-bit vector.
+/// Returns the low 32 bits of each 64-bit lane.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn cvtepi64_epi32_low(num: __m256i) -> __m128i {
     cvtepi64_epi32_high(_mm256_slli_epi64::<32>(num))
 }
 
-/// Saturate i32 to i16 range.
+/// Saturates `num` to an `i16`.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_sat16
 #[inline]
 fn sat16(num: i32) -> i16 {
@@ -973,7 +972,7 @@ fn sat16(num: i32) -> i16 {
     num as i16
 }
 
-/// Multiply and shift with rounding: ((a as i64) * (b as i64) + (1 << (bits+15))) >> (bits + 16)
+/// Returns `(a * b) >> (bits + 16)` with rounding, for a product with 64 bits.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_sar_round_smulww
 #[inline]
 fn sar_round_smulww(a: i32, b: i32, bits: i32) -> i64 {
@@ -986,7 +985,7 @@ fn sar_round_smulww(a: i32, b: i32, bits: i32) -> i64 {
     (t.wrapping_add(round)) >> total_bits
 }
 
-/// Saturating add for i32.
+/// Returns `a + b`, saturated.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_add_sat32
 #[inline]
 fn add_sat32(a: i32, b: i32) -> i32 {
@@ -1002,7 +1001,7 @@ fn add_sat32(a: i32, b: i32) -> i32 {
     }
 }
 
-/// SIMD shift right with rounding for 4 x i32.
+/// Shifts each lane right by `bits`, with rounding.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_srai_round_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1012,7 +1011,7 @@ fn mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
     _mm_srai_epi32(_mm_add_epi32(shifted, _mm_set1_epi32(1)), 1)
 }
 
-/// SIMD saturating add for 4 x i32.
+/// Adds with output saturated.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_add_sat_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1024,7 +1023,7 @@ fn mm_add_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
     _mm_blendv_epi8(r, sat, _mm_srai_epi32(of, 31))
 }
 
-/// SIMD saturating sub for 4 x i32.
+/// Subtracts with output saturated.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_sub_sat_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1036,7 +1035,7 @@ fn mm_sub_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
     _mm_blendv_epi8(r, sat, _mm_srai_epi32(of, 31))
 }
 
-/// SIMD saturating sub for 8 x i32 (256-bit).
+/// Subtracts with output saturated.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm256_sub_sat_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1047,7 +1046,7 @@ fn mm256_sub_sat_epi32(a: __m256i, b: __m256i) -> __m256i {
     _mm256_blendv_epi8(r, sat, _mm256_srai_epi32(of, 31))
 }
 
-/// Clamp each 32-bit lane to [min(limit1,limit2), max(limit1,limit2)].
+/// Limits each lane to the range between `limit1` and `limit2`, in any order.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_limit_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1058,7 +1057,7 @@ fn mm_limit_epi32(num: __m128i, limit1: i32, limit2: i32) -> __m128i {
     _mm_max_epi32(num, _mm_set1_epi32(lo))
 }
 
-/// Conditional negate: if cond < 0 then -num, else num.
+/// Returns `-num` for the lanes with `cond < 0`, and `num` for the others.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_sign_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1066,7 +1065,7 @@ fn mm_sign_epi32(num: __m128i, cond: __m128i) -> __m128i {
     _mm_sign_epi32(num, _mm_or_si128(cond, _mm_set1_epi32(1)))
 }
 
-/// 256-bit conditional negate: if cond < 0 then -num, else num.
+/// Returns `-num` for the lanes with `cond < 0`, and `num` for the others.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm256_sign_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1074,7 +1073,7 @@ fn mm256_sign_epi32(num: __m256i, cond: __m256i) -> __m256i {
     _mm256_sign_epi32(num, _mm256_or_si256(cond, _mm256_set1_epi32(1)))
 }
 
-/// (a32 * b32) >> 16  for 4 x i32 (sign-extended to 64-bit, multiply, shift, pack back)
+/// Returns `(a * b) >> 16` for each lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_smulww_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1085,7 +1084,7 @@ fn mm_smulww_epi32(a: __m128i, b: i32) -> __m128i {
     ))
 }
 
-/// (a32 * (i16)(b32)) >> 16  for 4 x i32
+/// Returns `(a * b as i16) >> 16` for each lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_smulwb_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1096,14 +1095,16 @@ fn mm_smulwb_epi32(a: __m128i, b: i32) -> __m128i {
     ))
 }
 
-/// (a32 * b32) >> 16 for the low halves of the 64-bit lanes, with `b` shifted left by 16
+/// Returns `(a * b) >> 16` for the low halves of the 64-bit lanes.
+///
+/// `b_shifted` is `b` shifted left by 16.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn mm256_smulwb_epi64(a: __m256i, b_shifted: __m256i) -> __m256i {
     _mm256_srli_epi64::<32>(_mm256_mul_epi32(a, b_shifted))
 }
 
-/// i16 x i16 -> i32 multiply (low 16 bits of each 32-bit lane)
+/// Returns `a as i16 * b as i16` for each 32-bit lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm256_smulbb_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1120,7 +1121,7 @@ fn mm256_smulbb_epi32(a: __m256i, b: __m256i) -> __m256i {
     _mm256_unpacklo_epi16(lo, hi)
 }
 
-/// Reverse 8 x i32 elements in a 256-bit vector.
+/// Reverses the order of the lanes.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm256_reverse_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1129,7 +1130,7 @@ fn mm256_reverse_epi32(v: __m256i) -> __m256i {
     _mm256_permute4x64_epi64(v, 0x4E)
 }
 
-/// Horizontal sum of 8 x i32 in a 256-bit vector.
+/// Returns the sum of the lanes.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm256_hsum_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1143,7 +1144,7 @@ fn mm256_hsum_epi32(v: __m256i) -> i32 {
     _mm_cvtsi128_si32(sum)
 }
 
-/// Horizontal min of 4 x i32.
+/// Returns the minimum of the lanes, in every lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_hmin_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1152,7 +1153,7 @@ fn mm_hmin_epi32(num: __m128i) -> __m128i {
     _mm_min_epi32(num, _mm_shuffle_epi32(num, 0xB1))
 }
 
-/// Horizontal max of 4 x i32.
+/// Returns the maximum of the lanes, in every lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_hmax_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1161,7 +1162,7 @@ fn mm_hmax_epi32(num: __m128i) -> __m128i {
     _mm_max_epi32(num, _mm_shuffle_epi32(num, 0xB1))
 }
 
-/// Horizontal min of 4 x i32, with masked lanes set to MAX.
+/// Returns the minimum of the lanes not set in `mask`, in every lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_mask_hmin_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1170,7 +1171,7 @@ fn mm_mask_hmin_epi32(num: __m128i, mask: __m128i) -> __m128i {
     mm_hmin_epi32(num)
 }
 
-/// Horizontal max of 4 x i32, with masked lanes set to MIN.
+/// Returns the maximum of the lanes not set in `mask`, in every lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_mask_hmax_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1179,7 +1180,7 @@ fn mm_mask_hmax_epi32(num: __m128i, mask: __m128i) -> __m128i {
     mm_hmax_epi32(num)
 }
 
-/// SIMD RNG: seed = seed * RAND_MULTIPLIER + RAND_INCREMENT
+/// Returns the next pseudo-random number of each lane, like `rand`.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm256_rand_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1188,7 +1189,9 @@ fn mm256_rand_epi32(seed: __m128i) -> __m128i {
     _mm_add_epi32(seed, _mm_set1_epi32(RAND_INCREMENT))
 }
 
-/// Find the index (0-3) of the first lane in `a` that equals `b` (broadcast min/max).
+/// Returns the index of the first lane with equal values in `a` and `b`.
+///
+/// At least one lane must be equal.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_index_of_first_equal_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1198,7 +1201,7 @@ fn index_of_first_equal_epi32(a: __m128i, b: __m128i) -> i32 {
     mask.trailing_zeros() as i32 >> 2
 }
 
-/// Convert a lane index (0-3) to a byte shuffle selector.
+/// Returns the byte shuffle selector to copy the lane `index` to every lane.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_index_to_selector
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1225,7 +1228,7 @@ fn index_to_selector(index: i32) -> __m128i {
     )
 }
 
-/// The byte shuffle selector that keeps every lane in place.
+/// Returns the byte shuffle selector to keep every lane in place.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn identity_selector() -> __m128i {
@@ -1234,7 +1237,7 @@ fn identity_selector() -> __m128i {
     )
 }
 
-/// Extract the winner's value from a 4-lane vector using the selector.
+/// Returns the lane of `num` chosen by the first 4 bytes of `selector`.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_select_winner
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1242,9 +1245,10 @@ fn select_winner(num: __m128i, selector: __m128i) -> i32 {
     _mm_cvtsi128_si32(_mm_shuffle_epi8(num, selector))
 }
 
-/// Short-term prediction for 4 states simultaneously (SoA layout).
+/// Short-term prediction for 4 states at the same time.
 ///
-/// `coefs_q28` holds the coefficients shifted left by 16, the one for the oldest sample first.
+/// `samples` has the oldest sample first, and `coefs_q28` its coefficient. The
+/// coefficients are shifted left by 16.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_noise_shape_quantizer_short_prediction_x4
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1264,8 +1268,10 @@ fn noise_shape_quantizer_short_prediction_x4(
     cvtepi64_epi32_high(out)
 }
 
-/// AVX2 LPC analysis filter.
-/// Sets first `order` samples of `out` to zero, then computes the FIR filter.
+/// LPC analysis filter. Subtracts the prediction with the coefficients `b` from `input`.
+///
+/// `b` holds MA prediction coefficients in Q12. The filter always starts with
+/// zero state, and the first `order` output samples are set to zero.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_LPC_analysis_filter_avx2
 #[target_feature(enable = "avx2")]
 fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: usize, order: usize) {
@@ -1309,7 +1315,7 @@ fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: usiz
     }
 }
 
-/// SoA sample struct — each field holds 4 decision states.
+/// Delayed values of one sample, with the 4 states in the lanes of each field.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:NSQ_del_dec_sample_struct
 #[repr(C)]
 #[derive(Copy, Clone, derive_more::Debug)]
@@ -1339,7 +1345,7 @@ impl NsqDelDecSampleAvx2 {
     }
 }
 
-/// SoA delayed decision state — each scalar field is now a __m128i holding 4 states.
+/// Delayed decision states, with the 4 states in the lanes of each field.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:NSQ_del_dec_struct
 #[repr(C)]
 #[derive(derive_more::Debug)]
@@ -1380,7 +1386,9 @@ impl NsqDelDecAvx2 {
     }
 }
 
-/// Inner quantizer for one subframe, AVX2 SoA version.
+/// Noise shape quantizer for one subframe, with 4 delayed decision states in parallel.
+///
+/// The lanes set in `mask_del_dec` are not in use.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_noise_shape_quantizer_del_dec_avx2
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -1710,7 +1718,7 @@ fn noise_shape_quantizer_del_dec_avx2(
     }
 }
 
-/// Scale states helper, AVX2 SoA version.
+/// Scales the input and the states like `nsq_del_dec_scale_states_scalar`, with AVX2.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_nsq_del_dec_scale_states_avx2
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -1814,8 +1822,10 @@ fn nsq_del_dec_scale_states_avx2(
     }
 }
 
-/// Complete AVX2 nsq del_dec outer function.
-/// Replaces the entire `nsq_del_dec_scalar` when n_states_delayed_decision is 3 or 4 and AVX2 available.
+/// Quantizes a frame like `nsq_del_dec_scalar`, with AVX2.
+///
+/// This works for up to 4 states. With one or two, it can be slower than the
+/// scalar function on some AMD Zen CPUs.
 // Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_NSQ_del_dec_avx2
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
