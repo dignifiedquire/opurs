@@ -4,7 +4,7 @@
 use crate::arch::Arch;
 
 /// Ratio of the 16-bit range used internally to the range of -1 to 1 used by the API.
-// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
+// Upstream C: celt/arch.h:CELT_SIG_SCALE
 pub(crate) const SIG_SCALE: f32 = 32768.0f32;
 
 /// Converts a sample to 16 bits, rounds ties to even, and saturates.
@@ -61,8 +61,10 @@ pub(crate) fn float2int16_slice_scalar(input: &[f32], output: &mut [i16]) {
     }
 }
 
-/// Returns C's `(int)x` as the target computes it: x86 gives `i32::MIN` for NaN and values out
-/// of range, and other targets saturate, with NaN as 0.
+/// Converts `x` to an integer as C's `(int)x` does on the target.
+///
+/// x86 gives `i32::MIN` for NaN and values out of range. Other targets
+/// saturate, with NaN as 0.
 #[cfg(feature = "deep-plc")]
 #[inline]
 #[must_use]
