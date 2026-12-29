@@ -484,19 +484,27 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved `i16` samples, and returns the samples per
-    /// channel written.
+    /// Decodes audio from an Opus DRED packet with 16-bit output, and returns the number of decoded
+    /// samples per channel.
     ///
-    /// `offset` counts the samples from the start of the concealed audio to the start of the packet
-    /// `dred` was parsed from. An `offset` above `i32::MAX` returns [`Error::BadArg`]. The frame
-    /// size is as for [`Input::Lost`] in [`decode`](Self::decode).
+    /// - `dred`: DRED state.
+    /// - `offset`: Position of the redundancy to decode (in samples before the beginning
+    ///   of the real audio data in the packet).
+    /// - `pcm`: Output signal (interleaved if 2 channels). This must contain room for
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the decoder. `frame_size` is the number of samples per channel to decode,
+    ///   and **must** be a multiple of 2.5 ms.
     ///
-    /// Several lost packets take a call each, from the oldest to the newest. DRED works at every
-    /// complexity. Audio outside its span is concealed as for [`Input::Lost`].
+    /// Several lost packets take a call each, from the oldest to the newest. DRED works
+    /// at every complexity. Audio outside its span is concealed as for
+    /// [`Input::Lost`].
     ///
-    /// A `dred` without processed DRED data returns [`Error::BadArg`]: a new one, one parsed with
-    /// [`Processing::Deferred`](crate::dred::Processing::Deferred) and not processed, and one parsed
-    /// from a packet without DRED.
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` has another length than described, `offset` is
+    /// above `i32::MAX`, or `dred` has no processed DRED data. That is a new one, one
+    /// parsed with [`Processing::Deferred`](crate::dred::Processing::Deferred) and not
+    /// processed, and one parsed from a packet without DRED.
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
     #[cfg(feature = "dred")]
     pub fn decode_dred(
@@ -534,8 +542,11 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved 24-bit samples in `i32`, as
-    /// [`decode_dred`](Self::decode_dred) does, with the same errors.
+    /// Decodes audio from an Opus DRED packet with 24-bit output, and returns the number of decoded
+    /// samples per channel.
+    ///
+    /// `dred`, `offset`, `pcm` and the errors are as for
+    /// [`decode_dred`](Self::decode_dred).
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
     #[cfg(feature = "dred")]
     pub fn decode_dred24(
@@ -572,8 +583,11 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved `f32` samples, as
-    /// [`decode_dred`](Self::decode_dred) does, with the same errors.
+    /// Decodes audio from an Opus DRED packet with floating point output, and returns the number of
+    /// decoded samples per channel.
+    ///
+    /// `dred`, `offset`, `pcm` and the errors are as for
+    /// [`decode_dred`](Self::decode_dred).
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
     #[cfg(feature = "dred")]
     pub fn decode_dred_float(

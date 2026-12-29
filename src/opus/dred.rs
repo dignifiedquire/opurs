@@ -184,18 +184,24 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], usize)>, Error> {
 }
 
 impl DredDecoder {
-    /// Parses the DRED extension of `packet` into `dred`, and returns the audio it covers.
+    /// Decodes an Opus DRED packet into `dred`, and returns the audio it covers.
     ///
-    /// `max_samples` and the returned span count samples at `rate`, independent of any decoder's
-    /// rate. The parse decodes no more redundancy than `max_samples` needs, and a packet without
-    /// DRED returns an empty span. A `max_samples` above `i32::MAX` returns [`Error::BadArg`].
+    /// - `packet`: Input payload.
+    /// - `max_samples`: Maximum number of DRED samples that may be needed (if available
+    ///   in the packet).
+    /// - `rate`: Sampling rate used for the `max_samples` argument and for the result.
+    ///   Needs not match the actual sampling rate of the decoder.
+    /// - `processing`: With [`Processing::Deferred`], the CPU-intensive part of the DRED
+    ///   decoding is deferred until [`DredDecoder::process`] is called.
+    /// - `dred`: DRED state.
     ///
-    /// The decoder keeps nothing between packets, so a single one can serve several streams.
+    /// A packet without DRED returns an empty span.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Unimplemented`] if no model is loaded, and [`Error::InvalidPacket`] if
-    /// `packet` is malformed.
+    /// Returns [`Error::Unimplemented`] if no model is loaded, [`Error::InvalidPacket`]
+    /// if `packet` is malformed, and [`Error::BadArg`] if `max_samples` is above
+    /// `i32::MAX`.
     // Upstream C: src/opus_decoder.c:opus_dred_parse
     pub fn parse(
         &self,
@@ -244,14 +250,15 @@ impl DredDecoder {
         })
     }
 
-    /// Decodes the features of a parse made with [`Processing::Deferred`].
+    /// Finishes decoding an Opus DRED packet.
     ///
-    /// A `dred` already processed stays unchanged.
+    /// The function only needs to be called if [`DredDecoder::parse`] was called with
+    /// [`Processing::Deferred`]. A `dred` already processed stays unchanged.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `dred` holds no parse, and [`Error::Unimplemented`] if no
-    /// model is loaded.
+    /// Returns [`Error::BadArg`] if `dred` holds no DRED data, and
+    /// [`Error::Unimplemented`] if no model is loaded.
     // Upstream C: src/opus_decoder.c:opus_dred_process
     pub fn process(&self, dred: &mut Dred) -> Result<(), Error> {
         if dred.process_stage == DredStage::Empty {
