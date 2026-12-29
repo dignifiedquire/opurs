@@ -193,8 +193,8 @@
 //! Without the neural features, an [`Encoder`] has 49 kB and a [`Decoder`] 10 kB,
 //! apart from their heap memory. A [`Box`](std::boxed::Box) keeps them small in an
 //! enum or in an async task. The constructors need more stack than other calls,
-//! up to about 220 kB for an encoder and 45 kB for a decoder. [BENCHMARKS.md]
-//! lists the stack of each call.
+//! about 220 kB for an encoder and 45 kB for a decoder, and 280 kB and 72 kB in a
+//! dev build. [BENCHMARKS.md] lists the stack of each call.
 //!
 //! [BENCHMARKS.md]: https://github.com/dignifiedquire/opurs/blob/main/BENCHMARKS.md#memory
 //!
