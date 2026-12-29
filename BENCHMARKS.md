@@ -63,7 +63,7 @@ These are 32-bit programs on the machine for x86_64.
 - Each time is the median of 16 runs in separate processes. The [95 percent ranges](opurs-tools/benchmarks/ranges.md), the compilers and all runs are in [`opurs-tools/benchmarks`](opurs-tools/benchmarks).
 - `opurs` has Cargo's default release profile. Both sides select their SIMD code at run time.
 - All decoders get the same packets. Encoders of another libopus version make other decisions, so they do not do exactly the same work as `opurs`.
-- The memory and binary size are from commit `54f1a811` with Rust 1.100.0, and the stack for creating a codec from `2529590e`.
+- The memory and binary size are from commit `54f1a811` with Rust 1.100.0. The stack for creating a codec is from `2529590e`, and its x86_64 numbers are from macOS under Rosetta.
 
 [DEVELOPMENT.md](DEVELOPMENT.md#benchmark) explains the details and how to repeat the measurement.
 
