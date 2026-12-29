@@ -84,6 +84,7 @@ c_enum! {
     /// everything else. The restricted profiles fix the codec mode, for programs
     /// without a use for the other modes.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    #[non_exhaustive]
     pub enum Application {
         /// Speech for calls, favoring intelligibility.
         ///
@@ -125,6 +126,17 @@ c_enum! {
         Mono = 1,
         /// Two channels, interleaved left first.
         Stereo = 2,
+    }
+}
+
+/// Converts a number of channels.
+///
+/// Any number other than 1 and 2 returns [`Error::BadArg`].
+impl TryFrom<u8> for Channels {
+    type Error = Error;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::try_from(i32::from(value))
     }
 }
 
@@ -237,6 +249,7 @@ c_enum! {
     /// the decoder of a stream can run at different ones. Audio at any other
     /// rate, such as 44.1 kHz, needs a resampler.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    #[non_exhaustive]
     pub enum SampleRate {
         /// 8 kHz.
         Hz8000 = 8000,
@@ -253,6 +266,20 @@ c_enum! {
         /// Only [`Qext::Enabled`] codes the frequencies above 20 kHz.
         #[cfg(feature = "qext")]
         Hz96000 = 96000,
+    }
+}
+
+/// Converts a rate in Hz.
+///
+/// Any rate without a variant returns [`Error::BadArg`].
+impl TryFrom<u32> for SampleRate {
+    type Error = Error;
+
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        i32::try_from(value)
+            .ok()
+            .and_then(Self::from_i32)
+            .ok_or(Error::BadArg)
     }
 }
 
@@ -328,6 +355,19 @@ impl TryFrom<i32> for Bitrate {
                 .map(Bitrate::BitsPerSecond)
                 .ok_or(Error::BadArg),
         }
+    }
+}
+
+/// Converts a bitrate in bits per second.
+///
+/// 0 returns [`Error::BadArg`]. No value stands for [`Bitrate::Auto`] or [`Bitrate::Max`].
+impl TryFrom<u32> for Bitrate {
+    type Error = Error;
+
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        NonZeroU32::new(value)
+            .map(Self::BitsPerSecond)
+            .ok_or(Error::BadArg)
     }
 }
 
@@ -456,6 +496,7 @@ c_enum! {
     /// [`Encoder::set_inband_fec`](crate::Encoder::set_inband_fec) lists the
     /// bitrates.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    #[non_exhaustive]
     pub enum InbandFec {
         /// No in-band FEC (default).
         Disabled = 0,
@@ -660,6 +701,13 @@ mod tests {
     }
 
     #[test]
+    fn channels_from_u8_accept_1_and_2() {
+        assert_eq!(Channels::try_from(1_u8), Ok(Channels::Mono));
+        assert_eq!(Channels::try_from(2_u8), Ok(Channels::Stereo));
+        assert_eq!(filter_u8::<Channels>(), [1, 2]);
+    }
+
+    #[test]
     fn channels_frame_size_rejects_a_partial_frame() {
         assert_eq!(Channels::Mono.frame_size(3), Ok(3));
         assert_eq!(Channels::Stereo.frame_size(4), Ok(2));
@@ -758,6 +806,21 @@ mod tests {
         assert_eq!(Bitrate::try_from(64000), Ok(Bitrate::BitsPerSecond(bits)));
         assert_eq!(Bitrate::try_from(0), Err(Error::BadArg));
         assert_eq!(Bitrate::try_from(-2), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn bitrate_from_u32_is_never_a_special_value() {
+        for value in [
+            1,
+            64_000,
+            OPUS_AUTO as u32,
+            OPUS_BITRATE_MAX as u32,
+            1 << 31,
+        ] {
+            let bits = NonZeroU32::new(value).unwrap();
+            assert_eq!(Bitrate::try_from(value), Ok(Bitrate::BitsPerSecond(bits)));
+        }
+        assert_eq!(Bitrate::try_from(0_u32), Err(Error::BadArg));
     }
 
     #[test]
@@ -865,6 +928,20 @@ mod tests {
         for (variant, raw) in pairs {
             assert_eq!(SampleRate::try_from(raw).unwrap(), variant);
             assert_eq!(i32::from(variant), raw);
+        }
+    }
+
+    #[test]
+    fn sample_rate_from_u32_accepts_the_values_of_i32() {
+        for value in (0..=200_000).step_by(100) {
+            assert_eq!(
+                SampleRate::try_from(value as u32),
+                SampleRate::try_from(value)
+            );
+        }
+        assert_eq!(SampleRate::try_from(48_000_u32), Ok(SampleRate::Hz48000));
+        for value in [(1 << 31) + 48_000, u32::MAX] {
+            assert_eq!(SampleRate::try_from(value), Err(Error::BadArg));
         }
     }
 

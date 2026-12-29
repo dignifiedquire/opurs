@@ -52,6 +52,14 @@ Cargo's default release profile is fine. `codegen-units = 1` in the profile of
 the final program saves up to 4 percent of the CPU cycles. Avoid `lto = "off"`
 with several codegen units, because opurs then takes 1.4 to 3.2 times as long.
 
+Without optimization, as in Cargo's dev profile, opurs takes tens of times as
+long. This makes it fast in dev builds too:
+
+```toml
+[profile.dev.package.opurs]
+opt-level = 3
+```
+
 ## Example
 
 ```rust
@@ -80,6 +88,34 @@ fn main() -> opurs::Result<()> {
 The crate documentation explains how to choose settings and how to handle lost
 packets. It also covers the `multistream`, `projection`, `packet`, `dred` and
 `custom` modules. [`examples/`](examples) holds runnable programs.
+
+## Moving from libopus
+
+Most calls of the crates `opus`, `opus2` and `audiopus` have a direct counterpart.
+These differ more:
+
+| `opus`, `opus2` and `audiopus` | opurs |
+|---|---|
+| Sample rate as a number | `SampleRate::Hz48000`, or `SampleRate::try_from(48_000)?` |
+| `Bitrate::Bits(64_000)` | `Bitrate::try_from(64_000)?` |
+| `Application::LowDelay` | `Application::RestrictedLowDelay` |
+| `Bandwidth::Auto`, `Signal::Auto` | `None` |
+| `set_vbr(true)`, the default | `set_rate_control(RateControl::ConstrainedVbr)`, also the default |
+| `set_vbr_constraint(false)` | `set_rate_control(RateControl::Vbr)` |
+| `set_vbr(false)` | `set_rate_control(RateControl::Cbr)` |
+| `set_inband_fec(true)` | `set_inband_fec(InbandFec::Enabled)` |
+| `set_packet_loss_perc(10)` | `set_packet_loss(PacketLoss::try_from(10)?)` |
+| `encode_vec(&pcm, 4000)?` | `encode(&pcm, &mut packet)?`, which returns the length of the packet |
+| `decode(packet, &mut pcm, false)?` | `decode(Input::Packet(packet), &mut pcm)?` |
+| `decode(&[], &mut pcm, false)?`, with `None` in `audiopus` | `decode(Input::Lost, &mut pcm)?` |
+| `decode(next, &mut pcm, true)?` | `decode(Input::Fec(next), &mut pcm)?` |
+| `decoder.get_nb_samples(packet)?` | `packet::count_samples(packet, decoder.sample_rate())?` |
+| `reset_state()?` | `reset()` |
+| `SoftClip::new(Channels::Stereo)` | `packet::SoftClip::new(2)` |
+
+`set_vbr(true)` is **not** `RateControl::Vbr`. In libopus it keeps the constraint
+on the bitrate, which is on by default. An empty packet returns an error in
+opurs, and only `Input::Lost` conceals a loss.
 
 ## Features
 
@@ -123,8 +159,8 @@ checked.
 - **DNN features:** they need pointer-width atomics, which `thumbv6m` and
   `riscv32imc` targets lack. `set_dnn_blob` loads the models, because
   `builtin-weights` needs std.
-- **Memory:** [BENCHMARKS.md](BENCHMARKS.md#memory) lists the size of a codec and
-  the stack of each call, measured on 64-bit systems.
+- **Memory:** [BENCHMARKS.md](BENCHMARKS.md#memory) lists the size of a codec, the
+  stack of its constructor and the stack of each call, measured on 64-bit systems.
 - **Speed:** opurs computes in `f32` and in places in `f64`. CPUs without `f64`
   instructions, such as the Cortex-M4F, compute it in software. The speed on such
   CPUs has not been measured.

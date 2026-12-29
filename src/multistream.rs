@@ -23,8 +23,8 @@
 //!
 //! // Front left, front right, center, LFE, rear left and rear right.
 //! let wav_order = [0, 1, 4, 5, 2, 3];
-//! let streams = encoder.layout().streams() as u8;
-//! let coupled = encoder.layout().coupled_streams() as u8;
+//! let streams = encoder.layout().streams();
+//! let coupled = encoder.layout().coupled_streams();
 //! let mut decoder = Decoder::new(rate, &Layout::new(streams, coupled, &wav_order)?)?;
 //!
 //! let mut packet = [0u8; 8000];
@@ -240,7 +240,7 @@ mod tests {
         let layout = Layout::new(2, 1, &[0, 1, 2]).unwrap();
         let mut dec = Decoder::new(SampleRate::Hz48000, &layout).unwrap();
         assert_eq!(dec.decode(Input::Lost, &mut [0; 3 * 240]), Ok(240));
-        assert_eq!(dec.decode(Input::Packet(&[]), &mut [0; 3 * 480]), Ok(480));
+        assert_eq!(dec.decode(Input::Lost, &mut [0; 3 * 480]), Ok(480));
     }
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
                     .unwrap();
             enc.set_bitrate(Bitrate::try_from(256_000).unwrap());
             let layout = enc.layout().clone();
-            let (streams, coupled) = (layout.streams() as u8, layout.coupled_streams() as u8);
+            let (streams, coupled) = (layout.streams(), layout.coupled_streams());
             let mut same = Decoder::new(rate, &layout).unwrap();
             let mut other =
                 Decoder::new(rate, &Layout::new(streams, coupled, mapping).unwrap()).unwrap();

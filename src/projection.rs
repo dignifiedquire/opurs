@@ -27,8 +27,8 @@
 //! let mut encoder = Encoder::new(rate, 4, family, Application::Audio)?;
 //!
 //! // The receiver needs these values before the first packet.
-//! let streams = encoder.layout().streams() as u8;
-//! let coupled = encoder.layout().coupled_streams() as u8;
+//! let streams = encoder.layout().streams();
+//! let coupled = encoder.layout().coupled_streams();
 //! let matrix = encoder.demixing_matrix();
 //! let (bytes, gain) = (matrix.as_bytes(), matrix.gain());
 //!

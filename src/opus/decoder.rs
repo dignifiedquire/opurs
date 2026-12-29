@@ -45,10 +45,12 @@ use crate::{
 /// A decoder needs an input for every packet of the stream, also for the lost
 /// ones. The page of [`Decoder`] describes the choice after a loss.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Input<'a> {
     /// A received packet.
     ///
-    /// An empty packet is concealed as [`Input::Lost`] is.
+    /// An empty slice is malformed, because a packet has at least one byte. For
+    /// a lost packet, use [`Input::Lost`].
     Packet(&'a [u8]),
     /// A lost packet, concealed for the duration of the output.
     ///
@@ -64,13 +66,17 @@ pub enum Input<'a> {
 }
 
 impl<'a> Input<'a> {
-    /// Returns the packet bytes, and the part of the packet to decode.
-    #[must_use]
-    pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
+    /// Returns the packet bytes, empty for a loss, and the part of the packet to decode.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPacket`] if the input is a packet without bytes.
+    pub(crate) fn into_parts(self) -> Result<(&'a [u8], PacketPart), Error> {
         match self {
-            Input::Packet(data) => (data, PacketPart::Audio),
-            Input::Lost => (&[], PacketPart::Audio),
-            Input::Fec(data) => (data, PacketPart::Fec),
+            Input::Packet([]) | Input::Fec([]) => Err(Error::InvalidPacket),
+            Input::Packet(data) => Ok((data, PacketPart::Audio)),
+            Input::Lost => Ok((&[], PacketPart::Audio)),
+            Input::Fec(data) => Ok((data, PacketPart::Fec)),
         }
     }
 }
@@ -168,7 +174,8 @@ pub(crate) enum Clip {
 ///
 /// The codec delays the audio, so the output starts with
 /// [`Encoder::lookahead`](crate::Encoder::lookahead) samples per channel from
-/// before the recording. A player drops them.
+/// before the recording. A player drops them. They count at the sample rate of
+/// the encoder, so a decoder at another rate has to convert the number.
 ///
 /// After a jump in a recording, the first packets can sound wrong, because the
 /// decoder lacks the ones before them. RFC 7845 recommends starting 80 ms
@@ -236,6 +243,11 @@ impl Decoder {
     ///
     /// Both arguments describe the output, and can differ from those of the
     /// encoder. 48 kHz in stereo suits every packet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InternalError`] if a model of the feature
+    /// `builtin-weights` does not load. Every combination of arguments is valid.
     // Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = sample_rate as u32;
@@ -307,17 +319,19 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidPacket`] if the packet is malformed,
-    /// [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
+    /// Returns [`Error::InvalidPacket`] if the packet is empty or otherwise
+    /// malformed, [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
     /// [`Error::BadArg`] if `pcm` has no valid frame size. The decoder can then
     /// go on, and conceal a malformed packet with [`Input::Lost`].
+    ///
+    /// The length of `pcm` has to be a multiple of the channel count.
     // Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
@@ -354,7 +368,7 @@ impl Decoder {
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let (samples, _) = self.decode_native(
             data,
             pcm,
@@ -379,7 +393,7 @@ impl Decoder {
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),

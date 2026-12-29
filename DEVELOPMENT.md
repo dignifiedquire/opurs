@@ -347,7 +347,9 @@ The next release needs this tag to find its commits.
 
    This sets the version, and adds the commits since the last release to `CHANGELOG.md`. It then commits, uploads the crate, tags the commit, and pushes `main` and the tag.
 
-If a release stops in the middle, do not run `cargo release` again at once, because it would take the next version:
+If `cargo release` stops in the middle, do not run it again at once, because it would take the next version:
 
 - **The upload failed:** only the release commit exists, and only locally. If crates.io does not have the version, remove the commit with `git reset --hard HEAD~1` before the next try.
 - **The push failed after the upload:** the version is on crates.io, and the commit and the tag exist only locally. Push both with `git push --atomic origin main vVERSION`.
+
+If the upload of 0.1.0 by hand fails, there is no release commit to remove. `git reset --hard HEAD~1` would then drop the last commit of `main`.

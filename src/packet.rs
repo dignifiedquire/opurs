@@ -174,7 +174,7 @@ mod tests {
                 .unwrap();
         encoder.set_bitrate(Bitrate::try_from(256_000).unwrap());
         let mut decoder = multistream::Decoder::new(RATE, encoder.layout()).unwrap();
-        let streams = encoder.layout().streams();
+        let streams = usize::from(encoder.layout().streams());
         for frame in 0..10 {
             let pcm: Vec<i16> = (0..6 * 960)
                 .map(|i| ((frame + 1) * i % 997 * 20) as i16)

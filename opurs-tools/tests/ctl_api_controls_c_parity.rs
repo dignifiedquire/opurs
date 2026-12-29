@@ -418,8 +418,8 @@ fn make_projection_codec_pair() -> (projection::Encoder, i32, i32, Vec<u8>) {
         Application::Audio,
     )
     .expect("projection encoder create");
-    let streams = enc.layout().streams() as i32;
-    let coupled_streams = enc.layout().coupled_streams() as i32;
+    let streams = i32::from(enc.layout().streams());
+    let coupled_streams = i32::from(enc.layout().coupled_streams());
     let demixing = enc.demixing_matrix().as_bytes().to_vec();
 
     (enc, streams, coupled_streams, demixing)
@@ -455,7 +455,7 @@ fn decode_projection_raw(
     let matrix = DemixingMatrix::new(demixing, 0);
     let mut dec = projection::Decoder::new(SampleRate::Hz96000, &layout, &matrix)
         .expect("projection decoder create");
-    for stream in 0..layout.streams() {
+    for stream in 0..usize::from(layout.streams()) {
         dec.stream_mut(stream)
             .expect("stream decoder")
             .set_extensions(extensions);

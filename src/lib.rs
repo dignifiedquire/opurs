@@ -179,11 +179,24 @@
 //! cause a panic, and tests and fuzzers run the codec with random packets,
 //! signals and settings.
 //!
+//! Some enums, such as [`Error`] and [`SampleRate`], are `#[non_exhaustive]`. A
+//! `match` on them needs an arm for other values, because a new version can add
+//! some. The feature `qext` adds a sample rate for the whole program, also if
+//! only another crate enables it.
+//!
 //! [`Encoder`] and [`Decoder`] allocate memory when they are created, and when
 //! a call needs more than all calls before it. An example is the first call
 //! with a longer frame. Further calls with the same frame size and settings
 //! allocate nothing. The same is true for the decoders of [`multistream`] and
 //! [`projection`].
+//!
+//! Without the neural features, an [`Encoder`] has 49 kB and a [`Decoder`] 10 kB,
+//! apart from their heap memory. A [`Box`](std::boxed::Box) keeps them small in an
+//! enum or in an async task. The constructors need more stack than other calls,
+//! about 220 kB for an encoder and 45 kB for a decoder, and 280 kB and 72 kB in a
+//! dev build. [BENCHMARKS.md] lists the stack of each call.
+//!
+//! [BENCHMARKS.md]: https://github.com/dignifiedquire/opurs/blob/main/BENCHMARKS.md#memory
 //!
 //! [`Encoder`] and [`Decoder`] are [`Send`] and [`Sync`], so different streams
 //! can run on different threads.
