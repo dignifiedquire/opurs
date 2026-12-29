@@ -6,7 +6,7 @@ All times are milliseconds to code one second of audio on one core. 10 ms means 
 
 ## Summary
 
-This compares `opurs` with libopus 1.6.1 as Chromium builds it. Electron and WebRTC use the same build. Encoding is at complexity 10, the highest, and decoding at 0, the default. The last column is how many times as fast `opurs` is.
+This compares `opurs` with libopus 1.6.1, built with the compiler flags of Chromium. Electron and WebRTC use the same flags. Encoding is at complexity 10, the highest, and decoding at 0, the default. The last column is how many times as fast `opurs` is.
 
 <!-- table x86_64 summary -->
 <!-- end of table -->
@@ -21,7 +21,7 @@ On aarch64, the current libopus is faster than 1.6.1. It is the column "Upstream
 The builds of libopus:
 
 - **Chromium:** libopus 1.6.1 with the compiler flags of Chromium, but without its link-time optimization and profiles.
-- **Firefox:** the library in Firefox 162.0.2.
+- **Firefox:** the library in Firefox 162.0.2. Its libopus has no AVX2 code.
 - **Debian, Arch, Homebrew:** the libraries in their packages of libopus 1.6.1.
 - **Upstream:** the libopus version that `opurs` follows, built with `-O3` as CMake does.
 - **Fixed-point:** libopus 1.6.1 with fixed-point arithmetic, as Android builds it.
@@ -37,9 +37,9 @@ The audio is 5 seconds from two of the IETF test vectors:
 <!-- table x86_64 -->
 <!-- end of table -->
 
-`opurs` is built without neural features here. Debian and Arch have them, and compute the input of the speech enhancement even while it is off, so they decode voice more slowly. Firefox has no projection.
+`opurs` is built without neural features here. Debian and Arch have them, which slows down voice decoding and changes the cases with loss, even while the features are off. [`ranges.md`](opurs-tools/benchmarks/ranges.md) compares these two with an `opurs` that has the same features. Firefox has no projection.
 
-With the neural features in use:
+The next table has the neural features in use. `opurs` is built with those of Debian, and for DRED with those of Arch.
 
 <!-- table x86_64 DNN -->
 <!-- end of table -->
@@ -51,9 +51,11 @@ LACE and NoLACE enhance speech. Deep PLC conceals lost packets, and DRED adds 48
 <!-- table aarch64 -->
 <!-- end of table -->
 
+The libraries of Debian and Arch do not run on macOS. Fixed-point analyzes the signal only at complexity 10, and the other builds from 7.
+
 ### i686
 
-These are 32-bit programs on the machine for x86_64.
+These are 32-bit programs on the same AMD EPYC 7302P as for x86_64.
 
 <!-- table i686 -->
 <!-- end of table -->
