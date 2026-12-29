@@ -31,11 +31,17 @@ impl Encoder {
         }
     }
 
-    /// Sets the application the encoder tunes its mode choices for.
+    /// Configures the encoder's intended application.
     ///
-    /// It replaces the one given to [`Encoder::new`], and [`Application`]
-    /// compares them. The change has to come before the first frame, or
-    /// directly after [`Encoder::reset`].
+    /// The initial value is a mandatory argument to [`Encoder::new`].
+    ///
+    /// - [`Application::Voip`]: Process signal for improved speech intelligibility.
+    /// - [`Application::Audio`]: Favor faithfulness to the original input.
+    /// - [`Application::RestrictedLowDelay`]: Configure the minimum possible coding
+    ///   delay by disabling certain modes of operation.
+    ///
+    /// The change has to come before the first frame, or directly after
+    /// [`Encoder::reset`].
     ///
     /// # Errors
     ///
@@ -60,19 +66,25 @@ impl Encoder {
         Ok(())
     }
 
-    /// Returns the application.
+    /// Returns the encoder's configured application.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn application(&self) -> Application {
         self.application
     }
 
-    /// Sets the target bitrate over all channels, from the next frame on.
+    /// Configures the bitrate in the encoder.
     ///
-    /// The default is [`Bitrate::Auto`]. The encoder then derives the bitrate
-    /// from its sample rate, channels and frame size, and takes 51 kb/s for
-    /// mono and 99 kb/s for stereo at 48 kHz with 20 ms frames. Opus is made
-    /// for 6 to 510 kb/s. [`Bitrate`] lists good values for common uses.
+    /// Rates from 500 bits per second to 750000 bits per second for each channel are
+    /// meaningful, as well as the special values [`Bitrate::Auto`] and
+    /// [`Bitrate::Max`]. The value [`Bitrate::Max`] can be used to cause the codec to
+    /// use as much rate as it can, which is useful for controlling the rate by
+    /// adjusting the output buffer size. The default is determined based on the
+    /// number of channels, the input sampling rate and the frame duration. It is
+    /// 51 kb/s for mono and 99 kb/s for stereo at 48 kHz with 20 ms frames.
+    ///
+    /// The encoder limits other rates to this range, and applies the setting from the
+    /// next frame on. [`Bitrate`] lists good values for common uses.
     ///
     /// The encoder adapts the audio to the bitrate. At 48 kHz with 20 ms frames
     /// and the default settings, it does so in these steps:
@@ -94,16 +106,14 @@ impl Encoder {
     /// In-band FEC and DRED take their share from the target. The headers of a
     /// transport come on top of it.
     ///
-    /// Explicit bitrates are limited to at least 500 b/s and at most 750 kb/s
-    /// per channel. Packets below 3 bytes hold no audio, so frames of 20 ms
-    /// need at least 1.2 kb/s, frames of 2.5 ms 9.6 kb/s, and frames above
-    /// 20 ms 2.4 kb/s.
+    /// Packets below 3 bytes hold no audio, so frames of 20 ms need at least
+    /// 1.2 kb/s, frames of 2.5 ms 9.6 kb/s, and frames above 20 ms 2.4 kb/s.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
         self.user_bitrate_bps = bitrate.clamp_rate(500, 750_000 * self.channels as u32);
     }
 
-    /// Returns the bitrate the encoder targets, in bits per second.
+    /// Returns the encoder's bitrate configuration, in bits per second.
     ///
     /// For [`Bitrate::Auto`] and [`Bitrate::Max`], it depends on the duration of the last frame.
     /// Before the first frame, the encoder assumes 2.5 ms. At 48 kHz, `Auto` then
@@ -114,11 +124,14 @@ impl Encoder {
         self.user_bitrate(self.prev_framesize, 1276)
     }
 
-    /// Sets the complexity from 0 to 10, trading CPU time for quality.
+    /// Configures the encoder's computational complexity (default 9).
     ///
-    /// The default is 9, and the setting applies from the next frame on. A
-    /// lower value makes the encoder faster, and the same quality then needs a
-    /// higher bitrate. The packets stay readable for every decoder.
+    /// The supported range is 0-10 inclusive with 10 representing the highest
+    /// complexity.
+    ///
+    /// The setting applies from the next frame on. A lower value makes the encoder
+    /// faster, and the same quality then needs a higher bitrate. The packets stay
+    /// readable for every decoder.
     ///
     /// Some steps matter more than others:
     ///
@@ -143,37 +156,59 @@ impl Encoder {
         self.celt_enc.complexity = complexity;
     }
 
-    /// Returns the complexity.
+    /// Returns the encoder's complexity configuration.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         Complexity::saturating_from(i32::from(self.silk_mode.complexity))
     }
 
-    /// Sets the signal type hint, or lets the encoder detect it with `None` (default).
+    /// Configures the type of signal being encoded, or detects it with `None` (default).
     ///
-    /// The encoder uses it to choose between its modes for speech and for
-    /// music. It detects the type only from complexity 7 on, and only for input
-    /// at 16 to 48 kHz. A hint helps at a lower complexity, or if the program
-    /// knows the type of the audio.
+    /// This is a hint which helps the encoder's mode selection.
+    /// [`Signal::Voice`] biases thresholds towards choosing LPC or Hybrid modes, and
+    /// [`Signal::Music`] towards choosing MDCT modes.
+    ///
+    /// The encoder detects the type only from complexity 7 on, and only for input at
+    /// 16 to 48 kHz. A hint helps at a lower complexity, or if the program knows the
+    /// type of the audio.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_signal(&mut self, signal: Option<Signal>) {
         self.signal_type = signal;
     }
 
-    /// Returns the signal type hint.
+    /// Returns the encoder's configured signal type.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn signal(&self) -> Option<Signal> {
         self.signal_type
     }
 
-    /// Sets the coded bandwidth, or lets the encoder choose with `None` (default).
+    /// Sets the encoder's bandpass to a specific value, or to automatic with `None` (default).
     ///
-    /// The encoder does not adapt a fixed bandwidth to the bitrate, although a
-    /// narrower one sounds better at low bitrates. The sample rate, very small
-    /// packets and in-band FEC can still narrow it. If the bandwidth of the
-    /// input is known, [`Encoder::set_max_bandwidth`] is the better choice.
+    /// This prevents the encoder from automatically selecting the bandpass based on
+    /// the available bitrate. If an application knows the bandpass of the input audio
+    /// it is providing, it should normally use [`Encoder::set_max_bandwidth`]
+    /// instead, which still gives the encoder the freedom to reduce the bandpass when
+    /// the bitrate becomes too low, for better overall quality.
+    ///
+    /// The sample rate, very small packets and in-band FEC can still narrow a fixed
+    /// bandpass.
+    ///
+    /// ```
+    /// use opurs::{Application, Channels, Encoder, SampleRate};
+    ///
+    /// let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)?;
+    /// encoder.set_bandwidth(None);
+    ///
+    /// let mut packet = [0u8; 4000];
+    /// encoder.encode(&[0; 960], &mut packet)?;
+    /// let bandwidth = encoder.bandwidth();
+    /// println!("The encoder chose {bandwidth:?}");
+    ///
+    /// encoder.reset();
+    /// # Ok::<(), opurs::Error>(())
+    /// ```
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bandwidth(&mut self, bw: Option<Bandwidth>) {
         self.user_bandwidth = bw;
@@ -208,20 +243,47 @@ impl Encoder {
         Ok(())
     }
 
-    /// Returns the bandwidth of the last frame, or fullband before the first frame.
+    /// Returns the bandpass the encoder chose for the last frame, or fullband before the first.
+    ///
+    /// SILK frames can keep the bandpass of earlier frames for a while.
+    /// [`Packet::bandwidth`](crate::packet::Packet::bandwidth) returns that of a
+    /// packet.
+    ///
+    /// ```
+    /// use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
+    ///
+    /// let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)?;
+    /// let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
+    /// # let mut packet = [0u8; 4000];
+    /// # let mut output = [0i16; 960];
+    /// # encoder.encode(&[1000; 960], &mut packet)?;
+    ///
+    /// // Another stream begins.
+    /// encoder.reset();
+    /// decoder.reset();
+    ///
+    /// let len = encoder.encode(&[0; 960], &mut packet)?;
+    /// decoder.decode(Input::Packet(&packet[..len]), &mut output)?;
+    /// assert_eq!(decoder.bandwidth(), Some(encoder.bandwidth()));
+    /// # Ok::<(), opurs::Error>(())
+    /// ```
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.bandwidth
     }
 
-    /// Sets the widest bandwidth the encoder may choose, [`Bandwidth::Fullband`] by default.
+    /// Configures the maximum bandpass that the encoder will select automatically.
     ///
-    /// A limit helps if the input has a narrower bandwidth than its sample rate
-    /// allows, such as telephone audio at 48 kHz. The encoder still narrows the
-    /// bandwidth further at low bitrates. [`Encoder::set_bandwidth`] overrides
-    /// the limit. CELT frames have no mediumband, and use wideband for that
-    /// limit.
+    /// Applications should normally use this instead of [`Encoder::set_bandwidth`]
+    /// (leaving that set to the default, `None`). This allows the application to set
+    /// an upper bound based on the type of input it is providing, but still gives the
+    /// encoder the freedom to reduce the bandpass when the bitrate becomes too low,
+    /// for better overall quality. The default is [`Bandwidth::Fullband`].
+    ///
+    /// An example is telephone audio at 48 kHz, which has a narrower bandpass than
+    /// its sample rate allows. [`Encoder::set_bandwidth`] overrides the maximum. CELT
+    /// frames have no mediumband, and use wideband for that maximum.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_max_bandwidth(&mut self, bw: Bandwidth) {
         self.max_bandwidth = bw;
@@ -232,18 +294,21 @@ impl Encoder {
         }
     }
 
-    /// Returns the widest bandwidth the encoder may choose.
+    /// Returns the encoder's configured maximum allowed bandpass.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.max_bandwidth
     }
 
-    /// Sets the bitrate control mode.
+    /// Enables or disables variable bitrate (VBR) and constrained VBR in the encoder.
     ///
-    /// The default is [`RateControl::ConstrainedVbr`]. A variable bitrate gives
-    /// difficult frames more bytes than easy ones, and is more efficient than a
-    /// constant one.
+    /// The configured bitrate may not be met exactly because frames must be an
+    /// integer number of bytes in length. The default is
+    /// [`RateControl::ConstrainedVbr`].
+    ///
+    /// A variable bitrate gives difficult frames more bytes than easy ones, and is
+    /// more efficient than a constant one.
     ///
     /// RFC 6716 gives two reasons for [`RateControl::Cbr`]. The transport can
     /// require packets of a fixed length. With a variable bitrate, the length
@@ -261,7 +326,7 @@ impl Encoder {
         self.vbr_constraint = vbr_constraint;
     }
 
-    /// Returns the bitrate control mode.
+    /// Returns whether variable bitrate (VBR) and constrained VBR are enabled in the encoder.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn rate_control(&self) -> RateControl {
@@ -274,16 +339,19 @@ impl Encoder {
         }
     }
 
-    /// Forces mono or stereo coding, or lets the encoder choose with `None` (default).
+    /// Configures mono/stereo forcing in the encoder, or no forcing with `None` (default).
     ///
-    /// Mono helps if both input channels carry the same audio. At low bitrates,
-    /// the encoder codes stereo input in mono by itself. The setting changes
-    /// only the packets. The input keeps the channels given to
-    /// [`Encoder::new`].
+    /// This can force the encoder to produce packets encoded as either mono or
+    /// stereo, regardless of the format of the input audio. This is useful when the
+    /// caller knows that the input signal is currently a mono source embedded in a
+    /// stereo stream.
+    ///
+    /// At low bitrates, the encoder codes stereo input in mono by itself.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] for [`Channels::Stereo`] on a mono encoder.
+    /// Returns [`Error::BadArg`] for [`Channels::Stereo`] on a mono encoder. The
+    /// setting then stays as it was.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         if channels == Some(Channels::Stereo) && self.channels == Channels::Mono {
@@ -293,20 +361,22 @@ impl Encoder {
         Ok(())
     }
 
-    /// Returns the forced channel count, or `None` if the encoder chooses.
+    /// Returns the encoder's forced channel configuration.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn force_channels(&self) -> Option<Channels> {
         self.force_channels
     }
 
-    /// Sets in-band forward error correction (FEC), off by default.
+    /// Configures the encoder's use of in-band forward error correction (FEC), off by default.
+    ///
+    /// This is only applicable to the LPC layer. [`InbandFec`] describes the values.
     ///
     /// Packets with FEC repeat the speech of the packet before them at a lower
     /// quality. [`Input::Fec`](crate::Input::Fec) decodes this copy if the
     /// packet before was lost. The setting suits calls over networks with
-    /// losses. It does nothing for frames in [`Mode::CeltOnly`], such as all
-    /// frames below 10 ms and those of [`Application::RestrictedLowDelay`].
+    /// losses. Frames in [`Mode::CeltOnly`] never have FEC, such as all frames
+    /// below 10 ms and those of [`Application::RestrictedLowDelay`].
     ///
     /// FEC also needs [`Encoder::set_packet_loss`], because packets carry it
     /// only while the expected loss is above 0. The loss also decides from
@@ -354,22 +424,22 @@ impl Encoder {
         self.silk_mode.use_in_band_fec = fec != InbandFec::Disabled;
     }
 
-    /// Returns the in-band FEC setting.
+    /// Returns the encoder's configured use of in-band forward error correction.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn inband_fec(&self) -> InbandFec {
         self.fec_config
     }
 
-    /// Sets the expected packet loss percentage, 0 by default.
+    /// Configures the encoder's expected packet loss percentage (default 0).
+    ///
+    /// Higher values trigger progressively more loss resistant behavior in the
+    /// encoder at the expense of quality at a given bitrate in the absence of packet
+    /// loss, but greater quality under loss.
     ///
     /// The encoder cannot measure the loss, so the value has to come from the
-    /// receiver's reports. A higher value makes the audio depend less on
-    /// earlier packets, and gives more bits to FEC and DRED. This costs quality
-    /// while nothing is lost, so the value should follow the real loss.
-    ///
-    /// The value alone adds no redundancy. [`Encoder::set_inband_fec`] switches
-    /// on FEC.
+    /// receiver's reports. It adds no redundancy by itself, but a higher value gives
+    /// more bits to DRED and to FEC, which [`Encoder::set_inband_fec`] switches on.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         let pct = loss.get();
@@ -377,14 +447,14 @@ impl Encoder {
         self.celt_enc.loss_rate = pct;
     }
 
-    /// Returns the expected packet loss percentage.
+    /// Returns the encoder's configured packet loss percentage.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn packet_loss(&self) -> PacketLoss {
         PacketLoss::saturating_from(i32::from(self.silk_mode.packet_loss_percentage))
     }
 
-    /// Sets discontinuous transmission (DTX), off by default.
+    /// Configures the encoder's use of discontinuous transmission (DTX), off by default.
     ///
     /// It saves bitrate during silence, for example while the other side of a
     /// call speaks. The encoder then returns packets of 1 or 2 bytes, and an
@@ -395,7 +465,7 @@ impl Encoder {
         self.use_dtx = dtx == Dtx::Enabled;
     }
 
-    /// Returns the discontinuous transmission setting.
+    /// Returns the encoder's configured use of discontinuous transmission.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn dtx(&self) -> Dtx {
@@ -406,46 +476,55 @@ impl Encoder {
         }
     }
 
-    /// Sets the bit depth of the input signal, 24 by default.
+    /// Configures the depth of signal being encoded, 24 bits by default.
     ///
-    /// The encoder takes sound below the lowest bit for noise. The value
-    /// matters for audio converted from a format with fewer bits, such as
-    /// 16-bit audio passed to [`Encoder::encode_float`]. [`LsbDepth`] lists
-    /// common values.
+    /// This is a hint which helps the encoder identify silence and near-silence. It
+    /// represents the number of significant bits of linear intensity below which the
+    /// signal contains ignorable quantization or other noise. For example, 14 would
+    /// be an appropriate setting for G.711 u-law input, and 16 for 16-bit linear PCM
+    /// input with [`encode_float`](Self::encode_float).
+    ///
+    /// When using [`encode`](Self::encode), the encoder uses the minimum of the value
+    /// set here and the value 16.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         self.lsb_depth = depth.get();
     }
 
-    /// Returns the bit depth of the input signal.
+    /// Returns the encoder's configured signal depth.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(i32::from(self.lsb_depth))
     }
 
-    /// Sets the duration of each coded frame, or follows the input with `None` (default).
+    /// Configures the encoder's use of variable duration frames, off with `None` (default).
     ///
-    /// `None` suits most callers. With a duration set, [`encode`](Self::encode)
-    /// codes that much from the start of its input, and the input must be at
-    /// least as long. The next call then starts with the first sample after
-    /// that part.
+    /// With a duration set, the encoder uses a frame of exactly this duration, even if
+    /// the input of the encode call is longer. It is then the user's responsibility to
+    /// verify how much audio was encoded by checking the encoded packet with
+    /// [`count_samples`](crate::packet::count_samples). The part of the audio that was
+    /// not encoded needs to be resent to the encoder for the next call. Do not use
+    /// this option unless you **really** know what you are doing.
+    ///
+    /// An encode call with a shorter input returns [`Error::BadArg`].
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.variable_duration = duration;
     }
 
-    /// Returns the frame duration setting.
+    /// Returns the encoder's configured use of variable duration frames.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
 
-    /// Sets whether frames may depend on earlier frames, as they do by default.
+    /// Enables or disables almost all use of prediction, enabled by default.
     ///
-    /// Without prediction, the audio recovers faster after a lost packet, and
-    /// needs more bits for the same quality. For most networks,
+    /// Disabling it makes frames almost completely independent. This reduces quality.
+    ///
+    /// The audio then recovers faster after a lost packet. For most networks,
     /// [`Encoder::set_packet_loss`] is the better control. It also makes frames
     /// depend less on each other, and the more the higher the loss is.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -453,7 +532,7 @@ impl Encoder {
         self.silk_mode.reduced_dependency = prediction == Prediction::Disabled;
     }
 
-    /// Returns the inter-frame prediction setting.
+    /// Returns the encoder's configured prediction status.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn prediction(&self) -> Prediction {
@@ -464,12 +543,14 @@ impl Encoder {
         }
     }
 
-    /// Sets whether intensity stereo may invert the phase of a channel, as it does by default.
+    /// Enables or disables the use of phase inversion for intensity stereo, enabled by default.
     ///
-    /// The inversion improves the stereo image. The two channels can cancel each
-    /// other if a receiver adds them to mono, so [`PhaseInversion::Disabled`]
-    /// suits streams played in mono. An encoder created with
-    /// [`Application::RestrictedSilk`] ignores the setting.
+    /// Disabling it improves the quality of mono downmixes, but slightly reduces
+    /// normal stereo quality. An encoder created with [`Application::RestrictedSilk`]
+    /// ignores the setting.
+    ///
+    /// With the inversion, the two channels can cancel each other if a receiver adds
+    /// them to mono.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         if self.application != Application::RestrictedSilk {
@@ -477,7 +558,7 @@ impl Encoder {
         }
     }
 
-    /// Returns the phase inversion setting.
+    /// Returns the encoder's configured phase inversion status.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
@@ -488,18 +569,19 @@ impl Encoder {
         }
     }
 
-    /// Sets whether packets use the quality extension (Opus HD), off by default.
+    /// Enables or disables the quality extension (QEXT), off by default.
     ///
-    /// It suits very high bitrates and audio at 96 kHz. At other bitrates it
-    /// lowers the quality. [`Qext`] describes the bitrates and the
-    /// compatibility.
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
+    ///
+    /// Audio at 96 kHz needs it for the frequencies above 20 kHz.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         self.enable_qext = qext == Qext::Enabled;
     }
 
-    /// Returns the quality extension setting.
+    /// Returns the encoder's configured quality extension (QEXT).
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "qext")]
     #[must_use]
@@ -517,14 +599,16 @@ impl Encoder {
         self.user_forced_mode = mode;
     }
 
-    /// Returns the channel count of the input.
+    /// Returns the number of channels in the input signal.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn channels(&self) -> Channels {
         self.channels
     }
 
-    /// Returns the sample rate of the input.
+    /// Returns the sampling rate the encoder was initialized with.
+    ///
+    /// This simply returns the `sample_rate` value passed to [`Encoder::new`].
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
@@ -532,11 +616,22 @@ impl Encoder {
         SampleRate::try_from(self.fs as i32).unwrap_or(SampleRate::Hz48000)
     }
 
-    /// Returns the samples per channel the codec delays its input by, at the encoder's sample rate.
+    /// Returns the total samples of delay added by the entire codec, for each channel.
     ///
-    /// Decoded audio starts with as many extra samples. A player skips them to align the audio with
-    /// the input, and a recording needs as many extra input samples at its end. The header of an Ogg
-    /// Opus file counts them at 48 kHz, whatever the rate of the encoder.
+    /// The provided number of samples can be skipped on from the start of the
+    /// decoder's output to provide time aligned input and output. From the
+    /// perspective of a decoding application the real data begins this many samples
+    /// late.
+    ///
+    /// The decoder contribution to this delay is identical for all decoders, but the
+    /// encoder portion of the delay may vary from implementation to implementation,
+    /// version to version, or even depend on the encoder's initial configuration.
+    /// Applications needing delay compensation should call this method rather than
+    /// hard-coding a value.
+    ///
+    /// The samples are counted at the encoder's sampling rate. The header of an Ogg
+    /// Opus file counts them at 48 kHz, whatever the rate of the encoder. A recording
+    /// needs as many extra input samples at its end.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
@@ -549,18 +644,24 @@ impl Encoder {
         la
     }
 
-    /// Returns the range coder state after the last packet.
+    /// Returns the final state of the codec's entropy coder.
     ///
-    /// [`Decoder::final_range`](crate::Decoder::final_range) returns the same value after it
-    /// decodes the packet, so a test can compare the two. An encode call that
-    /// returns an error can set it to 0.
+    /// This is used for testing purposes. The encoder and decoder state should be
+    /// identical after coding a payload (assuming no data corruption or software
+    /// bugs). [`Decoder::final_range`](crate::Decoder::final_range) returns the state of
+    /// a decoder.
+    ///
+    /// An encode call that returns an error can set it to 0.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
     }
 
-    /// Returns whether DTX reduced the last frame to comfort noise or dropped it.
+    /// Returns the DTX state of the encoder.
+    ///
+    /// This is whether the last encoded frame was either a comfort noise update
+    /// during DTX or not encoded because of DTX.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn in_dtx(&self) -> bool {
@@ -585,11 +686,12 @@ impl Encoder {
         }
     }
 
-    /// Sets how many 10 ms frames of DRED redundancy each packet carries, or none with 0 (default).
+    /// Enables Deep Redundancy (DRED) with a maximum number of 10 ms redundant frames.
     ///
-    /// Packets carry it only while a model is loaded. The encoder reserves
-    /// bitrate for it while the expected packet loss is above zero. At zero,
-    /// only the unused bytes of [`RateControl::Cbr`] packets carry it.
+    /// 0 is the default, and disables it. Packets carry the redundancy only while a
+    /// model is loaded. The encoder reserves bitrate for it while the expected
+    /// packet loss is above zero. At zero, only the unused bytes of
+    /// [`RateControl::Cbr`] packets carry it.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     pub fn set_dred_duration(&mut self, duration: DredDuration) {
@@ -597,7 +699,7 @@ impl Encoder {
         self.silk_mode.use_dred = self.dred_duration != 0;
     }
 
-    /// Returns the DRED duration.
+    /// Returns the encoder's configured Deep Redundancy (DRED) maximum number of frames.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     #[must_use]
@@ -617,7 +719,11 @@ impl Encoder {
         Ok(())
     }
 
-    /// Loads the DRED model from a weight blob in the upstream "DNNw" format.
+    /// Provides external DNN weights from a binary object.
+    ///
+    /// `data` is a weight blob in upstream's "DNNw" format with the DRED model. It
+    /// replaces a model that is loaded already, also the one of the feature
+    /// `builtin-weights`.
     ///
     /// # Errors
     ///
