@@ -163,7 +163,7 @@ jobs:
           targets: aarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # The test targets enable `internals` through a dev-dependency, so the library is also linted on its own.
+      # The test targets enable `__internals` through a dev-dependency, so the library is also linted on its own.
       - run: cargo clippy -p opurs --lib -- -D warnings
       - name: Lint the crate-private items as exported ones
         run: |
@@ -316,7 +316,7 @@ jobs:
           for flag in opurs_assertions opurs_ent_dump opurs_osce_dump; do
             export RUSTFLAGS="-D warnings --cfg $flag"
             cargo check -p opurs --lib --no-default-features --features libm,dnn
-            cargo check --workspace --all-targets --features opurs-tools/dnn
+            cargo check --workspace --all-targets --features opurs-tools/dnn,opurs-tools/qext
           done
 
   no-std:

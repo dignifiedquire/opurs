@@ -100,7 +100,7 @@ cargo run --release -p opurs-tools --features libm --bin libm_sweep
 
 ### Debug output and assertions
 
-Three compiler flags help with tracing a divergence from C. They are not Cargo features, so no dependency can turn them on:
+Three compiler flags help with tracing a divergence from C. They are not Cargo features, so no dependency can turn them on. The two that write output need a target with std:
 
 | Flag | Effect |
 |---|---|
