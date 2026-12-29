@@ -6,50 +6,24 @@
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 
 opurs encodes and decodes audio in the Opus format, with the same output as
-libopus.
+libopus. Opus is a lossy codec for speech and music, standardized in
+[RFC 6716](https://www.rfc-editor.org/rfc/rfc6716). It is made for live audio
+such as calls and games, and also suits streaming and stored audio.
 
-The Opus codec is designed for interactive speech and audio transmission over
-the Internet. It is designed by the IETF Codec Working Group and incorporates
-technology from Skype's SILK codec and Xiph.Org's CELT codec. Opus is specified
-by IETF [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716).
-
-The Opus codec is designed to handle a wide range of interactive audio
-applications, including Voice over IP, videoconferencing, in-game chat, and even
-remote live music performances. It can scale from low bit-rate narrowband speech
-to very high quality stereo music. Its main features are:
-
-- Sampling rates from 8 to 48 kHz
-- Bit-rates from 6 kb/s to 510 kb/s
-- Support for both constant bit-rate (CBR) and variable bit-rate (VBR)
-- Audio bandwidth from narrowband to fullband
-- Support for speech and music
-- Support for mono and stereo
-- Support for multichannel (up to 255 channels)
-- Frame sizes from 2.5 ms to 120 ms
-- Good loss robustness and packet loss concealment (PLC)
-- Floating point implementation
-
-Opus, when coupled with an appropriate container format, is also suitable for
-non-realtime stored-file applications such as music distribution, game
-soundtracks, portable music players, jukeboxes, and other applications that have
-historically used high latency formats such as MP3, AAC, or Vorbis.
-
-Raw Opus bitstreams should be used over RTP according to
-[RFC 7587](https://www.rfc-editor.org/rfc/rfc7587). Opus stored in files should
-use the Ogg encapsulation for Opus which is described in
-[RFC 7845](https://www.rfc-editor.org/rfc/rfc7845).
+- Speech and music in mono and stereo, at 6 to 510 kb/s
+- Audio bandwidths of 4 to 20 kHz, and sample rates of 8 to 48 kHz
+- Packets of 2.5 to 120 ms, and a delay as low as 5 ms
+- Variable and constant bitrate, and almost no data during silence
+- Concealment of lost packets, and redundant data to recover them
+- Up to 255 channels, with layouts for surround sound and Ambisonics
+- SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also for
+  32-bit ARM, selected at run time
+- Optional Cargo features for 96 kHz audio, neural concealment of losses and
+  neural enhancement of speech
 
 opurs is a port of libopus, the reference implementation of Opus. It is written
 in Rust and needs no C compiler. Any Opus decoder plays its packets, and it
-decodes the packets of any Opus encoder. It also has:
-
-- A total delay as low as 5 ms
-- In-band forward error correction (FEC) and discontinuous transmission (DTX)
-- Layouts for surround sound and Ambisonics
-- SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also for
-  32-bit ARM, selected at run time
-- Optional Cargo features for 96 kHz audio, deep packet loss concealment, deep
-  redundancy (DRED) and neural enhancement of speech
+decodes the packets of any Opus encoder.
 
 ## Bit-exactness
 
@@ -118,10 +92,9 @@ packets. It also covers the `multistream`, `projection`, `packet`, `dred` and
 ## Moving from libopus
 
 Most calls of the crates `opus`, `opus2` and `audiopus` have a direct counterpart.
-The table has the calls of `opus` and `opus2` that differ more. Some of them look
-different again in `audiopus`:
+These differ more:
 
-| `opus` and `opus2` | opurs |
+| `opus`, `opus2` and `audiopus` | opurs |
 |---|---|
 | Sample rate as a number | `SampleRate::Hz48000`, or `SampleRate::try_from(48_000)?` |
 | `Bitrate::Bits(64_000)` | `Bitrate::try_from(64_000)?` |
@@ -212,5 +185,4 @@ the other authors listed in the [LICENSE](LICENSE). opurs started as
 
 ## License
 
-BSD 3-Clause, as libopus. Opus is subject to the royalty-free patent licenses
-which are specified in the file [LICENSE](LICENSE).
+BSD 3-Clause, as libopus. See [LICENSE](LICENSE).
