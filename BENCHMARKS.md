@@ -214,7 +214,7 @@ These are 32-bit programs on the same AMD EPYC 7302P as for x86_64.
 - All decoders get the same packets. Encoders of another libopus version make other decisions, so they do not do exactly the same work as `opurs`.
 - The memory and binary size are from commit `54f1a811` with Rust 1.100.0. The stack for creating a codec is from `2529590e`, and its x86_64 numbers are from macOS under Rosetta.
 
-[DEVELOPMENT.md](DEVELOPMENT.md#benchmark) explains the details and how to repeat the measurement.
+[opurs-tools/benchmarks](opurs-tools/benchmarks/README.md) explains the details and how to repeat the measurement.
 
 ## Memory
 

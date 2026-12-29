@@ -8,7 +8,7 @@ use alloc::{vec, vec::Vec};
 use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{osce_nolace_data::nolacelayers_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{
@@ -587,7 +587,7 @@ impl NoLace {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<NoLace>>> = OnceLock::new();
-        shared_builtin(&MODEL, nolacelayers_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::NOLACE, Self::from_weights)
     }
 }
 

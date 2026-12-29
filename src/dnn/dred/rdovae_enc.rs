@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use super::config::*;
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{dred::rdovae_enc_data::rdovaeenc_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{layers::*, weights::WeightArray},
@@ -400,7 +400,7 @@ impl RdovaeEnc {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<RdovaeEnc>>> = OnceLock::new();
-        shared_builtin(&MODEL, rdovaeenc_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::RDOVAE_ENC, Self::from_weights)
     }
 }
 

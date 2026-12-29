@@ -15,18 +15,12 @@ use crate::dnn::kernels::SparseIndex;
 
 // --- Weight array types ---
 
-#[cfg(any(feature = "builtin-weights", feature = "__internals", test))]
+#[cfg(any(feature = "__internals", test))]
 pub const WEIGHT_TYPE_FLOAT: i32 = 0;
-#[cfg(any(
-    all(feature = "builtin-weights", feature = "dred"),
-    feature = "__internals",
-    test
-))]
+#[cfg(any(feature = "__internals", test))]
 pub const WEIGHT_TYPE_INT: i32 = 1;
-#[cfg(feature = "__internals")]
-pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
-#[cfg(any(feature = "builtin-weights", feature = "__internals", test))]
-pub const WEIGHT_TYPE_INT8: i32 = 3;
+#[cfg(test)]
+pub(crate) const WEIGHT_TYPE_INT8: i32 = 3;
 
 #[cfg(any(feature = "__internals", test))]
 pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
@@ -246,32 +240,36 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 
 /// Returns all compiled-in weight arrays.
 ///
-/// This collects weights from all enabled DNN feature modules.
+/// This collects the weights of all enabled DNN features.
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
 /// Requires the features `builtin-weights` and `__internals`.
 #[cfg(all(feature = "builtin-weights", feature = "__internals"))]
 #[must_use]
 pub fn builtin_weights() -> Vec<WeightArray> {
-    let mut arrays = Vec::new();
-    #[cfg(feature = "deep-plc")]
-    {
-        arrays.extend(super::pitchdnn_data::pitchdnn_arrays());
-        arrays.extend(super::fargan_data::fargan_arrays());
-        arrays.extend(super::plc_data::plcmodel_arrays());
-    }
-    #[cfg(feature = "dred")]
-    {
-        arrays.extend(super::dred::rdovae_enc_data::rdovaeenc_arrays());
-        arrays.extend(super::dred::rdovae_dec_data::rdovaedec_arrays());
-    }
-    #[cfg(feature = "osce")]
-    {
-        arrays.extend(super::osce_lace_data::lacelayers_arrays());
-        arrays.extend(super::osce_nolace_data::nolacelayers_arrays());
-        arrays.extend(super::bbwenet_data::bbwenetlayers_arrays());
-    }
-    arrays
+    let models = [
+        #[cfg(feature = "deep-plc")]
+        opurs_weights::PITCHDNN,
+        #[cfg(feature = "deep-plc")]
+        opurs_weights::FARGAN,
+        #[cfg(feature = "deep-plc")]
+        opurs_weights::PLC,
+        #[cfg(feature = "dred")]
+        opurs_weights::RDOVAE_ENC,
+        #[cfg(feature = "dred")]
+        opurs_weights::RDOVAE_DEC,
+        #[cfg(feature = "osce")]
+        opurs_weights::LACE,
+        #[cfg(feature = "osce")]
+        opurs_weights::NOLACE,
+        #[cfg(feature = "osce")]
+        opurs_weights::BBWENET,
+    ];
+    models
+        .into_iter()
+        .filter_map(parse_weights)
+        .flatten()
+        .collect()
 }
 
 /// Builds a built-in model on first use and returns the shared instance.
@@ -280,10 +278,11 @@ pub fn builtin_weights() -> Vec<WeightArray> {
 #[cfg(feature = "builtin-weights")]
 pub(super) fn shared_builtin<M>(
     cell: &'static OnceLock<Option<Arc<M>>>,
-    arrays: fn() -> Vec<WeightArray>,
+    blob: &[u8],
     init: fn(&[WeightArray]) -> Option<M>,
 ) -> Option<Arc<M>> {
-    cell.get_or_init(|| init(&arrays()).map(Arc::new)).clone()
+    cell.get_or_init(|| init(&parse_weights(blob)?).map(Arc::new))
+        .clone()
 }
 
 #[cfg(test)]

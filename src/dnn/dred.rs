@@ -9,9 +9,5 @@ pub(crate) mod decoder;
 pub(crate) mod encoder;
 pub(crate) mod quantizer;
 pub(crate) mod rdovae_dec;
-#[cfg(feature = "builtin-weights")]
-pub(crate) mod rdovae_dec_data;
 pub(crate) mod rdovae_enc;
-#[cfg(feature = "builtin-weights")]
-pub(crate) mod rdovae_enc_data;
 pub(crate) mod stats;

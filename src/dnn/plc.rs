@@ -8,7 +8,7 @@ use alloc::{sync::Arc, vec, vec::Vec};
 use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{plc_data::plcmodel_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{
@@ -131,7 +131,7 @@ impl PlcModel {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<PlcModel>>> = OnceLock::new();
-        shared_builtin(&MODEL, plcmodel_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::PLC, Self::from_weights)
     }
 }
 

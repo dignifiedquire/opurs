@@ -9,7 +9,7 @@ use core::f64::consts::PI;
 use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{bbwenet_data::bbwenetlayers_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{
@@ -810,7 +810,7 @@ impl BbweNet {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<BbweNet>>> = OnceLock::new();
-        shared_builtin(&MODEL, bbwenetlayers_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::BBWENET, Self::from_weights)
     }
 }
 

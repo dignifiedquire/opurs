@@ -1,5 +1,5 @@
 [files]
-extend-exclude = [".git", "libopus-sys/opus/", "libopus-sys/src/lib.rs", "*_data.rs", "opurs-tools/benchmarks/**/*.csv"]
+extend-exclude = [".git", "libopus-sys/opus/", "libopus-sys/src/lib.rs", "opurs-tools/benchmarks/**/*.csv"]
 ignore-hidden = false
 
 [default.extend-words]

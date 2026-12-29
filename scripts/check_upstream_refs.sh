@@ -23,7 +23,7 @@ is_generated_dnn_artifact() {
   return 1
 }
 
-rg -n "Upstream C:" src tests opurs-tools > "$tmp_refs"
+rg -n "Upstream C:" src tests opurs-tools opurs-weights > "$tmp_refs"
 
 fail=0
 
@@ -31,7 +31,7 @@ fail=0
 while IFS=: read -r file line text; do
   echo "WRONG_PREFIX $file:$line -> $text"
   fail=1
-done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' src tests opurs-tools | rg -v 'Upstream C:')
+done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' src tests opurs-tools opurs-weights | rg -v 'Upstream C:')
 
 while IFS=: read -r file line text; do
   ref="$(printf "%s" "$text" | sed -E 's/^.*Upstream C:[[:space:]]*//; s/[`“”"]//g; s/[[:space:]]+$//; s/[.]$//')"
@@ -83,7 +83,7 @@ done < "$tmp_refs"
 while IFS=: read -r file line text; do
   echo "REF_IN_DOC $file:$line -> $text"
   fail=1
-done < <(rg -n '//[/!]\s*Upstream C:' src tests opurs-tools)
+done < <(rg -n '//[/!]\s*Upstream C:' src tests opurs-tools opurs-weights)
 
 # Enforce style: `Upstream C:` must be the last non-empty line in its
 # contiguous comment block.

@@ -28,7 +28,7 @@ const RANGES: &str = "\
 
 `benchmark report --write` writes this file from the runs in this folder. The brackets have the
 95 percent range of each number in [BENCHMARKS.md](../../BENCHMARKS.md).
-[DEVELOPMENT.md](../../DEVELOPMENT.md#benchmark) explains what the ranges cover.
+[README.md](README.md#method) explains what the ranges cover.
 ";
 
 #[derive(Args)]

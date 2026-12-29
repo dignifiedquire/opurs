@@ -17,12 +17,6 @@ pub use crate::dnn::dred::{
     rdovae_dec::RdovaeDec,
     rdovae_enc::{RdovaeEnc, RdovaeEncState},
 };
-#[cfg(all(feature = "dred", feature = "builtin-weights"))]
-pub use crate::dnn::dred::{rdovae_dec_data::rdovaedec_arrays, rdovae_enc_data::rdovaeenc_arrays};
-#[cfg(all(feature = "osce", feature = "builtin-weights"))]
-pub use crate::dnn::osce_lace_data::lacelayers_arrays;
-#[cfg(all(feature = "osce", feature = "builtin-weights"))]
-pub use crate::dnn::osce_nolace_data::nolacelayers_arrays;
 #[cfg(all(
     feature = "builtin-weights",
     any(feature = "deep-plc", feature = "osce")
@@ -69,10 +63,6 @@ pub use crate::dnn::{
     plc::{PlcModel, PlcState},
     spectrum::NB_FEATURES,
 };
-#[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
-pub use crate::dnn::{
-    fargan_data::fargan_arrays, pitchdnn_data::pitchdnn_arrays, plc_data::plcmodel_arrays,
-};
 #[cfg(any(feature = "deep-plc", feature = "osce"))]
 pub use crate::dnn::{
     kernels::{
@@ -82,8 +72,7 @@ pub use crate::dnn::{
     },
     layers::{Activation, LinearLayer, compute_activation, compute_gru},
     weights::{
-        AlignedVec, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT,
-        WeightArray, parse_weights, write_weights,
+        AlignedVec, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WeightArray, parse_weights, write_weights,
     },
 };
 #[cfg(feature = "simd")]

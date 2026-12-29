@@ -1229,7 +1229,7 @@ jobs:
       - name: Documentation with the default features
         run: cargo doc --no-deps -p opurs
       - name: Documentation with every codec feature
-        run: cargo doc --no-deps -p opurs --features dnn,qext,builtin-weights
+        run: cargo doc --no-deps -p opurs -p opurs-weights --features dnn,qext,builtin-weights
       # The install action has no checksum for lychee, and would take its latest version.
       - name: Install lychee
         env:
