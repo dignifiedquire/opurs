@@ -588,8 +588,10 @@ cargo make download-dnn-data
 # Single functions against the parity build
 cargo bench -p opurs-tools --bench comparison
 
-# Memory and binary size
+# Memory. The published numbers need the settings of the release profile from above.
 ./scripts/shipped_flags.sh chromium cargo run --release -p opurs-tools --bin codec_memory
+
+# Binary size
 ./scripts/binary_size.sh
 
 # Rust only: functions (scalar against SIMD dispatch) and the end-to-end codec
