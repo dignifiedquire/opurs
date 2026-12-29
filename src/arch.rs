@@ -415,11 +415,10 @@ pub fn detect_arch() -> Arch {
 #[cfg(test)]
 mod tests {
     #[cfg(all(feature = "simd", feature = "__internals", target_arch = "aarch64"))]
-    use super::Arch;
-
-    #[cfg(all(feature = "simd", feature = "__internals", target_arch = "aarch64"))]
     #[test]
     fn dotprod_implies_neon() {
+        use super::Arch;
+
         assert!(Arch::DotProd.has_dotprod());
         assert!(Arch::DotProd.has_neon());
         assert!(Arch::Neon.has_neon());
@@ -450,10 +449,12 @@ mod tests {
     ))]
     #[test]
     fn aarch64_detection_matches_std() {
+        use super::Arch;
+
         let expected = if std::arch::is_aarch64_feature_detected!("dotprod") {
-            super::Arch::DotProd
+            Arch::DotProd
         } else {
-            super::Arch::Neon
+            Arch::Neon
         };
         assert_eq!(super::detect_arch(), expected);
     }
