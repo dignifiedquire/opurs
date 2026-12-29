@@ -389,7 +389,7 @@ fn sudiv_by_reciprocal(n: i32, d: i32) -> i32 {
     if n < 0 { q.wrapping_neg() } else { q }
 }
 
-/// Result of 2^32 / (2 * i + 1), except for `i = 0`, which has `u32::MAX`.
+/// Result of 2^32 / (2 * i + 1) rounded down, except for `i = 0`, which has `u32::MAX`.
 // Upstream C: celt/entcode.c:SMALL_DIV_TABLE
 static RECIPROCALS: [u32; 129] = {
     let mut table = [u32::MAX; 129];

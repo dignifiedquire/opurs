@@ -56,6 +56,8 @@ pub(crate) struct AllocationChoices {
     pub intensity: usize,
     pub stereo_coding: StereoCoding,
     /// [`Allocation::coded_bands`] of the frames before, with a change of at most 1 per frame.
+    ///
+    /// The first frame after a reset sets the value directly.
     pub prev_coded_bands: usize,
     /// Last band with a relevant signal.
     pub signal_bandwidth: usize,

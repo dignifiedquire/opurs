@@ -287,7 +287,7 @@ impl Encoder {
                             tcount[2] += 1;
                         }
                     }
-                    // The taps follow the last three bands, from 12 kHz on.
+                    // The taps follow the last three bands, from 9.6 kHz on.
                     if i + 4 > m.nb_ebands {
                         hf_sum = (hf_sum as u32)
                             .wrapping_add(udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))

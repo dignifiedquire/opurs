@@ -162,6 +162,8 @@ pub struct Encoder {
     pub delayed_intra: f32,
     pub tonal_average: i32,
     /// Number of coded bands. The value follows the count of each frame in steps of 1.
+    ///
+    /// The first frame after a reset sets the value directly.
     pub last_coded_bands: usize,
     pub hf_average: i32,
     /// Taps for the prefilter of the next frame.

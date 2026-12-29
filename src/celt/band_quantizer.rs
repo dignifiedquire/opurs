@@ -828,7 +828,7 @@ impl BandCtx<'_, '_> {
 
     /// Codes a band of the quality extension with cubic quantization, for more bits than PVQ uses.
     ///
-    /// As long as we have at least two bits of depth, this splits all the way
+    /// As long as we have more than two bits of depth, this splits all the way
     /// to an `lm` of 0 (not -1 like PVQ).
     // Upstream C: celt/bands.c:cubic_quant_partition
     #[cfg(feature = "qext")]

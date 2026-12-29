@@ -688,7 +688,7 @@ impl<'a> RangeCoder<'a> {
     /// to be encoded, and `fh` that of all symbols up to and including the one
     /// to be encoded. Together they define the range `fl..fh` in which the
     /// decoded value will fall. `ft` is the sum of the frequencies of all the
-    /// symbols, at most 2^23.
+    /// symbols, at most 2^23, and `fl < fh <= ft`.
     // Upstream C: celt/entenc.c:ec_encode
     #[inline]
     pub fn encode(&mut self, fl: u32, fh: u32, ft: u32) {

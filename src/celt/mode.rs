@@ -37,7 +37,8 @@ pub struct CustomMode {
     /// Two coefficients of the pre-emphasis, its gain, and the inverse of the gain.
     ///
     /// The "standard" pre-emphasis is defined as `A(z) = 1 - 0.85 * z^-1` at 48
-    /// kHz. Other rates should approximate that.
+    /// kHz. Other rates should approximate that. The filter at 96 kHz has
+    /// nearly the same response up to 20 kHz.
     pub(crate) preemph: [f32; 4],
     /// Definition for each "pseudo-critical band", with the limits of the bands in bins.
     #[debug(skip)]

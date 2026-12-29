@@ -215,7 +215,7 @@ fn pre_rotate_contiguous(input: &[f32], sin: &[f32], cos: &[f32], out: &mut [Com
     }
 }
 
-/// Rotates the output of the FFT from both ends at once, with its two halves in `z0` and `z1`.
+/// Rotates the output of the FFT from both ends, its first half in `z0` and its second in `z1`.
 // Two arguments tell LLVM that the halves do not alias, and it vectorizes the loop only then.
 #[target_feature(enable = "neon")]
 #[inline]

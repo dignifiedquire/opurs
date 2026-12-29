@@ -66,7 +66,9 @@ pub(crate) const E_MEANS: [f32; 25] = [
     3.75_f32,
 ];
 
-/// Prediction coefficients of the energy of the last frame, by frame size: 0.9, 0.8, 0.65, 0.5.
+/// Prediction coefficients of the energy of the last frame, by frame size.
+///
+/// The values are about 0.9, 0.8, 0.65 and 0.5.
 // Upstream C: celt/quant_bands.c:pred_coef
 const PRED_COEF: [f32; 4] = [
     (29440_f64 / 32768.0f64) as f32,
