@@ -17,17 +17,21 @@ use crate::celt::{
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
 const TF_LEVELS: usize = 5;
 
-/// Positions of the blocks in [`BlockOrder::Hadamard`], for 2, 4, 8 and then 16 blocks.
+/// Indexing table for converting from natural Hadamard to ordery Hadamard.
 ///
-/// Each row is a bit-reversed Gray code from its end, so the lowest frequencies come last.
+/// This is essentially a bit-reversed Gray, on top of which we've added an
+/// inversion of the order because we want the DC at the end rather than the
+/// beginning. The rows are for 2, 4, 8 and 16 blocks.
 // Upstream C: celt/bands.c:ordery_table
 const ORDERY_TABLE: [usize; 30] = [
     1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5,
 ];
 
-/// Change of the resolution of a band, by frame size, [`BlockSize`], `tf_select` and `tf_res`.
+/// TF change table, by frame size, [`BlockSize`], `tf_select` and the flag of a band.
 ///
-/// A step of 1 doubles the frequency resolution, and a step of -1 doubles the time resolution.
+/// Positive values mean better frequency resolution (longer effective window),
+/// whereas negative values mean better time resolution (shorter effective
+/// window). Each step doubles the resolution.
 // Upstream C: celt/celt.c:tf_select_table
 const TF_SELECT_TABLE: [[[[i8; 2]; 2]; 2]; 4] = [
     [[[0, -1], [0, -1]], [[0, -1], [0, -1]]],
@@ -60,10 +64,10 @@ pub(crate) fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -
     sums
 }
 
-/// Chooses the time-frequency resolution of the first `len` bands.
+/// Searches for the optimal tf resolution of the first `len` bands, including `tf_select`.
 ///
-/// Returns `tf_select`, and 0 or 1 for each band. `x` holds the bins of a single channel, and
-/// `scratch` at least `TF_LEVELS * MAX_BAND` values.
+/// This returns `tf_select`, and 0 or 1 for each band. `x` holds the bins of a
+/// single channel, and `scratch` at least `TF_LEVELS * MAX_BAND` values.
 // Upstream C: celt/celt_encoder.c:tf_analysis
 #[must_use]
 pub(crate) fn tf_analysis(
