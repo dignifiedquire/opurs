@@ -103,10 +103,6 @@ opurs, and only `Input::Lost` conceals a loss.
 | `osce` | no | LACE and NoLACE speech enhancement at decoder complexity 6 and above, and bandwidth extension |
 | `dnn` | no | Enables `deep-plc`, `dred` and `osce` |
 | `builtin-weights` | no | Compiles the models of the enabled DNN features into the binary and loads them at creation. Without it, `set_dnn_blob` loads them. Enables `std` |
-| `assertions` | no | Upstream's internal assertions |
-| `ent-dump` | no | Prints entropy coder calls, for tracing a divergence from C |
-| `osce-dump-debug` | no | Writes OSCE intermediates to files, for debugging |
-| `internals` | no | Hidden hooks for the parity tools, without stability guarantees |
 
 Without `simd`, opurs runs the scalar code and matches libopus at its scalar
 level. The DNN features are the exception on x86_64 and aarch64: C always uses
