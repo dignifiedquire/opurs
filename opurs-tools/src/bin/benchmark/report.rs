@@ -318,28 +318,6 @@ impl Machine {
         }
         rows
     }
-
-    /// Counts the cases with equal output of opurs and each build.
-    ///
-    /// `operation` is the start of their arguments, "encode" or "decode".
-    fn equal_outputs(&self, operation: &str) -> Vec<(String, String)> {
-        let count = |build: &Build, c: &Comparison| {
-            let cases = self.platform.cases();
-            let cases = cases.filter(|case| case.arguments.starts_with(operation));
-            let cases = cases.filter(|case| (build.covers)(case));
-            let is_equal = cases.map(|case| {
-                let [opurs, c] = self.runs(build, c, case).map(|mut runs| runs.next());
-                opurs.map(|run| &run.output) == c.map(|run| &run.output)
-            });
-            let is_equal: Vec<bool> = is_equal.collect();
-            let equal = is_equal.iter().filter(|equal| **equal).count();
-            format!("{equal} of {}", is_equal.len())
-        };
-        let rows = self
-            .c_builds()
-            .map(|(build, c)| (build.label.to_owned(), count(build, c)));
-        rows.collect()
-    }
 }
 
 /// A table of the document, between `<!-- table KEY -->` and `<!-- end of table -->`.
@@ -377,14 +355,6 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
         "summary".to_owned(),
         join_machines("C build", machines, &extremes),
     );
-    for operation in ["encode", "decode"] {
-        let outputs = machines.iter().map(|m| m.equal_outputs(operation));
-        let outputs: Vec<_> = outputs.collect();
-        add(
-            format!("output {operation}"),
-            join_machines("C build", machines, &outputs),
-        );
-    }
     for machine in machines {
         let select = |cases| {
             machine
@@ -545,8 +515,6 @@ mod tests {
             "| i686 | Chromium | libopus 1.6.1 | clang 1 | first | 8 | none |",
         );
         has("summary", &format!("| Chromium | {ratio} to {ratio} |"));
-        has("output encode", "| Chromium | 0 of 18 |");
-        has("output decode", "| Chromium | 0 of 10 |");
         has("i686", &format!("| Encode voice, 12 kbps | 5 | {ratio} |"));
         has(
             "i686 more",
@@ -555,16 +523,16 @@ mod tests {
     }
 
     #[test]
-    fn equal_samples_do_not_count_as_equal_packets() {
-        let [mut opurs, mut c] = [OPURS_FILE, "chromium"].map(setup_data);
-        for run in opurs.runs.iter_mut().chain(&mut c.runs) {
-            if run.case.starts_with("decode") {
-                run.output = "samples".into();
-            }
+    fn opurs_has_the_output_of_upstream_on_x86_64() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/x86_64");
+        let machine = Machine::read(&folder).unwrap();
+        let mut builds = machine.c_builds();
+        let (build, c) = builds.find(|(b, _)| b.label == "Upstream").unwrap();
+        for case in machine.platform.cases().filter(|case| (build.covers)(case)) {
+            let runs = machine.runs(build, c, case);
+            let [opurs, c] = runs.map(|mut runs| &runs.next().unwrap().output);
+            assert_eq!(opurs, c, "{}", case.arguments);
         }
-        let tables = tables(&[Machine::new(opurs, vec![c]).unwrap()]).unwrap();
-        assert!(text(&tables, "output encode").contains("| Chromium | 0 of 18 |"));
-        assert!(text(&tables, "output decode").contains("| Chromium | 10 of 10 |"));
     }
 
     #[test]

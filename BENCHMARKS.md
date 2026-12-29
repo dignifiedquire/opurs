@@ -269,72 +269,24 @@ means that a library does not have the feature.
 
 ## Output
 
-Against a C build of the same libopus version with the same rounding, every packet and every
-sample of opurs is equal. The row Upstream shows this on x86_64. The parity tests check it on
-x86_64, i686, aarch64 and 32-bit ARM, against a float build without `FLOAT_APPROX` and with
-`-ffp-contract=off`. [PARITY.md](PARITY.md#where-the-comparisons-run) describes them.
+opurs has the same packets and samples as a C build of the same libopus version with the same
+rounding. The build Upstream on x86_64 shows this in every case. The parity tests check it on
+x86_64, i686, aarch64 and 32-bit ARM, as [PARITY.md](PARITY.md#where-the-comparisons-run)
+describes.
 
-All other numbers compare opurs with another version of libopus, or with a build that rounds in
-other places. A low number says only that the two builds differ:
+The other builds have an older libopus or round differently. In most cases their packets differ
+from those of opurs, and in some also the samples they decode:
 
-- **What counts:** each case has 5 seconds of audio, and it counts only if every packet or every
-  sample is equal. A single different bit is enough to leave it out.
-- **Quality and compatibility:** the numbers say nothing about them. Every Opus decoder plays the
-  packets of all these builds.
-- **Number of cases:** Firefox has no projection API, and i686 leaves out 5.1 and projection. Only
-  Debian and Arch have cases with DNN features, and opurs has the same features there.
+- **Version:** PARITY.md lists the [commits after 1.6.1](PARITY.md#reference) that change packets
+  or samples.
+- **`FLOAT_APPROX`,** which Debian and Homebrew use, replaces `celt_log2` and `celt_exp2` with
+  polynomial approximations.
+- **Fused multiply-adds** round once instead of twice. Apple clang uses them in Upstream on
+  aarch64.
+- **Fixed-point** arithmetic rounds in other places.
 
-Encoding, cases with equal packets:
-
-<!-- table output encode -->
-
-| C build | x86_64 | aarch64 | i686 |
-| --- | --- | --- | --- |
-| Chromium | 0 of 22 | 0 of 22 | 0 of 18 |
-| Firefox | 5 of 20 | 5 of 20 | - |
-| Debian | 0 of 22 | - | - |
-| Arch | 0 of 23 | - | - |
-| Homebrew | 0 of 22 | 0 of 22 | - |
-| Upstream | 22 of 22 | 6 of 22 | - |
-| Fixed-point | - | 0 of 22 | - |
-
-<!-- end of table -->
-
-- **libopus 1.6.1** has no equal case. All builds except Firefox and Upstream are of this version.
-  opurs follows a newer commit, which codes almost every SILK packet and the first CELT frame
-  differently. [PARITY.md](PARITY.md#reference) lists all changes.
-- **Firefox** has a version between the two. It has the change to SILK, and five cases with voice
-  are equal.
-
-Decoding, cases with equal samples. opurs and C decode the same packets:
-
-<!-- table output decode -->
-
-| C build | x86_64 | aarch64 | i686 |
-| --- | --- | --- | --- |
-| Chromium | 11 of 12 | 5 of 12 | 9 of 10 |
-| Firefox | 10 of 11 | 11 of 11 | - |
-| Debian | 6 of 16 | - | - |
-| Arch | 13 of 15 | - | - |
-| Homebrew | 5 of 12 | 6 of 12 | - |
-| Upstream | 12 of 12 | 5 of 12 | - |
-| Fixed-point | - | 2 of 12 | - |
-
-<!-- end of table -->
-
-- **On x86_64 and i686,** Chromium and Arch decode almost every case like opurs. Music with lost
-  packets differs, and for Arch also deep PLC, because the concealment changed after 1.6.1. Firefox
-  differs in the same case with music, but the reason is not known.
-- **On aarch64,** the newer commit has NEON kernels that fuse multiply-adds, so they round once
-  instead of twice. 1.6.1 does not have them. Firefox does, and all its cases are equal.
-- **Debian and Homebrew** use `FLOAT_APPROX`, which replaces `celt_log2` and `celt_exp2` with
-  polynomial approximations. No case with music is equal.
-- **Fixed-point** rounds in other places. Its two equal cases are voice with SILK alone, which
-  every build decodes with integers.
-
-**Upstream on aarch64** has the same libopus as opurs, but differs in both tables. The flags of
-CMake let Apple clang fuse multiply-adds in all of the C code. The parity tests build C without
-this, and find no difference.
+This says nothing about quality or compatibility. Every Opus decoder plays the packets of all
+these builds.
 
 ## C builds people ship
 
