@@ -212,19 +212,20 @@ pub(crate) enum Clip {
 /// Other functions tell about the last packet. Some usage examples:
 ///
 /// ```
-/// # use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
+/// # use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate, packet::Packet};
 /// # let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)?;
 /// # let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
 /// # let mut packet = [0u8; 4000];
 /// # let input: Vec<f32> = (0..960).map(|i| (i % 240) as f32 / 480.0 - 0.25).collect();
+/// # let mut len = 0;
 /// # for _ in 0..2 {
-/// #     let len = encoder.encode_float(&input, &mut packet)?;
+/// #     len = encoder.encode_float(&input, &mut packet)?;
 /// #     decoder.decode_float(Input::Packet(&packet[..len]), &mut [0.0; 960])?;
 /// # }
 /// // The packet holds a tone of 200 Hz, with a period of 240 samples.
 /// assert_eq!(decoder.pitch(), 240);
 ///
-/// assert_eq!(decoder.bandwidth(), Some(encoder.bandwidth()));
+/// assert_eq!(decoder.bandwidth(), Some(Packet::parse(&packet[..len])?.bandwidth()));
 /// assert_eq!(decoder.final_range(), encoder.final_range());
 ///
 /// encoder.reset();
@@ -752,12 +753,9 @@ impl Decoder {
         self.complexity
     }
 
-    /// Sets whether the decoder reads or ignores the extensions found in packets.
+    /// Sets whether the decoder reads or ignores the extensions found in the padding area.
     ///
-    /// With [`Extensions::Disabled`], the decoder will ignore all extensions found in
-    /// the padding area (does not affect DRED, which is decoded separately). It then
-    /// plays the standard part of packets with the quality extension. The setting
-    /// matters only with the feature `qext`.
+    /// [`Extensions`] describes the two settings.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_extensions(&mut self, extensions: Extensions) {
         self.ignore_extensions = extensions == Extensions::Disabled;

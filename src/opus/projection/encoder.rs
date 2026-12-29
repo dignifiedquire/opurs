@@ -350,12 +350,15 @@ impl Encoder {
 
     /// Configures the encoder's use of variable duration frames, off with `None` (default).
     ///
-    /// With a duration set, the encoder uses a shorter frame size than the one
-    /// requested in the encode call. It is then the user's responsibility to verify
-    /// how much audio was encoded with
+    /// With a duration set, the encoder uses a frame of exactly this duration, even if
+    /// the input of the encode call is longer. It is then the user's responsibility to
+    /// verify how much audio was encoded by checking the encoded packet with
     /// [`count_samples`](crate::packet::count_samples). The part of the audio that was
-    /// not encoded needs to be resent to the encoder for the next call. Do not use
-    /// this option unless you **really** know what you are doing.
+    /// not encoded needs to be resent to the encoder for the next call. Do not use this
+    /// option unless you **really** know what you are doing.
+    ///
+    /// An encode call with a shorter input returns
+    /// [`Error::BadArg`](crate::Error::BadArg).
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.encoder.set_frame_duration(duration);
@@ -457,7 +460,12 @@ impl Encoder {
         self.encoder.rate_control()
     }
 
-    /// Returns the bandpass of the last frame of the first stream.
+    /// Returns the bandpass that the encoder chose for the last frame of the first stream, or
+    /// fullband before the first frame.
+    ///
+    /// SILK frames can keep the bandpass of earlier frames for a while.
+    /// [`Packet::bandwidth`](crate::packet::Packet::bandwidth) returns that of a
+    /// packet.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
