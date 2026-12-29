@@ -269,40 +269,31 @@ means that a library does not have the feature.
 
 ## Output
 
-The table counts the cases with equal output, over all cases of a machine. For encoding, the
-output is every packet, and for decoding every sample.
+opurs has the same packets and samples as a C build of the same libopus version with the same
+rounding. The build Upstream on x86_64 shows this in every case. The parity tests check it on
+x86_64, i686, aarch64 and 32-bit ARM, as [PARITY.md](PARITY.md#where-the-comparisons-run)
+describes.
 
-<!-- table output -->
+The other builds have an older libopus or round differently. In most cases their packets differ
+from those of opurs, and in some also the samples they decode:
 
-| C build | x86_64 | aarch64 | i686 |
-| --- | --- | --- | --- |
-| Chromium | 11 of 34 | 5 of 34 | 9 of 28 |
-| Firefox | 15 of 31 | 16 of 31 | - |
-| Debian | 6 of 38 | - | - |
-| Arch | 13 of 38 | - | - |
-| Homebrew | 5 of 34 | 6 of 34 | - |
-| Upstream | 34 of 34 | 11 of 34 | - |
-| Fixed-point | - | 2 of 34 | - |
-
-<!-- end of table -->
-
-opurs reproduces a float build of the commit it follows, built without `FLOAT_APPROX` and with
-`-ffp-contract=off`. [PARITY.md](PARITY.md) describes how this is tested. The builds above differ
-for these reasons:
-
-- **Upstream** has the same libopus. On aarch64, Apple clang fuses multiply-adds in it.
-- **The other builds** have an older libopus. PARITY.md lists the commits after 1.6.1 that change
-  packets or decoded samples.
-- **Debian and Homebrew** use `FLOAT_APPROX`, which replaces `celt_log2` and `celt_exp2` with
+- **Version:** PARITY.md lists the [commits after 1.6.1](PARITY.md#reference) that change packets
+  or samples.
+- **`FLOAT_APPROX`,** which Debian and Homebrew use, replaces `celt_log2` and `celt_exp2` with
   polynomial approximations.
-- **Fixed-point** rounds in other places.
+- **Fused multiply-adds** round once instead of twice. Apple clang uses them in Upstream on
+  aarch64.
+- **Fixed-point** arithmetic rounds in other places.
+
+This says nothing about quality or compatibility. Every Opus decoder plays the packets of all
+these builds.
 
 ## C builds people ship
 
 | Build | Arithmetic | Compiler and flags | `FLOAT_APPROX` | DNN features | C in the tables above |
 |---|---|---|---|---|---|
 | Chromium (also WebRTC and Electron) | float | clang `-O3`, `-ffp-contract=off` | no | none | built with these flags |
-| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, default contraction | no | none | the libraries of Firefox 162.0.2 for Linux and macOS |
+| Firefox | float on every platform | clang, `-O3` on macOS and in Linux PGO builds, `-O2` otherwise, `-ffp-contract=off` | no | none | the libraries of Firefox 162.0.2 for Linux and macOS |
 | Debian, Ubuntu | float, fixed-point on arm, armel, mips and mipsel | autotools, gcc `-O2` | yes (the autotools default on x86, ARM, aarch64, POWER and ia64) | deep PLC, speech enhancement, bandwidth extension | Debian's library |
 | Fedora | float, fixed-point on arm, aarch64 and ppc64 | autotools, gcc `-O2` | yes | none | not measured |
 | Arch | float | Meson, gcc `-O2`, assembly disabled | no (the Meson default) | deep PLC, speech enhancement, DRED | Arch's library |
@@ -322,8 +313,9 @@ Ratios against C include more than the speed of the same code:
   then.
 - **Chromium and Android:** Chromium adds two small patches to 1.6.1, which the tables leave out.
   Android ships libopus 1.5.
-- **Different packets:** where the packets differ, C and opurs do not code the same decisions. The
-  table in [Output](#output) counts these cases. Decoding always has the same packets as input.
+- **Different packets:** in most encoding cases, the packets of C differ from those of opurs, as
+  [Output](#output) explains. The two then make other decisions, and do not do exactly the same
+  work. Decoding always has the same packets as input.
 - **Projection:** opurs and Upstream mix projection audio with newer matrices than 1.6.1, so
   only the column Upstream does the same work when encoding it.
 - **Fixed-point:** this build does other arithmetic than opurs, and it analyzes the signal only

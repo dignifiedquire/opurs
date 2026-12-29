@@ -669,14 +669,13 @@ impl Encoder {
     /// version to version, or even depend on the encoder's initial configuration.
     /// Applications needing delay compensation should call this method rather than
     /// hard-coding a value.
+    ///
+    /// The value is that of the first stream. The other streams have the same delay
+    /// unless their applications differ.
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
-        self.encoders
-            .iter()
-            .map(opus::Encoder::lookahead)
-            .max()
-            .unwrap_or(0)
+        self.encoders.first().map_or(0, opus::Encoder::lookahead)
     }
 
     /// Returns the complexity configuration of the first stream.

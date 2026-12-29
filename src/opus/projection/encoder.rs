@@ -562,6 +562,9 @@ impl Encoder {
     /// version to version, or even depend on the encoder's initial configuration.
     /// Applications needing delay compensation should call this method rather than
     /// hard-coding a value.
+    ///
+    /// The value is that of the first stream. The other streams have the same delay
+    /// unless their applications differ.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
