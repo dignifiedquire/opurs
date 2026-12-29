@@ -509,7 +509,7 @@ impl Decoder {
         })
     }
 
-    /// Decodes an opus custom frame, and returns the number of decoded samples per channel.
+    /// Decodes an Opus Custom frame, and returns the number of decoded samples per channel.
     ///
     /// - `packet`: Input payload. Use an empty slice to indicate packet loss.
     /// - `pcm`: Output signal (interleaved if 2 channels). Its length must be that of a
@@ -538,7 +538,7 @@ impl Decoder {
         Ok(samples)
     }
 
-    /// Decodes an opus custom frame with floating point output, and returns the number of decoded
+    /// Decodes an Opus Custom frame with floating point output, and returns the number of decoded
     /// samples per channel.
     ///
     /// `packet`, `pcm` and the errors are as for [`decode`](Self::decode).
@@ -548,7 +548,7 @@ impl Decoder {
         Self::decode_native(&mut self.celt, packet, frame_size, pcm)
     }
 
-    /// Decodes an opus custom frame with 24-bit output, and returns the number of decoded samples
+    /// Decodes an Opus Custom frame with 24-bit output, and returns the number of decoded samples
     /// per channel.
     ///
     /// The samples represent (or slightly exceed) 24-bit values. `packet`, `pcm` and the

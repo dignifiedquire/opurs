@@ -9,7 +9,7 @@ c_enum! {
     impl TryFrom<i32, Error = i32> else |code| code;
     /// An error of an Opus call, one per upstream `OPUS_*` error code.
     ///
-    /// Its [`Display`](core::fmt::Display) implementation converts an opus error code
+    /// Its [`Display`](core::fmt::Display) implementation converts an Opus error code
     /// into a human readable string.
     ///
     /// A decoder can conceal a packet it rejects as a lost one, and go on with the
