@@ -12,7 +12,7 @@ trap 'rm -rf "$copy"' EXIT
 
 cp -R src Cargo.toml "$copy"
 [ ! -f Cargo.lock ] || cp Cargo.lock "$copy"
-for entry in README.md benches examples libopus-sys opurs-tools tests; do
+for entry in README.md benches examples libopus-sys opurs-tools opurs-weights tests; do
   ln -s "$root/$entry" "$copy/$entry"
 done
 # A `macro_rules` macro cannot be exported this way.

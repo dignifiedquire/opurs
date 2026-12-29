@@ -37,6 +37,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 members = [
     "libopus-sys",
     "opurs-tools",
+    "opurs-weights",
 ]
 
 [workspace.lints.rust]
