@@ -42,14 +42,16 @@ aarch64, Apple M4 Max at about 4.1 GHz, Darwin 27.3.0:
 
 <!-- end of table -->
 
-On aarch64, the current libopus is faster than 1.6.1. It is the column "Upstream" [below](#aarch64).
+On aarch64, the build "Upstream" [below](#aarch64) is 3 to 33 percent faster than the one with Chromium's flags. It has a newer libopus, another compiler and other flags.
+
+`opurs` is faster, but it needs more [memory](#memory) and is [larger](#binary-size) than libopus.
 
 ## All cases
 
 The builds of libopus:
 
 - **Chromium:** libopus 1.6.1 with the compiler flags of Chromium, but without its link-time optimization and profiles.
-- **Firefox:** the library in Firefox 162.0.2. Its libopus has no AVX2 code.
+- **Firefox:** the library in Firefox 162.0.2. Its libopus is a commit after 1.6.1 and has no AVX2 code.
 - **Debian, Arch, Homebrew:** the libraries in their packages of libopus 1.6.1.
 - **Upstream:** the libopus version that `opurs` follows, built with `-O3` as CMake does.
 - **Fixed-point:** libopus 1.6.1 with fixed-point arithmetic, as Android builds it.
@@ -103,7 +105,7 @@ The audio is 5 seconds from two of the IETF test vectors:
 
 <!-- end of table -->
 
-`opurs` is built without neural features here. Debian and Arch have them, which slows down voice decoding and changes the cases with loss, even while the features are off. [`ranges.md`](opurs-tools/benchmarks/ranges.md) compares these two with an `opurs` that has the same features. Firefox has no projection.
+`opurs` is built without neural features here. Debian and Arch have them, which slows down voice decoding with packets of 20 ms and changes the cases with loss, even while the features are off. [`ranges.md`](opurs-tools/benchmarks/ranges.md) compares these two with an `opurs` that has the same features. Firefox has no projection.
 
 The next table has the neural features in use. `opurs` is built with those of Debian, and for DRED with those of Arch.
 
@@ -208,7 +210,7 @@ These are 32-bit programs on the same AMD EPYC 7302P as for x86_64.
 ## Method
 
 - Each time is the median of 16 runs in separate processes. The [95 percent ranges](opurs-tools/benchmarks/ranges.md), the compilers and all runs are in [`opurs-tools/benchmarks`](opurs-tools/benchmarks).
-- `opurs` has Cargo's default release profile. Both sides select their SIMD code at run time.
+- `opurs` has Cargo's default release profile. On x86, both sides select their SIMD code at run time. On aarch64, both always use NEON.
 - All decoders get the same packets. Encoders of another libopus version make other decisions, so they do not do exactly the same work as `opurs`.
 - The memory and binary size are from commit `54f1a811` with Rust 1.100.0. The stack for creating a codec is from `2529590e`, and its x86_64 numbers are from macOS under Rosetta.
 
