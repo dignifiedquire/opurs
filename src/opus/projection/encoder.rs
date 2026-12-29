@@ -448,7 +448,9 @@ impl Encoder {
         self.encoder.qext()
     }
 
-    /// Returns the samples per channel the encoder delays its input by.
+    /// Returns the samples per channel the first stream delays its input by.
+    ///
+    /// The other streams have the same delay unless their applications differ.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
