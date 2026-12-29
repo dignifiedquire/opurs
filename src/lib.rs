@@ -223,7 +223,8 @@
 //! Some enums, such as [`Error`] and [`SampleRate`], are `#[non_exhaustive]`. A
 //! `match` on them needs an arm for other values, because a new version can add
 //! some. The feature `qext` adds a sample rate for the whole program, also if
-//! only another crate enables it.
+//! only another crate enables it. Decoders then also read the quality extension
+//! of a packet, unless [`Extensions::Disabled`] is set.
 //!
 //! [`Encoder`] and [`Decoder`] allocate memory when they are created, and when
 //! a call needs more than all calls before it. An example is the first call
