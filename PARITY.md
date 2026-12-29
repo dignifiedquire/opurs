@@ -282,10 +282,11 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   optimized builds do. gcc wraps to 32 bits, so its output can differ there. On
   32-bit ARM, opurs wraps as gcc does.
 - On 32-bit x86, the C library returns `log` with 80 bits. opurs and C built by
-  clang round it to `f32` at once. C built by gcc for SSE2 rounds it to `f64`
-  first. With glibc, the last bit differs for five of all `f32` arguments, and
-  the tonality analysis can reach such an argument. The logarithms in OSCE and
-  in the Burg cepstrum of deep PLC and DRED can differ in the same way.
+  clang with its default flags round it to `f32` at once. C built for SSE2 by
+  gcc, or by clang with `-ffp-model=strict` as in CI, rounds it to `f64` first.
+  With glibc, the last bit differs for five of all `f32` arguments, and the
+  tonality analysis can reach such an argument. Logarithms in OSCE and in the
+  Burg cepstrum of deep PLC and DRED can differ in the same way.
 - Where upstream's 32-bit arithmetic overflows (for example the CBR budget at
   96 kHz), opurs wraps, as optimized C builds do.
 - On crafted QEXT payloads, upstream's decoder uses a band of its output as

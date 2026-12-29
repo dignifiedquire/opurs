@@ -17,10 +17,10 @@ use test_common::{
     sound::{Sound, SoundRenderer, sound},
 };
 
-/// The logarithms that gcc and opurs round differently on 32-bit x86, as the bits of opurs and of C.
+/// The logarithms that opurs and C round differently on 32-bit x86, as the bits of opurs and of C.
 ///
-/// `log` returns 80 bits there. gcc rounds them to `f64` and then to `f32`, and rustc and clang
-/// round them to `f32` at once. With glibc, the results differ for five of all `f32` arguments.
+/// `log` returns 80 bits there. rustc rounds them to `f32` at once, and the C reference rounds them
+/// to `f64` first. With glibc, the results differ for five of all `f32` arguments.
 const TWICE_ROUNDED_LOGS: [(u32, u32); 5] = [
     (0xc08e_158f, 0xc08e_1590),
     (0x400f_e5e7, 0x400f_e5e8),
