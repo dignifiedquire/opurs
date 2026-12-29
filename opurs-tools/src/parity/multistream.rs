@@ -470,8 +470,8 @@ impl MultistreamDecoderPair {
         let frame_size = i32::from(frame_size);
         let fec = part == PacketPart::Fec;
         let input = match part {
+            _ if packet.is_empty() => Input::Lost,
             PacketPart::Fec => Input::Fec(packet),
-            PacketPart::Audio if packet.is_empty() => Input::Lost,
             PacketPart::Audio => Input::Packet(packet),
         };
         let channels = self.channels;

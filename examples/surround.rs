@@ -40,7 +40,7 @@ fn main() -> opurs::Result<()> {
 
     // The receiver needs the number of streams, and how many of them are stereo.
     let layout = encoder.layout();
-    let (streams, coupled) = (layout.streams() as u8, layout.coupled_streams() as u8);
+    let (streams, coupled) = (layout.streams(), layout.coupled_streams());
     let mapping = WAV_ORDER.map(|channel| layout.mapping()[usize::from(channel)]);
     let mut decoder = Decoder::new(rate, &Layout::new(streams, coupled, &mapping)?)?;
 

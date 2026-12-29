@@ -145,8 +145,8 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
             "c projection encoder create failed (channels={channels}): {c_error}"
         );
 
-        assert_eq!(rust_enc.layout().streams() as i32, c_streams);
-        assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
+        assert_eq!(i32::from(rust_enc.layout().streams()), c_streams);
+        assert_eq!(i32::from(rust_enc.layout().coupled_streams()), c_coupled);
 
         let rust_matrix = rust_enc.demixing_matrix();
         let mut c_matrix_size = 0i32;
@@ -314,8 +314,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
-            assert_eq!(rust_enc.layout().streams() as i32, c_streams);
-            assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
+            assert_eq!(i32::from(rust_enc.layout().streams()), c_streams);
+            assert_eq!(i32::from(rust_enc.layout().coupled_streams()), c_coupled);
 
             let mut rust_packet = vec![0u8; 4000];
             let rust_len = rust_enc
@@ -369,8 +369,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
-            assert_eq!(rust_enc.layout().streams() as i32, c_streams);
-            assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
+            assert_eq!(i32::from(rust_enc.layout().streams()), c_streams);
+            assert_eq!(i32::from(rust_enc.layout().coupled_streams()), c_coupled);
 
             let mut rust_packet = vec![0u8; 4000];
             let rust_len = rust_enc
@@ -424,8 +424,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
-            assert_eq!(rust_enc.layout().streams() as i32, c_streams);
-            assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
+            assert_eq!(i32::from(rust_enc.layout().streams()), c_streams);
+            assert_eq!(i32::from(rust_enc.layout().coupled_streams()), c_coupled);
 
             let mut rust_packet = vec![0u8; 4000];
             let rust_len = rust_enc

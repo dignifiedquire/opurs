@@ -535,7 +535,8 @@ impl Encoder {
     /// Returns the samples per channel the codec delays its input by, at the encoder's sample rate.
     ///
     /// Decoded audio starts with as many extra samples. A player skips them to align the audio with
-    /// the input, and a recording needs as many extra input samples at its end.
+    /// the input, and a recording needs as many extra input samples at its end. The header of an Ogg
+    /// Opus file counts them at 48 kHz, whatever the rate of the encoder.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {

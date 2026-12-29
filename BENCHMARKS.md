@@ -9,7 +9,7 @@ and binary size.
 - **Build of opurs:** all ratios are for Cargo's default release profile. An application that
   depends on opurs gets this profile unless it sets its own.
 - **Memory and binary size:** `codec_memory` and `scripts/binary_size.sh` measure them. The
-  numbers are for commit `54f1a811`.
+  numbers are for commit `54f1a811`, and those of the constructors for `2529590e`.
 
 ## Summary
 
@@ -402,6 +402,19 @@ The heap holds the codec's history and its scratch buffers. C keeps its scratch 
 the stack. An opurs encoder also has room for a second SILK channel and for a 96 kHz
 stereo delay buffer in every configuration, where C allocates them for the channel
 count and the build.
+
+### Constructors
+
+The most stack that creating a stereo codec at 48 kHz uses, without the DNN features.
+opurs returns the codec by value, so its stack includes the codec, and a second time for
+a move to its place. C allocates the codec. The x86_64 numbers are from macOS under
+Rosetta. The table is for Cargo's default release profile. In a dev build on aarch64,
+the encoder takes 276,896 B and the decoder 71,384 B.
+
+| Constructor | opurs (aarch64) | C (aarch64) | opurs (x86_64) | C (x86_64) |
+|---|---|---|---|---|
+| Encoder | 221,072 B | 672 B | 218,152 B | 672 B |
+| Decoder | 41,686 B | 752 B | 44,264 B | 472 B |
 
 ### Per call
 

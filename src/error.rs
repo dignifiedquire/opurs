@@ -12,6 +12,7 @@ c_enum! {
     /// A decoder can conceal a packet it rejects as a lost one, and go on with the
     /// next packet.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
+    #[non_exhaustive]
     pub enum Error {
         /// An argument is invalid or out of range.
         ///

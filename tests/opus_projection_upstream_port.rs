@@ -275,7 +275,7 @@ fn projection_upstream_encode_decode_pipeline() {
     )
     .expect("projection encoder create");
 
-    let coded_channels = enc.layout().streams() + enc.layout().coupled_streams();
+    let coded_channels = usize::from(enc.layout().streams() + enc.layout().coupled_streams());
     let bitrate_bps = (64 * 18) * 1000 * coded_channels as i32;
     enc.set_bitrate(Bitrate::try_from(bitrate_bps).unwrap());
 

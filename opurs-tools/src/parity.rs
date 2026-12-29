@@ -568,8 +568,8 @@ impl DecoderPair {
         let data_len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
         let decode_fec = i32::from(part == PacketPart::Fec);
         let input = match part {
+            _ if packet.is_empty() => Input::Lost,
             PacketPart::Fec => Input::Fec(packet),
-            PacketPart::Audio if packet.is_empty() => Input::Lost,
             PacketPart::Audio => Input::Packet(packet),
         };
         let decoder = self.c.0.as_ptr();

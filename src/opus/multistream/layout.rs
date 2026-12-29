@@ -56,6 +56,7 @@ pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
 c_enum! {
     /// Channel mapping family of a multistream encoder, as Ogg Opus numbers them.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    #[non_exhaustive]
     pub enum MappingFamily {
         /// A single stream carries mono or stereo audio.
         Rtp = 0,
@@ -129,15 +130,21 @@ impl Layout {
     /// Returns the stream count.
     #[inline]
     #[must_use]
-    pub fn streams(&self) -> usize {
-        usize::from(self.nb_streams)
+    pub fn streams(&self) -> u8 {
+        self.nb_streams
     }
 
     /// Returns the number of stereo streams.
     #[inline]
     #[must_use]
-    pub fn coupled_streams(&self) -> usize {
-        usize::from(self.nb_coupled_streams)
+    pub fn coupled_streams(&self) -> u8 {
+        self.nb_coupled_streams
+    }
+
+    /// Returns the number of channels the streams decode to.
+    #[must_use]
+    pub(crate) fn decoded_channels(&self) -> usize {
+        usize::from(self.nb_streams) + usize::from(self.nb_coupled_streams)
     }
 
     /// Returns the decoded channel of each channel, or 255 for a silent one.
@@ -150,7 +157,7 @@ impl Layout {
     /// Returns whether every entry of the mapping is a decoded channel or 255.
     // Upstream C: src/opus_multistream.c:validate_layout
     fn validate_layout(&self) -> bool {
-        let max_channel = self.streams() + self.coupled_streams();
+        let max_channel = self.decoded_channels();
         if max_channel > 255 {
             return false;
         }
@@ -163,11 +170,11 @@ impl Layout {
     // Upstream C: src/opus_multistream_encoder.c:validate_encoder_layout
     #[must_use]
     pub(crate) fn validate_for_encoder(&self) -> bool {
-        if self.streams() + self.coupled_streams() > self.channels() {
+        if self.decoded_channels() > self.channels() {
             return false;
         }
-        (0..self.streams()).all(|stream| {
-            if stream < self.coupled_streams() {
+        (0..usize::from(self.streams())).all(|stream| {
+            if stream < usize::from(self.coupled_streams()) {
                 self.left_channels(stream).next().is_some()
                     && self.right_channels(stream).next().is_some()
             } else {
@@ -191,7 +198,7 @@ impl Layout {
     /// Returns the channels for mono stream `stream`.
     // Upstream C: src/opus_multistream.c:get_mono_channel
     pub(crate) fn mono_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
-        self.channels_of(self.coupled_streams() + stream)
+        self.channels_of(usize::from(self.coupled_streams()) + stream)
     }
 
     fn channels_of(&self, decoded_channel: usize) -> impl Iterator<Item = usize> {

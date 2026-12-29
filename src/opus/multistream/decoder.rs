@@ -39,11 +39,16 @@ impl Decoder {
     }
 
     /// Creates a decoder for the streams and channels of `layout`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InternalError`] if a model of the feature `builtin-weights` does not load.
+    /// Every combination of arguments is valid.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
     pub fn new(sample_rate: SampleRate, layout: &Layout) -> Result<Self, Error> {
-        let mut decoders = Vec::with_capacity(layout.streams());
-        for stream in 0..layout.streams() {
-            let stream_channels = if stream < layout.coupled_streams() {
+        let mut decoders = Vec::with_capacity(usize::from(layout.streams()));
+        for stream in 0..usize::from(layout.streams()) {
+            let stream_channels = if stream < usize::from(layout.coupled_streams()) {
                 Channels::Stereo
             } else {
                 Channels::Mono
@@ -99,7 +104,7 @@ impl Decoder {
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -130,7 +135,7 @@ impl Decoder {
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -162,7 +167,7 @@ impl Decoder {
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -206,11 +211,12 @@ impl Decoder {
         let do_plc = data.is_empty();
         // Upstream limits the frame size to 120 ms before decoding any stream.
         let mut frame_size = frame_size.min(self.max_decode_frame_size());
-        if !do_plc && data.len() < 2 * self.layout.streams() - 1 {
+        if !do_plc && data.len() < 2 * usize::from(self.layout.streams()) - 1 {
             return Err(Error::InvalidPacket);
         }
         if !do_plc {
-            let samples = validate_packet(data, self.layout.streams(), self.sample_rate)?;
+            let samples =
+                validate_packet(data, usize::from(self.layout.streams()), self.sample_rate)?;
             if samples > frame_size {
                 return Err(Error::BufferTooSmall);
             }
@@ -219,8 +225,8 @@ impl Decoder {
         let mut payload = data;
         let mut remaining = data.len();
 
-        for stream_id in 0..self.layout.streams() {
-            let stream_channels = if stream_id < self.layout.coupled_streams() {
+        for stream_id in 0..usize::from(self.layout.streams()) {
+            let stream_channels = if stream_id < usize::from(self.layout.coupled_streams()) {
                 2usize
             } else {
                 1usize
@@ -229,7 +235,7 @@ impl Decoder {
                 return Err(Error::InternalError);
             }
             let buf = &mut self.buf[..frame_size * stream_channels];
-            let framing = if stream_id + 1 == self.layout.streams() {
+            let framing = if stream_id + 1 == usize::from(self.layout.streams()) {
                 Framing::Standard
             } else {
                 Framing::SelfDelimited

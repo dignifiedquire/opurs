@@ -209,6 +209,9 @@ NaN, so the soft clip of C then leaves samples above 1 in the frame. On 32-bit A
 peak at an odd index if every NaN is at an even index. opurs always finds the peak, as the scalar code
 of C does.
 
+An empty packet returns `Error::InvalidPacket`, because RFC 7845 (section 3) treats it as malformed.
+The decode calls of C conceal a loss for it instead, as opurs does only for `Input::Lost`.
+
 On 32-bit ARM, the compiler decides which output of C opurs matches:
 
 | opurs | Output of C |

@@ -68,8 +68,7 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
 
             if len == 0 {
                 let frame_size = dec.last_packet_duration();
-                let input = if fec { Input::Fec(&[]) } else { Input::Lost };
-                let _ = dec.decode(input, &mut pcm[..frame_size * channels as usize]);
+                let _ = dec.decode(Input::Lost, &mut pcm[..frame_size * channels as usize]);
             } else {
                 let packet = &data[i + SETUP_BYTE_COUNT..i + SETUP_BYTE_COUNT + len];
                 let input = if fec {
