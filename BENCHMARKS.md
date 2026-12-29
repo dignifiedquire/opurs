@@ -416,7 +416,8 @@ count and the build.
 The most stack that creating a stereo codec at 48 kHz uses, without the DNN features.
 opurs returns the codec by value, so its stack includes the codec, and a second time for
 a move to its place. C allocates the codec. The x86_64 numbers are from macOS under
-Rosetta.
+Rosetta. The table is for Cargo's default release profile. In a dev build on aarch64,
+the encoder takes 276,896 B and the decoder 71,384 B.
 
 | Constructor | opurs (aarch64) | C (aarch64) | opurs (x86_64) | C (x86_64) |
 |---|---|---|---|---|
