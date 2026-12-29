@@ -42,7 +42,7 @@ pub(crate) struct DecoderControl {
     pub api_sample_rate: u32,
     /// Internal sampling rate used, in Hertz: 8000, 12000 or 16000.
     pub internal_sample_rate: u32,
-    /// Duration of a packet in milliseconds: 10, 20, 40 or 60.
+    /// Duration of the Opus frame in milliseconds: 10, 20, 40 or 60.
     ///
     /// A value of 0 counts as 10, for a packet loss.
     pub payload_size_ms: u32,

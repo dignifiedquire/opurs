@@ -177,7 +177,8 @@ pub(crate) fn limit<T: Ord>(a: T, limit1: T, limit2: T) -> T {
 ///
 /// Make sure to store the result as the seed for the next call (also in between
 /// frames), otherwise result won't be random at all. When only using some of
-/// the bits, take the most significant bits by right-shifting.
+/// the bits, take the most significant bits by right-shifting. The lowest ones
+/// repeat after a few calls.
 // Upstream C: silk/SigProc_FIX.h:silk_RAND
 #[inline]
 #[must_use]

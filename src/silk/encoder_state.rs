@@ -127,7 +127,7 @@ pub struct CommonEncoderState {
     pub nlsf_msvq_survivors: usize,
     /// Deactivates NLSF interpolation and pitch prediction until a frame is coded.
     pub first_frame_after_reset: bool,
-    /// Ensures that [`EncoderState::apply_control`] only runs once per packet.
+    /// Makes [`EncoderState::apply_control`] keep the settings until a frame is coded.
     pub controlled_since_last_payload: bool,
     pub warping_q16: i32,
     pub use_cbr: bool,

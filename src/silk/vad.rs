@@ -49,10 +49,10 @@ pub struct VadState {
     /// Analysis filterbank state: 0-8 kHz, at an internal sample rate of 16 kHz.
     #[debug(skip)]
     pub ana_state: [i32; 2],
-    /// Analysis filterbank state: 0-4 kHz.
+    /// Analysis filterbank state: 0-4 kHz, at an internal sample rate of 16 kHz.
     #[debug(skip)]
     pub ana_state1: [i32; 2],
-    /// Analysis filterbank state: 0-2 kHz.
+    /// Analysis filterbank state: 0-2 kHz, at an internal sample rate of 16 kHz.
     #[debug(skip)]
     pub ana_state2: [i32; 2],
     pub x_nrg_subfr: [i32; 4],

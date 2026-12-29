@@ -636,7 +636,7 @@ pub struct EncoderControl {
     /// Input signal sampling rate: 8000, 12000, 16000, 24000 or 48000, and 96000 with `qext`.
     ///
     /// The check of the settings also accepts 32000 and 44100, but the
-    /// resampler returns an error for them.
+    /// resampler rejects them, with an error or a failed debug assertion.
     pub api_sample_rate: u32,
     pub max_internal_sample_rate: u32,
     pub min_internal_sample_rate: u32,
@@ -645,7 +645,7 @@ pub struct EncoderControl {
     /// Waits for [`Self::opus_can_switch`] while the current rate is within the
     /// two limits.
     pub desired_internal_sample_rate: u32,
-    /// Duration of a packet in milliseconds: 10, 20, 40 or 60.
+    /// Duration of the Opus frame in milliseconds: 10, 20, 40 or 60.
     pub payload_size_ms: u32,
     /// Bitrate during active speech in bits per second, for all channels together.
     pub bit_rate: i32,
@@ -675,7 +675,8 @@ pub struct EncoderControl {
     pub allow_bandwidth_switch: bool,
     /// Whether SILK runs in WB mode without variable LP filter.
     ///
-    /// Used for switching between WB, SWB and FB.
+    /// Used for switching between WB, SWB and FB. The encoder sets it at an
+    /// internal sampling rate of 16 kHz with `low_pass.mode == 0`.
     pub in_wb_mode_without_variable_lp: bool,
     pub stereo_width_q14: i32,
     /// Tells the Opus encoder that SILK is ready to switch, once [`Self::opus_can_switch`] is set.
