@@ -142,6 +142,7 @@ impl Layout {
     }
 
     /// Returns the number of channels the streams decode to.
+    #[must_use]
     pub(crate) fn decoded_channels(&self) -> usize {
         usize::from(self.nb_streams) + usize::from(self.nb_coupled_streams)
     }
