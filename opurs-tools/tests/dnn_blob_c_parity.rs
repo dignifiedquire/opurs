@@ -198,6 +198,39 @@ fn caller_blob_conceals_like_c() {
 }
 
 #[test]
+fn caller_blob_with_another_signature_conceals_like_c() {
+    let arrays = read_c_weights();
+    let mut blob = write_weights(&arrays);
+    let steps = steps_with_loads(&[0]);
+    let expected = conceal_with_c(&blob, &steps);
+    let mut header = 0;
+    for array in &arrays {
+        blob[header..header + 4].copy_from_slice(b"none");
+        header += 64 + array.size.next_multiple_of(64);
+    }
+    assert_eq!(header, blob.len());
+    assert_eq!(conceal_with_c(&blob, &steps), expected);
+    assert_eq!(conceal_with_rust(Weights::Blob(&blob), &steps), expected);
+}
+
+/// The attenuation of a lost frame keeps a NaN of the prediction.
+#[test]
+fn caller_blob_with_a_nan_conceals_like_c() {
+    let mut arrays = read_c_weights();
+    let bias = arrays
+        .iter_mut()
+        .find(|array| array.name == "plc_dense_out_bias")
+        .expect("the bias of the output layer");
+    bias.data[..4].copy_from_slice(&f32::NAN.to_ne_bytes());
+    let blob = write_weights(&arrays);
+    let steps = steps_with_loads(&[0]);
+    assert_eq!(
+        conceal_with_rust(Weights::Blob(&blob), &steps),
+        conceal_with_c(&blob, &steps)
+    );
+}
+
+#[test]
 fn caller_blob_with_float_copies_conceals_like_c() {
     let mut arrays = read_c_weights();
     let steps = steps_with_loads(&[0]);

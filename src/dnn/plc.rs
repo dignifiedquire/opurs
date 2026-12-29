@@ -465,13 +465,17 @@ impl PlcState {
         self.features[..NB_FEATURES].copy_from_slice(&feat_tmp);
 
         // Attenuation
-        if self.loss_count >= 10 {
-            self.features[0] = (-15.0f32)
-                .max(self.features[0] + ATT_TABLE[9] - 2.0 * (self.loss_count - 9) as f32);
+        let attenuated = if self.loss_count >= 10 {
+            self.features[0] + ATT_TABLE[9] - 2.0 * (self.loss_count - 9) as f32
         } else {
-            self.features[0] =
-                (-15.0f32).max(self.features[0] + ATT_TABLE[self.loss_count as usize]);
-        }
+            self.features[0] + ATT_TABLE[self.loss_count as usize]
+        };
+        // Upstream's `MAX16` is a ternary, so a NaN on its right side wins.
+        self.features[0] = if -15.0 > attenuated {
+            -15.0
+        } else {
+            attenuated
+        };
 
         self.fargan.synthesize_i16(pcm, &self.features, arch);
         queue_features(&mut self.cont_features, &self.features);
