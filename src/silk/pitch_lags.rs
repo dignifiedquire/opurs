@@ -37,14 +37,18 @@ pub(crate) const PE_MAX_NB_SUBFR: usize = 4;
 const PE_MAX_NB_SUBFR_OVER_2: usize = PE_MAX_NB_SUBFR / 2;
 pub(crate) const PE_SUBFR_LENGTH_MS: usize = 5;
 pub(crate) const PE_LTP_MEM_LENGTH_MS: usize = 4 * PE_SUBFR_LENGTH_MS;
-/// A pitch of 56 Hz.
+/// 18 ms, a pitch of 56 Hz.
 pub(crate) const PE_MAX_LAG_MS: usize = 18;
-/// A pitch of 500 Hz.
+/// 2 ms, a pitch of 500 Hz.
 pub(crate) const PE_MIN_LAG_MS: usize = 2;
 pub(crate) const PE_NB_CBKS_STAGE2: usize = 3;
-/// The penalty of a lag per subframe and octave, in units of the normalized correlation.
+/// Penalty of a lag per subframe and octave, for logarithmic weighting.
+///
+/// It is in units of the normalized correlation.
 pub(crate) const PE_SHORTLAG_BIAS: f32 = 0.2f32;
-/// The largest penalty per subframe of a lag far from the previous one.
+/// Largest penalty per subframe for the distance to the last lag, for logarithmic weighting.
+///
+/// It is scaled with the normalized correlation of the previous frame.
 pub(crate) const PE_PREVLAG_BIAS: f32 = 0.2f32;
 pub(crate) const PE_FLATCONTOUR_BIAS: f32 = 0.05f32;
 pub(crate) const CB_LAGS_STAGE2_10_MS: [i8; PE_MAX_NB_SUBFR / 2 * 3] = [0, 1, 0, 0, 0, 1];
@@ -68,7 +72,9 @@ pub(crate) const CB_LAGS_STAGE3: [i8; PE_MAX_NB_SUBFR * PE_NB_CBKS_STAGE3_MAX] =
     2, 3, -2, 3, -2, -2, 4, 4, -3, 5, -3, -4, 6, -4, 6, 5, -5, 8, -6, -5, -7, 9,
 ];
 
-/// The first and the last lag to search in each subframe, relative to the start lag.
+/// First and last of the lags to search in stage 3, relative to the start lag.
+///
+/// The rows are for the values of [`PitchComplexity`] and the subframes.
 pub(crate) const LAG_RANGE_STAGE3: [[[i8; 2]; PE_MAX_NB_SUBFR]; PitchComplexity::COUNT] = [
     [[-5, 8], [-1, 6], [-1, 6], [-4, 10]],
     [[-6, 10], [-2, 6], [-1, 6], [-5, 10]],
@@ -81,7 +87,7 @@ pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PitchComplexity::COUNT] = [
     PE_NB_CBKS_STAGE3_MAX as i8,
 ];
 
-/// Effort of the pitch search.
+/// Complexity setting of the pitch search, where `Max` is the highest.
 // Upstream C: silk/pitch_est_defines.h:SILK_PE_MIN_COMPLEX
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]

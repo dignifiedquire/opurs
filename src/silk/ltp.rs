@@ -113,15 +113,21 @@ const LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
 
 pub(crate) const LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [&LTP_GAIN_VQ_0, &LTP_GAIN_VQ_1, &LTP_GAIN_VQ_2];
 
-/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
+/// Maximum frequency-dependent response of the pitch taps above, rounded up in Q7.
+///
+/// Computed as `max(abs(freqz(taps)))`.
 const LTP_GAIN_VQ_0_GAIN: [u8; 8] = [46, 2, 90, 87, 93, 91, 82, 98];
 
-/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
+/// Maximum frequency-dependent response of the pitch taps above, rounded up in Q7.
+///
+/// Computed as `max(abs(freqz(taps)))`.
 const LTP_GAIN_VQ_1_GAIN: [u8; 16] = [
     109, 120, 118, 12, 113, 115, 117, 119, 99, 59, 87, 111, 63, 111, 112, 80,
 ];
 
-/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
+/// Maximum frequency-dependent response of the pitch taps above, rounded up in Q7.
+///
+/// Computed as `max(abs(freqz(taps)))`.
 const LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
     126, 124, 125, 124, 129, 121, 126, 23, 132, 127, 127, 127, 126, 127, 122, 133, 130, 134, 101,
     118, 119, 145, 126, 86, 124, 120, 123, 119, 170, 173, 107, 109,
@@ -135,7 +141,10 @@ const LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
 
 const LTP_VQ_SIZES: [usize; 3] = [8, 16, 32];
 
-/// Returns the periodicity index and the prediction gain in dB in Q7.
+/// Quantizes LTP gains. Returns the periodicity index and the prediction gain in dB in Q7.
+///
+/// `cbk_index` receives a codebook index for each subframe. `sum_log_gain_q7`
+/// is the cumulative max prediction gain, as a logarithm to base 2.
 // Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub(crate) fn quant_ltp_gains(
     b_q14: &mut [i16],
@@ -237,19 +246,19 @@ pub(crate) fn quant_ltp_gains(
 
 #[derive(derive_more::Debug)]
 pub struct VqWmatEcParams<'a> {
-    /// The symmetric correlation matrix. Only its upper triangle is read.
+    /// Correlation matrix. It is symmetric, and only its upper triangle is read.
     #[debug(skip)]
     pub xx_q17: &'a [i32],
-    /// The correlation vector.
+    /// Correlation vector.
     #[debug(skip)]
     pub x_x_q17: &'a [i32],
-    /// The codebook, with `LTP_ORDER` coefficients per vector.
+    /// Codebook, with `LTP_ORDER` coefficients per vector.
     #[debug(skip)]
     pub cb_q7: &'a [i8],
-    /// The largest magnitude of the frequency response of each vector.
+    /// Codebook effective gain: the maximum frequency response of each vector.
     #[debug(skip)]
     pub cb_gain_q7: &'a [u8],
-    /// The code length of each vector in bits.
+    /// Code length for each codebook vector, in bits.
     #[debug(skip)]
     pub cl_q5: &'a [u8],
     pub subfr_len: usize,
@@ -265,7 +274,10 @@ pub struct VqWmatEcResult {
     pub gain_q7: i32,
 }
 
-/// Finds the codebook vector with the least rate and distortion for a subframe.
+/// Entropy constrained matrix-weighted VQ for a single input data vector.
+///
+/// Hard-coded to 5-element vectors. Finds the codebook vector with the least
+/// rate and distortion.
 // Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
 pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {

@@ -31,11 +31,11 @@ pub(crate) const DELTA_GAIN_ICDF: [u8; 41] = [
     17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
 ];
 
-/// Quantizes the gain of each subframe uniformly on a log scale, with hysteresis.
+/// Gain scalar quantization with hysteresis, uniform on log scale.
 ///
-/// `gain_q16` receives the quantized gains. `prev_ind` is the last index of the
-/// previous frame, and becomes the last one of this frame. The first gain is
-/// coded as a delta to it only for [`CodingMode::Conditionally`].
+/// `gain_q16` receives the quantized gains. `prev_ind` is the last index in the
+/// previous frame, and becomes the last one in this frame. The first gain is
+/// delta coded only for [`CodingMode::Conditionally`].
 // Upstream C: silk/gain_quant.c:silk_gains_quant
 pub(crate) fn quantize_gains(
     ind: &mut [i8],
@@ -92,7 +92,9 @@ pub(crate) fn quantize_gains(
     }
 }
 
-/// Restores the gains from `ind`, with `prev_ind` and `cond_coding` as in [`quantize_gains`].
+/// Gains scalar dequantization, uniform on log scale.
+///
+/// `prev_ind` and `cond_coding` are as in [`quantize_gains`].
 // Upstream C: silk/gain_quant.c:silk_gains_dequant
 pub(crate) fn dequantize_gains(
     gain_q16: &mut [i32],
@@ -126,7 +128,7 @@ pub(crate) fn dequantize_gains(
     }
 }
 
-/// Returns an identifier unique to these gain indices.
+/// Computes a unique identifier of a gain indices vector.
 // Upstream C: silk/gain_quant.c:silk_gains_ID
 #[inline]
 #[must_use]
