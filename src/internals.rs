@@ -152,7 +152,10 @@ pub use crate::{
     },
 };
 
-/// Forces the coding mode of every frame, or lets the encoder choose with `None`.
+/// Forces the coding mode, or lets the encoder choose with `None`.
+///
+/// The restricted applications keep their mode, and frames below 10 ms still
+/// use CELT.
 pub fn set_force_mode(encoder: &mut Encoder, mode: Option<Mode>) {
     encoder.set_force_mode(mode);
 }

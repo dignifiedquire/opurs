@@ -104,7 +104,7 @@ pub struct RdovaeDec {
 }
 
 impl RdovaeDec {
-    /// Initialize RDOVAE decoder model from weight arrays.
+    /// Creates the RDOVAE decoder model from weight arrays.
     // Upstream C: dnn/dred_rdovae_dec_data.c:init_rdovaedec
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -468,7 +468,7 @@ impl RdovaeDec {
         shared_builtin(&MODEL, rdovaedec_arrays, Self::from_weights)
     }
 
-    /// Decode all latent frames at once.
+    /// Decodes all latent vectors at once.
     // Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
     pub(crate) fn decode_all(
         &self,
@@ -540,7 +540,7 @@ impl RdovaeDecState {
         }
     }
 
-    /// Initialize decoder GRU states from initial state vector.
+    /// Initializes the GRU states of the decoder from the initial state vector.
     // Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
     pub(crate) fn set_initial_state(
         &mut self,
@@ -576,7 +576,10 @@ impl RdovaeDecState {
         self.initialized = false;
     }
 
-    /// Decodes a latent vector into four frames of [`DRED_NUM_FEATURES`] features, newest first.
+    /// Decodes a latent vector to a quadruple feature frame.
+    ///
+    /// `qframe` has four concatenated frames in reverse order, so the newest comes
+    /// first. Each has [`DRED_NUM_FEATURES`] features.
     // Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
     pub(crate) fn decode_qframe(
         &mut self,
@@ -793,7 +796,7 @@ impl Default for RdovaeDecState {
     }
 }
 
-/// Conditionally initialize conv state on first use.
+/// Clears the convolution state on first use.
 // Upstream C: dnn/dred_rdovae_dec.c:conv1_cond_init
 fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {

@@ -155,7 +155,7 @@ pub(crate) enum Clip {
 /// | Samples per channel in 120 ms | 960 | 1440 | 1920 | 2880 | 5760 |
 ///
 /// With shorter output, a longer packet returns
-/// [`Error::BufferTooSmall`](crate::Error::BufferTooSmall), and the call can be
+/// [`Error::BufferTooSmall`], and the call can be
 /// repeated with more room. [`Packet::samples`](crate::packet::Packet::samples)
 /// returns the size before the call.
 ///
@@ -899,7 +899,7 @@ impl Decoder {
         self.range_final = 0;
     }
 
-    /// Internal decoder invariant checks used in debug builds.
+    /// Checks the invariants of the decoder in debug builds.
     // Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
         debug_assert!(self.dec_control.api_sample_rate == self.fs as u32);
@@ -1423,9 +1423,10 @@ impl Decoder {
         celt_ret.map(|_| audiosize)
     }
 
-    /// Core decode path shared by the typed decode entry points.
+    /// Decodes a packet for all public decode functions, or conceals a loss if `data` is empty.
     ///
-    /// Returns the samples per channel, and the bytes of `data` the packet takes.
+    /// For FEC/PLC, `frame_size` has to be a multiple of 2.5 ms. Returns the
+    /// samples per channel, and the bytes of `data` that the packet takes.
     // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn decode_native(
         &mut self,

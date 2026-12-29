@@ -40,9 +40,11 @@ fn split_off_size(data: &mut &[u8]) -> Option<usize> {
 /// Whether a packet codes the size of its last frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Framing {
-    /// The last frame ends with the packet's buffer.
+    /// The size of the last frame is not coded, it takes the rest up to the padding.
     Standard,
-    /// The packet codes the size, as every stream of a multistream packet but the last does.
+    /// Self-delimited framing has an extra size for the last frame.
+    ///
+    /// Every stream of a multistream packet but the last uses it.
     SelfDelimited,
 }
 
@@ -326,7 +328,7 @@ impl<'a> Packet<'a> {
     }
 }
 
-/// Returns the frame count the first two bytes of `packet` signal.
+/// Returns the number of frames in an Opus packet, as its first two bytes signal it.
 // Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
 pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
     if packet.is_empty() {
@@ -395,7 +397,10 @@ impl Toc {
         Self((toc | u32::from(channels == Channels::Stereo) << 2) as u8)
     }
 
-    /// Returns the samples per channel in each frame at `fs` Hz, which must be a multiple of 400.
+    /// Returns the number of samples per frame, for each channel.
+    ///
+    /// `fs` is the sampling rate in Hz. This must be a multiple of 400, or
+    /// inaccurate results will be returned.
     // Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub(crate) fn samples_per_frame(self, fs: u32) -> usize {
@@ -415,7 +420,7 @@ impl Toc {
         }
     }
 
-    /// Returns the audio bandwidth of the packet.
+    /// Returns the bandwidth of the packet.
     // Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
     pub(crate) fn bandwidth(self) -> Bandwidth {
@@ -441,7 +446,7 @@ impl Toc {
         }
     }
 
-    /// Returns the channel count of the packet.
+    /// Returns the number of channels of the packet.
     // Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
     pub(crate) fn channels(self) -> Channels {

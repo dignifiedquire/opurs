@@ -32,7 +32,7 @@ use crate::{
     },
 };
 
-/// Bytes of the largest packet a single stream can produce, six frames of 20 ms.
+/// Max size of a packet in case the encoder decides to return six frames (6 x 20 ms = 120 ms).
 // Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: usize = 6 * 1275 + 12;
@@ -603,7 +603,7 @@ impl Encoder {
     /// option unless you **really** know what you are doing.
     ///
     /// An encode call with a shorter input returns
-    /// [`Error::BadArg`](crate::Error::BadArg).
+    /// [`Error::BadArg`].
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         // Upstream leaves the streams' durations unchanged.
@@ -855,7 +855,8 @@ impl Encoder {
     /// - `output`: Output payload, as for [`encode`](Self::encode).
     ///
     /// The LPC and hybrid modes clip samples beyond +/-1.0 in the encoder. A stream
-    /// with a NaN, or with a sum of squares of 1e9 or more, is coded as silence.
+    /// with a NaN, or with a sum of squares of 1e9 or more after the high-pass
+    /// filter, is coded as silence.
     // Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         self.encode_native(
@@ -955,7 +956,7 @@ impl Encoder {
         }
     }
 
-    /// Gives every stream the same rate, the coupled non-diegetic stream included.
+    /// Allocates an equal rate to Ambisonic (uncoupled) and non-diegetic (coupled) streams.
     // Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
     fn ambisonics_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);

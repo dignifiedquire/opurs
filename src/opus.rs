@@ -1,4 +1,4 @@
-//! Opus integration layer — combines CELT and SILK, handles mode switching and packet framing.
+//! Opus integration layer that combines CELT and SILK, and handles mode switching and packets.
 // Upstream C: `src/`
 
 #![forbid(unsafe_code)]

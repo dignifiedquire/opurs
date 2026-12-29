@@ -30,7 +30,7 @@ const DRED_BITS_TABLE: [f32; 16] = [
     73.2, 68.1, 62.5, 57.0, 51.5, 45.7, 39.9, 32.4, 26.4, 20.4, 16.3, 13.0, 9.3, 8.2, 7.2, 6.4,
 ];
 
-/// Returns the bits for `duration` in 10 ms frames, and how many chunks fit in `target_bits`.
+/// Returns the bits for `duration` frames of 10 ms, and how many chunks fit in `target_bits`.
 // Upstream C: src/opus_encoder.c:estimate_dred_bitrate
 fn estimate_dred_bitrate(
     q0: usize,
@@ -122,7 +122,10 @@ impl Encoder {
 }
 
 impl Decoder {
-    /// Queue DRED features for decode-time PLC/FEC synthesis.
+    /// Queues the DRED features that the concealment of `frame_size` samples needs.
+    ///
+    /// `dred_offset` is the position of the redundancy, in samples before the
+    /// packet that holds it.
     // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn stage_dred_features(&mut self, frame_size: usize, dred: &Dred, dred_offset: i32) {
         let f10 = i32::from(self.fs) / 100;
@@ -160,8 +163,9 @@ impl Decoder {
     }
 }
 
-/// Finds the DRED payload of the packet `data`, and returns it with the offset of its frame in
-/// units of 2.5 ms.
+/// Finds the DRED payload of the packet `data`, and returns it with its position in the packet.
+///
+/// The position is in units of 2.5 ms like for the signaled DRED offset.
 // Upstream C: src/opus_decoder.c:dred_find_payload
 fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], usize)>, Error> {
     let layout = parse_frames(data, Framing::Standard)?;
