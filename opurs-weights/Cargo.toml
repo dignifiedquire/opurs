@@ -15,9 +15,10 @@ categories = ["multimedia::audio", "no-std"]
 [package.metadata.docs.rs]
 all-features = true
 
-# Released by hand, and only if the models change.
+# The changelog and the version string are those of opurs.
 [package.metadata.release]
-release = false
+pre-release-hook = ["true"]
+pre-release-replacements = []
 
 [lints]
 workspace = true

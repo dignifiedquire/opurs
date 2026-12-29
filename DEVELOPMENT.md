@@ -340,11 +340,12 @@ The workspace has two crates on crates.io: `opurs`, and `opurs-weights` with the
 
 ```bash
 cargo publish -p opurs-weights -p opurs
+git tag -a opurs-weights-v0.1.0 -m "chore: Release opurs-weights version 0.1.0"
 git tag -a v0.1.0 -m "chore: Release opurs version 0.1.0"
-git push origin v0.1.0
+git push origin opurs-weights-v0.1.0 v0.1.0
 ```
 
-The next release needs this tag to find its commits.
+The next releases need these tags to find their commits.
 
 1. Check out the head of `main` without local changes. Its nightly run of CI has more jobs and more random cases than a pull request. Go on only if this prints `completed` and `success`:
 
@@ -353,7 +354,7 @@ The next release needs this tag to find its commits.
      --json status,conclusion,url
    ```
 
-2. Try the upload with the default features and with all codec features. While crates.io does not have the version of `opurs-weights`, add `-p opurs-weights` to both commands:
+2. Try the upload with the default features and with all codec features. For 0.1.0, add `-p opurs-weights` to both commands, because crates.io does not have this crate yet:
 
    ```bash
    cargo publish -p opurs --dry-run
@@ -367,11 +368,7 @@ The next release needs this tag to find its commits.
    (cd "${CARGO_TARGET_DIR:-target}/package/opurs-$VERSION" && cargo nextest run --release --features __internals)
    ```
 
-   While crates.io does not have the version of `opurs-weights`, add this to `cargo nextest run`, with that version as `VERSION`:
-
-   ```bash
-   --config "patch.crates-io.opurs-weights.path='../opurs-weights-VERSION'"
-   ```
+   For 0.1.0, add `--config "patch.crates-io.opurs-weights.path='../opurs-weights-0.1.0'"` to `cargo nextest run`.
 
 4. Look at what the release would do. `LEVEL` is `patch`, `minor` or `major`:
 
@@ -387,10 +384,14 @@ The next release needs this tag to find its commits.
 
    This sets the version, and adds the commits since the last release to `CHANGELOG.md`. It then commits, uploads the crate, tags the commit, and pushes `main` and the tag.
 
-`cargo release` does not release `opurs-weights`. Only new models need a new version of it, and it has to be on crates.io before `opurs`:
+**Changed models** need a release of `opurs-weights` before the one of `opurs`. It also updates the version in the dependency of `opurs`:
 
-1. Set the new version in `opurs-weights/Cargo.toml` and in the dependency of `Cargo.toml`, and merge this to `main`.
-2. Run `cargo publish -p opurs-weights`.
+```bash
+cargo release minor -p opurs-weights
+cargo release minor -p opurs-weights --execute
+```
+
+They always get a new minor version, so within 0.1.x the models never change the output of opurs.
 
 If `cargo release` stops in the middle, do not run it again at once, because it would take the next version:
 

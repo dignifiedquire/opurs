@@ -49,6 +49,8 @@ postprocessors = [
 
 
 [git]
+# The tags of `opurs-weights` do not start with `v`.
+tag_pattern = "^v[0-9]"
 # regex for parsing and grouping commits
 commit_parsers = [
   { message = "^feat", group = "<!-- 0 -->Features" },
