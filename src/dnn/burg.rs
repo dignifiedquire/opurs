@@ -30,7 +30,7 @@ fn energy(data: &[f32]) -> f64 {
     for &x in remainder {
         result += f64::from(x) * f64::from(x);
     }
-    #[cfg(feature = "assertions")]
+    #[cfg(opurs_assertions)]
     assert!(result >= 0.0);
     result
 }
@@ -134,14 +134,14 @@ pub(crate) fn burg_analysis(
             nrg_b += cab[k + 1] * atmp;
             nrg_f += caf[k + 1] * atmp;
         }
-        #[cfg(feature = "assertions")]
+        #[cfg(opurs_assertions)]
         assert!(nrg_f > 0.0);
-        #[cfg(feature = "assertions")]
+        #[cfg(opurs_assertions)]
         assert!(nrg_b > 0.0);
 
         // Calculate reflection coefficient
         let mut rc = -2.0 * num / (nrg_f + nrg_b);
-        #[cfg(feature = "assertions")]
+        #[cfg(opurs_assertions)]
         assert!(rc > -1.0 && rc < 1.0);
 
         // Update inverse prediction gain
@@ -212,7 +212,7 @@ pub(crate) fn burg_analysis(
     if 0.0 > nrg_f { 0.0 } else { nrg_f }
 }
 
-#[cfg(all(test, not(feature = "assertions")))]
+#[cfg(all(test, not(opurs_assertions)))]
 mod tests {
     use super::*;
 

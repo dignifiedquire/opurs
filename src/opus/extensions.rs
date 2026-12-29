@@ -6,11 +6,11 @@
 //! Due to the repeat mechanism, bitstream order is not always frame order.
 // Upstream C: `src/extensions.c`
 
-#[cfg(any(feature = "internals", test))]
+#[cfg(any(feature = "__internals", test))]
 use alloc::vec;
 use alloc::vec::Vec;
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 use crate::opus::repacketizer::Fill;
 use crate::{error::Error, opus::packet::MAX_FRAMES};
 
@@ -54,7 +54,7 @@ impl From<ExtensionData<&[u8]>> for ExtensionData {
 ///
 /// The count ends at the first malformed extension.
 // Upstream C: src/extensions.c:opus_packet_extensions_count
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 #[must_use]
 pub fn count_extensions(data: &[u8], nb_frames: usize) -> usize {
     let mut iter = ExtensionIterator::new(data, nb_frames);
@@ -72,7 +72,7 @@ pub fn count_extensions(data: &[u8], nb_frames: usize) -> usize {
 /// include repeated extension payloads. The count ends at the first malformed
 /// extension.
 // Upstream C: src/extensions.c:opus_packet_extensions_count_ext
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 pub fn count_extensions_per_frame(data: &[u8], nb_frame_exts: &mut [usize]) -> usize {
     nb_frame_exts.fill(0);
 
@@ -90,7 +90,7 @@ pub fn count_extensions_per_frame(data: &[u8], nb_frame_exts: &mut [usize]) -> u
 /// Output order intentionally mirrors the encoded order. Because of repeated
 /// extensions, this is not always frame order.
 // Upstream C: src/extensions.c:opus_packet_extensions_parse
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 pub fn parse_extensions(
     data: &[u8],
     max_extensions: usize,
@@ -113,7 +113,7 @@ pub fn parse_extensions(
 /// [`count_extensions_per_frame`].
 /// Like the C API, this excludes padding/separator/repeat-indicator entries.
 // Upstream C: src/extensions.c:opus_packet_extensions_parse_ext
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 pub fn parse_extensions_by_frame(
     data: &[u8],
     max_extensions: usize,
@@ -164,7 +164,7 @@ pub fn parse_extensions_by_frame(
 /// Returns [`Error::BadArg`] if `nb_frames` is zero or above 48, or if an extension is invalid, and
 /// [`Error::BufferTooSmall`] if the extensions do not fit in `output`.
 // Upstream C: src/extensions.c:opus_packet_extensions_generate
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 pub fn generate_extensions(
     output: &mut [u8],
     extensions: &[ExtensionData],

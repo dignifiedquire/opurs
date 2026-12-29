@@ -15,20 +15,20 @@ use crate::dnn::kernels::SparseIndex;
 
 // --- Weight array types ---
 
-#[cfg(any(feature = "builtin-weights", feature = "internals", test))]
+#[cfg(any(feature = "builtin-weights", feature = "__internals", test))]
 pub const WEIGHT_TYPE_FLOAT: i32 = 0;
 #[cfg(any(
     all(feature = "builtin-weights", feature = "dred"),
-    feature = "internals",
+    feature = "__internals",
     test
 ))]
 pub const WEIGHT_TYPE_INT: i32 = 1;
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
-#[cfg(any(feature = "builtin-weights", feature = "internals", test))]
+#[cfg(any(feature = "builtin-weights", feature = "__internals", test))]
 pub const WEIGHT_TYPE_INT8: i32 = 3;
 
-#[cfg(any(feature = "internals", test))]
+#[cfg(any(feature = "__internals", test))]
 pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
 pub(crate) const WEIGHT_BLOCK_SIZE: usize = 64;
 
@@ -43,7 +43,7 @@ const VEC_ALIGN: usize = 32;
 pub struct WeightArray {
     pub name: String,
     #[cfg_attr(
-        not(feature = "internals"),
+        not(feature = "__internals"),
         allow(dead_code, reason = "only the blob writer and the generator read it")
     )]
     pub type_id: i32,
@@ -220,7 +220,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
 /// This is the inverse of [`parse_weights`]. Each array is written as a 64-byte
 /// header followed by the data padded to a 64-byte boundary.
 // Upstream C: dnn/write_lpcnet_weights.c:write_weights
-#[cfg(any(feature = "internals", test))]
+#[cfg(any(feature = "__internals", test))]
 #[must_use]
 pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -249,8 +249,8 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 /// This collects weights from all enabled DNN feature modules.
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
-/// Requires the features `builtin-weights` and `internals`.
-#[cfg(all(feature = "builtin-weights", feature = "internals"))]
+/// Requires the features `builtin-weights` and `__internals`.
+#[cfg(all(feature = "builtin-weights", feature = "__internals"))]
 #[must_use]
 pub fn builtin_weights() -> Vec<WeightArray> {
     let mut arrays = Vec::new();

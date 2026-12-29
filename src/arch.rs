@@ -5,7 +5,7 @@
 //! and the result is stored in state and threaded through all dispatch calls.
 // Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 use core::sync::atomic::{AtomicI32, Ordering};
 #[cfg(all(
     feature = "simd",
@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use std::fs;
 
 /// The highest C arch level [`select_arch`] returns, or -1 for no cap.
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
 
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
@@ -161,7 +161,7 @@ impl Arch {
     /// True for DOTPROD (aarch64).
     #[cfg(all(
         target_arch = "aarch64",
-        any(feature = "deep-plc", feature = "osce", feature = "internals")
+        any(feature = "deep-plc", feature = "osce", feature = "__internals")
     ))]
     #[inline]
     #[must_use]
@@ -170,7 +170,7 @@ impl Arch {
     }
 }
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 impl Arch {
     /// Returns the C arch level of this tier.
     #[must_use]
@@ -258,7 +258,7 @@ impl Arch {
 #[must_use]
 pub fn select_arch() -> Arch {
     let arch = detect_arch();
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     let arch = match ARCH_CAP.load(Ordering::Relaxed) {
         cap if cap >= 0 => arch.capped(cap),
         _ => arch,
@@ -270,7 +270,7 @@ pub fn select_arch() -> Arch {
 ///
 /// Encoders and decoders select their tier when created, so the cap applies to those created
 /// afterwards.
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 #[doc(hidden)]
 pub fn set_arch_cap(level: i32) {
     ARCH_CAP.store(level, Ordering::Relaxed);

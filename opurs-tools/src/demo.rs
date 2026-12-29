@@ -221,9 +221,9 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
 
     let mut buffer = vec![0u8; options.max_payload];
     for frame in samples.chunks_exact(frame_size * channels) {
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         let fpos = output.len();
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("START encoding packet @ 0x{:x}", fpos);
 
         let res = B::opus_encode(&mut enc, frame, frame_size as i32, &mut buffer);
@@ -233,7 +233,7 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
         };
 
         let enc_final_range = B::enc_get_final_range(&mut enc);
-        #[cfg(feature = "ent-dump")]
+        #[cfg(opurs_ent_dump)]
         eprintln!("END encoding packet @ 0x{:x}", fpos);
 
         push_packet(&mut output, packet, enc_final_range);
