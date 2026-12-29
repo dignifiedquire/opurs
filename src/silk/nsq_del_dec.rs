@@ -147,7 +147,7 @@ pub(crate) struct NsqSample {
 
 pub(crate) type NsqSamplePair = [NsqSample; 2];
 
-/// Helper: saturating round-shift for xq output: rshift_round + sat16
+/// Returns `val` shifted right by `shift` with rounding, saturated to an `i16`.
 #[inline]
 fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
     let rounded = if shift == 1 {
@@ -165,7 +165,7 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
 }
 
 impl NsqState {
-    /// Dispatch wrapper for nsq delayed-decision, matching upstream `silk_nsq_del_dec`.
+    /// Dispatches [`nsq_del_dec_scalar`] to the best kernel for the CPU.
     // Upstream C: silk/main.h:silk_NSQ_del_dec
     #[cfg(feature = "simd")]
     #[inline]
@@ -206,7 +206,7 @@ impl NsqState {
         );
     }
 
-    /// Scalar-only build wrapper for nsq delayed-decision.
+    /// Calls [`nsq_del_dec_scalar`], in a build without SIMD.
     // Upstream C: silk/main.h:silk_NSQ_del_dec
     #[cfg(not(feature = "simd"))]
     #[inline]
@@ -918,7 +918,7 @@ fn noise_shape_quantizer_del_dec_scalar(
     }
 }
 
-/// Scales the input and all states like [`NsqState::scale_states`].
+/// Scales the input and the delayed decision states like [`NsqState::scale_states`].
 // Upstream C: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
