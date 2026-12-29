@@ -7,8 +7,8 @@ use std::{
 };
 
 use libopus_sys::{
-    OPUS_APPLICATION_AUDIO, OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
-    OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+    OPUS_ALLOC_FAIL, OPUS_APPLICATION_AUDIO, OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST,
+    OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
     OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
     OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST, OPUS_OK,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
@@ -40,6 +40,16 @@ unsafe extern "C" {
         frame_size: i32,
         data: *mut u8,
         max_data_bytes: i32,
+    ) -> i32;
+    fn opus_projection_decoder_get_size(channels: i32, streams: i32, coupled_streams: i32) -> i32;
+    fn opus_projection_decoder_init(
+        st: *mut c_void,
+        Fs: i32,
+        channels: i32,
+        streams: i32,
+        coupled_streams: i32,
+        demixing_matrix: *mut u8,
+        demixing_matrix_size: i32,
     ) -> i32;
     fn opus_projection_decoder_create(
         Fs: i32,
@@ -191,6 +201,62 @@ fn projection_decoder_create_parity_with_c() {
             assert_eq!(err, opurs::Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
+    }
+}
+
+#[test]
+fn projection_decoder_rejects_a_matrix_of_more_than_65004_bytes() {
+    let _guard = test_guard();
+    let bad_arg = Some(opurs::Error::BadArg);
+    let cases = [
+        (180, 90, 90, None, OPUS_OK, OPUS_OK),
+        (181, 91, 90, bad_arg, OPUS_ALLOC_FAIL, OPUS_BAD_ARG),
+    ];
+    for (channels, streams, coupled, expected, create_expected, init_expected) in cases {
+        let matrix = vec![0u8; (2 * channels * (streams + coupled)) as usize];
+        let rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix);
+        assert_eq!(rust.err(), expected);
+
+        let mut create_error = 0i32;
+        // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its
+        // status into the live local `create_error`.
+        let c_ptr = unsafe {
+            opus_projection_decoder_create(
+                48000,
+                channels,
+                streams,
+                coupled,
+                matrix.as_ptr() as *mut u8,
+                matrix.len() as i32,
+                &raw mut create_error,
+            )
+        };
+        if !c_ptr.is_null() {
+            // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
+            unsafe { opus_projection_decoder_destroy(c_ptr) };
+        }
+        assert_eq!(create_error, create_expected);
+
+        // SAFETY: C computes the size from the three counts and accesses no memory.
+        let size = unsafe { opus_projection_decoder_get_size(180, 90, 90) };
+        assert!(size > 0);
+        let mut state = vec![0u64; 2 * size as usize / size_of::<u64>()];
+        // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here. It writes the
+        // decoder into `state`, which is aligned at least as a pointer, the strictest alignment
+        // that C uses in its state. `state` has twice the size of a decoder for 180 channels, so
+        // it also has room for 181 channels, with one more mono stream and 722 more matrix bytes.
+        let init_error = unsafe {
+            opus_projection_decoder_init(
+                state.as_mut_ptr().cast(),
+                48000,
+                channels,
+                streams,
+                coupled,
+                matrix.as_ptr() as *mut u8,
+                matrix.len() as i32,
+            )
+        };
+        assert_eq!(init_error, init_expected);
     }
 }
 
