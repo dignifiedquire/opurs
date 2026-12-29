@@ -295,6 +295,48 @@ fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
         })
 }
 
+/// Returns a scenario in which only the last stream codes the first frame, because CBR gives it the
+/// bytes that the others leave. It then rejects a new application, which the others accept.
+fn rejected_application() -> impl Strategy<Value = EncoderScenario> {
+    // The other applications reject every change.
+    let application = || prop::sample::select(&APPLICATIONS[..3]);
+    (
+        prop::sample::select(SAMPLE_RATES),
+        2..=8i32,
+        application(),
+        1400..2400i32,
+        signal(),
+        application(),
+        prop::collection::vec(encoder_step(), 0..4),
+    )
+        .prop_map(
+            |(sample_rate, channels, application, rate, signal, new_application, steps)| {
+                let start = [
+                    EncoderStep::Control(EncoderControl::Bitrate(rate * channels)),
+                    EncoderStep::Control(EncoderControl::Vbr(0)),
+                    EncoderStep::Encode {
+                        signal,
+                        frame_units: 16,
+                        format: Format::I16,
+                        raw: Vec::new(),
+                        max_bytes: MAX_PACKET,
+                        repeats: 1,
+                    },
+                    EncoderStep::Control(EncoderControl::Application(new_application)),
+                ];
+                EncoderScenario {
+                    sample_rate,
+                    layout: EncoderLayout::Surround {
+                        channels,
+                        mapping_family: 255,
+                    },
+                    application,
+                    steps: start.into_iter().chain(steps).collect(),
+                }
+            },
+        )
+}
+
 /// Returns the control that enables DTX before the first frame in a third of the scenarios.
 fn dtx_setup() -> impl Strategy<Value = Option<EncoderStep>> {
     let enable = EncoderStep::Control(EncoderControl::Dtx(1));
@@ -536,7 +578,10 @@ fn decode(
 
 proptest! {
     #[test]
-    fn multistream_encoder_matches_c(scenario in encoder_scenario(), level in arch_level()) {
+    fn multistream_encoder_matches_c(
+        scenario in prop_oneof![8 => encoder_scenario(), 1 => rejected_application()],
+        level in arch_level(),
+    ) {
         parity::set_arch_cap(level);
         run_encoder(&scenario)?;
     }
@@ -729,5 +774,57 @@ fn surround_mask_after_a_mode_change_matches_c() {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         run_encoder(&scenario).expect("matches C");
+    }
+}
+
+/// At a very low bitrate, the first stream codes no frame and still accepts a new application, which
+/// a later stream then rejects. The lookahead follows the first stream.
+#[test]
+fn lookahead_after_a_rejected_application_matches_c() {
+    let scenario = EncoderScenario {
+        sample_rate: 12_000,
+        layout: EncoderLayout::Surround {
+            channels: 3,
+            mapping_family: 255,
+        },
+        application: OPUS_APPLICATION_VOIP,
+        steps: vec![
+            EncoderStep::Control(EncoderControl::Bitrate(3267)),
+            EncoderStep::Control(EncoderControl::Vbr(0)),
+            EncoderStep::Encode {
+                signal: Signal::Silence,
+                frame_units: 16,
+                format: Format::I16,
+                raw: Vec::new(),
+                max_bytes: MAX_PACKET,
+                repeats: 1,
+            },
+            EncoderStep::Control(EncoderControl::Application(
+                OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+            )),
+        ],
+    };
+    run_encoder(&scenario).expect("matches C");
+}
+
+/// A program can change the application of a single stream. The lookahead follows the first stream.
+#[test]
+fn lookahead_with_one_application_changed_matches_c() {
+    let layouts = [
+        EncoderLayout::Surround {
+            channels: 2,
+            mapping_family: 255,
+        },
+        EncoderLayout::Projection { channels: 4 },
+    ];
+    for layout in layouts {
+        for stream in 0..2 {
+            let mut pair =
+                MultistreamEncoderPair::new(SampleRate::Hz48000, &layout, Application::Voip)
+                    .expect("matches C")
+                    .expect("valid layout");
+            pair.set_stream_application(stream, Application::RestrictedLowDelay)
+                .expect("matches C");
+        }
     }
 }
