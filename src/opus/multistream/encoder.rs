@@ -210,9 +210,9 @@ impl Encoder {
     /// - `layout`: The streams to encode from the input, and the mapping from encoded
     ///   channels to input channels. The number of channels in the input signal may
     ///   be greater than the number of coded channels
-    ///   (`streams + coupled_streams`), but not less. As an extra constraint, the
-    ///   multistream encoder does not allow encoding coupled streams for which one
-    ///   channel is unused since this is never a good idea.
+    ///   (`streams + coupled_streams` of the layout), but not less. As an extra
+    ///   constraint, the multistream encoder does not allow encoding coupled streams
+    ///   for which one channel is unused since this is never a good idea.
     /// - `application`: The target encoder application.
     ///   [`Application::Voip`] processes the signal for improved speech
     ///   intelligibility. [`Application::Audio`] favors faithfulness to the original
@@ -812,11 +812,12 @@ impl Encoder {
     /// Encodes a multistream Opus frame, and returns the length of the encoded packet in bytes.
     ///
     /// - `pcm`: The input signal as interleaved samples. This must contain
-    ///   `frame_size * channels` samples. `frame_size` is the number of samples per
-    ///   channel in the input signal, and must be an Opus frame size for the encoder's
-    ///   sampling rate. For example, at 48 kHz the permitted values are 120, 240, 480,
-    ///   960, 1920, 2880, 3840, 4800 and 5760. Passing in a duration of less than
-    ///   10 ms (480 samples at 48 kHz) will prevent the encoder from using the LPC or
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the encoder. `frame_size` is the number of samples per channel in the
+    ///   input signal, and must be an Opus frame size for the encoder's sampling
+    ///   rate. For example, at 48 kHz the permitted values are 120, 240, 480, 960,
+    ///   1920, 2880, 3840, 4800 and 5760. Passing in a duration of less than 10 ms
+    ///   (480 samples at 48 kHz) will prevent the encoder from using the LPC or
     ///   hybrid modes.
     /// - `output`: Output payload. Its length may be used to impose an upper limit on
     ///   the instant bitrate, but should not be used as the only bitrate control. Use

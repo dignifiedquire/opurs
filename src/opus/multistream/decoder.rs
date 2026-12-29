@@ -44,7 +44,8 @@ impl Decoder {
     /// - `sample_rate`: Sampling rate to decode at.
     /// - `layout`: The streams coded in the input, and the mapping from coded
     ///   channels to output channels. The number of channels to output may be
-    ///   different from the number of coded channels (`streams + coupled_streams`).
+    ///   different from the number of coded channels (`streams + coupled_streams` of
+    ///   the layout).
     ///
     /// # Errors
     ///
@@ -117,10 +118,11 @@ impl Decoder {
     ///   decoded. If no such data is available, the frame is decoded as if it were
     ///   lost.
     /// - `pcm`: Output signal, with interleaved samples. This must contain room for
-    ///   `frame_size * channels` samples. `frame_size` is the number of samples per
-    ///   channel of available space. If this is less than the maximum packet duration
-    ///   (120 ms, or 5760 for 48 kHz), this function will not be capable of decoding
-    ///   some packets. In the case of PLC ([`Input::Lost`]) or FEC ([`Input::Fec`]),
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the decoder. `frame_size` is the number of samples per channel of
+    ///   available space. If this is less than the maximum packet duration (120 ms,
+    ///   or 5760 for 48 kHz), this function will not be capable of decoding some
+    ///   packets. In the case of PLC ([`Input::Lost`]) or FEC ([`Input::Fec`]),
     ///   `frame_size` needs to be exactly the duration of audio that is missing,
     ///   otherwise the decoder will not be in the optimal state to decode the next
     ///   incoming packet. For the PLC and FEC cases, `frame_size` **must** be a
@@ -128,9 +130,9 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BufferTooSmall`] if the packet is longer than `frame_size`,
-    /// also for FEC, [`Error::InvalidPacket`] if the packet is not valid for the
-    /// layout, and [`Error::BadArg`] if `pcm` has another length than described.
+    /// Returns [`Error::BufferTooSmall`] if the packet does not fit in `pcm`, also
+    /// for FEC, [`Error::InvalidPacket`] if the packet is not valid for the layout,
+    /// and [`Error::BadArg`] if `pcm` has another length than described.
     // Upstream C: include/opus_multistream.h:opus_multistream_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let channels = self.layout.channels();
@@ -315,7 +317,7 @@ impl Decoder {
     /// Scales the decoded output by a factor specified in Q8 dB units. The default is
     /// zero indicating no adjustment. This setting survives decoder reset.
     ///
-    /// `gain = pow(10, x / (20.0 * 256))`
+    /// The factor is `pow(10, gain / (20.0 * 256))`.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_gain(&mut self, gain: i16) {
         for decoder in &mut self.decoders {
