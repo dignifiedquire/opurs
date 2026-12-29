@@ -4,7 +4,7 @@
 
 use crate::silk::fixed_point::{clz32, smulbb};
 
-/// Rust-specific helper: inner loop for sum_sqr_shift
+/// Adds the energy of `x` to `nrg`, shifted right by `shft` for each pair of samples.
 fn sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
     let len = x.len();
 
@@ -25,14 +25,16 @@ fn sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
     nrg
 }
 
-/// Energy of a signal, shifted right to fit in 32 bits.
+/// Energy of a vector after shifting to the right, and the number of bits it was shifted.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ShiftedEnergy {
     pub energy: i32,
     pub shift: i32,
 }
 
-/// Returns the energy of `x` with two bits of headroom.
+/// Shifts the sum of squares of `x` right to make it fit in an `i32`.
+///
+/// This leaves two bits of headroom.
 // Upstream C: silk/sum_sqr_shift.c:silk_sum_sqr_shift
 #[must_use]
 pub(crate) fn sum_sqr_shift(x: &[i16]) -> ShiftedEnergy {
