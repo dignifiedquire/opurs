@@ -45,7 +45,9 @@ pub(super) struct ResamplerIirFirState {
 }
 
 impl ResamplerIirFirState {
-    /// Upsamples `in_0` into `out` by 2 and then with FIR interpolation, and overwrites `buf`.
+    /// Upsamples using a combination of allpass-based 2x upsampling and FIR interpolation.
+    ///
+    /// This overwrites `buf`.
     // Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR
     pub(super) fn resample(
         &mut self,
@@ -130,7 +132,9 @@ pub(super) struct ResamplerUp2HqState {
 }
 
 impl ResamplerUp2HqState {
-    /// Upsamples by 2 with high quality, with three allpass sections for each output phase.
+    /// Upsamples by a factor 2, high quality.
+    ///
+    /// Each output phase has three allpass sections.
     // Upstream C: silk/resampler_private_up2_HQ.c:silk_resampler_private_up2_HQ
     pub(super) fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
         debug_assert_eq!(out.len(), 2 * in_0.len());

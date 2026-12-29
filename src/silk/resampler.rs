@@ -54,10 +54,10 @@ pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
  * AF  -> AR2 filter followed by FIR interpolation
  */
 
-/// The delays of the input in samples, by input and output rate.
+/// Delay compensation values to equalize total delay for different modes, in the encoder.
 ///
-/// They make the delay of the resamplers in encoder and decoder together about the same for all
-/// rates, between 1.2 and 1.4 ms.
+/// They are in samples at the input rate, by input and output rate. The total
+/// delay of the resamplers in encoder and decoder is between 1.2 and 1.4 ms.
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
 const DELAY_MATRIX_ENC: [[u8; 3]; 6] = [
@@ -70,10 +70,10 @@ const DELAY_MATRIX_ENC: [[u8; 3]; 6] = [
     /* 96 */   [  0,  0, 44 ],
 ];
 
-/// The delays of the input in samples, by input and output rate.
+/// Delay compensation values to equalize total delay for different modes, in the encoder.
 ///
-/// They make the delay of the resamplers in encoder and decoder together about the same for all
-/// rates, between 1.2 and 1.4 ms.
+/// They are in samples at the input rate, by input and output rate. The total
+/// delay of the resamplers in encoder and decoder is between 1.2 and 1.4 ms.
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_ENC: [[u8; 3]; 5] = [
@@ -85,7 +85,7 @@ const DELAY_MATRIX_ENC: [[u8; 3]; 5] = [
     /* 48 */   [ 18, 10, 12 ],
 ];
 
-/// The counterpart of [`DELAY_MATRIX_ENC`] for the decoder.
+/// Delay compensation values for the decoder, like [`DELAY_MATRIX_ENC`].
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
 const DELAY_MATRIX_DEC: [[u8; 6]; 3] = [
@@ -95,7 +95,7 @@ const DELAY_MATRIX_DEC: [[u8; 6]; 3] = [
     /* 16 */   [  0,  3, 12,  7,  7,  7 ],
 ];
 
-/// The counterpart of [`DELAY_MATRIX_ENC`] for the decoder.
+/// Delay compensation values for the decoder, like [`DELAY_MATRIX_ENC`].
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_DEC: [[u8; 5]; 3] = [
@@ -280,7 +280,9 @@ impl ResamplerState {
         Ok(())
     }
 
-    /// Converts `in_0`, at least 1 ms of samples, to the output rate.
+    /// Converts from one sampling rate to another.
+    ///
+    /// `in_0` must hold at least 1 ms of samples.
     // Upstream C: silk/resampler.c:silk_resampler
     #[inline]
     pub fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
@@ -345,11 +347,11 @@ struct ResamplerParams {
     pub inv_ratio_q16: i32,
     pub fs_in_khz: usize,
     pub fs_out_khz: usize,
-    /// In samples at the input rate. It makes the total delay of all modes almost equal.
+    /// Delay in samples at the input rate, to equalize total delay for different modes.
     pub input_delay: usize,
 }
 
-/// Includes the resampler mode, as well as the necessary params and state
+/// Resampling method, with its parameters and state.
 #[derive(Copy, Clone, Debug, Default)]
 enum ResamplerMode {
     #[default]

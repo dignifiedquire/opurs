@@ -10,7 +10,7 @@ use core::{array, f64::consts::LOG2_10};
 use crate::silk::simd;
 use crate::{arch::Arch, celt::float_cast::float2int, float, silk::fixed_point::sat16};
 
-/// Returns the inner product, with AVX2 and FMA if the CPU has them.
+/// Dispatches [`inner_product_scalar`] to the best kernel for `arch`.
 // Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(feature = "simd")]
 #[must_use]
@@ -18,7 +18,7 @@ pub fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     simd::inner_product(data1, data2, arch)
 }
 
-/// Returns the inner product.
+/// Calls [`inner_product_scalar`], in a build without SIMD.
 // Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(not(feature = "simd"))]
 #[must_use]
@@ -26,9 +26,10 @@ pub fn inner_product(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 {
     inner_product_scalar(data1, data2)
 }
 
-/// Returns the inner product as C's scalar code sums it, four products at a time.
+/// Inner product of two `f32` slices, with result as `f64`.
 ///
-/// The encoder's output depends on this order.
+/// This adds four products at a time, as the C code does. The encoder's output
+/// depends on this order.
 #[cfg_attr(all(target_arch = "arm", feature = "nightly"), inline(always))]
 #[must_use]
 pub fn inner_product_scalar(data1: &[f32], data2: &[f32]) -> f64 {
@@ -56,7 +57,7 @@ pub fn inner_product_scalar(data1: &[f32], data2: &[f32]) -> f64 {
     result
 }
 
-/// Rounds to the nearest integers, and saturates them to `i16`.
+/// Converts floating-point to integer with rounding, and saturates to `i16`.
 // Upstream C: silk/float/SigProc_FLP.h:silk_float2short_array
 #[inline]
 pub(crate) fn float2short_array(out: &mut [i16], input: &[f32]) {
@@ -93,7 +94,7 @@ pub(crate) fn sigmoid(x: f32) -> f32 {
     (1.0f64 / (1.0f64 + float::exp(f64::from(-x)))) as f32
 }
 
-/// Computes the autocorrelation at the lags 0 to `results.len() - 1`.
+/// Computes autocorrelation at the lags 0 to `results.len() - 1`.
 ///
 /// The results for lags beyond the input keep their values.
 // Upstream C: silk/float/autocorrelation_FLP.c:silk_autocorrelation_FLP
@@ -111,7 +112,9 @@ pub(crate) fn autocorrelation(results: &mut [f32], input: &[f32], arch: Arch) {
     }
 }
 
-/// Returns the sum of squares, in the same order at every SIMD level.
+/// Sum of squares of an `f32` slice, with result as `f64`.
+///
+/// The order of the sum is the same at every SIMD level.
 // Upstream C: silk/float/SigProc_FLP.h:silk_energy_FLP
 #[must_use]
 pub fn vector_energy(data: &[f32]) -> f64 {
