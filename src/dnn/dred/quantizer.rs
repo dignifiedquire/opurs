@@ -1,7 +1,7 @@
-//! DRED entropy coding utilities.
+//! DRED quantizer levels.
 // Upstream C: `dnn/dred_coding.c`, `dnn/dred_coding.h`
 
-/// Compute quantizer level for a given DRED frame index.
+/// Returns the quantizer level of the chunk `i`, counted from the newest one.
 // Upstream C: dnn/dred_coding.c:compute_quantizer
 #[must_use]
 pub(crate) fn compute_quantizer(q0: usize, dq: usize, qmax: usize, i: usize) -> usize {

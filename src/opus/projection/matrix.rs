@@ -60,7 +60,7 @@ impl DemixingMatrix {
 pub struct MappingMatrix {
     rows: usize,
     cols: usize,
-    /// The multiplications do not apply the gain.
+    /// In dB, in S7.8 format. The multiplications do not apply it.
     gain: i16,
     #[debug(skip)]
     data: Vec<i16>,
@@ -68,10 +68,13 @@ pub struct MappingMatrix {
 
 impl MappingMatrix {
     /// Returns whether a matrix of these dimensions is supported.
+    ///
+    /// A mapping matrix must only support up to 255 channels in or out.
+    /// Additionally, the coefficients must be <= 65004 octets in order for the
+    /// matrix to be stored in an Ogg header.
     // Upstream C: src/mapping_matrix.c:mapping_matrix_get_size
     fn is_supported_size(rows: usize, cols: usize) -> bool {
-        // The coefficients have to fit an Ogg page of 65025 bytes, next to the 21 other bytes of
-        // the Opus header.
+        // An Ogg page holds 65025 bytes, and the rest of the Opus header takes 21 of them.
         rows <= MAX_CHANNELS && cols <= MAX_CHANNELS && 2 * rows * cols <= 65004
     }
 
@@ -92,7 +95,10 @@ impl MappingMatrix {
         })
     }
 
-    /// Returns the matrix with its rows and columns exchanged, and with the same gain.
+    /// Returns the transposed matrix.
+    ///
+    /// The gain is stored as given, so the result is the inverse of the matrix
+    /// only if the matrix is orthogonal and unscaled (gain 0).
     // Upstream C: src/mapping_matrix.c:mapping_matrix_init_transposed
     #[must_use]
     pub fn transpose(&self) -> Self {

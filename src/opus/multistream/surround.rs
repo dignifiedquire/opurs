@@ -25,7 +25,7 @@ pub(crate) const MAX_OVERLAP: usize = 120;
 #[cfg(feature = "qext")]
 pub(crate) const MAX_OVERLAP: usize = 240;
 
-/// The position of a channel in a surround mix.
+/// Position of a channel in the mix.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Position {
     /// The LFE, left out of the masking.

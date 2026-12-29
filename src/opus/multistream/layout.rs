@@ -6,9 +6,10 @@ use alloc::vec::Vec;
 
 use crate::{enums::c_enum, error::Error};
 
-/// The layout of each channel count, where the index is channels - 1.
+/// The Vorbis layout of each channel count, where the index is the number of channels - 1.
 ///
-/// The entries are mono, stereo, left/center/right, quadraphonic, 5.0, 5.1, 6.1 and 7.1.
+/// The entries are mono, stereo, left/center/right, quadraphonic surround,
+/// 5-channel surround, 5.1 surround, 6.1 surround and 7.1 surround.
 // Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
@@ -231,7 +232,8 @@ pub(crate) fn frame_size(len: usize, channels: usize) -> Result<usize, Error> {
 
 /// Returns the Ambisonics order plus one, and whether two of the channels are non-diegetic.
 ///
-/// The result is `None` unless `channels` is `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
+/// Allowed numbers of channels are `(1 + n)^2 + 2j`, for `n` = 0...14 and `j` =
+/// 0 or 1. The result for all others is `None`.
 // Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels
 // Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
 #[must_use]

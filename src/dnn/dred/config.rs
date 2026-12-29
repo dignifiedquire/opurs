@@ -1,7 +1,7 @@
 //! DRED configuration constants.
 // Upstream C: `dnn/dred_config.h`, `dnn/dred_rdovae_constants.h`
 
-/// Extension ID for DRED data in packet padding.
+/// Extension ID for DRED data in packet padding, until DRED gets an extension number assigned.
 pub const DRED_EXTENSION_ID: u8 = 126;
 
 pub const DRED_EXPERIMENTAL_VERSION: i32 = 12;

@@ -8,9 +8,11 @@ use crate::{
     celt::math::{Peaks, limit_and_find_peaks},
 };
 
-/// Limits `frame_size` samples per channel of interleaved PCM smoothly to `[-1, 1]`.
+/// Applies soft-clipping to bring a float signal within the [-1,1] range.
 ///
-/// `softclip_mem` carries a value per channel from one frame to the next, and starts at zero.
+/// `pcm` has `frame_size` samples per channel, interleaved. `softclip_mem` is
+/// the state memory for the soft clipping process (one float per channel,
+/// initialized to zero).
 // Upstream C: src/opus.c:opus_pcm_soft_clip_impl
 pub(crate) fn soft_clip(
     pcm: &mut [f32],
