@@ -59,7 +59,7 @@ pub(crate) fn gain_fade(
     }
 }
 
-/// Blend two overlapping signal segments using the CELT overlap window.
+/// Fades from `in1` to `in2` with the square of the CELT overlap window.
 // Upstream C: src/opus_decoder.c:smooth_fade
 pub(crate) fn smooth_fade(
     in1: &[f32],

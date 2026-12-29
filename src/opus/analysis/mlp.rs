@@ -179,7 +179,7 @@ impl GruLayer {
 }
 
 /// Returns a rational approximation of tanh(x).
-// Upstream C: `src/mlp.c:tansig_approx`
+// Upstream C: src/mlp.c:tansig_approx
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[must_use]
@@ -199,7 +199,7 @@ pub(super) fn tansig_approx(x: f32) -> f32 {
     (-1.0f32).max(1.0f32.min(num))
 }
 
-// Upstream C: `src/mlp.c:sigmoid_approx`
+// Upstream C: src/mlp.c:sigmoid_approx
 #[inline]
 #[must_use]
 pub(super) fn sigmoid_approx(x: f32) -> f32 {
