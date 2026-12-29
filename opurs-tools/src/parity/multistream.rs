@@ -20,8 +20,9 @@ use libopus_sys::{
     OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
-    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED,
+    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST,
+    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_UNIMPLEMENTED,
 };
 #[cfg(feature = "qext")]
 use opurs::Qext;
@@ -284,6 +285,20 @@ impl MultistreamEncoderPair {
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
         }
+        self.compare_state()
+    }
+
+    /// Sets the application of one stream on both sides, and compares results and state.
+    pub fn set_stream_application(
+        &mut self,
+        stream: u8,
+        application: Application,
+    ) -> Result<(), Divergence> {
+        let rust = match self.rust.stream_mut(stream.into()) {
+            Some(encoder) => to_status(encoder.set_application(application).map(|()| OPUS_OK)),
+            None => OPUS_BAD_ARG,
+        };
+        compare_codes(rust, self.c.set_stream_application(stream, application))?;
         self.compare_state()
     }
 
@@ -685,6 +700,13 @@ impl RustEncoder {
         }
     }
 
+    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Encoder> {
+        match self {
+            Self::Multistream(encoder) => encoder.stream_mut(stream),
+            Self::Projection(encoder) => encoder.stream_mut(stream),
+        }
+    }
+
     fn state(&self, vbr: VbrFlags) -> MultistreamEncoderState {
         match self {
             Self::Multistream(encoder) => encoder_state!(encoder, vbr),
@@ -948,6 +970,21 @@ impl CEncoder {
             };
         }
         value
+    }
+
+    fn set_stream_application(&mut self, stream: u8, application: Application) -> i32 {
+        let Some(encoder) = self.stream(stream.into()) else {
+            return OPUS_BAD_ARG;
+        };
+        // SAFETY: `encoder` is an encoder inside this one, which lives until drop, and this
+        // request's handler reads one `opus_int32`.
+        unsafe {
+            c::opus_encoder_ctl(
+                encoder.as_ptr(),
+                OPUS_SET_APPLICATION_REQUEST,
+                i32::from(application),
+            )
+        }
     }
 
     /// Returns the encoder of `stream`, or `None` if the control fails.

@@ -806,3 +806,25 @@ fn lookahead_after_a_rejected_application_matches_c() {
     };
     run_encoder(&scenario).expect("matches C");
 }
+
+/// A program can change the application of a single stream. The lookahead follows the first stream.
+#[test]
+fn lookahead_with_one_application_changed_matches_c() {
+    let layouts = [
+        EncoderLayout::Surround {
+            channels: 2,
+            mapping_family: 255,
+        },
+        EncoderLayout::Projection { channels: 4 },
+    ];
+    for layout in layouts {
+        for stream in 0..2 {
+            let mut pair =
+                MultistreamEncoderPair::new(SampleRate::Hz48000, &layout, Application::Voip)
+                    .expect("matches C")
+                    .expect("valid layout");
+            pair.set_stream_application(stream, Application::RestrictedLowDelay)
+                .expect("matches C");
+        }
+    }
+}

@@ -562,7 +562,7 @@ impl Encoder {
 
     /// Returns the samples per channel the first stream delays its input by.
     ///
-    /// The other streams have the same delay, except after [`Encoder::set_application`] failed.
+    /// The other streams have the same delay unless their applications differ.
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
