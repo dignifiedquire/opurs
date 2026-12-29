@@ -108,8 +108,8 @@ derive_more = { version = "2.1.1", default-features = false, features = ["debug"
 # float functions without std
 libm = { version = "0.2.16", optional = true }
 
-# DNN models. Other weights change the output, so the version is exact.
-opurs-weights = { path = "opurs-weights", version = "=0.1.0", optional = true }
+# DNN models. Changed models change the output, so they get a new minor version.
+opurs-weights = { path = "opurs-weights", version = "0.1.0", optional = true }
 
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 # runtime CPU feature detection for the simd feature

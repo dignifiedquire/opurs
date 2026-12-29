@@ -9,9 +9,9 @@ publish = false
 release = false
 
 [dependencies]
-opurs = { path = "..", default-features = false, features = ["__internals"] }
-libopus-sys = { path = "../libopus-sys" }
-opurs-weights = { path = "../opurs-weights", optional = true }
+opurs = { path = "..", version = "0.1.0", default-features = false, features = ["__internals"] }
+libopus-sys = { path = "../libopus-sys", version = "0.1.0" }
+opurs-weights = { path = "../opurs-weights", version = "0.1.0", optional = true }
 clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
 indicatif = { version = "0.17", features = ["rayon"] }
