@@ -90,7 +90,7 @@
 //! 1276 bytes. [`Encoder::set_bitrate`] or a shorter buffer sets the size. The
 //! transport has to deliver the length of each packet.
 //!
-//! An empty packet conceals a lost frame, and the length of `pcm` sets the
+//! [`Input::Lost`] conceals a lost frame, and the length of `pcm` sets the
 //! duration of that frame.
 //!
 //! # Limits
