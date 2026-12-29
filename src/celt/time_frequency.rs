@@ -17,9 +17,9 @@ use crate::celt::{
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
 const TF_LEVELS: usize = 5;
 
-/// Indexing table for converting from natural Hadamard to ordery Hadamard.
+/// Indexing table for converting from natural Hadamard to ordered Hadamard.
 ///
-/// This is essentially a bit-reversed Gray, on top of which we've added an
+/// This is essentially a bit-reversed Gray code, on top of which we've added an
 /// inversion of the order because we want the DC at the end rather than the
 /// beginning. The rows are for 2, 4, 8 and 16 blocks.
 // Upstream C: celt/bands.c:ordery_table
