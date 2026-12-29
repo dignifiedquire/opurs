@@ -1,9 +1,10 @@
 //! Opus packet extension parsing and generation.
 //!
-//! Extensions are carried in the padding area of Opus packets.
-//! Each extension has an ID (3..127), a frame number, and variable-length data.
-//! IDs 0-1 are reserved (padding/separator), ID 2 is "Repeat These Extensions".
-//! Due to the repeat mechanism, bitstream order is not always frame order.
+//! Extensions are carried in the padding area of Opus packets. Each extension
+//! has an ID from 3 to 127, a frame number, and variable-length data. ID 0 is
+//! real padding, ID 1 separates the frames, and ID 2 is "Repeat These
+//! Extensions". Due to the extension repetition mechanism, extensions are not
+//! necessarily in frame order.
 // Upstream C: `src/extensions.c`
 
 #[cfg(any(feature = "internals", test))]
@@ -49,10 +50,10 @@ impl From<ExtensionData<&[u8]>> for ExtensionData {
     }
 }
 
-/// Count the number of extensions (excluding real padding, separators, and
-/// repeat indicators, but including repeated extensions).
+/// Counts the number of extensions.
 ///
-/// The count ends at the first malformed extension.
+/// The count excludes real padding, separators, and repeat indicators, but
+/// includes the repeated extensions. It ends at the first malformed extension.
 // Upstream C: src/extensions.c:opus_packet_extensions_count
 #[cfg(feature = "internals")]
 #[must_use]
@@ -65,12 +66,11 @@ pub fn count_extensions(data: &[u8], nb_frames: usize) -> usize {
     count
 }
 
-/// Counts the extensions of each frame into `nb_frame_exts`, with an entry per frame, and returns
-/// their sum.
+/// Counts the number of extensions for each frame, and returns their sum.
 ///
-/// Counts exclude real padding, frame separators, and repeat indicators, but
-/// include repeated extension payloads. The count ends at the first malformed
-/// extension.
+/// The counts exclude real padding and separators and repeat indicators, but
+/// include the repeated extensions. They end at the first malformed extension.
+/// `nb_frame_exts` has an entry for each frame.
 // Upstream C: src/extensions.c:opus_packet_extensions_count_ext
 #[cfg(feature = "internals")]
 pub fn count_extensions_per_frame(data: &[u8], nb_frame_exts: &mut [usize]) -> usize {
@@ -85,10 +85,11 @@ pub fn count_extensions_per_frame(data: &[u8], nb_frame_exts: &mut [usize]) -> u
     count
 }
 
-/// Parse extensions from Opus padding data in bitstream order.
+/// Extracts extensions from Opus padding in bitstream order.
 ///
-/// Output order intentionally mirrors the encoded order. Because of repeated
-/// extensions, this is not always frame order.
+/// This excludes real padding, separators, and repeat indicators, but includes
+/// the repeated extensions. Due to the extension repetition mechanism,
+/// extensions are not necessarily returned in frame order.
 // Upstream C: src/extensions.c:opus_packet_extensions_parse
 #[cfg(feature = "internals")]
 pub fn parse_extensions(
@@ -107,11 +108,11 @@ pub fn parse_extensions(
     Ok(extensions)
 }
 
-/// Parse extensions from Opus padding data in frame order.
+/// Extracts extensions from Opus padding in frame order.
 ///
-/// `nb_frame_exts` must contain the output of
+/// This excludes real padding, separators, and repeat indicators, but includes
+/// the repeated extensions. `nb_frame_exts` must be filled with the output of
 /// [`count_extensions_per_frame`].
-/// Like the C API, this excludes padding/separator/repeat-indicator entries.
 // Upstream C: src/extensions.c:opus_packet_extensions_parse_ext
 #[cfg(feature = "internals")]
 pub fn parse_extensions_by_frame(
@@ -155,14 +156,13 @@ pub fn parse_extensions_by_frame(
     Ok(out)
 }
 
-/// Generate extension padding data.
-///
-/// Returns the number of bytes written.
+/// Generates extension padding data, and returns the number of bytes written.
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `nb_frames` is zero or above 48, or if an extension is invalid, and
-/// [`Error::BufferTooSmall`] if the extensions do not fit in `output`.
+/// Returns [`Error::BadArg`] if `nb_frames` is zero or above 48, or if an
+/// extension is invalid, and [`Error::BufferTooSmall`] if the extensions do not
+/// fit in `output`.
 // Upstream C: src/extensions.c:opus_packet_extensions_generate
 #[cfg(feature = "internals")]
 pub fn generate_extensions(
@@ -198,7 +198,7 @@ struct ExtensionWriter<'a> {
 }
 
 impl ExtensionWriter<'_> {
-    /// Write a single byte and advance the output cursor.
+    /// Writes a single byte and advances the output cursor.
     // Upstream C: src/extensions.c:write_extension
     fn put(&mut self, byte: u8) -> Result<(), Error> {
         *self.out.get_mut(self.pos).ok_or(Error::BufferTooSmall)? = byte;
@@ -206,7 +206,7 @@ impl ExtensionWriter<'_> {
         Ok(())
     }
 
-    /// Write a byte slice and advance the output cursor.
+    /// Writes a byte slice and advances the output cursor.
     // Upstream C: src/extensions.c:write_extension_payload
     fn put_slice(&mut self, data: &[u8]) -> Result<(), Error> {
         self.out
@@ -217,7 +217,7 @@ impl ExtensionWriter<'_> {
         Ok(())
     }
 
-    /// Emit only the payload bytes for one extension.
+    /// Writes the payload of an extension, after its length if that is coded.
     // Upstream C: src/extensions.c:write_extension_payload
     fn put_payload(
         &mut self,
@@ -245,7 +245,7 @@ impl ExtensionWriter<'_> {
         Ok(())
     }
 
-    /// Emit one extension header and payload.
+    /// Writes the ID byte and the payload of an extension.
     // Upstream C: src/extensions.c:write_extension
     fn put_extension(
         &mut self,
@@ -275,7 +275,7 @@ pub(crate) struct ExtensionRange<'a> {
     pub(crate) output: usize,
 }
 
-/// The unread extensions of a single frame of a new packet.
+/// A cursor used to bundle the iterator state for a single frame of a new packet.
 // Upstream C: src/extensions.c:OpusExtensionCursor
 #[derive(Clone, Debug)]
 struct ExtensionCursor<'a, D> {
@@ -284,7 +284,7 @@ struct ExtensionCursor<'a, D> {
     next: Option<ExtensionData<&'a [u8]>>,
     /// The rest of the caller's extensions for all frames.
     extensions: &'a [ExtensionData<D>],
-    /// The first extension of the queued packet, unless `next` has reached it.
+    /// The first extension of the frame in the queued packet, unless `next` has reached it.
     first: Option<ExtensionData<&'a [u8]>>,
     /// The queued packet after `first`, up to the end of the frame's extensions.
     iter: Option<ExtensionIterator<'a>>,
@@ -318,7 +318,7 @@ impl<'a, D: AsRef<[u8]>> ExtensionCursor<'a, D> {
         }
     }
 
-    /// Moves to the frame's next extension, and returns the one before it.
+    /// Advances the cursor to the next extension from its frame, and returns the one before it.
     // Upstream C: src/extensions.c:opus_ext_cursor_advance
     fn advance(&mut self) -> Option<ExtensionData<&'a [u8]>> {
         let current = self.next.take();
@@ -357,11 +357,15 @@ fn can_repeat(ext: ExtensionData<&[u8]>, later: ExtensionData<&[u8]>) -> bool {
     ext.id == later.id && (ext.id >= 32 || ext.data.len() == later.data.len())
 }
 
-/// Writes `extensions` and those of `ranges` to `out` for a packet of `nb_frames` frames, and
-/// returns their size.
+/// Generates a new encoded extension representation from `extensions` and `ranges`.
 ///
-/// The ranges are in the order of their frames in the new packet and do not overlap there. The
-/// extensions are all read before the first byte is written.
+/// Each range can specify a sub-range of the frames of a queued packet, and the
+/// first frame of the output for it. The corresponding output frame ranges must
+/// be in order and must not overlap.
+///
+/// `nb_frames` is the number of frames of the new packet. Returns the number of
+/// bytes written. A malformed extension in a range is an error before the first
+/// byte is written.
 // Upstream C: src/extensions.c:opus_packet_extensions_generate_from_iterators
 pub(crate) fn write_extensions<'a, D: AsRef<[u8]> + Clone>(
     out: &mut [u8],
@@ -506,11 +510,13 @@ fn write_frames<'a, D: AsRef<[u8]> + Clone, const N: usize>(
     Ok(writer.pos)
 }
 
-/// Splits the payload of the extension with the first byte `id_byte` off the front of `data`, or
-/// returns `None` if it is malformed.
+/// Advances `data` from an extension payload to the next extension, and returns the payload.
 ///
-/// `trailing_short_len` is the number of bytes kept behind a long extension without a length. The
-/// payloads after a repeat indicator stay in `data`.
+/// `data` excludes the initial ID byte, which is `id_byte`. A "Repeat These
+/// Extensions" extension (ID 2) does not advance past the repeated extension
+/// payloads. That requires higher-level logic. `trailing_short_len` is the
+/// number of bytes kept behind a long extension without a length. Returns
+/// `None` if the extension is malformed.
 // Upstream C: src/extensions.c:skip_extension_payload
 fn split_off_payload<'a>(
     data: &mut &'a [u8],
@@ -556,10 +562,10 @@ impl EmptyShortIds {
     }
 }
 
-/// Stateful iterator over extensions in Opus packet padding.
+/// Iterator over the extensions in the padding of an Opus packet.
 ///
-/// Supports the "Repeat These Extensions" (RTE, ID=2) mechanism for
-/// multi-frame packets.
+/// Supports the "Repeat These Extensions" (RTE, ID 2) mechanism for multi-frame
+/// packets.
 // Upstream C: src/opus_private.h:OpusExtensionIterator
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct ExtensionIterator<'a> {
@@ -574,7 +580,7 @@ pub(crate) struct ExtensionIterator<'a> {
     /// The unread part of `repeat` in the current repeated frame.
     #[debug(skip)]
     src: &'a [u8],
-    /// The payload bytes of the short extensions after the last long one.
+    /// How many payload bytes follow the last long extension.
     trailing_short_len: usize,
     /// The extensions the current frame has already.
     curr_empty: EmptyShortIds,
@@ -584,18 +590,22 @@ pub(crate) struct ExtensionIterator<'a> {
     future_empty: EmptyShortIds,
     /// Total number of frames in the packet.
     nb_frames: usize,
-    /// The end of the frames whose extensions are returned.
+    /// The iterator does not return any extensions for frames of this index or larger.
     frame_max: usize,
     /// Current frame index.
     curr_frame: usize,
     /// Frame index during repeat iteration (0 = not repeating).
     repeat_frame: usize,
-    /// Whether extensions follow the repeated ones, as the L bit of the RTE codes it.
+    /// The L bit of the RTE.
+    ///
+    /// If it is not set, the last repeated long extension in the last frame has
+    /// no length, and the extensions after the repeated ones start in the next
+    /// frame.
     repeat_l: bool,
 }
 
 impl<'a> ExtensionIterator<'a> {
-    /// Create a new extension iterator over the given padding data.
+    /// Creates a new extension iterator over the given padding data.
     // Upstream C: src/extensions.c:opus_extension_iterator_init
     #[must_use]
     pub(crate) fn new(data: &'a [u8], nb_frames: usize) -> Self {
@@ -617,13 +627,16 @@ impl<'a> ExtensionIterator<'a> {
         }
     }
 
-    /// Skips the extensions of `frame_max` and later frames.
+    /// Tells the iterator not to return any extensions for frames of index `frame_max` or larger.
+    ///
+    /// This can allow it to stop iterating early if these extensions are not
+    /// needed.
     // Upstream C: src/extensions.c:opus_extension_iterator_set_frame_max
     pub(crate) fn set_frame_max(&mut self, frame_max: usize) {
         self.frame_max = frame_max.min(self.nb_frames);
     }
 
-    /// Return the next repeated extension, or `None` if repeat is finished.
+    /// Returns the next repeated extension, or `None` if we have finished repeating extensions.
     // Upstream C: src/extensions.c:opus_extension_iterator_next_repeat
     fn next_repeat(&mut self) -> Result<Option<ExtensionData<&'a [u8]>>, Error> {
         debug_assert!(self.repeat_frame > 0);
@@ -692,12 +705,13 @@ impl<'a> ExtensionIterator<'a> {
         Ok(None)
     }
 
-    /// Return the next extension.
+    /// Returns the next extension in bitstream order, or `None` after the last one.
     ///
-    /// Returns `Ok(Some(ext))` for each extension found (excluding real padding,
-    /// frame separators, and repeat indicators),
-    /// `Ok(None)` when iteration is complete,
-    /// or `Err(Error::InvalidPacket)` on parse error.
+    /// This excludes real padding, separators, and repeat indicators, but
+    /// includes the repeated extensions. Due to the extension repetition
+    /// mechanism, extensions are not necessarily returned in frame order. After
+    /// a malformed extension, every later call returns [`Error::InvalidPacket`]
+    /// too.
     // Upstream C: src/extensions.c:opus_extension_iterator_next
     pub(crate) fn next(&mut self) -> Result<Option<ExtensionData<&'a [u8]>>, Error> {
         if self.rest.is_none() {
@@ -779,7 +793,7 @@ impl<'a> ExtensionIterator<'a> {
         }
     }
 
-    /// Find the next extension with the given ID.
+    /// Finds the next extension with the given ID.
     // Upstream C: src/extensions.c:opus_extension_iterator_find
     #[cfg(any(feature = "qext", feature = "dred"))]
     pub(crate) fn find(&mut self, target_id: u8) -> Result<Option<ExtensionData<&'a [u8]>>, Error> {

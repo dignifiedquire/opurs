@@ -155,7 +155,7 @@ pub struct Repacketizer {
 }
 
 impl Default for Repacketizer {
-    /// Create a zeroed repacketizer state.
+    /// Creates an empty repacketizer, as [`Repacketizer::new`] does.
     // Upstream C: src/repacketizer.c:opus_repacketizer_init
     fn default() -> Self {
         Self {
@@ -282,7 +282,7 @@ impl Repacketizer {
         self.emit_framed(frames, out, Framing::Standard, Fill::Extensions)
     }
 
-    /// Internal packet enqueue path with optional self-delimited parsing.
+    /// Adds a packet as [`Repacketizer::push`] does, with the given framing.
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat_impl
     pub(crate) fn push_framed(&mut self, data: &[u8], framing: Framing) -> Result<()> {
         // Validate TOC compatibility with previously queued frames.
@@ -329,7 +329,7 @@ impl Repacketizer {
         Ok(())
     }
 
-    /// Internal wrapper for `emit_with_extensions` when no extensions are supplied.
+    /// Constructs a new packet as [`Repacketizer::emit`] does, with the given framing and padding.
     // Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_framed(
         &mut self,
@@ -341,7 +341,9 @@ impl Repacketizer {
         self.emit_with_extensions::<Vec<u8>>(range, data, framing, fill, &[])
     }
 
-    /// Like `emit_framed` but also embeds extension data into the packet padding.
+    /// Constructs a new packet as `emit_framed` does, with `extensions` in its padding.
+    ///
+    /// The packet also keeps the extensions that its frames have already.
     // Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_with_extensions<D: AsRef<[u8]> + Clone>(
         &mut self,
