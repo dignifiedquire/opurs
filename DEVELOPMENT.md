@@ -12,10 +12,13 @@ cargo build -p opurs-tools      # parity harness, CLI tools and C reference (lib
 
 ```bash
 # Unit and integration tests
+cargo nextest run -p opurs --features __internals
+
+# Only the tests of the public API
 cargo nextest run -p opurs
 
 # Release profile
-cargo nextest run -p opurs --cargo-profile=release
+cargo nextest run -p opurs --features __internals --cargo-profile=release
 
 # Everything, including the C parity tests in opurs-tools
 cargo nextest run --workspace --cargo-profile=release
@@ -109,7 +112,7 @@ Three compiler flags help with tracing a divergence from C. They are not Cargo f
 | `opurs_assertions` | Turns on the assertions of upstream, in opurs and in `libopus-sys` |
 
 ```bash
-RUSTFLAGS="--cfg opurs_ent_dump" cargo nextest run
+RUSTFLAGS="--cfg opurs_ent_dump" cargo nextest run --features __internals
 ```
 
 ## Benchmarks
@@ -126,11 +129,11 @@ export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 The other benchmarks use Criterion and are for work on the code:
 
 ```bash
-cargo bench --bench pitch       # Pitch detection (scalar vs SIMD)
-cargo bench --bench silk        # SILK inner functions
-cargo bench --bench vq          # Vector quantization
-cargo bench --bench codec       # End-to-end encode/decode
-cargo bench --bench dnn         # DNN inference (requires deep-plc feature)
+cargo bench --features __internals --bench pitch  # Pitch detection (scalar vs SIMD)
+cargo bench --features __internals --bench silk   # SILK inner functions
+cargo bench --features __internals --bench vq     # Vector quantization
+cargo bench --bench codec                         # End-to-end encode/decode
+cargo bench --features __internals,deep-plc --bench dnn  # DNN inference
 
 # Rust against the C reference, in opurs-tools:
 cargo bench -p opurs-tools --bench comparison
@@ -360,7 +363,7 @@ The next release needs this tag to find its commits.
    cargo publish -p opurs --dry-run --features dnn,builtin-weights,qext
    ```
 
-3. Run the tests of the package. A published crate cannot depend on itself, so its tests need `__internals` as an argument:
+3. Run the tests of the package:
 
    ```bash
    VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
