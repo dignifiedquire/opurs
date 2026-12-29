@@ -123,7 +123,7 @@ impl DredEncoder {
         self.rdovae_enc = RdovaeEncState::new();
     }
 
-    /// Initialize encoder for given sample rate and channels.
+    /// Initializes the encoder for the given sample rate and channels.
     // Upstream C: dnn/dred_encoder.c:dred_encoder_init
     pub fn init(&mut self, fs: u32, channels: usize) {
         self.fs = fs;
@@ -134,7 +134,7 @@ impl DredEncoder {
         self.reset();
     }
 
-    /// Process one double frame through RDOVAE.
+    /// Extracts the features of two frames, and encodes them into a latent vector.
     // Upstream C: dnn/dred_encoder.c:dred_process_frame
     fn process_frame(&mut self, arch: Arch) {
         debug_assert!(self.loaded, "libopus: assert(enc->loaded) called");
@@ -175,7 +175,7 @@ impl DredEncoder {
         self.latents_buffer_fill = (self.latents_buffer_fill + 1).min(DRED_NUM_REDUNDANCY_FRAMES);
     }
 
-    /// Compute latents from PCM audio.
+    /// Computes latents from PCM audio.
     // Upstream C: dnn/dred_encoder.c:dred_compute_latents
     pub fn compute_latents(
         &mut self,
@@ -562,7 +562,7 @@ fn convert_to_16k(
     }
 }
 
-/// Encode latents using Laplace coding.
+/// Encodes latents using Laplace coding.
 // Upstream C: dnn/dred_encoder.c:dred_encode_latents
 fn encode_latents(
     ec: &mut RangeCoder<'_>,

@@ -277,7 +277,7 @@ pub struct DredSpan {
     pub end: usize,
 }
 
-/// Decode latents from entropy-coded bytes.
+/// Decodes latents from entropy-coded bytes.
 // Upstream C: dnn/dred_decoder.c:dred_decode_latents
 fn decode_latents(
     ec: &mut RangeCoder<'_>,
