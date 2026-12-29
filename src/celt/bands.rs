@@ -78,7 +78,7 @@ pub(crate) fn hysteresis_decision(
     i
 }
 
-/// Computes the root of the energy of the first `end` bands of each channel.
+/// Computes the amplitude (sqrt energy) in each of the first `end` bands of each channel.
 // Upstream C: celt/bands.c:compute_band_energies
 pub(crate) fn compute_band_energies(
     m: &CustomMode,
@@ -100,7 +100,10 @@ pub(crate) fn compute_band_energies(
     }
 }
 
-/// Divides the first `end` bands of each channel in `freq` by their energies in `band_e`.
+/// Normalizes each band such that the energy in each band is equal to 1.
+///
+/// `freq` is the spectrum, and `band_e` the square root of the energy for each
+/// band. This covers the first `end` bands of each channel.
 // Upstream C: celt/bands.c:normalise_bands
 pub(crate) fn normalise_bands(
     m: &CustomMode,
@@ -126,7 +129,11 @@ pub(crate) fn normalise_bands(
     }
 }
 
-/// Scales the normalized bands of `freq` in place, and clears the rest of it.
+/// Denormalizes each band of `freq` to restore full amplitude.
+///
+/// This scales the bands in place. It clears the bins after them, and those
+/// that `downsample` removes. The bins before them are cleared too, unless
+/// `bands` starts at 0.
 ///
 /// `blocks` is the number of short blocks a frame of this size has.
 // Upstream C: celt/bands.c:denormalise_bands
@@ -163,10 +170,11 @@ pub(crate) fn denormalise_bands(
     freq[bound..].fill(0.0);
 }
 
-/// Fills the short blocks a transient frame coded without pulses with noise.
+/// Prevents energy collapse for transients with multiple short MDCTs.
 ///
-/// `collapse_masks` has a bit for each block that has pulses. The noise stays below the energy
-/// that the band had in the last two frames.
+/// This fills the short blocks coded without pulses with noise.
+/// `collapse_masks` has a bit for each block that has pulses. The noise stays
+/// below the energy that the band had in the last two frames.
 // Upstream C: celt/bands.c:anti_collapse
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -237,7 +245,9 @@ pub(crate) fn anti_collapse(
 }
 
 impl Encoder {
-    /// Chooses the spread of a frame from the peaks of its normalized bands in `x`.
+    /// Decides whether we should spread the pulses in the current frame.
+    ///
+    /// The decision follows from the peaks of the normalized bands in `x`.
     // Upstream C: celt/bands.c:spreading_decision
     pub(crate) fn spreading_decision(
         &mut self,
@@ -277,7 +287,7 @@ impl Encoder {
                             tcount[2] += 1;
                         }
                     }
-                    // The taps follow the bands from 9.6 kHz on.
+                    // The taps follow the last three bands, from 12 kHz on.
                     if i + 4 > m.nb_ebands {
                         hf_sum = (hf_sum as u32)
                             .wrapping_add(udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))

@@ -30,8 +30,11 @@ use crate::{
 /// Bins of the widest CELT band.
 pub(crate) const MAX_BAND: usize = 176;
 
-/// Folding values of two channels below the last band. The widest range is bands 100 to 230 of the
-/// 96 kHz extension with QEXT, and bands 0 to 78 without it.
+/// Folding values of two channels, without the last band.
+///
+/// No band folds from the last one. The widest range is that from bin 100 to
+/// bin 230 of a short block in the 96 kHz extension with QEXT, and from bin 0
+/// to bin 78 without it.
 #[cfg(feature = "qext")]
 const MAX_NORM: usize = 2 * 8 * 130;
 
@@ -150,12 +153,16 @@ impl BandCtx<'_, '_> {
         }
     }
 
-    /// Codes the energy ratio of two vectors as an angle, and returns the gains and bits it gives.
+    /// Codes the split parameter theta of two vectors, and returns the gains and bits it gives.
     ///
-    /// The vectors are `x` and `y`, or mid and side for stereo. Takes the bits
-    /// it uses from `b`, and clears the blocks of a silent vector in `fill`.
-    /// When it encodes stereo, it replaces `x` and `y` by mid and side, or `x`
-    /// by the downmix of intensity stereo.
+    /// Theta is the atan() of the ratio between the (normalized) side and mid.
+    /// With just that parameter, we can re-scale both mid and side because we
+    /// know that 1) they have unit norm and 2) they are orthogonal. In a split
+    /// of a band, its two halves `x` and `y` take the place of mid and side.
+    ///
+    /// This takes the bits it uses from `b`, and clears the blocks of a silent
+    /// vector in `fill`. When it encodes stereo, it replaces `x` and `y` by mid
+    /// and side, or `x` by the downmix of intensity stereo.
     // Upstream C: celt/bands.c:compute_theta
     #[inline(never)]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -499,10 +506,14 @@ impl BandCtx<'_, '_> {
         1
     }
 
-    /// Codes a band of a single channel, in halves if its bits exceed the largest codebook.
+    /// Encodes or decodes a mono partition.
     ///
-    /// `lm` falls by 1 with each split, down to -1. The other parameters and
-    /// the result are those of [`Self::quant_band`].
+    /// It can split the band in two and transmit the energy difference with the
+    /// two half-bands, if the band has 1.5 more bits than the largest codebook
+    /// takes. It can be called recursively so bands can end up being split in
+    /// 16 parts. `lm` falls by 1 with each split, down to -1.
+    ///
+    /// The other parameters and the result are those of [`Self::quant_band`].
     // Upstream C: celt/bands.c:quant_partition
     #[inline]
     fn quant_partition(
@@ -815,8 +826,8 @@ impl BandCtx<'_, '_> {
 
     /// Codes a band of the quality extension with cubic quantization, for more bits than PVQ uses.
     ///
-    /// Splits the band in halves down to `lm` 0, while it has more than 2 bits
-    /// per sample.
+    /// As long as we have at least two bits of depth, this splits all the way
+    /// to an `lm` of 0 (not -1 like PVQ).
     // Upstream C: celt/bands.c:cubic_quant_partition
     #[cfg(feature = "qext")]
     fn cubic_quant_partition(
@@ -883,7 +894,7 @@ impl BandCtx<'_, '_> {
         }
     }
 
-    /// Codes a band of a single channel, and returns a bit for each block with content.
+    /// Encodes or decodes a band for the mono case, and returns a bit for each block with content.
     ///
     /// `b` is in eighths of a bit. `lowband` holds the values to fold from, and
     /// only keeps them with a `lowband_scratch`. `fill` has a bit for each of
@@ -1038,10 +1049,11 @@ impl BandCtx<'_, '_> {
         cm
     }
 
-    /// Codes a band of two channels as mid and side, or as the downmix of intensity stereo.
+    /// Encodes or decodes a band for the stereo case.
     ///
-    /// The norm of each channel becomes 1. The other parameters and the result
-    /// are those of [`Self::quant_band`].
+    /// The band is coded as mid and side, or as the downmix of intensity
+    /// stereo. The norm of each channel becomes 1. The other parameters and the
+    /// result are those of [`Self::quant_band`].
     // Upstream C: celt/bands.c:quant_band_stereo
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band_stereo(
@@ -1359,7 +1371,7 @@ struct SplitCtx {
     imid: i32,
     /// The gain of the second vector in Q15.
     iside: i32,
-    /// The extra bits of the second vector for the least squared error, in eighths of a bit.
+    /// The side minus mid allocation that minimizes squared error, in eighths of a bit.
     delta: i32,
     /// From 0, with all energy in the first vector, to 16384, with all of it in the second.
     itheta: i32,
@@ -1372,8 +1384,9 @@ struct SplitCtx {
 
 /// Approximates `cos(x * pi / 2)` in Q15, for an `x` in Q14 from 64 to 16383.
 ///
-/// The bit allocation depends on the result, so it has to be the same on every
-/// platform.
+/// This approximation is designed to be bit-exact on any platform. Bit
+/// exactness with this approximation is important because it has an impact on
+/// the bit allocation.
 // Upstream C: celt/bands.c:bitexact_cos
 #[inline]
 #[must_use]
@@ -1420,11 +1433,17 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
             >> 15)
 }
 
-/// Computes the weights of two channels with the amplitudes `ex` and `ey` for adding distortions.
+/// Computes the weights to use for optimizing normalized distortion across channels.
+///
+/// `ex` and `ey` are the amplitudes of the channels. We use the amplitude to
+/// weight square distortion, which means that we use the square root of the
+/// value we would have been using if we wanted to minimize the MSE in the
+/// non-normalized domain. This roughly corresponds to some quick-and-dirty
+/// perceptual experiments of the upstream authors to measure inter-aural
+/// masking (there doesn't seem to be any published data on the topic).
 // Upstream C: celt/bands.c:compute_channel_weights
 fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
-    // Amplitudes roughly match the masking between the ears. Squares would minimize the error of
-    // the signal. The smaller amplitude raises both weights, to bring them closer together.
+    // Adjustment to make the weights a bit more conservative.
     let min_e = if ex < ey { ex } else { ey };
     ex += min_e / 3.0f32;
     ey += min_e / 3.0f32;
@@ -1487,9 +1506,11 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
     }
 }
 
-/// Returns the steps of the angle, an even number up to 256, or 1 if the angle is not coded.
+/// Returns the resolution to give to the split parameter theta.
 ///
-/// `b`, `offset` and `pulse_cap` are in eighths of a bit.
+/// This is the number of steps of the angle, an even number up to 256, or 1 if
+/// the angle is not coded. `b`, `offset` and `pulse_cap` are in eighths of a
+/// bit.
 // Upstream C: celt/bands.c:compute_qn
 #[inline]
 fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 {
@@ -1517,8 +1538,10 @@ fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 
     qn
 }
 
-/// Extends the first band of a hybrid frame in `norm`, and in `norm2` for dual stereo, so that the
-/// second band has enough values to fold from.
+/// Duplicates enough of the first band folding data to be able to fold the second band.
+///
+/// This is for hybrid frames, and copies no data for CELT-only mode. `norm2` is
+/// the data of the second channel for dual stereo.
 // Upstream C: celt/bands.c:special_hybrid_folding
 #[inline]
 fn special_hybrid_folding(
@@ -1609,20 +1632,24 @@ pub enum StereoCoding {
     Dual,
 }
 
-/// Codes the normalized spectrum of the bands `start` to `end - 1`.
+/// Encodes or decodes the residual spectrum of the bands from `start` to `end - 1`.
 ///
-/// Amounts of bits are in eighths of a bit. `pulses` holds the bits of each
-/// band, and `total_bits` those of the frame, including the ones already used.
-/// `balance` holds the bits left over by the allocation. The bands from
-/// `coded_bands` on get no bits. `intensity` is the first band with intensity
-/// stereo.
+/// `x_` is the normalized residual, and `y_` that of the second channel.
+/// `band_e` is the square root of the energy for each band, and only the
+/// encoder reads it. `collapse_masks` is the anti-collapse tracking mask. It
+/// receives a mask for each band and channel, with a bit for each block with
+/// content.
+///
+/// Amounts of bits are in eighths of a bit. `pulses` is the bit allocation (per
+/// band) for PVQ. `total_bits` is the total number of bits that can be used for
+/// the frame (including the ones already spent), and `balance` is the number of
+/// unallocated bits. `coded_bands` is the last band to receive bits + 1, and
+/// `intensity` is the first band to use intensity stereo. `tf_res` is the
+/// time-frequency resolution change.
 ///
 /// `blocks` is the number of short blocks of the frame, or 1 for a long block.
-/// `lm` is log2 of the number of short blocks fitting in the frame. `band_e`
-/// holds the amplitudes of the bands, and only the encoder reads it.
-///
-/// `collapse_masks` receives a mask for each band and channel, with a bit for
-/// each block with content.
+/// `lm` is log2 of the number of short blocks fitting in the frame, which are
+/// 2.5 ms long in Opus.
 ///
 /// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, or
 /// [`BAND_ENCODE_SCRATCH_LEN`] to encode, and its contents never affect the
