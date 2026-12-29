@@ -1,6 +1,9 @@
-//! Counts the cycles and instructions of a run.
+//! Measures the time, cycles and instructions of a run.
 
-use std::io;
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 
 #[cfg(target_os = "linux")]
 use self::linux::Counter;
@@ -16,6 +19,14 @@ mod linux;
 mod macos;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod unsupported;
+
+/// What a number of passes took.
+#[derive(Clone, Copy)]
+pub(crate) struct Cost {
+    /// The wall-clock time.
+    pub(crate) time: Duration,
+    pub(crate) count: Count,
+}
 
 /// CPU cycles and instructions.
 #[derive(Clone, Copy)]
@@ -41,38 +52,46 @@ pub(crate) enum CounterError {
 }
 
 /// Runs `pass` a number of times and returns what that took. With 0 it opens no counters.
-pub(crate) fn count(
+pub(crate) fn measure(
     passes: u32,
     pass: impl FnMut() -> Result<(), Error>,
-) -> Result<Option<Count>, Error> {
+) -> Result<Option<Cost>, Error> {
     if passes == 0 {
         return Ok(None);
     }
     let mut counter = Counter::new()?;
     let start = counter.read()?;
-    repeat(passes, pass)?;
+    let time = time(passes, pass)?;
     let count = counter.read()?.since(start)?;
-    Ok(Some(count))
+    Ok(Some(Cost { time, count }))
 }
 
-fn repeat(passes: u32, mut pass: impl FnMut() -> Result<(), Error>) -> Result<(), Error> {
-    (0..passes).try_for_each(|_| pass())
+/// Runs `pass` a number of times and returns the wall-clock time of all passes.
+fn time(passes: u32, mut pass: impl FnMut() -> Result<(), Error>) -> Result<Duration, Error> {
+    let start = Instant::now();
+    (0..passes).try_for_each(|_| pass())?;
+    Ok(start.elapsed())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     #[test]
-    fn repeat_runs_every_pass() {
+    fn time_covers_every_pass() {
+        let pause = Duration::from_millis(1);
         for passes in [1, 60] {
             let mut done = 0;
-            repeat(passes, || {
+            let time = time(passes, || {
                 done += 1;
+                thread::sleep(pause);
                 Ok(())
             })
             .unwrap();
             assert_eq!(done, passes);
+            assert!(time >= pause * passes, "{time:?}");
         }
     }
 }
