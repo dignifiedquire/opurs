@@ -226,7 +226,7 @@ $benchmark report runs
 How it measures:
 
 - **A run** is a process of `codec_time` that codes the same 5 seconds of audio several times. The first pass is not timed, and its output is checked. All decoders get the packets that opurs encodes at complexity 10.
-- **The time** is the wall-clock time of the other passes. The files also have the CPU cycles and instructions, but no result uses them. If the time of a run changes and its cycles do not, the CPU had another clock rate.
+- **The time** is the wall-clock time of the other passes. The files also have the CPU cycles and instructions. Cycles divided by time give the clock rate above the summary tables, and no other result uses them. If the time of a run changes and its cycles do not, the CPU had another clock rate.
 - **A round** has one run of each build in each case. The builds take turns, and another build starts in each round.
 - **Function order:** the order of the functions in a program changes its speed. Each program therefore exists in eight orders, and the rounds take them in turn. The shipped libraries keep their order.
 - **Memory pages:** a program can be slower for as long as its file stays in memory. Each round therefore uses fresh copies of the programs and libraries.

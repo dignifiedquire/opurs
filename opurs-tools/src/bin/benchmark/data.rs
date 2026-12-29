@@ -351,7 +351,7 @@ pub(crate) mod tests {
     use crate::plan::RELEASE_COMMIT;
 
     /// Returns complete rounds for i686. For 20 passes, opurs takes 30 ms for each second of audio,
-    /// and C 40 ms.
+    /// and C 40 ms. Both take the same cycles, so opurs runs at 3 GHz.
     pub(crate) fn setup_data(file: &str) -> Data {
         let lines = [
             ("target", "i686-unknown-linux-gnu"),
@@ -392,7 +392,7 @@ pub(crate) mod tests {
             } else {
                 4_000_000_000
             },
-            cycles: 5000,
+            cycles: 9_000_000_000,
             instructions: 10_000,
             output: format!("output of {} from {}", case.arguments, build.label),
         };

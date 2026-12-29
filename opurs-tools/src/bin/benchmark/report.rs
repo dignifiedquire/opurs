@@ -281,6 +281,23 @@ impl Machine {
         })
     }
 
+    /// Returns the median clock rate of the runs of opurs.
+    fn clock_rate(&self) -> Option<String> {
+        let is_opurs = |run: &&Run| {
+            let mut builds = self.platform.opurs_builds();
+            builds.any(|build| build.label == run.build)
+        };
+        let runs = self.opurs.runs.iter().filter(is_opurs);
+        let megahertz = median(runs.map(|run| run.cycles * 1000 / run.nanoseconds))?;
+        // On macOS the cycles are an estimate.
+        let about = if self.platform == Platform::Aarch64 {
+            "about "
+        } else {
+            ""
+        };
+        Some(format!("{about}{:.1} GHz", megahertz / 1000.0))
+    }
+
     /// Returns the machine and a table with common cases, for opurs and a single build of C.
     fn summary(&self) -> Result<String, Error> {
         let header = vec![
@@ -305,7 +322,9 @@ impl Machine {
         let [cpu, system] = [self.opurs.setting("cpu")?, self.opurs.setting("system")?];
         let table = format_table(header, rows);
         let key = self.platform.key();
-        Ok(format!("{key}, {cpu}, {system}:\n\n{table}"))
+        let rate = self.clock_rate();
+        let rate = rate.ok_or_else(|| Error::NoBuild(OPURS_FILE.to_owned()))?;
+        Ok(format!("{key}, {cpu} at {rate}, {system}:\n\n{table}"))
     }
 
     /// Returns the times of all builds and the comparisons with C, with their ranges.
@@ -546,7 +565,7 @@ mod tests {
         let summary = setup_machine().summary().unwrap();
         let table = text(&setup_tables(), "i686");
         for (text, row) in [
-            (&summary, "i686, a CPU, Linux 1:\n"),
+            (&summary, "i686, a CPU at 3.0 GHz, Linux 1:\n"),
             (&summary, "| Encode voice, 12 kbps | 30.0 | 40.0 | 1.33 |"),
             (&table, "| Encode voice, 12 kbps | 2 | 30.0 | 40.0 |"),
             // A pass costs a third, because the same time is for 60 passes in place of 20.
@@ -554,6 +573,19 @@ mod tests {
         ] {
             assert!(text.contains(row), "{row}");
         }
+    }
+
+    #[test]
+    fn clock_rate_is_the_median_of_opurs() {
+        let mut machine = setup_machine();
+        let runs = machine.opurs.runs.iter_mut();
+        let runs = runs.filter(|run| run.build == OPURS_FILE);
+        for run in runs.skip(1) {
+            run.cycles = 12_000_000_000;
+        }
+        assert_eq!(machine.clock_rate().unwrap(), "4.0 GHz");
+        machine.platform = Platform::Aarch64;
+        assert_eq!(machine.clock_rate().unwrap(), "about 4.0 GHz");
     }
 
     #[test]
