@@ -1,4 +1,4 @@
-//! NEON SIMD implementations for SILK functions on aarch64 and 32-bit ARM.
+//! NEON kernels for SILK functions, on aarch64 and 32-bit ARM.
 
 #[cfg(target_arch = "aarch64")]
 use core::arch::aarch64::*;
@@ -100,9 +100,9 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
     unsafe { vst1_s8(v.as_mut_ptr(), a) }
 }
 
-/// Returns the short-term prediction coefficients in Q27, the last one first.
+/// Reverses the coefficients, converts them to 32 bits, and shifts them for `vqdmulhq_s32`.
 ///
-/// Below order 16, the front is zero.
+/// The result is in Q27. Below order 16, the front is zero.
 // Upstream C: silk/arm/NSQ_neon.h:silk_short_prediction_create_arch_coef_neon
 #[inline]
 #[must_use]
@@ -114,7 +114,10 @@ pub(crate) fn reverse_prediction_coefs(a_q12: &[i16]) -> [i32; MAX_LPC_ORDER] {
     reversed
 }
 
-/// NEON implementation of `noise_shape_quantizer_short_prediction`.
+/// Predicts a sample like `noise_shape_quantizer_short_prediction_scalar`, with NEON.
+///
+/// The coefficients are those of [`reverse_prediction_coefs`]. `buf32` must
+/// hold [`MAX_LPC_ORDER`] values at every order.
 // Upstream C: silk/arm/NSQ_neon.c:silk_noise_shape_quantizer_short_prediction_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -136,9 +139,9 @@ pub(crate) fn noise_shape_quantizer_short_prediction_neon(
 
 /// Filters like [`nsq_noise_shape_feedback_loop_scalar`], but is not bit-exact with it at order 8.
 ///
-/// The products keep all bits, and only their sum is rounded. The decoder does
-/// not run this filter, so the encoder is free to differ. Other orders use the
-/// scalar code.
+/// This does not drop the lower 16 bits of each multiply, but waits until the
+/// end to round. This is an encoder-specific calculation, and is not meant to
+/// simulate what the decoder will do. Other orders use the scalar code.
 // Upstream C: silk/arm/NSQ_neon.c:silk_NSQ_noise_shape_feedback_loop_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -195,11 +198,13 @@ pub(crate) fn nsq_noise_shape_feedback_loop_neon(
 // Port of silk/arm/NSQ_del_dec_neon_intr.c
 // ---------------------------------------------------------------------------
 
-/// Maximum number of delayed-decision states that the NEON path supports.
+/// NEON intrinsics optimization can only parallelize up to 4 delayed decision states.
+///
+/// If there are more states, the scalar function is called, and this
+/// optimization must be expanded.
 const NEON_MAX_DEL_DEC_STATES: usize = 4;
 
-/// SoA delayed-decision state for up to 4 states processed in parallel via NEON.
-/// Each `[i32; 4]` holds one value per state and is loaded/stored as `int32x4_t`.
+/// Delayed decision states, with one value per state in each `[i32; 4]`.
 // Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:NSQ_del_decs_struct
 #[derive(Clone, derive_more::Debug)]
 #[repr(C, align(16))]
@@ -251,7 +256,7 @@ impl NeonDelDecStates {
     }
 }
 
-/// Per-sample candidate state for quantization decisions.
+/// Candidate quantization of one sample, with one value per state in each field.
 // Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:NSQ_samples_struct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C, align(16))]
@@ -265,7 +270,7 @@ struct NeonSampleState {
     lpc_exc_q14: [i32; NEON_MAX_DEL_DEC_STATES],
 }
 
-/// Helper: saturating round-shift for xq output: rshift_round + sat16
+/// Returns `val` shifted right by `shift` with rounding, saturated to an `i16`.
 #[inline]
 fn neon_rshift_round_sat16(val: i32, shift: i32) -> i16 {
     let rounded = if shift == 1 {
@@ -282,7 +287,9 @@ fn neon_rshift_round_sat16(val: i32, shift: i32) -> i16 {
     }
 }
 
-/// SMLAWB on NEON vectors: out + vqdmulhq_lane_s32(in, coef, 0)
+/// Returns `smlawb(out, in, coef)` for each lane.
+///
+/// Lane 0 of `coef_s32x2` holds `coef << 15`.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -305,7 +312,10 @@ fn neon_smlawb_lane1(
     vaddq_s32(out_s32x4, vqdmulhq_lane_s32::<1>(in_s32x4, coef_s32x2))
 }
 
-/// NEON short-term prediction for the SoA del_dec quantizer.
+/// Computes the short-term prediction for 4 states at the same time.
+///
+/// `buf32` has the oldest sample first, and `a_q12_arch` is the result of
+/// [`reverse_prediction_coefs`].
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -342,7 +352,7 @@ fn neon_short_prediction_local(
     pred
 }
 
-/// SMULWB for 8 i16 elements producing 8 i32 results.
+/// Writes `smulww(a, b)` for 8 values of `a` to `o`, with `b` in lane 0.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -354,7 +364,9 @@ fn neon_smulwb_8(a: &[i16], b: int32x2_t, o: &mut [i32]) {
     st1q_s32(o, 4, o1);
 }
 
-/// SMULWW with small b (|b| < 65536) applied to 4 elements in-place.
+/// Replaces 4 values with `smulww(a, b)`. Only works when `-65536 <= b < 65536`.
+///
+/// Lane 0 of `b` holds `b << 15`.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -363,9 +375,9 @@ fn neon_smulww_small_4(a: &mut [i32; 4], b: int32x2_t) {
     st1q_s32(a, 0, vqdmulhq_lane_s32::<0>(v, b));
 }
 
-/// SMULWW with small b applied to 8 elements in-place.
+/// Replaces 8 values with `smulww(a, b)`. Only works when `-65536 <= b < 65536`.
 ///
-/// Lane 0 holds `b << 15`, so this only works for `-65536 <= b < 65536`.
+/// Lane 0 of `b` holds `b << 15`.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -376,8 +388,9 @@ fn neon_smulww_small_8(a: &mut [i32], b: int32x2_t) {
     st1q_s32(a, 4, vqdmulhq_lane_s32::<0>(v1, b));
 }
 
-/// Full SMULWW applied to 4 elements in-place (for large b values).
-/// b lane 0 = (gain & 0xFFFF) << 15, lane 1 = gain >> 16
+/// Replaces 4 values with `smulww(a, b)`, for every `b`.
+///
+/// Lane 0 of `b` holds `(b & 0xFFFF) << 15`, and lane 1 `b >> 16`.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -388,7 +401,9 @@ fn neon_smulww_4(a: &mut [i32; 4], b: int32x2_t) {
     st1q_s32(a, 0, o);
 }
 
-/// Full SMULWW applied to 8 elements in-place.
+/// Replaces 8 values with `smulww(a, b)`, for every `b`.
+///
+/// The lanes of `b` are those of [`neon_smulww_4`].
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[inline]
@@ -418,7 +433,7 @@ fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
     }
 }
 
-/// Copy winner state data to output buffers (8 samples at a time).
+/// Copies 8 samples of the winner state like [`neon_copy_winner_state`].
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -506,7 +521,7 @@ fn neon_copy_winner_kernel(
     st1q_s32(&mut nsq.s_ltp_shp_q14, shp_base + 4, t1);
 }
 
-/// Copy winner state outputs using the vectorized kernel plus scalar tail.
+/// Copies final part of signals from winner state to output and long-term filter states.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 fn neon_copy_winner_state(
@@ -617,8 +632,10 @@ fn neon_copy_winner_state(
     }
 }
 
-/// NEON noise shape quantizer for one subframe (del_dec variant).
-/// `xq_off` is the offset into `nsq.xq` for output.
+/// Quantizes one subframe with noise shaping, with 4 delayed decision states in parallel.
+///
+/// `p_off` and `xq_off` are the positions of the subframe in `pulses` and
+/// `nsq.xq`.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -1054,7 +1071,7 @@ fn neon_noise_shape_quantizer_del_dec(
         .copy_within(length..length + NSQ_LPC_BUF_LENGTH, 0);
 }
 
-/// NEON scale_states for del_dec quantizer.
+/// Scales the input and the states like `nsq_del_dec_scale_states_scalar`, with NEON.
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -1190,8 +1207,10 @@ fn neon_scale_states(
     }
 }
 
-/// NEON nsq del_dec: complete outer function replacing `nsq_del_dec_scalar`
-/// when 2 < n_states_delayed_decision <= 4.
+/// Quantizes a frame like `nsq_del_dec_scalar`, with NEON for up to 4 states.
+///
+/// When the number of delayed decision states is less than 3, there are
+/// penalties using this optimization.
 // Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:silk_NSQ_del_dec_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]

@@ -6,14 +6,14 @@ pub(crate) const MIN_LPC_ORDER: usize = 10;
 pub(crate) const MAX_NB_SUBFR: usize = 4;
 pub(crate) const SHELL_CODEC_FRAME_LENGTH: usize = 16;
 pub(crate) const N_RATE_LEVELS: usize = 10;
-/// The largest sum of pulse magnitudes coded for `SHELL_CODEC_FRAME_LENGTH` samples.
+/// Maximum sum of pulses per shell coding frame.
 pub(crate) const MAX_PULSES: usize = 16;
 pub(crate) const MAX_SHAPE_LPC_ORDER: usize = 24;
 pub(crate) const HARM_SHAPE_FIR_TAPS: usize = 3;
 pub(crate) const LTP_ORDER: usize = 5;
 pub(crate) const NSQ_LPC_BUF_LENGTH: usize = MAX_LPC_ORDER;
 pub(crate) const STEREO_INTERP_LEN_MS: usize = 8;
-/// The lookahead of the noise shape analysis.
+/// Milliseconds of lookahead for noise shape analysis.
 pub(crate) const LA_SHAPE_MS: usize = 5;
 pub(crate) const STEREO_QUANT_SUB_STEPS: i32 = 5;
 pub(crate) const STEREO_QUANT_TAB_SIZE: usize = 16;
@@ -52,7 +52,9 @@ pub(crate) const MAX_FRAME_LENGTH: usize = MAX_FRAME_LENGTH_MS * MAX_FS_KHZ;
 /// 64 frames of 20 ms for each of the 4 steps between the 5 cutoff frequencies.
 const TRANSITION_TIME_MS: usize = 5120;
 pub(crate) const TRANSITION_FRAMES: usize = TRANSITION_TIME_MS / MAX_FRAME_LENGTH_MS;
-/// The number of intervals in `LSF_COS_TAB_FIX_Q12`, one less than its entries.
+/// Intervals in the piecewise linear cosine approximation table for the LSFs.
+///
+/// This is one less than the number of its entries.
 pub(crate) const LSF_COS_TAB_SZ_FIX: usize = 128;
 pub(crate) const MAX_LPC_STABILIZE_ITERATIONS: i32 = 16;
 pub(crate) const MAX_PREDICTION_POWER_GAIN: f32 = 1e4f32;

@@ -27,10 +27,10 @@ use crate::{
 pub struct EncoderState {
     pub common: CommonEncoderState,
     pub shape: ShapeState,
-    /// Holds the LTP history, the frame and the lookahead of the noise shape analysis.
+    /// Buffer for find pitch and noise shape analysis: LTP memory, frame and look-ahead.
     #[debug(skip)]
     pub x_buf: [f32; 720],
-    /// The normalized correlation at the lags of the last pitch analysis.
+    /// Normalized correlation from the pitch lag estimator.
     pub ltp_corr: f32,
 }
 
@@ -66,11 +66,11 @@ impl EncoderState {
         };
     }
 
-    /// Encodes a frame, and returns the size of the packet so far in bytes.
+    /// Encodes a frame, and returns the number of payload bytes so far.
     ///
-    /// `max_bits` limits the bits in the range coder, including those of
-    /// earlier frames. Without a range coder, only the input buffers are filled
-    /// and the result is 0.
+    /// `max_bits` is the maximum number of output bits, including those of
+    /// earlier frames in the range coder. Without a range coder, only the input
+    /// buffers are filled and the result is 0.
     // Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
     pub fn encode_frame(
         &mut self,
@@ -453,7 +453,9 @@ impl EncoderState {
         (ps_range_enc.tell() + 7) >> 3
     }
 
-    /// Codes the frame again at a lower bitrate, as redundancy for the next packet.
+    /// Encodes the Low-Bitrate Redundancy (LBRR) of a frame, for the next packet.
+    ///
+    /// Reuses all parameters, but encodes the excitation at a lower bitrate.
     // Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
     #[inline]
     fn encode_lbrr(
@@ -533,7 +535,7 @@ pub struct ShapeState {
 #[repr(C)]
 pub struct EncoderFrameParams {
     pub gains: [f32; 4],
-    /// LPC coefficients, interpolated for the first half of the frame and final for the second.
+    /// Holds interpolated and final coefficients, for the first and second half of the frame.
     #[debug(skip)]
     pub pred_coef: [[f32; 16]; 2],
     #[debug(skip)]

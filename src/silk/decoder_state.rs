@@ -68,18 +68,18 @@ pub(crate) struct DecoderState {
     pub last_gain_index: i8,
     pub fs_khz: usize,
     pub fs_api_hz: u32,
-    /// Subframes of 5 ms in a frame, 2 or 4.
+    /// Number of 5 ms subframes in a frame, 2 or 4.
     pub nb_subfr: usize,
-    /// In samples.
+    /// Frame length in samples.
     pub frame_length: usize,
-    /// In samples.
+    /// Subframe length in samples.
     pub subfr_length: usize,
     pub ltp_mem_length: usize,
     pub lpc_order: usize,
-    /// The NLSFs of the last frame. The next frame interpolates from them.
+    /// The NLSFs of the last frame, used to interpolate LSFs.
     #[debug(skip)]
     pub prev_nlsf_q15: [i16; MAX_LPC_ORDER],
-    /// Turns off the interpolation of the NLSFs until a frame has been received.
+    /// Deactivates NLSF interpolation until a frame has been received.
     pub first_frame_after_reset: bool,
     #[debug(skip)]
     pub pitch_lag_low_bits_icdf: &'static [u8],
@@ -109,7 +109,7 @@ pub(crate) struct DecoderState {
 }
 
 impl DecoderState {
-    /// Reset decoder state, preserving model data (OSCE, etc.).
+    /// Resets the decoder state.
     // Upstream C: silk/init_decoder.c:silk_reset_decoder
     pub(crate) fn reset(&mut self) {
         // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
@@ -196,7 +196,7 @@ impl DecoderState {
         }
     }
 
-    /// Initialize a decoder state in place.
+    /// Initializes the decoder state in place.
     // Upstream C: silk/init_decoder.c:silk_init_decoder
     pub(crate) fn reset_all(&mut self) {
         // The reset sets every other field, so clearing this one in place zeroes the whole state.
@@ -207,7 +207,7 @@ impl DecoderState {
         self.reset();
     }
 
-    /// Rust convenience constructor mirroring upstream init sequence.
+    /// Returns an initialized decoder state.
     #[must_use]
     pub(crate) fn new() -> Self {
         let mut dec = Self::zeroed();
@@ -396,7 +396,7 @@ impl DecoderState {
         l
     }
 
-    /// Restores the gains, filters and pitch lags of a frame from its indices.
+    /// Decodes the parameters of a frame from its indices: gains, filters and pitch lags.
     // Upstream C: silk/decode_parameters.c:silk_decode_parameters
     #[inline]
     fn decode_parameters(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, cond_coding: CodingMode) {
@@ -503,7 +503,7 @@ impl DecoderState {
         };
     }
 
-    /// Restores the excitation from `pulses`, and filters it to the speech `xq` with LTP and LPC.
+    /// Performs inverse NSQ operation LTP + LPC, from `pulses` to the speech `xq`.
     // Upstream C: silk/decode_core.c:silk_decode_core
     #[inline]
     fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {
@@ -693,7 +693,7 @@ impl DecoderState {
 pub(crate) struct DecoderFrameParams {
     pub pitch_l: [usize; MAX_NB_SUBFR],
     pub gains_q16: [i32; MAX_NB_SUBFR],
-    /// The first filter is for subframes 0 and 1, the second one for subframes 2 and 3.
+    /// Holds interpolated and final coefficients, for subframes 0 and 1 and for subframes 2 and 3.
     #[debug(skip)]
     pub pred_coef_q12: [[i16; MAX_LPC_ORDER]; 2],
     #[debug(skip)]

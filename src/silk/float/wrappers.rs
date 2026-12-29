@@ -141,9 +141,10 @@ impl NsqState {
     }
 }
 
-/// Returns the periodicity index and the prediction gain in dB.
+/// Quantizes LTP gains like [`quant_ltp_gains`], with floating-point arguments.
 ///
-/// `xx` and `x_x` are the results of [`find_ltp`](super::ltp::find_ltp).
+/// Returns the periodicity index and the prediction gain in dB. `xx` and `x_x`
+/// are the results of [`find_ltp`](super::ltp::find_ltp).
 // Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
 pub(crate) fn quant_ltp_gains_f32(
     b: &mut [f32],

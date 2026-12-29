@@ -61,10 +61,16 @@ impl StereoEncoderState {
         ps_range_enc.encode_icdf(mid_only, &STEREO_ONLY_CODE_MID_ICDF, 8);
     }
 
-    /// Converts `x1` and `x2` from left and right to mid and side, and splits the rate.
+    /// Converts a left/right stereo signal to an adaptive mid/side representation.
     ///
-    /// Both start 2 samples before the frame, and the outputs are at
-    /// `1..=frame_length`. The side output is what the prediction from mid leaves.
+    /// `x1` becomes the mid signal, and `x2` the side signal without its
+    /// prediction from mid. Both start 2 samples before the frame, and the
+    /// outputs are at `1..=frame_length`.
+    ///
+    /// `mid_side_rates_bps` receives the bitrates for the mid and side signals,
+    /// out of `total_rate_bps`. `prev_speech_act_q8` is the speech activity
+    /// level in the previous frame. `next_channels` is mono in the last frame
+    /// before a stereo->mono transition.
     // Upstream C: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
     #[inline(never)] // Out of line, as in C, so mono encodes do not carry its buffers.
     pub(crate) fn convert_to_mid_side(
@@ -326,10 +332,11 @@ pub(crate) struct StereoDecoderState {
 }
 
 impl StereoDecoderState {
-    /// Converts `x1` and `x2` from mid and side to left and right.
+    /// Converts an adaptive mid/side representation to a left/right stereo signal.
     ///
-    /// Both have room for 2 samples of the last frame before the input. The outputs
-    /// are at `1..=frame_length`.
+    /// `x1` holds mid and becomes left, and `x2` holds side and becomes right.
+    /// Both have room for 2 samples of the last frame before the input. The
+    /// outputs are at `1..=frame_length`.
     // Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
     pub(crate) fn convert_to_left_right(
         &mut self,
@@ -391,10 +398,11 @@ impl StereoDecoderState {
     }
 }
 
-/// Returns the predictor of `y` from `x` in Q13, and the ratio of the residual to `x` in Q14.
+/// Finds the least-squares prediction gain for one signal based on another.
 ///
-/// The predictor minimizes the squared error. `mid_res_amp_q0` has the smoothed
-/// norms of `x` and of the residual.
+/// Returns the predictor of `y` from `x` in Q13, and the ratio of the smoothed
+/// residual and mid norms in Q14. `mid_res_amp_q0` holds the smoothed mid and
+/// residual norms.
 // Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
 fn find_predictor(
     x: &[i16],
@@ -505,7 +513,7 @@ pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
     }
 }
 
-/// Decodes the predictors of the side channel to `pred_q13`.
+/// Decodes the mid/side predictors to `pred_q13`.
 // Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
 pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32; 2]) {
     let n = ps_range_dec.decode_icdf(&STEREO_PRED_JOINT_ICDF, 8) as usize;
@@ -536,7 +544,7 @@ pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32
     pred_q13[0] -= pred_q13[1];
 }
 
-/// Decodes the flag of a frame with only a mid channel.
+/// Decodes the mid-only flag. Returns whether only the mid channel has been coded.
 // Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
 pub(crate) fn decode_mid_only(ps_range_dec: &mut RangeCoder<'_>) -> bool {
     ps_range_dec.decode_icdf(&STEREO_ONLY_CODE_MID_ICDF, 8) != 0

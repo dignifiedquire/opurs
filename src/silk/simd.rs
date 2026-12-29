@@ -1,10 +1,9 @@
-//! SIMD-accelerated SILK functions.
+//! SIMD dispatch for performance-critical SILK functions.
 //!
-//! This module provides SIMD dispatch for performance-critical SILK functions.
-//! On x86/x86_64, runtime CPU feature detection selects SSE4.1/AVX2 paths.
-//! On aarch64, NEON is always available and selected at compile time. On 32-bit ARM, runtime
-//! detection selects it, and the kernels need the feature `nightly`.
-//! On other architectures (or with the `simd` feature disabled), falls through to scalar.
+//! On x86, runtime CPU feature detection selects the kernels for SSE2, SSE4.1
+//! and AVX2. On aarch64, the kernels for NEON run unless the caller lowers
+//! `arch`. On 32-bit ARM, runtime detection selects NEON, and its kernels need
+//! the feature `nightly`. In all other cases, the scalar functions run.
 
 #![allow(
     unsafe_code,
@@ -32,8 +31,7 @@ mod arm;
 ))]
 pub(crate) mod neon;
 
-/// SIMD-accelerated short-term prediction for noise shaping quantizer.
-/// Dispatches to NEON on ARM, SSE4.1 on x86, with scalar fallback.
+/// Dispatches the short-term prediction of the noise shape quantizer to the best kernel.
 // Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[inline(always)]
 #[must_use]
@@ -70,11 +68,10 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
     super::nsq::noise_shape_quantizer_short_prediction_scalar(buf32, coefs.a_q12, order)
 }
 
-/// SIMD-accelerated f32→f64 inner product.
-/// Dispatches to AVX2 on x86, with scalar fallback on other targets. On 32-bit ARM, the scalar
-/// code is also compiled for NEON.
+/// Dispatches the inner product to the best kernel for `arch`.
 ///
-/// Upstream only overrides this path on x86 AVX2.
+/// As in C, only AVX2 has its own code. On 32-bit ARM with NEON, this is the
+/// scalar code compiled for NEON.
 // Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[inline]
 #[must_use]
@@ -140,8 +137,7 @@ pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
     super::vad::vad_energy_scalar(x)
 }
 
-/// SIMD-accelerated noise shape feedback loop.
-/// Dispatches to NEON on ARM, with scalar fallback.
+/// Dispatches the noise shape feedback loop to the best kernel for `arch`.
 // Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[inline(always)]
 pub(crate) fn nsq_noise_shape_feedback_loop(
@@ -167,8 +163,7 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
     super::nsq::nsq_noise_shape_feedback_loop_scalar(data0, data1, coef, order)
 }
 
-/// SIMD-accelerated VQ_WMat_EC.
-/// Dispatches to SSE4.1 on x86, with scalar fallback.
+/// Dispatches the entropy constrained matrix-weighted VQ to the best kernel for `arch`.
 // Upstream C: silk/main.h:silk_VQ_WMat_EC
 #[inline]
 #[must_use]
@@ -184,8 +179,7 @@ pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
     super::ltp::vq_wmat_ec_scalar(params)
 }
 
-/// SIMD-accelerated LPC inverse prediction gain.
-/// Dispatches to NEON on aarch64, with scalar fallback.
+/// Dispatches the inverse prediction gain to the best kernel for `arch`.
 // Upstream C: silk/SigProc_FIX.h:silk_LPC_inverse_pred_gain
 #[inline]
 #[must_use]
@@ -202,7 +196,7 @@ pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     super::lpc::lpc_inverse_pred_gain_scalar(a_q12)
 }
 
-/// Returns true if the SSE4.1 nsq quantizer should be used.
+/// Returns whether the noise shape quantizers use their SSE4.1 kernels.
 #[inline]
 #[must_use]
 pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
@@ -217,7 +211,10 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
     }
 }
 
-/// Full-function nsq-del-dec dispatch, matching upstream RTCD `nsq_del_dec`.
+/// Dispatches the noise shape quantizer with delayed decisions to the best kernel.
+///
+/// The kernels for AVX2 and NEON replace the whole quantizer, for 3 or 4
+/// states. The scalar function calls the SSE4.1 kernels for its parts.
 // Upstream C: silk/main.h:silk_NSQ_del_dec
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -359,7 +356,7 @@ pub(crate) fn nsq_scale_states_sse4_1(
     }
 }
 
-/// Run the SSE4.1 nsq del_dec scale_states.
+/// Scales the input and the delayed decision states with SSE4.1.
 // Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_nsq_del_dec_scale_states_sse4_1
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
@@ -403,8 +400,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     }
 }
 
-/// Returns true if the AVX2 nsq del_dec path should be used.
-/// Requires AVX2 and n_states_delayed_decision == 3 or 4.
+/// Returns whether the quantizer with delayed decisions uses AVX2, for 3 or 4 states.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[must_use]
@@ -413,7 +409,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
-/// Run the SSE4.1 nsq del_dec inner quantizer.
+/// Quantizes one subframe with noise shaping and delayed decisions, with SSE4.1.
 // Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_noise_shape_quantizer_del_dec_sse4_1
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
@@ -484,8 +480,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     }
 }
 
-/// Returns true if the NEON nsq del_dec path should be used.
-/// Requires NEON and n_states_delayed_decision == 3 or 4.
+/// Returns whether the quantizer with delayed decisions uses NEON, for 3 or 4 states.
 #[cfg(any(
     target_arch = "aarch64",
     all(target_arch = "arm", target_feature = "v7", feature = "nightly")

@@ -1,4 +1,4 @@
-//! aarch64 NEON SIMD implementations for SILK functions that stay scalar on 32-bit ARM.
+//! NEON kernels for SILK functions with scalar code on 32-bit ARM.
 
 use core::arch::aarch64::*;
 
@@ -17,7 +17,10 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
-/// Returns the inverse prediction gain in Q30, or 0 for an unstable filter or too much gain.
+/// Computes inverse of LPC prediction gain, and tests if LPC coefficients are stable.
+///
+/// Stable means all poles within unit circle. The result is in the energy
+/// domain in Q30. It is 0 for an unstable filter or too much gain.
 // Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
 #[target_feature(enable = "neon")]
 fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usize) -> i32 {
@@ -175,11 +178,10 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usiz
     }
 }
 
-/// NEON implementation of `lpc_inverse_pred_gain`.
-/// Port of `silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_lpc_inverse_pred_gain_neon`.
+/// Returns the inverse prediction gain in the energy domain in Q30, for input in Q12.
 ///
-/// Uses NEON widening shifts for Q12→QA conversion and NEON pairwise adds
-/// for DC response accumulation.
+/// This is the NEON version of [`lpc_inverse_pred_gain_scalar`]. It uses the
+/// scalar function for an odd order.
 // Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_LPC_inverse_pred_gain_neon
 #[target_feature(enable = "neon")]
 #[must_use]
