@@ -32,7 +32,7 @@ use crate::{
     },
 };
 
-/// Bytes of the largest packet a single stream can produce, six frames of 20 ms.
+/// Max size of a packet in case the encoder decides to return six frames (6 x 20 ms = 120 ms).
 // Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: usize = 6 * 1275 + 12;
@@ -955,7 +955,7 @@ impl Encoder {
         }
     }
 
-    /// Gives every stream the same rate, the coupled non-diegetic stream included.
+    /// Allocates an equal rate to Ambisonic (uncoupled) and non-diegetic (coupled) streams.
     // Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
     fn ambisonics_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
