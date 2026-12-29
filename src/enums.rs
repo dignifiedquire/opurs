@@ -622,9 +622,9 @@ c_enum! {
     /// **Warning: This will hurt audio quality unless operating at a very high
     /// bitrate.** The extension takes a part of the bitrate above 80 kb/s per channel.
     ///
-    /// Its format is that of libopus after 1.6.1. Older versions of libopus use
-    /// another format, and packets do not say which one they have. All versions share
-    /// the format of the standard part, which decoders play alone with
+    /// Its format is that of the current libopus sources. The releases up to 1.6.1
+    /// use another format, and packets do not say which one they have. All versions
+    /// share the format of the standard part, which decoders play alone with
     /// [`Extensions::Disabled`].
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Qext {

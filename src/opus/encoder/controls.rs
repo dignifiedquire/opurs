@@ -326,7 +326,7 @@ impl Encoder {
         self.vbr_constraint = vbr_constraint;
     }
 
-    /// Returns whether variable bitrate (VBR) and constrained VBR are enabled in the encoder.
+    /// Returns the use of variable bitrate (VBR) in the encoder.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn rate_control(&self) -> RateControl {
