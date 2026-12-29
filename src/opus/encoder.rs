@@ -679,8 +679,8 @@ impl Encoder {
     ///   returns them. The number of samples is as for [`encode`](Self::encode).
     /// - `output`: Output payload, as for [`encode`](Self::encode).
     ///
-    /// A frame far above full scale is coded as silence, by the same rule as for
-    /// [`encode`](Self::encode).
+    /// The rule for silence is that of [`encode`](Self::encode). At up to 48 kHz,
+    /// `i32` samples alone do not reach its limit.
     ///
     /// # Errors
     ///
