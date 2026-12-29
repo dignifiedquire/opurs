@@ -28,7 +28,7 @@
 //!
 //! ```
 //! use opurs::{
-//!     Bitrate, Channels, SampleRate,
+//!     Bitrate, Channels, Input, SampleRate,
 //!     custom::{Decoder, Encoder, Header},
 //! };
 //!
@@ -49,7 +49,7 @@
 //!     let len = encoder.encode(frame, &mut packet)?;
 //!     assert_eq!(len, 40);
 //!     let mut pcm = [0i16; 240];
-//!     decoder.decode(&packet[..len], &mut pcm)?;
+//!     decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
 //!     output.extend_from_slice(&pcm);
 //! }
 //!
@@ -90,7 +90,7 @@
 //! 1276 bytes. [`Encoder::set_bitrate`] or a shorter buffer sets the size. The
 //! transport has to deliver the length of each packet.
 //!
-//! An empty packet conceals a lost frame, and the length of `pcm` sets the
+//! [`Input::Lost`] conceals a lost frame, and the length of `pcm` sets the
 //! duration of that frame.
 //!
 //! # Limits
@@ -118,6 +118,7 @@ use crate::{
         SampleRate, bounded_u8, c_enum,
     },
     error::{Error, Result},
+    opus::decoder::{Input, PacketPart},
 };
 
 /// The samples in a stereo frame of the longest duration a static mode codes.
@@ -514,24 +515,24 @@ impl Decoder {
 
     /// Decodes an Opus Custom frame, and returns the number of decoded samples per channel.
     ///
-    /// - `packet`: Input payload. Use an empty slice to indicate packet loss.
+    /// - `input`: Input payload. Use [`Input::Lost`] to indicate packet loss. Opus Custom
+    ///   has no FEC, so [`Input::Fec`] conceals the loss as [`Input::Lost`] does.
     /// - `pcm`: Output signal (interleaved if 2 channels). Its length must be that of a
     ///   frame of 2.5, 5, 10 or 20 ms. With [`Header::Enabled`], the first byte of a
     ///   received packet sets the duration instead, and `pcm` may be longer.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidPacket`] if the header of the packet is malformed,
+    /// Returns [`Error::InvalidPacket`] if the packet is empty or its header is malformed,
     /// [`Error::BufferTooSmall`] if the frame does not fit in `pcm`, and
     /// [`Error::BadArg`] if `pcm` has another length than described or the frame has more
     /// than 1275 bytes.
     // Upstream C: celt/celt_decoder.c:opus_custom_decode
-    pub fn decode(&mut self, packet: &[u8], pcm: &mut [i16]) -> Result<usize> {
+    pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
         let len = pcm.len().min(MAX_FRAME_SAMPLES);
-        let samples =
-            Self::decode_native(&mut self.celt, packet, frame_size, &mut self.buf[..len])?;
+        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
         let out = &self.buf;
         // C converts each sample with `RES2INT16`, never the SIMD batch conversion.
         let n = samples * self.celt.channels;
@@ -544,25 +545,24 @@ impl Decoder {
     /// Decodes an Opus Custom frame with floating point output, and returns the number of decoded
     /// samples per channel.
     ///
-    /// `packet`, `pcm` and the errors are as for [`decode`](Self::decode).
+    /// `input`, `pcm` and the errors are as for [`decode`](Self::decode).
     // Upstream C: celt/celt_decoder.c:opus_custom_decode_float
-    pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
+    pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
-        Self::decode_native(&mut self.celt, packet, frame_size, pcm)
+        Self::decode_native(&mut self.celt, input, frame_size, pcm)
     }
 
     /// Decodes an Opus Custom frame with 24-bit output, and returns the number of decoded samples
     /// per channel.
     ///
-    /// The samples represent (or slightly exceed) 24-bit values. `packet`, `pcm` and the
+    /// The samples represent (or slightly exceed) 24-bit values. `input`, `pcm` and the
     /// errors are as for [`decode`](Self::decode).
     // Upstream C: celt/celt_decoder.c:opus_custom_decode24
-    pub fn decode24(&mut self, packet: &[u8], pcm: &mut [i32]) -> Result<usize> {
+    pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
         let len = pcm.len().min(MAX_FRAME_SAMPLES);
-        let samples =
-            Self::decode_native(&mut self.celt, packet, frame_size, &mut self.buf[..len])?;
+        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
         let out = &self.buf;
         let n = samples * self.celt.channels;
         for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
@@ -573,14 +573,13 @@ impl Decoder {
 
     fn decode_native(
         celt: &mut celt::Decoder,
-        packet: &[u8],
+        input: Input<'_>,
         frame_size: i32,
         pcm: &mut [f32],
     ) -> Result<usize> {
-        let packet = if packet.is_empty() {
-            None
-        } else {
-            Some(packet)
+        let packet = match input.into_parts()? {
+            ([], _) | (_, PacketPart::Fec) => None,
+            (data, PacketPart::Audio) => Some(data),
         };
         celt.decode(
             packet,
@@ -767,10 +766,10 @@ mod tests {
             .expect("valid frame");
         let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("48 kHz");
         let mut mem = [0.0; 2];
-        for packet in [&packet[..len], &[]] {
+        for input in [Input::Packet(&packet[..len]), Input::Lost] {
             let mut decoded = vec![0.0; pcm.len()];
             decoder
-                .decode_float(packet, &mut decoded)
+                .decode_float(input, &mut decoded)
                 .expect("valid packet");
 
             let celt = &decoder.celt;
@@ -815,9 +814,9 @@ mod tests {
                 let mut packet = [0; 4000];
                 assert_eq!(encoder.encode(pcm, &mut packet), Ok(bytes));
                 let (mut out, mut opus_out) = (vec![0.0; frame], vec![0.0; frame]);
-                decoder.decode_float(&packet[..bytes], &mut out).unwrap();
-                opus.decode_float(crate::Input::Packet(&packet[..bytes]), &mut opus_out)
-                    .unwrap();
+                let input = Input::Packet(&packet[..bytes]);
+                decoder.decode_float(input, &mut out).unwrap();
+                opus.decode_float(input, &mut opus_out).unwrap();
                 assert_eq!(out, opus_out);
             }
         }
@@ -841,15 +840,16 @@ mod tests {
         let pcm: Vec<i16> = (0..960).map(|i| 50 * (i % 320)).collect();
         let mut packet = [0; 160];
         encoder.encode(&pcm, &mut packet).unwrap();
+        let input = Input::Packet(&packet);
         let mut expected = [0; 960];
-        decoder.decode(&packet, &mut expected).unwrap();
+        decoder.decode(input, &mut expected).unwrap();
         for mut decoder in [other_band, other_channels] {
             let mut out = [0; 960];
-            assert_eq!(decoder.decode(&packet, &mut out), Ok(960));
+            assert_eq!(decoder.decode(input, &mut out), Ok(960));
             assert_ne!(out, expected);
         }
         let mut out = [0; 480];
-        assert_eq!(other_frame.decode(&packet, &mut out), Ok(480));
+        assert_eq!(other_frame.decode(input, &mut out), Ok(480));
         assert_ne!(out, expected[..480]);
     }
 
@@ -882,7 +882,9 @@ mod tests {
                 for _ in 0..3 {
                     let mut packet = [0; 200];
                     let len = encoder.encode(&pcm, &mut packet).unwrap();
-                    decoder.decode(&packet[..len], &mut [0; 960]).unwrap();
+                    decoder
+                        .decode(Input::Packet(&packet[..len]), &mut [0; 960])
+                        .unwrap();
                     assert_eq!(decoder.final_range(), encoder.final_range());
                     encoder.reset();
                     decoder.reset();
@@ -959,6 +961,33 @@ mod tests {
     fn decode_rejects_a_partial_frame() {
         let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("48 kHz");
         let mut pcm = [0i16; 2 * 120 + 1];
-        assert_eq!(decoder.decode(&[], &mut pcm), Err(Error::BadArg));
+        assert_eq!(decoder.decode(Input::Lost, &mut pcm), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn decode_rejects_an_empty_packet_and_conceals_a_lost_one() {
+        let (rate, channels) = (SampleRate::Hz48000, Channels::Mono);
+        let pcm: Vec<i16> = (0..960).map(|i| 50 * (i % 320)).collect();
+        let mut packet = [0; 160];
+        let len = Encoder::new(rate, channels)
+            .and_then(|mut encoder| encoder.encode(&pcm, &mut packet))
+            .expect("valid frame");
+        let packet = &packet[..len];
+        let mut decoder = Decoder::new(rate, channels).expect("48 kHz");
+        decoder
+            .decode(Input::Packet(packet), &mut [0; 960])
+            .expect("valid packet");
+        let mut without_error = decoder.clone();
+
+        for input in [Input::Packet(&[]), Input::Fec(&[])] {
+            let result = decoder.decode(input, &mut [0; 960]);
+            assert_eq!(result, Err(Error::InvalidPacket));
+        }
+
+        let (mut lost, mut fec) = ([0; 960], [0; 960]);
+        assert_eq!(without_error.decode(Input::Lost, &mut lost), Ok(960));
+        assert_eq!(decoder.decode(Input::Fec(packet), &mut fec), Ok(960));
+        assert_ne!(lost, [0; 960]);
+        assert_eq!(fec, lost);
     }
 }

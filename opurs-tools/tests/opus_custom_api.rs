@@ -15,7 +15,7 @@ use libopus_sys::{
     opus_custom_mode_destroy,
 };
 use opurs::{
-    Channels, SampleRate,
+    Channels, Input, SampleRate,
     custom::{self, Header},
 };
 use rand_core::Rng;
@@ -168,7 +168,7 @@ fn custom_decode24_matches_upstream_c() {
     let mut c_out = vec![0i32; frame_size as usize * channels as usize];
 
     let rust_ret = rust_dec
-        .decode24(&packet[..packet_len as usize], &mut rust_out)
+        .decode24(Input::Packet(&packet[..packet_len as usize]), &mut rust_out)
         .expect("custom decode24 failed");
     // SAFETY: `c_dec` is a live C custom decoder, `packet` holds `packet_len` bytes, and `c_out`
     // has room for `frame_size` samples per channel.

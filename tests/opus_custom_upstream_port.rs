@@ -219,15 +219,15 @@ fn decode_frame(
     let result = match (dec, format) {
         (RustDecoder::Custom(st), SampleFormat::I16) => {
             let mut out = vec![0i16; frame_size as usize * channels];
-            st.decode(packet, &mut out)
+            st.decode(Input::Packet(packet), &mut out)
         }
         (RustDecoder::Custom(st), SampleFormat::I24) => {
             let mut out = vec![0i32; frame_size as usize * channels];
-            st.decode24(packet, &mut out)
+            st.decode24(Input::Packet(packet), &mut out)
         }
         (RustDecoder::Custom(st), SampleFormat::Float) => {
             let mut out = vec![0f32; frame_size as usize * channels];
-            st.decode_float(packet, &mut out)
+            st.decode_float(Input::Packet(packet), &mut out)
         }
         (RustDecoder::Opus(st), SampleFormat::I16) => {
             let mut out = vec![0i16; frame_size as usize * channels];
@@ -257,7 +257,7 @@ fn decode_corrupt_i16(
     let result = match dec {
         RustDecoder::Custom(st) => {
             let mut out = vec![0i16; frame_size as usize * channels];
-            st.decode(packet, &mut out)
+            st.decode(Input::Packet(packet), &mut out)
         }
         RustDecoder::Opus(st) => {
             let mut out = vec![0i16; frame_size as usize * channels];
