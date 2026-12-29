@@ -12,7 +12,7 @@ use crate::{
     statistics::median,
 };
 
-const COLUMNS: &str = "round,build,case,passes,input,cycles,instructions,output";
+const COLUMNS: &str = "round,build,case,passes,input,nanoseconds,cycles,instructions,output";
 /// The highest factor between the medians of a control in two files.
 const MAX_DRIFT: f64 = 1.01;
 
@@ -55,7 +55,15 @@ impl Data {
                     });
                 }
                 data.setup.push((key.to_owned(), value.to_owned()));
-            } else if line != COLUMNS {
+            } else if line.starts_with("round,") {
+                if line != COLUMNS {
+                    return Err(Error::Columns {
+                        file: file.to_owned(),
+                        columns: line.to_owned(),
+                        expected: COLUMNS,
+                    });
+                }
+            } else {
                 let run = Run::parse(line).ok_or_else(|| Error::Row {
                     file: file.to_owned(),
                     line: i + 1,
@@ -227,7 +235,7 @@ impl Data {
         }
         let median = |data: &Self| {
             let runs = data.runs_of(build.label, case.arguments);
-            let median = median(runs.map(|run| run.cycles));
+            let median = median(runs.map(|run| run.nanoseconds));
             median.ok_or_else(|| data.problem(0, build.label, case.arguments, Problem::Missing))
         };
         let ratio = median(self)? / median(opurs)?;
@@ -273,12 +281,12 @@ pub(crate) fn drift(controls: &[f64]) -> f64 {
     factors.fold(1.0, f64::max)
 }
 
-/// Reads a count of cycles or instructions, or returns `None` if it is zero.
+/// Reads nanoseconds, cycles or instructions, or returns `None` if they are zero.
 pub(crate) fn parse_count(text: &str) -> Option<u64> {
     text.parse().ok().filter(|count| *count > 0)
 }
 
-/// A single process of `codec_cycles`.
+/// A single process of `codec_time`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Run {
     pub(crate) round: u32,
@@ -287,6 +295,8 @@ pub(crate) struct Run {
     pub(crate) passes: u32,
     /// A hash of the samples or packets for the codec.
     pub(crate) input: String,
+    /// The wall-clock time of all passes.
+    pub(crate) nanoseconds: u64,
     pub(crate) cycles: u64,
     pub(crate) instructions: u64,
     /// A hash of the packets or samples from the codec.
@@ -302,6 +312,7 @@ impl Run {
             case: fields.next()?.to_owned(),
             passes: fields.next()?.parse().ok()?,
             input: fields.next()?.to_owned(),
+            nanoseconds: parse_count(fields.next()?)?,
             cycles: parse_count(fields.next()?)?,
             instructions: parse_count(fields.next()?)?,
             output: fields.next()?.to_owned(),
@@ -322,13 +333,14 @@ impl fmt::Display for Run {
             case,
             passes,
             input,
+            nanoseconds,
             cycles,
             instructions,
             output,
         } = self;
         write!(
             f,
-            "{round},{build},{case},{passes},{input},{cycles},{instructions},{output}"
+            "{round},{build},{case},{passes},{input},{nanoseconds},{cycles},{instructions},{output}"
         )
     }
 }
@@ -338,7 +350,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::plan::RELEASE_COMMIT;
 
-    /// Returns complete rounds for i686, where opurs takes 3 cycles for 4 of C.
+    /// Returns complete rounds for i686. For 20 passes, opurs takes 30 ms for each second of audio,
+    /// and C 40 ms. Both take the same cycles, so opurs runs at 3 GHz.
     pub(crate) fn setup_data(file: &str) -> Data {
         let lines = [
             ("target", "i686-unknown-linux-gnu"),
@@ -374,7 +387,12 @@ pub(crate) mod tests {
             case: case.arguments.into(),
             passes: case.passes,
             input: format!("input of {}", case.arguments),
-            cycles: if build.label == "opurs" { 3000 } else { 4000 },
+            nanoseconds: if build.label == "opurs" {
+                3_000_000_000
+            } else {
+                4_000_000_000
+            },
+            cycles: 9_000_000_000,
             instructions: 10_000,
             output: format!("output of {} from {}", case.arguments, build.label),
         };
@@ -452,10 +470,10 @@ pub(crate) mod tests {
     #[test]
     fn compare_controls_rejects_a_changed_machine() {
         let opurs = setup_data("opurs");
-        let compare = |case, cycles| {
+        let compare = |case, milliseconds: u64| {
             let mut c = setup_data("chromium");
             for run in c.runs.iter_mut().filter(|run| run.case == case) {
-                run.cycles = cycles;
+                run.nanoseconds = milliseconds * 1_000_000;
             }
             c.compare_controls(&opurs)
         };
@@ -464,12 +482,12 @@ pub(crate) mod tests {
         assert_eq!(drift(&ratios), 1.005);
         assert_eq!(drift(&[1.0, 0.5, 1.5]), 2.0);
         for case in ["encode voice32k 5", "decode voice32k 0"] {
-            for cycles in [3961, 4040] {
-                compare(case, cycles).unwrap();
+            for milliseconds in [3961, 4040] {
+                compare(case, milliseconds).unwrap();
             }
-            for cycles in [3960, 4041] {
-                let result = compare(case, cycles);
-                assert!(matches!(result, Err(Error::Drift { .. })), "{cycles}");
+            for milliseconds in [3960, 4041] {
+                let result = compare(case, milliseconds);
+                assert!(matches!(result, Err(Error::Drift { .. })), "{milliseconds}");
             }
         }
     }
@@ -545,14 +563,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn parse_rejects_a_file_without_times() {
+        let text = setup_data("opurs").to_string();
+        let result = Data::parse("opurs", &text.replace("nanoseconds,", ""));
+        assert!(matches!(result, Err(Error::Columns { .. })));
+    }
+
+    #[test]
     fn parse_rejects_a_count_of_zero() {
-        let run = |cycles, instructions| {
-            let line = format!("0,opurs,encode voice12k 5,20,in,{cycles},{instructions},out");
-            Run::parse(&line)
-        };
-        assert!(run(1, 1).is_some());
-        assert_eq!(run(0, 1), None);
-        assert_eq!(run(1, 0), None);
+        let run = |counts| Run::parse(&format!("0,opurs,encode voice12k 5,20,in,{counts},out"));
+        assert!(run("1,1,1").is_some());
+        for counts in ["0,1,1", "1,0,1", "1,1,0"] {
+            assert_eq!(run(counts), None);
+        }
     }
 
     #[test]

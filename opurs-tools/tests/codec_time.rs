@@ -1,9 +1,9 @@
-//! Checks that `codec_cycles` gives opurs and libopus the same work.
+//! Checks that `codec_time` gives opurs and libopus the same work.
 
 use std::{path::Path, process::Command};
 
 fn run(implementation: &str, operation: &str, signal: &str) -> Vec<String> {
-    let run = Command::new(env!("CARGO_BIN_EXE_codec_cycles"))
+    let run = Command::new(env!("CARGO_BIN_EXE_codec_time"))
         .args([implementation, operation, signal, "5", "--passes", "0"])
         .arg("--vectors")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../opus_newvectors"))

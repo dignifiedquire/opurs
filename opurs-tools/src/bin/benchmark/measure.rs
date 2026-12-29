@@ -179,6 +179,7 @@ impl Measure {
                     case: case.arguments.to_owned(),
                     passes: case.passes,
                     input: value(&lines, "input")?.to_owned(),
+                    nanoseconds: count("nanoseconds")?,
                     cycles: count("cycles")?,
                     instructions: count("instructions")?,
                     output: value(&lines, "output")?.to_owned(),
@@ -224,7 +225,7 @@ impl Measure {
         self.dir.join("copies")
     }
 
-    /// Runs a case and returns the lines that `codec_cycles` prints.
+    /// Runs a case and returns the lines that `codec_time` prints.
     fn start(&self, build: &Build, case: &str, passes: u32) -> Result<String, Error> {
         let copies = env::current_dir()
             .map_err(Error::file("."))?

@@ -45,11 +45,11 @@ impl Reading {
     ///
     /// # Errors
     ///
-    /// If less than 90 percent of the instructions ran on performance cores.
+    /// If more than 1 percent of the instructions ran on efficiency cores.
     pub(super) fn since(self, start: Self) -> Result<Count, CounterError> {
         let instructions = self.instructions - start.instructions;
         let performance = self.performance_instructions - start.performance_instructions;
-        if performance == 0 || performance < instructions - instructions / 10 {
+        if performance == 0 || performance < instructions - instructions / 100 {
             return Err(CounterError::EfficiencyCores);
         }
         let cycles = (self.performance_cycles - start.performance_cycles) as f64;
@@ -58,5 +58,31 @@ impl Reading {
             cycles: cycles.round() as u64,
             instructions,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(performance_instructions: u64) -> Result<Count, CounterError> {
+        let start = Reading {
+            instructions: 5000,
+            performance_instructions: 1000,
+            performance_cycles: 1000,
+        };
+        let end = Reading {
+            instructions: 5000 + 10_000,
+            performance_instructions: 1000 + performance_instructions,
+            performance_cycles: 1000 + performance_instructions / 4,
+        };
+        end.since(start)
+    }
+
+    #[test]
+    fn since_rejects_more_than_one_percent_on_efficiency_cores() {
+        assert_eq!(count(9900).unwrap().cycles, 2500);
+        assert!(matches!(count(9899), Err(CounterError::EfficiencyCores)));
+        assert!(matches!(count(0), Err(CounterError::EfficiencyCores)));
     }
 }

@@ -1,4 +1,4 @@
-//! Turns runs into the tables of the document.
+//! Turns runs into the tables of the document, and into a file with their ranges.
 
 use std::{
     fs,
@@ -14,27 +14,38 @@ use crate::{
     fetch::origin,
     measure::{RESULTS, path},
     plan::{
-        Build, CASES, Case, Codec, DNN_CASES, Libopus, MORE_CASES, OPURS_FILE, Platform,
-        RELEASE_COMMIT,
+        Build, CASES, Case, Codec, DNN_CASES, Libopus, OPURS_FILE, Platform, RELEASE_COMMIT,
+        SUMMARY_BUILD,
     },
-    statistics::Ratio,
+    statistics::{Estimate, median},
 };
 
 const TABLE: &str = "<!-- table ";
 const END: &str = "<!-- end of table -->";
+/// The start of the file with the ranges.
+const RANGES: &str = "\
+# Ranges of the benchmarks
+
+`benchmark report --write` writes this file from the runs in this folder. The brackets have the
+95 percent range of each number in [BENCHMARKS.md](../../BENCHMARKS.md).
+[DEVELOPMENT.md](../../DEVELOPMENT.md#benchmark) explains what the ranges cover.
+";
 
 #[derive(Args)]
 pub(crate) struct Report {
     /// Folders of `benchmark measure`, one for each machine. The default is those of the document.
     folders: Vec<PathBuf>,
-    /// Fails if the document has other tables.
+    /// Fails if the document has other tables, or the file with the ranges has other text.
     #[arg(long, conflicts_with = "write")]
     check: bool,
-    /// Writes the tables into the document.
+    /// Writes the tables into the document, and the file with the ranges.
     #[arg(long)]
     write: bool,
     #[arg(long, default_value = "BENCHMARKS.md")]
     document: PathBuf,
+    /// File for the ranges.
+    #[arg(long, default_value = "opurs-tools/benchmarks/ranges.md")]
+    ranges: PathBuf,
 }
 
 impl Report {
@@ -54,24 +65,23 @@ impl Report {
             machines.push(machine);
         }
         let tables = tables(&machines)?;
+        let ranges = ranges(&machines)?;
         if !self.check && !self.write {
             for table in tables {
                 println!("{}\n\n{}", table.key, table.text);
             }
-            for machine in &machines {
-                let key = machine.platform.key();
-                println!("{key} controls, C in each file divided by C in opurs.csv\n");
-                println!("{}", machine.controls());
-            }
+            print!("{ranges}");
             return Ok(());
         }
         let old = fs::read_to_string(&self.document).map_err(Error::file(&self.document))?;
         let new = replace_tables(&old, &tables)?;
         if self.write {
-            fs::write(&self.document, new).map_err(Error::file(&self.document))
-        } else {
-            compare(&old, &new)
+            fs::write(&self.document, new).map_err(Error::file(&self.document))?;
+            return fs::write(&self.ranges, ranges).map_err(Error::file(&self.ranges));
         }
+        compare(&self.document, &old, &new)?;
+        let old = fs::read_to_string(&self.ranges).map_err(Error::file(&self.ranges))?;
+        compare(&self.ranges, &old, &ranges)
     }
 }
 
@@ -107,7 +117,7 @@ impl Machine {
         Self::new(opurs, c)
     }
 
-    /// Checks that the ratios of opurs and each build of C mean something.
+    /// Checks that opurs and each build of C can be compared.
     ///
     /// # Errors
     ///
@@ -211,13 +221,34 @@ impl Machine {
             .map(|(data, label)| data.runs_of(label, case.arguments))
     }
 
-    /// Compares opurs with a build of C. Returns `None` if the build does not have the case.
-    fn ratio(&self, build: &Build, c: &Comparison, case: &Case) -> Option<Ratio> {
+    /// Returns how many times as fast as a build of C opurs is, or `None` if the build does not
+    /// have the case.
+    fn speedup(&self, build: &Build, c: &Comparison, case: &Case) -> Option<Estimate> {
         let runs = self.runs(build, c, case);
-        let cycles = runs.map(|runs| runs.map(|run| run.cycles).collect::<Vec<_>>());
-        let [opurs_cycles, c_cycles] = cycles;
-        let ratio = Ratio::new(&opurs_cycles, &c_cycles)?;
-        Some(ratio.widen(drift(&c.controls)))
+        let times = runs.map(|runs| runs.map(|run| run.nanoseconds).collect::<Vec<_>>());
+        let [opurs_times, c_times] = times;
+        let speedup = Estimate::ratio(&c_times, &opurs_times)?;
+        Some(speedup.widen(drift(&c.controls)))
+    }
+
+    /// Returns the nanoseconds of the runs. There are none if the build does not have the case.
+    fn times(&self, build: &Build, case: &Case) -> Vec<u64> {
+        let files = self.c.iter().map(|c| &c.data).chain([&self.opurs]);
+        let files = files.filter(|data| data.file == build.file());
+        let runs = files.flat_map(|data| data.runs_of(build.label, case.arguments));
+        runs.map(|run| run.nanoseconds).collect()
+    }
+
+    /// Returns the cell of a build in the document: milliseconds for a second of audio.
+    fn time(&self, build: &Build, case: &Case) -> Option<String> {
+        let time = case.milliseconds(median(self.times(build, case))?);
+        Some(format!("{time:.*}", decimals(time)))
+    }
+
+    /// Returns the cell of opurs in the document.
+    fn opurs_time(&self, case: &Case) -> Option<String> {
+        let mut builds = self.platform.opurs_builds();
+        builds.find_map(|opurs| self.time(opurs, case))
     }
 
     /// Returns a table with a row for each file of C and a column for each control.
@@ -232,30 +263,104 @@ impl Machine {
         format_table(header, rows)
     }
 
-    /// Returns a table with a row for each case and a column for each build of C.
+    /// Returns a table with the time of opurs and of each build of C.
     ///
     /// With DNN cases, it has only the builds with DNN features.
-    fn table(&self, cases: &[(&str, &Case)]) -> String {
-        let is_dnn = cases.iter().any(|(_, case)| case.is_dnn());
-        let builds = self.c_builds();
-        let builds = builds.filter(|(build, _)| !is_dnn || build.has_dnn_features());
+    fn time_table(&self, cases: &'static [Case]) -> String {
+        let cases: Vec<_> = self.platform.select(cases).collect();
+        let is_dnn = cases.iter().any(|case| case.is_dnn());
+        let builds = self.c_builds().map(|(build, _)| build);
+        let builds = builds.filter(|build| !is_dnn || build.has_dnn_features());
         let builds: Vec<_> = builds.collect();
-        let mut header = vec!["Case".to_owned(), "Complexity".to_owned()];
-        header.extend(builds.iter().map(|(build, _)| build.label.to_owned()));
-        let rows = cases.iter().map(|(title, case)| {
-            let mut row = vec![(*title).to_owned(), case.complexity().to_owned()];
-            let ratios = builds.iter().map(|(build, c)| self.ratio(build, c, case));
-            row.extend(ratios.map(|ratio| ratio.map_or_else(|| "-".to_owned(), format_ratio)));
-            row
-        });
-        format_table(header, rows)
+        let labels = [OPURS_FILE]
+            .into_iter()
+            .chain(builds.iter().map(|b| b.label));
+        case_table(labels, cases, |case| {
+            let c = builds.iter().map(|build| self.time(build, case));
+            [self.opurs_time(case)].into_iter().chain(c).collect()
+        })
     }
 
-    /// Returns the CPU and the system.
-    fn describe(&self) -> Result<Vec<(String, String)>, Error> {
-        let keys = ["cpu", "system"];
-        let line = |key: &'static str| Ok((key.to_owned(), self.opurs.setting(key)?.to_owned()));
-        keys.into_iter().map(line).collect()
+    /// Returns the median clock rate of the runs of opurs.
+    fn clock_rate(&self) -> Option<String> {
+        let is_opurs = |run: &&Run| {
+            let mut builds = self.platform.opurs_builds();
+            builds.any(|build| build.label == run.build)
+        };
+        let runs = self.opurs.runs.iter().filter(is_opurs);
+        let megahertz = median(runs.map(|run| run.cycles * 1000 / run.nanoseconds))?;
+        // On macOS the cycles are an estimate.
+        let about = if self.platform == Platform::Aarch64 {
+            "about "
+        } else {
+            ""
+        };
+        Some(format!("{about}{:.1} GHz", megahertz / 1000.0))
+    }
+
+    /// Returns the machine and a table with common cases, for opurs and a single build of C.
+    fn summary(&self) -> Result<String, Error> {
+        let header = vec![
+            "Case".to_owned(),
+            format!("{OPURS_FILE}, ms"),
+            format!("{SUMMARY_BUILD}, ms"),
+            "Times as fast".to_owned(),
+        ];
+        let mut builds = self.c_builds();
+        let build = builds.find(|(build, _)| build.label == SUMMARY_BUILD);
+        let (build, c) = build.ok_or_else(|| Error::NoBuild(SUMMARY_BUILD.to_owned()))?;
+        let cases = self.platform.cases().filter(|case| case.is_in_summary());
+        let rows = cases.filter_map(|case| {
+            let speedup = self.speedup(build, c, case)?.value;
+            Some(vec![
+                case.title.to_owned(),
+                self.opurs_time(case)?,
+                self.time(build, case)?,
+                format!("{speedup:.2}"),
+            ])
+        });
+        let [cpu, system] = [self.opurs.setting("cpu")?, self.opurs.setting("system")?];
+        let table = format_table(header, rows);
+        let key = self.platform.key();
+        let rate = self.clock_rate();
+        let rate = rate.ok_or_else(|| Error::NoBuild(OPURS_FILE.to_owned()))?;
+        Ok(format!("{key}, {cpu} at {rate}, {system}:\n\n{table}"))
+    }
+
+    /// Returns the times of all builds and the comparisons with C, with their ranges.
+    fn ranges(&self) -> String {
+        let builds = self.platform.builds();
+        let labels = builds.iter().map(|build| build.label);
+        let times = case_table(labels, self.platform.cases(), |case| {
+            let times = builds.iter().map(|build| {
+                let time = Estimate::median(&self.times(build, case))?;
+                let time = time.map(|nanoseconds| case.milliseconds(nanoseconds));
+                Some(format_range(time, decimals(time.value) + 1))
+            });
+            times.collect()
+        });
+        let c: Vec<_> = self.c_builds().collect();
+        let labels = c.iter().map(|(build, _)| build.label);
+        let speedups = case_table(labels, self.platform.cases(), |case| {
+            let speedups = c.iter().map(|(build, c)| self.speedup(build, c, case));
+            speedups
+                .map(|speedup| Some(format_range(speedup?, 3)))
+                .collect()
+        });
+        let sections = [
+            ("Milliseconds to code one second of audio:", times),
+            (
+                "Times as fast as each build of C. opurs has the neural features of that build if \
+                 they change the work:",
+                speedups,
+            ),
+            (
+                "Time of each control in the file of a build, divided by its time in `opurs.csv`:",
+                self.controls(),
+            ),
+        ];
+        let sections = sections.map(|(title, table)| format!("\n{title}\n\n{table}"));
+        format!("\n## {}\n{}", self.platform.key(), sections.concat())
     }
 
     /// Returns a row for each file: how it was made, and which rounds were measured again.
@@ -295,29 +400,6 @@ impl Machine {
         });
         row.collect()
     }
-
-    /// Returns the lowest and highest ratio of each build, over the cases without DNN features.
-    fn extremes(&self) -> Vec<(String, String)> {
-        let mut rows = Vec::new();
-        for (build, c) in self.c_builds() {
-            let cases = self.platform.cases().filter(|case| !case.is_dnn());
-            let (with_features, other): (Vec<_>, Vec<_>) = cases
-                .filter_map(|case| Some((case, self.ratio(build, c, case)?)))
-                .partition(|(case, _)| {
-                    let opurs = self.platform.opurs(build, case);
-                    opurs.is_some_and(Build::has_dnn_features)
-                });
-            if with_features.is_empty() {
-                rows.push((build.label.to_owned(), format_extremes(&other)));
-            } else {
-                let label = format!("{}, decoding of voice or with loss", build.label);
-                rows.push((label, format_extremes(&with_features)));
-                let label = format!("{}, other cases", build.label);
-                rows.push((label, format_extremes(&other)));
-            }
-        }
-        rows
-    }
 }
 
 /// A table of the document, between `<!-- table KEY -->` and `<!-- end of table -->`.
@@ -329,12 +411,22 @@ struct Table {
 fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
     let mut tables = Vec::new();
     let mut add = |key: String, text| tables.push(Table { key, text });
-    let lines = machines.iter().map(Machine::describe);
-    let lines = lines.collect::<Result<Vec<_>, Error>>()?;
-    add(
-        "machines".to_owned(),
-        join_machines("Machine", machines, &lines),
-    );
+    for machine in machines {
+        let key = machine.platform.key();
+        // The runs of i686 are from the same machine as those of x86_64.
+        if machine.platform != Platform::I686 {
+            add(format!("{key} summary"), machine.summary()?);
+        }
+        add(key.to_owned(), machine.time_table(CASES));
+        if machine.platform.select(DNN_CASES).next().is_some() {
+            add(format!("{key} DNN"), machine.time_table(DNN_CASES));
+        }
+    }
+    Ok(tables)
+}
+
+/// Returns the text of the file with the ranges.
+fn ranges(machines: &[Machine]) -> Result<String, Error> {
     let header = [
         "Machine",
         "Build",
@@ -346,59 +438,24 @@ fn tables(machines: &[Machine]) -> Result<Vec<Table>, Error> {
     ];
     let sources = machines.iter().map(Machine::sources);
     let sources = sources.collect::<Result<Vec<_>, Error>>()?.concat();
-    add(
-        "builds".to_owned(),
-        format_table(header.map(str::to_owned).into(), sources),
-    );
-    let extremes: Vec<_> = machines.iter().map(Machine::extremes).collect();
-    add(
-        "summary".to_owned(),
-        join_machines("C build", machines, &extremes),
-    );
-    for machine in machines {
-        let select = |cases| {
-            machine
-                .platform
-                .select(cases)
-                .map(|case| (case.title, case))
-        };
-        let key = machine.platform.key();
-        let first: Vec<_> = select(CASES).collect();
-        add(key.to_owned(), machine.table(&first));
-        let more: Vec<_> = select(MORE_CASES).collect();
-        add(format!("{key} more"), machine.table(&more));
-        let mut dnn: Vec<_> = select(DNN_CASES).collect();
-        if !dnn.is_empty() {
-            let off = first
-                .iter()
-                .filter(|(_, case)| case.arguments == "decode voice12k 0");
-            dnn.splice(0..0, off.map(|(_, case)| ("Speech enhancement off", *case)));
-            add(format!("{key} DNN"), machine.table(&dnn));
-        }
-    }
-    Ok(tables)
+    let sources = format_table(header.map(str::to_owned).into(), sources);
+    let ranges = machines.iter().map(Machine::ranges).collect::<String>();
+    Ok(format!("{RANGES}\n{sources}{ranges}"))
 }
 
-/// Returns a table with a row for each label and a column for each machine.
-fn join_machines(corner: &str, machines: &[Machine], columns: &[Vec<(String, String)>]) -> String {
-    let mut labels: Vec<&String> = Vec::new();
-    for (label, _) in columns.iter().flatten() {
-        if !labels.contains(&label) {
-            labels.push(label);
-        }
-    }
-    let mut header = vec![corner.to_owned()];
-    header.extend(
-        machines
-            .iter()
-            .map(|machine| machine.platform.key().to_owned()),
-    );
-    let rows = labels.into_iter().map(|label| {
-        let cells = columns.iter().map(|column| {
-            let cell = column.iter().find(|(other, _)| other == label);
-            cell.map_or_else(|| "-".to_owned(), |(_, text)| text.clone())
-        });
-        [label.clone()].into_iter().chain(cells).collect()
+/// Returns a table with a row for each case and the columns `labels`.
+fn case_table<'a>(
+    labels: impl IntoIterator<Item = &'a str>,
+    cases: impl IntoIterator<Item = &'static Case>,
+    cells: impl Fn(&Case) -> Vec<Option<String>>,
+) -> String {
+    let header = ["Case", "Complexity"].into_iter().chain(labels);
+    let header = header.map(str::to_owned).collect();
+    let rows = cases.into_iter().map(|case| {
+        let cells = cells(case).into_iter();
+        let cells = cells.map(|cell| cell.unwrap_or_else(|| "-".to_owned()));
+        let start = [case.title.to_owned(), case.complexity().to_owned()];
+        start.into_iter().chain(cells).collect()
     });
     format_table(header, rows)
 }
@@ -410,17 +467,19 @@ fn format_table(header: Vec<String>, rows: impl IntoIterator<Item = Vec<String>>
         .collect()
 }
 
-fn format_extremes(ratios: &[(&Case, Ratio)]) -> String {
-    let ratios = ratios.iter().map(|(_, ratio)| *ratio);
-    let lowest = ratios.clone().min_by(|a, b| a.value.total_cmp(&b.value));
-    let highest = ratios.max_by(|a, b| a.value.total_cmp(&b.value));
-    let extremes = [lowest, highest].into_iter().flatten().map(format_ratio);
-    extremes.collect::<Vec<_>>().join(" to ")
+/// Returns the decimals to show three digits of a number.
+fn decimals(value: f64) -> usize {
+    match value {
+        ..0.9995 => 3,
+        ..9.995 => 2,
+        ..99.95 => 1,
+        _ => 0,
+    }
 }
 
-fn format_ratio(ratio: Ratio) -> String {
-    let Ratio { value, low, high } = ratio;
-    format!("{value:.3} [{low:.3}, {high:.3}]")
+fn format_range(estimate: Estimate, decimals: usize) -> String {
+    let Estimate { value, low, high } = estimate;
+    format!("{value:.decimals$} [{low:.decimals$}, {high:.decimals$}]")
 }
 
 /// Replaces the text between the marks of each table.
@@ -458,14 +517,15 @@ fn replace_tables(document: &str, tables: &[Table]) -> Result<String, Error> {
     }
 }
 
-/// Checks that a document has the tables of the runs.
-fn compare(old: &str, new: &str) -> Result<(), Error> {
+/// Compares the text of the file at `path` with that of the runs.
+fn compare(path: &Path, old: &str, new: &str) -> Result<(), Error> {
     if old.lines().eq(new.lines()) {
         return Ok(());
     }
     let mut lines = old.lines().zip(new.lines());
     let (old, new) = lines.find(|(old, new)| old != new).unwrap_or_default();
     Err(Error::Stale {
+        path: path.to_owned(),
         old: old.to_owned(),
         new: new.to_owned(),
     })
@@ -501,25 +561,52 @@ mod tests {
     }
 
     #[test]
-    fn tables_have_the_ratios_of_the_runs() {
-        let tables = setup_tables();
-        let ratio = "0.750 [0.750, 0.750]";
-        let has = |key, row: &str| assert!(text(&tables, key).contains(row), "{key}: {row}");
-        has("machines", "| cpu | a CPU |");
-        has(
-            "builds",
+    fn tables_have_the_times_of_the_runs() {
+        let summary = setup_machine().summary().unwrap();
+        let table = text(&setup_tables(), "i686");
+        for (text, row) in [
+            (&summary, "i686, a CPU at 3.0 GHz, Linux 1:\n"),
+            (&summary, "| Encode voice, 12 kbps | 30.0 | 40.0 | 1.33 |"),
+            (&table, "| Encode voice, 12 kbps | 2 | 30.0 | 40.0 |"),
+            // A pass costs a third, because the same time is for 60 passes in place of 20.
+            (&table, "| Decode voice, 12 kbps | 0 | 10.0 | 13.3 |"),
+        ] {
+            assert!(text.contains(row), "{row}");
+        }
+    }
+
+    #[test]
+    fn clock_rate_is_the_median_of_opurs() {
+        let mut machine = setup_machine();
+        let runs = machine.opurs.runs.iter_mut();
+        let runs = runs.filter(|run| run.build == OPURS_FILE);
+        for run in runs.skip(1) {
+            run.cycles = 12_000_000_000;
+        }
+        assert_eq!(machine.clock_rate().unwrap(), "4.0 GHz");
+        machine.platform = Platform::Aarch64;
+        assert_eq!(machine.clock_rate().unwrap(), "about 4.0 GHz");
+    }
+
+    #[test]
+    fn ranges_have_the_times_and_the_origin_of_the_runs() {
+        let ranges = ranges(&[setup_machine()]).unwrap();
+        for row in [
             "| i686 | opurs | - | a compiler | first | 8 | none |",
-        );
-        has(
-            "builds",
             "| i686 | Chromium | libopus 1.6.1 | clang 1 | first | 8 | none |",
-        );
-        has("summary", &format!("| Chromium | {ratio} to {ratio} |"));
-        has("i686", &format!("| Encode voice, 12 kbps | 5 | {ratio} |"));
-        has(
-            "i686 more",
-            &format!("| Encode voice, 12 kbps | 2 | {ratio} |"),
-        );
+            "| Encode voice, 12 kbps | 2 | 30.00 [30.00, 30.00] | 40.00 [40.00, 40.00] |",
+            "| Encode voice, 12 kbps | 2 | 1.333 [1.333, 1.333] |",
+            "| chromium | 1.0000 | 1.0000 | 1.0000 | 1.0000 |",
+        ] {
+            assert!(ranges.contains(row), "{row}");
+        }
+    }
+
+    #[test]
+    fn times_have_three_digits() {
+        let format = |time: f64| format!("{time:.*}", decimals(time));
+        let texts = [0.1234, 1.234, 9.996, 12.34, 123.4].map(format);
+        assert_eq!(texts, ["0.123", "1.23", "10.0", "12.3", "123"]);
     }
 
     #[test]
@@ -536,11 +623,11 @@ mod tests {
     }
 
     #[test]
-    fn tables_have_the_reason_of_a_replaced_round() {
+    fn ranges_have_the_reason_of_a_replaced_round() {
         let mut machine = setup_machine();
         machine.opurs.replaced.push("round 1: a copy ran".into());
-        let tables = tables(&[machine]).unwrap();
-        assert!(text(&tables, "builds").contains("| round 1: a copy ran |"));
+        let ranges = ranges(&[machine]).unwrap();
+        assert!(ranges.contains("| round 1: a copy ran |"));
     }
 
     #[test]
@@ -550,9 +637,9 @@ mod tests {
             opurs.add(Platform::I686, &setup_round(ORDERS + round));
         }
         let machine = Machine::new(opurs, vec![setup_data("chromium")]).unwrap();
-        let builds = text(&tables(&[machine]).unwrap(), "builds");
-        assert!(builds.contains("| opurs | - | a compiler | first | 16 |"));
-        assert!(builds.contains("| Chromium | libopus 1.6.1 | clang 1 | first | 8 |"));
+        let ranges = ranges(&[machine]).unwrap();
+        assert!(ranges.contains("| opurs | - | a compiler | first | 16 |"));
+        assert!(ranges.contains("| Chromium | libopus 1.6.1 | clang 1 | first | 8 |"));
     }
 
     fn setup_changed(key: &str) -> Result<Machine, Error> {
@@ -596,11 +683,11 @@ mod tests {
     fn range_covers_the_speed_of_the_machine_in_another_session() {
         let scale = |data: &mut Data, build: &str, parts: [u64; 8]| {
             for run in data.runs.iter_mut().filter(|run| run.build == build) {
-                run.cycles = run.cycles * parts[run.round as usize] / 1000;
+                run.nanoseconds = run.nanoseconds * parts[run.round as usize] / 1000;
             }
         };
         let rounds = [1000, 1001, 999, 1002, 1000, 998, 1001, 999];
-        let ratios = |factor: u64| {
+        let speedups = |factor: u64| {
             let [mut opurs, mut c] = [OPURS_FILE, "chromium"].map(setup_data);
             scale(&mut opurs, "Chromium", rounds);
             scale(&mut opurs, OPURS_FILE, rounds);
@@ -609,12 +696,12 @@ mod tests {
             let (build, c) = machine.c_builds().next().unwrap();
             let cases = machine.platform.cases();
             cases
-                .map(|case| machine.ratio(build, c, case).unwrap())
+                .map(|case| machine.speedup(build, c, case).unwrap())
                 .collect::<Vec<_>>()
         };
-        let old = ratios(1000);
+        let old = speedups(1000);
         for factor in [991, 1009] {
-            for (old, new) in old.iter().zip(ratios(factor)) {
+            for (old, new) in old.iter().zip(speedups(factor)) {
                 assert!((new.value / old.value - 1.0).abs() > 0.008);
                 assert!((new.low..=new.high).contains(&old.value), "{old:?} {new:?}");
             }
@@ -626,21 +713,16 @@ mod tests {
         let machine = setup_machine();
         let (build, c) = machine.c_builds().next().unwrap();
         for case in machine.platform.cases() {
-            let ratio = machine.ratio(build, c, case).unwrap();
-            assert_eq!((ratio.low, ratio.high), (0.75, 0.75));
+            let speedup = machine.speedup(build, c, case).unwrap();
+            assert_eq!((speedup.low, speedup.high), (4.0 / 3.0, 4.0 / 3.0));
         }
-        assert!(
-            machine
-                .controls()
-                .contains("| chromium | 1.0000 | 1.0000 |")
-        );
     }
 
     #[test]
     fn machine_rejects_c_from_a_machine_with_another_speed() {
         let mut c = setup_data("chromium");
         for run in &mut c.runs {
-            run.cycles = run.cycles * 102 / 100;
+            run.nanoseconds = run.nanoseconds * 102 / 100;
         }
         let result = Machine::new(setup_data(OPURS_FILE), vec![c]);
         assert!(matches!(result, Err(Error::Drift { .. })));
@@ -680,14 +762,15 @@ mod tests {
     fn compare_accepts_the_tables_of_the_runs() {
         let document = setup_document();
         let new = replace_tables(&document, &setup_tables()).unwrap();
-        compare(&document, &new).unwrap();
+        compare(Path::new("document"), &document, &new).unwrap();
     }
 
     #[test]
     fn compare_rejects_a_changed_table() {
-        let document = setup_document().replacen("0.750", "0.749", 1);
+        let document = setup_document().replacen("30.0", "30.1", 1);
         let new = replace_tables(&document, &setup_tables()).unwrap();
-        assert!(matches!(compare(&document, &new), Err(Error::Stale { .. })));
+        let result = compare(Path::new("document"), &document, &new);
+        assert!(matches!(result, Err(Error::Stale { .. })));
     }
 
     #[test]
@@ -696,7 +779,8 @@ mod tests {
         let row = table.lines().last().unwrap();
         let document = setup_document().replace(&format!("{row}\n"), "");
         let new = replace_tables(&document, &setup_tables()).unwrap();
-        assert!(matches!(compare(&document, &new), Err(Error::Stale { .. })));
+        let result = compare(Path::new("document"), &document, &new);
+        assert!(matches!(result, Err(Error::Stale { .. })));
     }
 
     #[test]

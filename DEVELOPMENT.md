@@ -114,7 +114,16 @@ RUSTFLAGS="--cfg opurs_ent_dump" cargo nextest run
 
 ## Benchmarks
 
-See [BENCHMARKS.md](BENCHMARKS.md) for detailed results, SIMD dispatch tables, and per-function Rust-vs-C comparisons.
+See [BENCHMARKS.md](BENCHMARKS.md) for the results. The program [`benchmark`](#benchmark) measures the times. These commands measure the memory and the binary size:
+
+```bash
+# The workspace sets its own profile. This line restores Cargo's defaults.
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+./scripts/shipped_flags.sh chromium cargo run --release -p opurs-tools --bin codec_memory
+./scripts/binary_size.sh
+```
+
+The other benchmarks use Criterion and are for work on the code:
 
 ```bash
 cargo bench --bench pitch       # Pitch detection (scalar vs SIMD)
@@ -128,9 +137,15 @@ cargo bench -p opurs-tools --bench comparison
 cargo bench -p opurs-tools --bench codec_comparison # Speech and music end to end, needs the test vectors
 cargo bench -p opurs-tools --bench multistream # Multistream encode/decode
 cargo bench -p opurs-tools --bench projection  # Projection encode/decode
+cargo bench -p opurs-tools --features dnn --bench dnn_comparison # DNN features, needs the models
+
+# Against libopus with the compiler flags of a shipped build
+./scripts/shipped_flags.sh chromium cargo bench -p opurs-tools --bench codec_comparison
 ```
 
-`codec_comparison` encodes and decodes 5 seconds of speech and music from the test vectors, at complexities 5, 9 and 10.
+`codec_comparison` encodes and decodes 5 seconds of speech and music from the test vectors, at complexities 5, 9 and 10. `scripts/criterion_multistream_summary.sh` and `scripts/criterion_projection_summary.sh` make tables from the output of `multistream` and `projection`. On aarch64, `comparison` does not build with the flags of a shipped build.
+
+The workspace builds benchmarks with `lto = "thin"` and a single codegen unit. `CARGO_PROFILE_BENCH_LTO=false` and `CARGO_PROFILE_BENCH_CODEGEN_UNITS=16` give Cargo's defaults.
 
 ### Optimizing a function
 
@@ -184,7 +199,7 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 
 ### benchmark
 
-Compare the CPU cycles of opurs with those of the libopus builds in [BENCHMARKS.md](BENCHMARKS.md). The runs are in `opurs-tools/benchmarks`, with a folder for each machine and a file for opurs and each build of C.
+Compare the speed of opurs with that of the libopus builds in [BENCHMARKS.md](BENCHMARKS.md). The runs are in `opurs-tools/benchmarks`, with a folder for each machine and a file for opurs and each build of C.
 
 After a change to opurs, commit it and measure only opurs:
 
@@ -194,10 +209,10 @@ benchmark=target/release/benchmark
 $benchmark fetch                       # Test vectors, DNN models and shipped libraries
 $benchmark build opurs                 # Programs with opurs, from the last commit
 $benchmark measure opurs --new         # 16 rounds, prints the seconds of each
-$benchmark report --write              # The tables of BENCHMARKS.md
+$benchmark report --write              # The tables of BENCHMARKS.md, and ranges.md
 ```
 
-On another machine, measure C too, and print the tables without changing the document:
+On another machine, measure C too, and print the tables without changing the documents:
 
 ```bash
 $benchmark build
@@ -207,15 +222,26 @@ $benchmark report runs
 
 - It runs on x86_64 Linux and on Macs with Apple silicon. It needs `clang`, `curl`, `git`, `nm`, `shasum` and `tar`, and on Linux also `ar`, `cc`, `lld`, `taskset` and `zstd`. The clone needs the full history, because the commit `8cb57a93` has libopus 1.6.1 in `libopus-sys`.
 - `build` and `measure` take `opurs`, `c` or `all`, and `--only upstream` selects a single build of C.
-- `build` writes to `target/benchmark` and uses Cargo's default release profile. Each program exists in eight function orders, and the rounds take them in turn.
+- `build` writes to `target/benchmark` and uses Cargo's default release profile.
 - `measure` makes the rounds that the files lack, up to `--rounds` in total. So `--rounds 4`, then `--rounds 8` and so on split a measurement. A file has only complete rounds from the same programs, libraries, machine and system. For anything else, `--new` starts the file again.
-- Leave the machine alone while `measure` runs. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again. On Linux, `--core 2` runs everything on one CPU. Take the same `--core` as the line `# core` in the files of C, or `report` stops.
-- `report` gives each ratio with a 95 percent range. The range covers the differences between the rounds, and the difference between the sessions if opurs and C were not measured together. It does not cover other machines, other audio, the position of the codec's state on the heap or a difference between the sessions that no control shows.
-- The difference between the sessions comes from the controls: four cases of Chromium's C, and on x86_64 also deep PLC with Debian's library. They run in every round of every file, also with `measure opurs`. The largest difference of a control between `opurs.csv` and a file of C makes both ends of the range wider. Below the tables, `report` prints the differences of all controls. It compares only the cycles of controls, so a wrong count of another build, such as Firefox, passes all checks.
-- On macOS the cycles are an estimate. The system tells the cycles and instructions on the performance cores, and their quotient times all instructions gives the cycles. A run stops if less than 90 percent of its instructions ran on performance cores.
+- **Leave the machine alone while `measure` runs.** Other programs take time from a run, and they can lower the clock rate of the CPU. If something disturbed a round, `--replace 5 --reason "a backup ran"` measures it again.
+- On Linux, `--core 2` runs everything on one CPU. Take the same `--core` as the line `# core` in the files of C, or `report` stops.
+- On macOS, `measure` stops if more than 1 percent of the instructions of a run were on efficiency cores, because these are slower. The same command then continues with the missing round.
 - `report` warns if a build of C has other sources or flags than the clone, for example after a port of upstream commits. The old runs stay valid for the commit in their file.
 - `build --target i686-unknown-linux-gnu --dir target/benchmark-i686` builds the programs for 32-bit x86, which `measure --dir target/benchmark-i686` runs. This needs x86_64 Linux with `gcc-multilib` and `rustup target add i686-unknown-linux-gnu`.
-- `report --check` fails if `BENCHMARKS.md` does not have the tables of the files. A test of `opurs-tools` runs it.
+- `report --check` fails if `BENCHMARKS.md` or `ranges.md` does not fit the runs. A test of `opurs-tools` runs it.
+
+How it measures:
+
+- **A run** is a process of `codec_time` that codes the same 5 seconds of audio several times. The first pass is not timed, and its output is checked. All decoders get the packets that opurs encodes at complexity 10.
+- **The time** is the wall-clock time of the other passes. The files also have the CPU cycles and instructions. Cycles divided by time give the clock rate above the summary tables, and no other result uses them. If the time of a run changes and its cycles do not, the CPU had another clock rate.
+- **A round** has one run of each build in each case. The builds take turns, and another build starts in each round.
+- **Function order:** the order of the functions in a program changes its speed. Each program therefore exists in eight orders, and the rounds take them in turn. The shipped libraries keep their order.
+- **Memory pages:** a program can be slower for as long as its file stays in memory. Each round therefore uses fresh copies of the programs and libraries.
+- **DNN features:** Debian's and Arch's libraries have them. For voice decoding, for lost packets and for the features themselves, "times as fast" compares these two with an opurs that has the same features. `BENCHMARKS.md` has a single column for opurs. It is the build without the features, or in their table the build with those of Debian, and for DRED with those of Arch.
+- **The 95 percent ranges** in `ranges.md` are a bootstrap over the rounds. It draws as many rounds as there are, with replacement, and computes the result again, 2000 times.
+- **Controls:** a few cases of Chromium's C, and on x86_64 also deep PLC with Debian's library, run in every round of every file, also with `measure opurs`. They show how much the speed of the machine differs between two sessions. The largest difference of a control between `opurs.csv` and a file of C makes both ends of the range of "times as fast" wider, and more than 1 percent is refused.
+- **Not covered by the ranges:** other machines, other audio, the position of the codec's state on the heap, and a difference between the sessions that no control shows. The ranges of the times cover only the rounds of a single session.
 
 A change to opurs alone does not need new runs of C. Measure C again with `measure c --new` in these cases. `measure` or `report` stops in all but the last one, and prints the command:
 
@@ -223,24 +249,24 @@ A change to opurs alone does not need new runs of C. Measure C again with `measu
 - The cases, passes or builds in `plan.rs` have changed.
 - A shipped library, or the compiler or flags of a control have changed.
 - The CPU or `--core` is another one, or a control differs by more than 1 percent between the files.
-- `codec_cycles` calls libopus in another way. No check notices this.
+- `codec_time` calls libopus in another way. No check notices this.
 
-### codec_cycles
+### codec_time
 
-Code 5 seconds of a test vector with opurs or libopus, and count the CPU cycles. `benchmark` starts it for each run.
+Code 5 seconds of a test vector with opurs or libopus, and measure the time. `benchmark` starts it for each run.
 
 ```bash
 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-  ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_cycles
-cycles=target/bench-chromium/release/codec_cycles
+  ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_time
+codec_time=target/bench-chromium/release/codec_time
 
-$cycles opurs encode music64k 10
-$cycles libopus encode music64k 10
+$codec_time opurs encode music64k 10
+$codec_time libopus encode music64k 10
 # With a shared library in place of the libopus built above
-$cycles libopus --library /opt/homebrew/lib/libopus.dylib encode music64k 10
+$codec_time libopus --library /opt/homebrew/lib/libopus.dylib encode music64k 10
 ```
 
-Linux counts the cycles in user mode, and `/proc/sys/kernel/perf_event_paranoid` must be 2 or less. On macOS the cycles are an estimate, with those of the kernel.
+It prints the nanoseconds of 20 passes, and the CPU cycles and instructions. Linux counts these two in user mode, and `/proc/sys/kernel/perf_event_paranoid` must be 2 or less. On macOS they include the kernel, and the cycles are an estimate: the cycles for each instruction on the performance cores, times all instructions.
 
 ### opus_multistream_demo
 

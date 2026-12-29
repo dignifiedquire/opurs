@@ -38,6 +38,12 @@ pub(crate) enum Error {
         ordered: usize,
         all: usize,
     },
+    #[error("the file {file} has the columns `{columns}`, but needs `{expected}`: {}", write_again(.file))]
+    Columns {
+        file: String,
+        columns: String,
+        expected: &'static str,
+    },
     #[error("{file}, line {line} is not a run: {text}: {}", write_again(.file))]
     Row {
         file: String,
@@ -116,7 +122,7 @@ pub(crate) enum Error {
     Rounds { file: String, rounds: u32 },
     #[error("{file}.csv has no round {round}")]
     NoRound { file: String, round: u32 },
-    #[error("codec_cycles printed no `{0}`, or zero")]
+    #[error("codec_time printed no `{0}`, or zero")]
     NoCount(&'static str),
     #[error("the document has no place for the table `{0}`")]
     MissingTable(String),
@@ -124,8 +130,12 @@ pub(crate) enum Error {
     OpenTable(String),
     #[error("the document has a place for the table `{0}`, which the runs do not give")]
     UnknownTable(String),
-    #[error("the document has `{old}`, but the runs give `{new}`")]
-    Stale { old: String, new: String },
+    #[error("{path} has `{old}`, but the runs give `{new}`: run `benchmark report --write`")]
+    Stale {
+        path: PathBuf,
+        old: String,
+        new: String,
+    },
 }
 
 impl Error {
