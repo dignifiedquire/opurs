@@ -372,13 +372,16 @@ impl Encoder {
         }
     }
 
-    /// Enables or disables QEXT.
+    /// Enables or disables the quality extension (QEXT), off by default.
+    ///
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         self.celt.enable_qext = qext == Qext::Enabled;
     }
 
-    /// Returns the QEXT setting.
+    /// Returns the encoder's configured quality extension (QEXT).
     #[cfg(feature = "qext")]
     #[must_use]
     pub fn qext(&self) -> Qext {
