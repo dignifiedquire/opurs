@@ -23,17 +23,25 @@ use crate::{
     },
 };
 
-/// The longest pitch lag of the concealment in samples at 48 kHz, for a pitch of 66.7 Hz.
+/// The maximum pitch lag to allow in the pitch-based PLC, in samples at 48 kHz.
+///
+/// It's possible to save CPU time in the PLC pitch search by making this
+/// smaller than [`MAX_PERIOD`](crate::celt::mode::MAX_PERIOD). The current
+/// value corresponds to a pitch of 66.67 Hz.
 // Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
 pub(crate) const PLC_PITCH_LAG_MAX: usize = 720;
 
-/// The shortest pitch lag of the concealment in samples at 48 kHz, for a pitch of 480 Hz.
+/// The minimum pitch lag to allow in the pitch-based PLC, in samples at 48 kHz.
+///
+/// This corresponds to a pitch of 480 Hz.
 // Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
 pub(crate) const PLC_PITCH_LAG_MIN: usize = 100;
 
 /// The longest excitation of the concealment in samples, two pitch periods.
 ///
-/// The windowed autocorrelation and the synthesis filter need less scratch than this.
+/// We want the excitation for 2 pitch periods in order to look for a decaying
+/// signal. The windowed autocorrelation and the synthesis filter need less
+/// scratch than this.
 pub(crate) const MAX_EXC_LENGTH: usize = 2 * PLC_PITCH_LAG_MAX * pitch::MAX_QEXT_SCALE;
 
 /// 10 ms frames of 16 kHz audio fed to the neural PLC when it takes over.
@@ -51,7 +59,14 @@ const SINC_ORDER: usize = 48;
 
 /// The 3:1 resampling filter between 48 kHz and 16 kHz.
 ///
-/// The taps sum to 1, so upsampling multiplies by 3.
+/// The taps sum to 1, so upsampling multiplies by 3. They are the result `b` of
+/// these steps in Octave:
+///
+/// ```text
+/// h = cos(pi/2 * abs(sin([-24:24]/48 * pi * 23/24)).^2)
+/// b = sinc([-24:24]/3 * 1.02) .* h
+/// b = b / sum(b)
+/// ```
 // Upstream C: celt/celt_decoder.c:sinc_filter
 #[cfg(feature = "deep-plc")]
 const SINC_FILTER: [f32; SINC_ORDER + 1] = [
@@ -149,7 +164,11 @@ fn plc_pitch_search(
 }
 
 impl Decoder {
-    /// Prepares the end of the concealed audio for the overlap with the next frame of `n` samples.
+    /// Applies the pre-filter to the MDCT overlap for the next frame of `n` samples, and folds it.
+    ///
+    /// The post-filter will be re-applied in the decoder after the MDCT
+    /// overlap. The folding simulates TDAC on the concealed audio so that it
+    /// blends with the MDCT of the next frame.
     // Upstream C: celt/celt_decoder.c:prefilter_and_fold
     pub(crate) fn prefilter_and_fold(&mut self, n: usize) {
         let mode = self.mode;

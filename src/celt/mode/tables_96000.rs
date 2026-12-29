@@ -28,9 +28,11 @@ pub(crate) const QEXT_EXTENSION_ID: i32 = 124;
 // Upstream C: celt/modes.h:QEXT_PACKET_SIZE_CAP
 pub(crate) const QEXT_PACKET_SIZE_CAP: i32 = 3825;
 
-/// Size of the largest QEXT payload in bytes the decoder uses.
+/// Largest extension payload the decoder is willing to use, in bytes.
 ///
-/// 20 ms of 24-bit stereo PCM at 96 kHz have 11520 bytes, so no encoder needs more.
+/// Uncompressed 24-bit stereo audio at 96 kHz is 11520 bytes per 20-ms frame,
+/// so no meaningful payload can get anywhere near this. It also keeps the bit
+/// budget computations far from overflowing.
 // Upstream C: celt/modes.h:QEXT_PAYLOAD_SIZE_CAP
 pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = 12000;
 

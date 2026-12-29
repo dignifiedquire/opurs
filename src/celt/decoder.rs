@@ -44,7 +44,7 @@ use crate::{
 // Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 
-/// The concealment's excitation and its pitch search take turns with one buffer.
+/// Length of the scratch that the concealment's excitation and its pitch search share.
 const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > MAX_EXC_LENGTH {
     pitch::PITCH_SEARCH_SCRATCH_SIZE
 } else {
@@ -65,9 +65,9 @@ pub(crate) enum FrameType {
     None,
     /// A packet.
     Normal,
-    /// Concealment with noise.
+    /// Noise-based PLC/CNG.
     PlcNoise,
-    /// Concealment with the last pitch period.
+    /// Pitch-based PLC, which repeats the last pitch periods.
     PlcPeriodic,
     /// Concealment with the neural vocoder.
     #[cfg(feature = "deep-plc")]
@@ -108,7 +108,10 @@ pub(crate) enum FrameContent {
     Silence,
 }
 
-/// State of a CELT decoder.
+/// State of the CELT decoder.
+///
+/// One decoder state is needed for each stream. It is initialized once at the
+/// beginning of the stream. Do *not* re-initialize the state for every frame.
 ///
 /// The band energies have the unit of [`amp2_log2`](crate::celt::energy_quantizer::amp2_log2), and
 /// each array of them holds the bands of two channels. A mono frame sets both, but only the first
@@ -135,7 +138,10 @@ pub(crate) struct Decoder {
     pub(crate) arch: Arch,
     /// SIMD level of the de-emphasis.
     pub(crate) deemphasis_arch: Arch,
-    /// Final range of the last frame, and the seed of the noise in the next one.
+    /// Final state of the entropy coder in the last frame, and seed of the noise in the next one.
+    ///
+    /// The encoder and decoder state should be identical after coding a payload
+    /// (assuming no data corruption or software bugs).
     pub(crate) rng: u32,
     /// The range coder reported an error in a frame.
     pub(crate) error: bool,
@@ -149,7 +155,9 @@ pub(crate) struct Decoder {
     /// Time since the last packet or DRED frame, in the same unit.
     pub(crate) plc_duration: usize,
     pub(crate) last_frame_type: FrameType,
-    /// Noise conceals a loss. A DRED frame or a packet without a loss before it clears the flag.
+    /// Skips regular PLC until we get two consecutive packets, so noise conceals a loss.
+    ///
+    /// A DRED frame clears the flag too.
     pub(crate) skip_plc: bool,
     pub(crate) postfilter_period: usize,
     pub(crate) postfilter_period_old: usize,
@@ -174,8 +182,9 @@ pub(crate) struct Decoder {
     #[debug(skip)]
     pub(crate) plc_preemphasis_mem: f32,
 
-    /// For each channel, the last [`Self::buffer_size`] samples before the deemphasis, and then the
-    /// overlap with the next frame.
+    /// The last [`Self::buffer_size`] samples of each channel before the deemphasis.
+    ///
+    /// The overlap with the next frame follows them.
     #[debug(skip)]
     pub(crate) decode_mem: Vec<f32>,
     /// Coefficients of the concealment, [`LPC_ORDER`] for each channel.
@@ -193,8 +202,9 @@ pub(crate) struct Decoder {
     /// Band energies of the background noise.
     #[debug(skip)]
     pub(crate) background_log_e: [f32; 2 * 21],
-    /// Scratch for a frame's spectrum and the decoding of its bands, for the concealment's pitch
-    /// search and excitation filters, or for deemphasis. Every user writes the values it reads.
+    /// Scratch for a frame's spectrum and its bands, for the concealment, or for the deemphasis.
+    ///
+    /// Every user writes the values it reads.
     #[debug(skip)]
     pub(crate) scratch: Vec<f32>,
     /// Rate of the mode in units of 48 kHz.
@@ -324,7 +334,7 @@ impl Decoder {
         MAX_PERIOD * self.qext_scale()
     }
 
-    /// Checks the settings and the pitch periods in debug builds.
+    /// Makes basic checks on the CELT state in debug builds.
     // Upstream C: celt/celt_decoder.c:validate_celt_decoder
     fn validate(&self) {
         #[cfg(feature = "qext")]
@@ -367,7 +377,11 @@ impl Decoder {
         ]
     }
 
-    /// Clears the state a frame leaves for the next one, and keeps the settings.
+    /// Resets the state to be equivalent to a freshly initialized one, and keeps the settings.
+    ///
+    /// This should be called when switching streams in order to prevent the
+    /// back to back decoding from giving different results from one at a time
+    /// decoding.
     // Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl (OPUS_RESET_STATE path)
     pub(crate) fn reset(&mut self) {
         self.rng = 0;
@@ -402,9 +416,11 @@ impl Decoder {
         self.qext_old_band_e.fill(0.0);
     }
 
-    /// Decodes a frame, or conceals a lost one without `data`, and returns the samples per channel.
+    /// Decodes a frame, and returns the number of decoded samples per channel.
     ///
-    /// The frame comes from `dec`, or from `data` without a coder.
+    /// Use a `data` of `None` to indicate packet loss. A payload of less than 2
+    /// bytes counts as lost. `pcm` receives the output signal (interleaved if 2
+    /// channels). The frame comes from `dec`, or from `data` without a coder.
     ///
     /// # Errors
     ///
@@ -1138,7 +1154,9 @@ fn from_opus_header_byte(c: u8) -> Option<u8> {
     }
 }
 
-/// Runs [`deemphasis`] on one channel, and returns the filter state after the last sample.
+/// Runs [`deemphasis`] on a single channel, and returns the filter state after the last sample.
+///
+/// There is no downsampling and no accumulation.
 // Upstream C: celt/pitch.h:celt_deemphasis
 #[inline]
 #[must_use]
@@ -1164,7 +1182,10 @@ pub(crate) fn deemphasis_mono_scalar(x: &[f32], y: &mut [f32], coef0: f32, mut m
     m
 }
 
-/// Runs [`deemphasis`] on two channels.
+/// Runs [`deemphasis`] for the special case of stereo with no downsampling and no accumulation.
+///
+/// This is quite common, and we can make it faster by processing both channels
+/// in the same loop.
 // Upstream C: celt/pitch.h:deemphasis_stereo_simple
 #[inline]
 pub fn deemphasis_stereo(
@@ -1184,7 +1205,9 @@ pub fn deemphasis_stereo(
     }
 }
 
-/// Runs [`deemphasis_stereo`] in one loop, because each sample waits for the last one.
+/// Runs [`deemphasis_stereo`] one sample of both channels at a time.
+///
+/// This reduces the overhead due to the dependency loop in the IIR filter.
 // Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple_c
 #[inline(never)] // Inlined, the loop computes the address of the second channel for every sample.
 pub(crate) fn deemphasis_stereo_scalar(
@@ -1291,8 +1314,10 @@ pub fn deemphasis(
 
 /// Synthesizes a frame from the spectrum in `x`, and overwrites that spectrum.
 ///
-/// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values. The output has a
-/// second channel if `out_syn_ch1` is present. `qext` holds the QEXT bands and their log energies.
+/// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values.
+/// A mono stream is copied to two channels if `out_syn_ch1` is present, and a
+/// stereo stream is downmixed to mono without it. `qext` holds the QEXT bands
+/// and their log energies.
 // Upstream C: celt/celt_decoder.c:celt_synthesis
 pub(crate) fn synthesize(
     range: &BandRange<'_>,
