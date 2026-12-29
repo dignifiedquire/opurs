@@ -85,11 +85,11 @@ const TWIDDLES_64: [f32; 17] = [
 /// Two complex numbers.
 type Pair = float32x4_t;
 
-/// Rotates the coefficients, transforms them and rotates the result.
+/// Runs the pre-rotation, the FFT and the post-rotation of the inverse MDCT.
 ///
-/// `input` holds two coefficients for each value of `out`, `stride` apart. `trig` holds the
-/// cosines of the rotations and then the negated sines. The scalar code runs if no kernel exists
-/// for the length of `out`.
+/// `input` holds two coefficients for each value of `out`, `stride` apart.
+/// `trig` holds the cosines of the rotations and then the negated sines. Sizes
+/// without a kernel fall back to the scalar code.
 // Upstream C: celt/arm/celt_mdct_tx.c:clt_mdct_backward_tx
 #[target_feature(enable = "neon")]
 pub(crate) fn inverse_mdct_neon(
@@ -135,7 +135,7 @@ pub(crate) fn inverse_mdct_neon(
     }
 }
 
-/// Computes the inverse MDCT with an FFT of `15 * M` points.
+/// Computes the inverse MDCT with an FFT of `15 * M` points, for an `M` that is a power of two.
 ///
 /// `positions` holds the place of each transform of 15 points in the input of the split-radix
 /// transforms.
@@ -215,8 +215,7 @@ fn pre_rotate_contiguous(input: &[f32], sin: &[f32], cos: &[f32], out: &mut [Com
     }
 }
 
-/// Rotates the output of the FFT from both ends at once, its first half in `z0` and its second in
-/// `z1`.
+/// Rotates the output of the FFT from both ends at once, with its two halves in `z0` and `z1`.
 // Two arguments tell LLVM that the halves do not alias, and it vectorizes the loop only then.
 #[target_feature(enable = "neon")]
 #[inline]
@@ -687,7 +686,7 @@ fn combine(e: &mut [Pair; 8], o: &mut [Pair; 8], twiddles: &[f32], offset: usize
     ];
 }
 
-/// Combines the values 0 and 1 of each quarter of a transform of 64 points.
+/// Combines the even outputs 0 to 6 of each quarter of a transform of 64 points.
 ///
 /// It rounds the products for `d` before it subtracts them, unlike [`combine`].
 // Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE_LITE
@@ -733,7 +732,7 @@ fn combine_first(
     )
 }
 
-/// Combines the values 4 and 6 of each quarter of a transform of 64 points.
+/// Combines the odd outputs 1 to 7 of each quarter of a transform of 64 points.
 // Upstream C: celt/arm/celt_tx_neon.S:SR_COMBINE_HALF
 #[target_feature(enable = "neon")]
 #[inline]
