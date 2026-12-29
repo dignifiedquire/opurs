@@ -240,7 +240,7 @@ mod tests {
         let layout = Layout::new(2, 1, &[0, 1, 2]).unwrap();
         let mut dec = Decoder::new(SampleRate::Hz48000, &layout).unwrap();
         assert_eq!(dec.decode(Input::Lost, &mut [0; 3 * 240]), Ok(240));
-        assert_eq!(dec.decode(Input::Packet(&[]), &mut [0; 3 * 480]), Ok(480));
+        assert_eq!(dec.decode(Input::Lost, &mut [0; 3 * 480]), Ok(480));
     }
 
     #[test]

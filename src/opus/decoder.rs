@@ -49,7 +49,8 @@ use crate::{
 pub enum Input<'a> {
     /// A received packet.
     ///
-    /// An empty packet is concealed as [`Input::Lost`] is.
+    /// An empty slice is malformed, because a packet has at least one byte. For
+    /// a lost packet, use [`Input::Lost`].
     Packet(&'a [u8]),
     /// A lost packet, concealed for the duration of the output.
     ///
@@ -65,13 +66,17 @@ pub enum Input<'a> {
 }
 
 impl<'a> Input<'a> {
-    /// Returns the packet bytes, and the part of the packet to decode.
-    #[must_use]
-    pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
+    /// Returns the packet bytes, empty for a loss, and the part of the packet to decode.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPacket`] if the input is a packet without bytes.
+    pub(crate) fn into_parts(self) -> Result<(&'a [u8], PacketPart), Error> {
         match self {
-            Input::Packet(data) => (data, PacketPart::Audio),
-            Input::Lost => (&[], PacketPart::Audio),
-            Input::Fec(data) => (data, PacketPart::Fec),
+            Input::Packet([]) | Input::Fec([]) => Err(Error::InvalidPacket),
+            Input::Packet(data) => Ok((data, PacketPart::Audio)),
+            Input::Lost => Ok((&[], PacketPart::Audio)),
+            Input::Fec(data) => Ok((data, PacketPart::Fec)),
         }
     }
 }
@@ -314,8 +319,8 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidPacket`] if the packet is malformed,
-    /// [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
+    /// Returns [`Error::InvalidPacket`] if the packet is empty or otherwise
+    /// malformed, [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
     /// [`Error::BadArg`] if `pcm` has no valid frame size. The decoder can then
     /// go on, and conceal a malformed packet with [`Input::Lost`].
     ///
@@ -326,7 +331,7 @@ impl Decoder {
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
@@ -363,7 +368,7 @@ impl Decoder {
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let (samples, _) = self.decode_native(
             data,
             pcm,
@@ -388,7 +393,7 @@ impl Decoder {
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),

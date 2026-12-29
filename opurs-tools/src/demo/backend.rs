@@ -403,8 +403,8 @@ mod rust_backend {
             decode_fec: i32,
         ) -> i32 {
             let input = match (decode_fec != 0, data.is_empty()) {
-                (true, _) => Input::Fec(data),
-                (false, true) => Input::Lost,
+                (_, true) => Input::Lost,
+                (true, false) => Input::Fec(data),
                 (false, false) => Input::Packet(data),
             };
             let Some(pcm) = slice_frame(pcm, frame_size, st.channels()) else {
@@ -678,8 +678,8 @@ mod rust_backend {
             decode_fec: i32,
         ) -> i32 {
             let input = match (decode_fec != 0, data.is_empty()) {
-                (true, _) => Input::Fec(data),
-                (false, true) => Input::Lost,
+                (_, true) => Input::Lost,
+                (true, false) => Input::Fec(data),
                 (false, false) => Input::Packet(data),
             };
             let len = usize::try_from(frame_size)

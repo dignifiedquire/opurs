@@ -90,8 +90,8 @@ pub(crate) fn opus_decode(
     decode_fec: i32,
 ) -> Result<usize, Error> {
     let input = match (decode_fec, data.is_empty()) {
-        (0, true) => Input::Lost,
-        (0, false) => Input::Packet(data),
+        (_, true) => Input::Lost,
+        (0, _) => Input::Packet(data),
         _ => Input::Fec(data),
     };
     let channels = dec.channels() as usize;

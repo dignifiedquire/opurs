@@ -114,7 +114,8 @@ These differ more:
 | `SoftClip::new(Channels::Stereo)` | `packet::SoftClip::new(2)` |
 
 `set_vbr(true)` is **not** `RateControl::Vbr`. In libopus it keeps the constraint
-on the bitrate, which is on by default.
+on the bitrate, which is on by default. An empty packet returns an error in
+opurs, and only `Input::Lost` conceals a loss.
 
 ## Features
 

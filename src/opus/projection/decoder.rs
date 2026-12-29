@@ -74,7 +74,7 @@ impl Decoder {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         // Upstream soft-clips the decoded channels before it demixes them.
@@ -112,7 +112,7 @@ impl Decoder {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         self.decoder.decode_streams_native(
@@ -149,7 +149,7 @@ impl Decoder {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         self.decoder.decode_streams_native(

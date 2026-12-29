@@ -104,7 +104,7 @@ impl Decoder {
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -135,7 +135,7 @@ impl Decoder {
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -167,7 +167,7 @@ impl Decoder {
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
