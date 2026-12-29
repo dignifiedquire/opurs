@@ -224,7 +224,7 @@
 //! `match` on them needs an arm for other values, because a new version can add
 //! some. The feature `qext` adds a sample rate for the whole program, also if
 //! only another crate enables it. Decoders then also read the quality extension
-//! of a packet, unless [`Extensions::Disabled`] is set.
+//! of a packet, and [`Decoder::set_extensions`] turns this off.
 //!
 //! [`Encoder`] and [`Decoder`] allocate memory when they are created, and when
 //! a call needs more than all calls before it. An example is the first call
