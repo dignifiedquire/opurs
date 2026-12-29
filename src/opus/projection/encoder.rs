@@ -358,7 +358,7 @@ impl Encoder {
     /// option unless you **really** know what you are doing.
     ///
     /// An encode call with a shorter input returns
-    /// [`Error::BadArg`](crate::Error::BadArg).
+    /// [`Error::BadArg`].
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.encoder.set_frame_duration(duration);

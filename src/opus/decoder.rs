@@ -155,7 +155,7 @@ pub(crate) enum Clip {
 /// | Samples per channel in 120 ms | 960 | 1440 | 1920 | 2880 | 5760 |
 ///
 /// With shorter output, a longer packet returns
-/// [`Error::BufferTooSmall`](crate::Error::BufferTooSmall), and the call can be
+/// [`Error::BufferTooSmall`], and the call can be
 /// repeated with more room. [`Packet::samples`](crate::packet::Packet::samples)
 /// returns the size before the call.
 ///

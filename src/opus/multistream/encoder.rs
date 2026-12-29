@@ -603,7 +603,7 @@ impl Encoder {
     /// option unless you **really** know what you are doing.
     ///
     /// An encode call with a shorter input returns
-    /// [`Error::BadArg`](crate::Error::BadArg).
+    /// [`Error::BadArg`].
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         // Upstream leaves the streams' durations unchanged.

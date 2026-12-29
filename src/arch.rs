@@ -36,7 +36,7 @@ cpufeatures::new!(cpuid_dotprod, "dotprod");
 /// aarch64 and 32-bit ARM. [`Scalar`](Arch::Scalar) is always available.
 ///
 /// A value other than `Scalar` proves that runtime detection found its CPU
-/// features, because only [`select_arch`] and [`Arch::capped`] produce one
+/// features, because only [`select_arch`] and `Arch::capped` produce one
 /// outside this crate. Each tier's features include those of every lower tier.
 ///
 /// ```compile_fail,E0639
