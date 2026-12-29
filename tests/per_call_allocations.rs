@@ -610,11 +610,15 @@ fn custom_coding_allocates_nothing() {
                     _ => encoder.encode(pcm16, &mut packet[..bytes]),
                 }
                 .expect("custom encode");
-                let received = if i % 5 == 4 { &[][..] } else { &packet[..len] };
+                let input = if i % 5 == 4 {
+                    Input::Lost
+                } else {
+                    Input::Packet(&packet[..len])
+                };
                 match i % 3 {
-                    0 => decoder.decode(received, &mut out16),
-                    1 => decoder.decode24(received, &mut out24),
-                    _ => decoder.decode_float(received, &mut out),
+                    0 => decoder.decode(input, &mut out16),
+                    1 => decoder.decode24(input, &mut out24),
+                    _ => decoder.decode_float(input, &mut out),
                 }
                 .expect("custom decode");
             }
