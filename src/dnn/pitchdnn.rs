@@ -44,7 +44,7 @@ pub struct PitchDnn {
 }
 
 impl PitchDnn {
-    /// Initialize PitchDNN model from weight arrays.
+    /// Initializes the PitchDNN model from weight arrays.
     // Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -193,9 +193,9 @@ impl PitchDnnState {
         self.xcorr_mem2.fill(0.0);
     }
 
-    /// Compute neural pitch estimate from IF and cross-correlation features.
+    /// Computes the neural pitch estimate from IF and cross-correlation features.
     ///
-    /// Returns a continuous pitch value in the range used by LPCNet features.
+    /// Returns `log2(256 / period) - 1.5` for a period in samples at 16 kHz.
     // Upstream C: dnn/pitchdnn.c:compute_pitchdnn
     pub fn estimate_pitch(
         &mut self,

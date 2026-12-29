@@ -37,7 +37,7 @@ pub enum Activation {
 
 // --- Layer types ---
 
-/// Generic sparse/dense affine layer.
+/// Generic sparse or dense affine transformation.
 ///
 /// Used for dense layers, GRU gates, Conv1D, and GLU layers.
 /// Weights can be either int8-quantized (with scale) or float32.
@@ -62,7 +62,7 @@ pub struct LinearLayer {
 }
 
 impl LinearLayer {
-    /// Compute affine transform: out = W*in + bias + diag*in
+    /// Computes the affine transform `out = W * input + bias + diag * input`.
     ///
     /// Dispatches to float sgemv or int8 cgemv depending on which weights are present.
     // Upstream C: dnn/nnet_arch.h:compute_linear_
@@ -118,7 +118,7 @@ impl LinearLayer {
         }
     }
 
-    /// Dense layer: linear transform + activation.
+    /// Computes a dense layer: the affine transform, then the activation.
     // Upstream C: dnn/nnet.c:compute_generic_dense
     pub fn compute_dense(
         &self,
@@ -131,7 +131,7 @@ impl LinearLayer {
         compute_activation(&mut output[..self.nb_outputs], activation, arch);
     }
 
-    /// Gated Linear Unit: out = input * sigmoid(W*input)
+    /// Computes a gated linear unit: `out = input * sigmoid(W * input + bias)`.
     // Upstream C: dnn/nnet.c:compute_glu
     #[cfg(feature = "deep-plc")]
     pub(crate) fn compute_glu(&self, output: &mut [f32], input: &[f32], arch: Arch) {
@@ -145,7 +145,7 @@ impl LinearLayer {
         }
     }
 
-    /// Causal 1D convolution: linear(concat(mem, input)) + activation.
+    /// Computes a causal 1D convolution: the dense layer of `concat(mem, input)`.
     ///
     /// `mem` starts with the history from previous frames. The new input goes behind it, so `mem`
     /// holds all inputs of the layer.
@@ -170,7 +170,7 @@ impl LinearLayer {
         mem.copy_within(input_size.., 0);
     }
 
-    /// Dilated causal 1D convolution.
+    /// Computes a dilated causal 1D convolution.
     // Upstream C: dnn/nnet.c:compute_generic_conv1d_dilation
     #[cfg(feature = "dred")]
     pub(crate) fn compute_dilated_conv1d(
@@ -211,7 +211,7 @@ impl LinearLayer {
         }
     }
 
-    /// Initialize a LinearLayer from named weight arrays.
+    /// Initializes a linear layer from named weight arrays.
     ///
     /// Names can be empty strings to skip optional fields.
     // Upstream C: dnn/parse_lpcnet_weights.c:linear_init
@@ -300,7 +300,7 @@ pub struct Conv2dLayer {
 
 #[cfg(feature = "deep-plc")]
 impl Conv2dLayer {
-    /// Compute Conv2D layer with temporal memory.
+    /// Computes a 2D convolution layer with temporal memory.
     ///
     /// `in_buf` holds the layer's input history while it runs, three frames of
     /// `in_channels * (height + 2)` values.
@@ -351,7 +351,7 @@ impl Conv2dLayer {
         }
     }
 
-    /// Initialize a Conv2dLayer from named weight arrays.
+    /// Initializes a 2D convolution layer from named weight arrays.
     // Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
     #[must_use]
     pub(crate) fn from_weights(
@@ -434,7 +434,7 @@ fn normalize_softmax(y: &mut [f32]) {
 
 // --- High-level layer operations ---
 
-/// GRU layer: standard z/r/h gated recurrent unit.
+/// Computes a gated recurrent unit with the gates z and r and the candidate state h.
 ///
 /// `state` is both input (previous state) and output (new state).
 // Upstream C: dnn/nnet.c:compute_generic_gru

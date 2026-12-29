@@ -107,7 +107,7 @@ impl FeatureExtractor {
         self.pitchdnn.reset();
     }
 
-    /// Compute spectral features from input, FFT, and band energy.
+    /// Windows a frame with the samples before it, and computes its spectrum and band energies.
     // Upstream C: dnn/lpcnet_enc.c:frame_analysis
     fn analyze_frame(&mut self, x_out: &mut [Complex32], ex: &mut [f32], input: &[f32]) {
         let mut x = [0.0f32; WINDOW_SIZE];
@@ -120,7 +120,7 @@ impl FeatureExtractor {
         compute_band_energy(ex, x_out);
     }
 
-    /// Compute full frame features from input PCM.
+    /// Computes the features of a frame of pre-emphasized PCM into `self.features`.
     // Upstream C: dnn/lpcnet_enc.c:compute_frame_features
     pub(crate) fn compute_frame_features(&mut self, input: &[f32], arch: Arch) {
         let mut aligned_in = [0.0f32; FRAME_SIZE];
@@ -284,9 +284,10 @@ impl FeatureExtractor {
         self.features[NB_BANDS + 1] = frame_corr - 0.5;
     }
 
-    /// Computes the [`NB_TOTAL_FEATURES`] features of a 10 ms frame.
+    /// Computes features on 160 speech samples and outputs features for one 10 ms frame.
     ///
-    /// `pcm` is sampled at 16 kHz and has the range of `i16`.
+    /// `pcm` is sampled at 16 kHz and has the range of `i16`. `features`
+    /// receives [`NB_TOTAL_FEATURES`] values.
     // Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
     pub(crate) fn extract(&mut self, pcm: &[f32], features: &mut [f32], arch: Arch) {
         let mut x = [0.0f32; FRAME_SIZE];
@@ -304,7 +305,6 @@ impl Default for FeatureExtractor {
     }
 }
 
-/// Pre-emphasis filter.
 // Upstream C: dnn/lpcnet_enc.c:preemphasis
 pub(crate) fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
     for i in 0..n {
@@ -314,7 +314,6 @@ pub(crate) fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n:
     }
 }
 
-/// Biquad IIR filter.
 // Upstream C: dnn/lpcnet_enc.c:biquad
 fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 2], n: usize) {
     let mut mem0 = mem[0];
