@@ -118,8 +118,9 @@
 //! | Ambisonics | [`Ambisonics`](MappingFamily::Ambisonics) | 1, 4, 9, 16 and so on up to 225, or two more | Uncoupled for each channel, coupled for the two extra ones |
 //! | Unrelated channels | [`Discrete`](MappingFamily::Discrete) | 1 to 255 | Uncoupled for each channel |
 //!
-//! The two extra channels of Ambisonics are stereo sound that stays in place
-//! when the listener turns, such as narration. The module
+//! The two extra channels of Ambisonics are non-diegetic, which means stereo
+//! sound that stays in place when the listener turns, such as narration. The
+//! module
 //! [`projection`](crate::projection) also codes Ambisonics, and mixes the
 //! channels by a matrix first.
 //!

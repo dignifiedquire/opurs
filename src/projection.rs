@@ -1,12 +1,20 @@
 //! Encodes and decodes Ambisonics, with its channels mixed by a matrix.
 //!
+//! For mapping family 3 (ambisonics), [RFC 8486] allows `(1 + n)^2` channels,
+//! optionally plus 2 non-diegetic channels, for ambisonic order `n` from
+//! 0 to 14. The encoder has built-in projection matrices only for orders 1 to 5.
+//! Other orders return [`Error::Unimplemented`](crate::Error::Unimplemented).
+//!
+//! The settings of [`multistream`](crate::multistream) may be applied to a
+//! projection encoder or decoder as well.
+//!
 //! Ambisonics describes the sound from all directions around a listener, for
 //! example for virtual reality. A player turns its channels into the signals of
 //! headphones or speakers.
 //!
-//! Most sounds are in many of the channels at once. This module multiplies the
-//! channels by a matrix before it codes them in stereo streams, and the decoder
-//! multiplies them by a second matrix to undo this.
+//! Most sounds are in many of the channels at once. The encoder multiplies the
+//! channels by a mixing matrix before it codes them in coupled streams, and the
+//! decoder multiplies them by the demixing matrix to undo this.
 //!
 //! [`multistream`](crate::multistream) can code Ambisonics too. It codes each
 //! channel alone, so its receiver needs no matrix, and it supports orders above
@@ -64,7 +72,7 @@
 //!
 //! A higher order describes directions more exactly, and needs more channels:
 //!
-//! | Order | Channels | Streams | With extra stereo sound | Streams |
+//! | Order | Channels | Streams | With non-diegetic channels | Streams |
 //! |---|---|---|---|---|
 //! | 1 | 4 | 2 | 6 | 3 |
 //! | 2 | 9 | 5 | 11 | 6 |
@@ -73,18 +81,18 @@
 //! | 5 | 36 | 18 | 38 | 19 |
 //!
 //! The channels have the order ACN, starting with W, Y, Z and X, and the
-//! normalization SN3D. The extra stereo sound stays in place when the listener
-//! turns, such as narration. Its two channels come last.
+//! normalization SN3D. The two non-diegetic channels come last. They are stereo
+//! sound that stays in place when the listener turns, such as narration.
 //!
 //! The default bitrate is about 60 kb/s for each channel, and
 //! [`Encoder::set_bitrate`] sets the bitrate of all channels together.
 //!
 //! # Decoding
 //!
-//! The receiver needs the number of streams, the number of stereo streams and
-//! the matrix. An Ogg Opus file has them in its header, as section 3.2 of [RFC
-//! 8486](https://www.rfc-editor.org/rfc/rfc8486) describes. The matrix has the
-//! same bytes there as in [`DemixingMatrix::as_bytes`].
+//! The receiver needs the number of streams, the number of coupled streams and
+//! the demixing matrix. An Ogg Opus file has them in its header, as section 3.2
+//! of [RFC 8486] describes. The matrix has the same bytes there as in
+//! [`DemixingMatrix::as_bytes`].
 //!
 //! - **The order of the channels is fixed.** The mapping of the
 //!   [`Layout`](crate::multistream::Layout) has to be 0, 1, 2 and so on.
@@ -96,6 +104,8 @@
 //!   [`Decoder::decode`], and this sounds like loud clicks.
 //!   [`SoftClip`](crate::packet::SoftClip) brings `f32` samples back into the
 //!   range.
+//!
+//! [RFC 8486]: https://www.rfc-editor.org/rfc/rfc8486
 
 pub use crate::opus::projection::{decoder::Decoder, encoder::Encoder, matrix::DemixingMatrix};
 
@@ -251,6 +261,47 @@ mod tests {
         assert!(loudest > 1.0 && loudest < 1.5, "{loudest}");
         let wrapped = |(&x, &y): (&i16, &f32)| (f32::from(x) / 32768.0 - y).abs() > 1.0;
         assert!(short.iter().zip(float).any(wrapped));
+    }
+
+    #[test]
+    fn decoder_with_fewer_channels_leaves_out_coded_channels() {
+        let rate = SampleRate::Hz48000;
+        let family = MappingFamily::AmbisonicsProjection;
+        let mut enc = Encoder::new(rate, 4, family, Application::Audio).unwrap();
+        let matrix = enc.demixing_matrix();
+        let decoder = |channels: usize, used: usize| {
+            let bytes: Vec<u8> = (0..4)
+                .flat_map(|coded| (0..channels).map(move |channel| (coded, channel)))
+                .flat_map(|(coded, channel)| {
+                    let at = 2 * (4 * coded + channel);
+                    let coefficient = &matrix.as_bytes()[at..at + 2];
+                    if coded < used {
+                        [coefficient[0], coefficient[1]]
+                    } else {
+                        [0; 2]
+                    }
+                })
+                .collect();
+            let layout = Layout::new(2, 2, &[0, 1, 2, 3][..channels]).unwrap();
+            Decoder::new(rate, &layout, &DemixingMatrix::new(&bytes, 0)).unwrap()
+        };
+        let (mut fewer, mut all) = (decoder(3, 4), decoder(4, 4));
+        let mut without_last = decoder(4, 3);
+
+        let input: Vec<f32> = (0..4 * 960).map(|i| (i % 100) as f32 / 400.0).collect();
+        let mut packet = [0u8; 4000];
+        let len = enc.encode_float(&input, &mut packet).unwrap();
+        let decode = |dec: &mut Decoder, channels: usize| {
+            let mut pcm = vec![0f32; channels * 960];
+            dec.decode_float(Input::Packet(&packet[..len]), &mut pcm)
+                .unwrap();
+            pcm.chunks(channels)
+                .flat_map(|samples| samples[..3].to_vec())
+                .collect::<Vec<_>>()
+        };
+        let output = decode(&mut fewer, 3);
+        assert_eq!(output, decode(&mut without_last, 4));
+        assert_ne!(output, decode(&mut all, 4));
     }
 
     #[test]
