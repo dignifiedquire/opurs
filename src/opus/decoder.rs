@@ -1599,11 +1599,6 @@ mod tests {
     use alloc::vec;
 
     use super::*;
-    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-    use crate::dnn::{
-        bbwenet_data::bbwenetlayers_arrays, osce_lace_data::lacelayers_arrays,
-        osce_nolace_data::nolacelayers_arrays, weights::write_weights,
-    };
     use crate::{Application, Bitrate, Encoder, celt::math::lcg_rand};
 
     #[test]
@@ -1748,10 +1743,10 @@ mod tests {
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
     fn set_dnn_blob_without_every_osce_model_unloads_osce() {
-        for blob in [write_weights(&lacelayers_arrays()), vec![0; 64], Vec::new()] {
+        for blob in [opurs_weights::LACE, &[0; 64], &[]] {
             let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
             assert!(dec.silk_dec.osce_model.loaded);
-            assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
+            assert_eq!(dec.set_dnn_blob(blob), Err(Error::BadArg));
             assert!(!dec.silk_dec.osce_model.loaded);
         }
     }
@@ -1759,10 +1754,10 @@ mod tests {
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
     fn set_dnn_blob_needs_the_deep_plc_models_only_with_deep_plc() {
-        let arrays = [
-            lacelayers_arrays(),
-            nolacelayers_arrays(),
-            bbwenetlayers_arrays(),
+        let blob = [
+            opurs_weights::LACE,
+            opurs_weights::NOLACE,
+            opurs_weights::BBWENET,
         ]
         .concat();
         let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
@@ -1772,7 +1767,7 @@ mod tests {
         } else {
             Ok(())
         };
-        assert_eq!(dec.set_dnn_blob(&write_weights(&arrays)), expected);
+        assert_eq!(dec.set_dnn_blob(&blob), expected);
         assert!(dec.silk_dec.osce_model.loaded);
     }
 }

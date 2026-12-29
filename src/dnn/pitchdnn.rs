@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use super::{layers::*, weights::WeightArray};
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{arch::Arch, float};
 
 // --- Constants from pitchdnn_data.h ---
@@ -143,7 +143,7 @@ impl PitchDnn {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<PitchDnn>>> = OnceLock::new();
-        shared_builtin(&MODEL, pitchdnn_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::PITCHDNN, Self::from_weights)
     }
 }
 

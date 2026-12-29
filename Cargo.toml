@@ -108,6 +108,9 @@ derive_more = { version = "2.1.1", default-features = false, features = ["debug"
 # float functions without std
 libm = { version = "0.2.16", optional = true }
 
+# DNN models. Other weights change the output, so the version is exact.
+opurs-weights = { path = "opurs-weights", version = "=0.1.0", optional = true }
+
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 # runtime CPU feature detection for the simd feature
 cpufeatures = { version = "0.3.2", optional = true }
@@ -180,11 +183,11 @@ __internals = []
 __hot-functions = ["__internals"]
 
 # DNN features (neural audio processing)
-deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
-dred = ["deep-plc"]    # DRED: deep-plc + rdovae + extensions + dred enc/dec
-osce = []              # OSCE: nnet + freq + nndsp + lace/nolace/bbwenet
+deep-plc = ["opurs-weights?/deep-plc"]  # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
+dred = ["deep-plc", "opurs-weights?/dred"]  # DRED: deep-plc + rdovae + extensions + dred enc/dec
+osce = ["opurs-weights?/osce"]  # OSCE: nnet + freq + nndsp + lace/nolace/bbwenet
 dnn = ["deep-plc", "dred", "osce"]  # All DNN features
-builtin-weights = ["std"]  # Compile the weight data of the enabled DNN features into the binary
+builtin-weights = ["std", "dep:opurs-weights"]  # Compile the weight data of the enabled DNN features into the binary
 
 # Quality Extension (Opus HD): 96 kHz support, extended bandwidth, 32-bit samples
 qext = []

@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use super::config::*;
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{dred::rdovae_dec_data::rdovaedec_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{layers::*, weights::WeightArray},
@@ -465,7 +465,7 @@ impl RdovaeDec {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<RdovaeDec>>> = OnceLock::new();
-        shared_builtin(&MODEL, rdovaedec_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::RDOVAE_DEC, Self::from_weights)
     }
 
     /// Decodes all latent vectors at once.

@@ -15,7 +15,7 @@ use super::{
     weights::WeightArray,
 };
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{fargan_data::fargan_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{arch::Arch, float};
 
 // --- Constants from fargan_data.h ---
@@ -335,7 +335,7 @@ impl Fargan {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<Fargan>>> = OnceLock::new();
-        shared_builtin(&MODEL, fargan_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::FARGAN, Self::from_weights)
     }
 }
 
