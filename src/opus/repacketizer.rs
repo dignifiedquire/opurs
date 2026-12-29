@@ -21,42 +21,122 @@ pub enum Fill {
     Length,
 }
 
-/// A queue of Opus frames, merged into new packets or split out of existing ones.
+/// Merges multiple Opus packets into a single packet, or splits packets that have been merged.
 ///
-/// Every queued frame has the same mode, bandwidth, frame size and channel count, and together
-/// they last at most 120 ms. Splitting valid packets always succeeds. Only elementary streams are
-/// supported, so a multistream packet is handled only when it holds a single stream.
+/// Splitting valid Opus packets is always guaranteed to succeed, whereas merging
+/// valid packets only succeeds if all frames have the same mode, bandwidth, frame
+/// size, and channel count, and when the total duration of the merged packet is no
+/// more than 120 ms. The 120 ms limit comes from the specification and limits
+/// decoder memory requirements at a point where framing overhead becomes
+/// negligible.
+///
+/// The repacketizer currently only operates on elementary Opus streams. It will
+/// not manipulate multistream packets successfully, except in the degenerate case
+/// where they consist of data from a single stream.
+///
+/// The repacketizing process starts with creating a repacketizer state with
+/// [`Repacketizer::new`]. Then the application should submit packets with
+/// [`Repacketizer::push`], extract new packets with [`Repacketizer::emit`], and
+/// then reset the state for the next set of input packets via
+/// [`Repacketizer::clear`].
+///
+/// For example, to split a sequence of packets into individual frames:
+///
+/// ```
+/// use opurs::{Error, packet::Repacketizer};
+///
+/// fn split(packets: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, Error> {
+///     let mut repacketizer = Repacketizer::new();
+///     let mut frames = Vec::new();
+///     for packet in packets {
+///         repacketizer.push(packet)?;
+///         for i in 0..repacketizer.frame_count() {
+///             let mut out = [0u8; 1276];
+///             let len = repacketizer.emit(i..i + 1, &mut out)?;
+///             frames.push(out[..len].to_vec());
+///         }
+///         repacketizer.clear();
+///     }
+///     Ok(frames)
+/// }
+/// # use opurs::{Application, Channels, Encoder, SampleRate};
+/// # let (rate, application) = (SampleRate::Hz48000, Application::RestrictedLowDelay);
+/// # let mut encoder = Encoder::new(rate, Channels::Mono, application)?;
+/// # let mut packet = vec![0u8; 4000];
+/// # let len = encoder.encode(&[0i16; 2880], &mut packet)?;
+/// # packet.truncate(len);
+/// # assert_eq!(split(&[packet])?.len(), 3);
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
+/// Alternatively, to combine a sequence of frames into packets that each contain
+/// up to `TARGET_DURATION_MS` milliseconds of data:
+///
+/// ```
+/// use opurs::{
+///     Error, SampleRate,
+///     packet::{Packet, Repacketizer},
+/// };
+///
+/// const TARGET_DURATION_MS: usize = 60;
+///
+/// fn merge(packets: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, Error> {
+///     let mut repacketizer = Repacketizer::new();
+///     let mut merged = Vec::new();
+///     // A packet has at most 48 frames.
+///     let mut out = vec![0u8; 48 * 1277];
+///     let mut prev_toc = 0;
+///     for data in packets {
+///         let packet = Packet::parse(data)?;
+///         let queued = repacketizer.frame_count();
+///         let frames = queued + packet.frames().len();
+///         // If adding the next packet would exceed our target, or it has an
+///         // incompatible TOC sequence, output the packets we already have
+///         // before submitting it.
+///         if queued > 0
+///             && (prev_toc & 0xfc != data[0] & 0xfc
+///                 || packet.samples_per_frame(SampleRate::Hz48000) * frames
+///                     > TARGET_DURATION_MS * 48)
+///         {
+///             let len = repacketizer.emit(0..queued, &mut out)?;
+///             merged.push(out[..len].to_vec());
+///             repacketizer.clear();
+///         }
+///         repacketizer.push(data)?;
+///         prev_toc = data[0];
+///     }
+///     // Output the final, partial packet.
+///     let queued = repacketizer.frame_count();
+///     if queued > 0 {
+///         let len = repacketizer.emit(0..queued, &mut out)?;
+///         merged.push(out[..len].to_vec());
+///     }
+///     Ok(merged)
+/// }
+/// # use opurs::{Application, Channels, Encoder};
+/// # let (rate, application) = (SampleRate::Hz48000, Application::RestrictedLowDelay);
+/// # let mut encoder = Encoder::new(rate, Channels::Mono, application)?;
+/// # let mut packets = Vec::new();
+/// # for samples in [960, 960, 960, 960, 480, 480, 5760, 960] {
+/// #     let mut packet = vec![0u8; 4000];
+/// #     let len = encoder.encode(&vec![0i16; samples], &mut packet)?;
+/// #     packet.truncate(len);
+/// #     packets.push(packet);
+/// # }
+/// # let samples = |packet: &Vec<u8>| Packet::parse(packet).unwrap().samples(rate);
+/// # let merged: Vec<usize> = merge(&packets)?.iter().map(samples).collect();
+/// # assert_eq!(merged, [2880, 960, 960, 5760, 960]);
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
+/// An alternate way of merging packets is to simply call [`Repacketizer::push`]
+/// unconditionally until it fails. At that point, the merged packet can be
+/// obtained with [`Repacketizer::emit`] and the input packet for which
+/// [`Repacketizer::push`] failed needs to be re-added after a call of
+/// [`Repacketizer::clear`].
 ///
 /// Merged packets save the overhead of packet headers, and raise the delay. The
 /// audio is not coded again, so it keeps its quality.
-///
-/// # Examples
-///
-/// ```
-/// use opurs::{Application, Channels, Encoder, SampleRate, packet::Repacketizer};
-///
-/// let rate = SampleRate::Hz48000;
-/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::RestrictedLowDelay)?;
-/// let mut repacketizer = Repacketizer::new();
-/// let mut packet = [0u8; 1500];
-///
-/// // Merges three packets of 20 ms into one of 60 ms.
-/// for _ in 0..3 {
-///     let len = encoder.encode(&[0i16; 960], &mut packet)?;
-///     repacketizer.push(&packet[..len])?;
-/// }
-/// let mut merged = [0u8; 3 * 1277];
-/// let len = repacketizer.emit(0..3, &mut merged)?;
-///
-/// // Splits the merged packet into its frames.
-/// repacketizer.clear();
-/// repacketizer.push(&merged[..len])?;
-/// for i in 0..repacketizer.frame_count() {
-///     let len = repacketizer.emit(i..i + 1, &mut packet)?;
-///     assert!(len > 0);
-/// }
-/// # Ok::<(), opurs::Error>(())
-/// ```
 // Upstream C: include/opus.h:@ref opus_repacketizer
 #[derive(Clone, derive_more::Debug)]
 pub struct Repacketizer {
@@ -92,7 +172,7 @@ impl Default for Repacketizer {
 }
 
 impl Repacketizer {
-    /// Creates an empty repacketizer.
+    /// Creates a new repacketizer, without any packet.
     // Upstream C: src/repacketizer.c:opus_repacketizer_create
     #[must_use]
     pub fn new() -> Self {
@@ -114,9 +194,12 @@ impl Repacketizer {
             .reserve_exact(bytes.saturating_sub(self.data.len()));
     }
 
-    /// Drops every queued frame.
+    /// Resets the queue of packets waiting to be repacketized.
     ///
-    /// The queue then takes frames of any mode, bandwidth, size and channel count.
+    /// This is necessary if the maximum packet duration of 120 ms is reached or if you
+    /// wish to submit packets with a different Opus configuration (coding mode, audio
+    /// bandwidth, frame size, or channel count). Failure to do so will prevent a new
+    /// packet from being added with [`Repacketizer::push`].
     // Upstream C: src/repacketizer.c:opus_repacketizer_init
     pub fn clear(&mut self) {
         self.nb_frames = 0;
@@ -125,38 +208,75 @@ impl Repacketizer {
         self.padding_nb_frames = [0; MAX_FRAMES];
     }
 
-    /// Queues every frame of `packet`, or none of them.
+    /// Adds a packet to the current repacketizer state.
     ///
-    /// The queue keeps a copy. Two packets fit together if the top 6 bits of their first bytes are
-    /// equal, because these hold the mode, bandwidth, frame size and channel count.
+    /// This packet must match the configuration of any packets already submitted for
+    /// repacketization since the last call to [`Repacketizer::clear`]. This means that
+    /// it must have the same coding mode, audio bandwidth, frame size, and channel
+    /// count. This can be checked in advance by examining the top 6 bits of the first
+    /// byte of the packet, and ensuring they match the top 6 bits of the first byte of
+    /// any previously submitted packet. The total duration of audio in the repacketizer
+    /// state also must not exceed 120 ms, the maximum duration of a single packet, after
+    /// adding this packet.
+    ///
+    /// The contents of the current repacketizer state can be extracted into new packets
+    /// using [`Repacketizer::emit`].
+    ///
+    /// In order to add a packet with a different configuration or to add more audio
+    /// beyond 120 ms, you must clear the repacketizer state by calling
+    /// [`Repacketizer::clear`]. If a packet is too large to add to the current
+    /// repacketizer state, no part of it is added, even if it contains multiple frames,
+    /// some of which might fit. If you wish to be able to add parts of such packets, you
+    /// should first use another repacketizer to split the packet into pieces and add them
+    /// individually.
+    ///
+    /// The state holds a copy of `packet`.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidPacket`] if `packet` is invalid, if it does not fit the queued
-    /// frames, or if the queue would exceed 120 ms. After [`Repacketizer::clear`], the queue takes
-    /// any valid packet.
+    /// Returns [`Error::InvalidPacket`] if the packet did not have a valid TOC sequence,
+    /// the packet's TOC sequence was not compatible with previously submitted packets
+    /// (because the coding mode, audio bandwidth, frame size, or channel count did not
+    /// match), or adding this packet would increase the total amount of audio stored in
+    /// the repacketizer state to more than 120 ms.
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
         self.push_framed(packet, Framing::Standard)
     }
 
-    /// Returns the number of queued frames, the end of the range [`Repacketizer::emit`] takes.
+    /// Returns the total number of frames contained in the packet data submitted so far.
+    ///
+    /// It counts from the last call to [`Repacketizer::clear`]. This defines the valid
+    /// range of frames that can be extracted with [`Repacketizer::emit`].
     // Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
     #[must_use]
     pub fn frame_count(&self) -> usize {
         self.nb_frames
     }
 
-    /// Writes the queued frames in `frames` as a single packet into `out`, and returns its length.
+    /// Constructs a new packet from data previously submitted, and returns its total size.
     ///
-    /// The frames stay in the queue. An `out` of 1277 bytes per frame suffices, unless the queued
-    /// packets carry extensions. The new packet keeps them, and drops all other padding.
+    /// - `frames`: The indices of the frames in the current repacketizer state to
+    ///   include in the output. `0..repacketizer.frame_count()` returns all the data
+    ///   submitted so far in a single packet.
+    /// - `out`: The buffer in which to store the output packet. In order to guarantee
+    ///   success, this should be at least 1276 bytes for a single frame, or for multiple
+    ///   frames, `1277 * frames.len()`. However, `frames.len()` plus the size of all
+    ///   packet data submitted to the repacketizer since the last call to
+    ///   [`Repacketizer::clear`] is also sufficient, and possibly much smaller.
+    ///
+    /// Both sizes are for packets without extensions, such as DRED and the quality
+    /// extension. The new packet keeps the extensions of its frames, and needs more room
+    /// for them. It drops all other padding.
+    ///
+    /// The frames stay in the repacketizer state, so they can be extracted again.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `frames` is empty or ends past the queue,
-    /// [`Error::BufferTooSmall`] if the packet does not fit in `out`, and [`Error::InvalidPacket`]
-    /// if the padding of a queued packet holds invalid extensions.
+    /// Returns [`Error::BadArg`] if `frames` was an invalid range of frames, empty or
+    /// beyond [`Repacketizer::frame_count`], [`Error::BufferTooSmall`] if `out` was
+    /// insufficient to contain the complete output packet, and [`Error::InvalidPacket`]
+    /// if the padding of a submitted packet holds invalid extensions.
     // Upstream C: src/repacketizer.c:opus_repacketizer_out_range
     pub fn emit(&mut self, frames: Range<usize>, out: &mut [u8]) -> Result<usize> {
         self.emit_framed(frames, out, Framing::Standard, Fill::Extensions)
@@ -434,31 +554,37 @@ pub fn pad_with_extensions(
     Repacketizer::default().pad_packet(data, len, new_len, fill, extensions)
 }
 
-/// Pads the packet in `buf[..len]` to fill `buf`.
+/// Pads a given Opus packet to a larger size (possibly changing the TOC sequence).
 ///
-/// The packet decodes to the same audio. Its first byte can change, because that byte also codes
-/// how the frames are laid out.
+/// - `buf`: The buffer containing the packet to pad. Its length is the size of the
+///   packet after padding, and must be at least as large as `len`.
+/// - `len`: The size of the packet. This must be at least 1.
+///
+/// The packet decodes to the same audio.
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `len` is zero or exceeds `buf.len()`, [`Error::InvalidPacket`] if
-/// `buf[..len]` is not a valid packet or its padding holds invalid extensions, and
-/// [`Error::BufferTooSmall`] in the rare case that the extensions grow and do not fit. The
-/// contents of `buf` are unspecified after an error.
+/// Returns [`Error::BadArg`] if `len` was less than 1 or `buf` is shorter than
+/// `len`, [`Error::InvalidPacket`] if `buf[..len]` did not contain a valid Opus
+/// packet or its padding holds invalid extensions, and [`Error::BufferTooSmall`] in
+/// the rare case that the extensions grow and do not fit. The contents of `buf` are
+/// unspecified after an error.
 // Upstream C: src/repacketizer.c:opus_packet_pad
 pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
     pad_with_extensions(buf, len, buf.len(), Fill::Length, &[]).map(|_| ())
 }
 
-/// Removes all padding from the packet in `buf`, and returns the packet's new length.
+/// Removes all padding from a given Opus packet and rewrites the TOC sequence to minimize space
+/// usage.
 ///
-/// The extensions in the padding are lost, such as DRED and the quality extension. The packet
-/// takes the shortest layout for its frames, so it can shrink even without padding.
+/// `buf` holds the packet to strip. The result is the new size of the packet at the
+/// start of `buf`. The extensions in the padding are lost, such as DRED and the
+/// quality extension.
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it is not a valid
-/// packet.
+/// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it
+/// did not contain a valid Opus packet.
 // Upstream C: src/repacketizer.c:opus_packet_unpad
 pub fn unpad(buf: &mut [u8]) -> Result<usize> {
     if buf.is_empty() {
@@ -472,18 +598,23 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
     Ok(len)
 }
 
-/// Pads the last stream of the multistream packet of `streams` streams in `buf[..len]` to fill
-/// `buf`.
+/// Pads a given Opus multistream packet to a larger size (possibly changing the TOC sequence).
 ///
-/// `streams` counts the streams of the packet, and is at least 1. A stream holds one or two
-/// channels.
+/// - `buf`: The buffer containing the packet to pad. Its length is the size of the
+///   packet after padding, and must be at least as large as `len`.
+/// - `len`: The size of the packet. This must be at least 1.
+/// - `streams`: The number of streams (not channels) in the packet. This must be at
+///   least 1.
+///
+/// The last stream takes the padding.
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `len` is zero or exceeds `buf.len()`, [`Error::InvalidPacket`] if
-/// `buf[..len]` is not a valid multistream packet or the padding of its last stream holds invalid
-/// extensions, and [`Error::BufferTooSmall`] as for [`pad`]. The contents of `buf` are unspecified
-/// after an error.
+/// Returns [`Error::BadArg`] if `len` was less than 1, `buf` is shorter than `len`
+/// or `buf[..len]` ends before the last stream, [`Error::InvalidPacket`] if it did
+/// not contain a valid multistream packet or the padding of its last stream holds
+/// invalid extensions, and [`Error::BufferTooSmall`] as for [`pad`]. The contents of
+/// `buf` are unspecified after an error.
 // Upstream C: src/repacketizer.c:opus_multistream_packet_pad
 pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()> {
     if len == 0 || len > buf.len() {
@@ -502,16 +633,18 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
     pad(&mut buf[offset..], len - offset)
 }
 
-/// Removes all padding from every stream of the multistream packet of `streams` streams in
-/// `buf`, and returns the packet's new length.
+/// Removes all padding from a given Opus multistream packet and rewrites the TOC sequence to
+/// minimize space usage.
 ///
-/// `streams` is as for [`pad_multistream`]. The extensions in the padding are lost, as for
+/// `buf` holds the packet to strip, and `streams` is the number of streams (not
+/// channels) in the packet. This must be at least 1. The result is the new size of
+/// the packet at the start of `buf`. The extensions in the padding are lost, as for
 /// [`unpad`].
 ///
 /// # Errors
 ///
-/// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it is not a valid
-/// multistream packet.
+/// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it
+/// did not contain a valid multistream packet.
 // Upstream C: src/repacketizer.c:opus_multistream_packet_unpad
 pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
     if buf.is_empty() {

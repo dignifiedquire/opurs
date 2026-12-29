@@ -17,7 +17,7 @@ fn matrix_index(rows: usize, row: usize, col: usize) -> usize {
     rows * col + row
 }
 
-/// Coefficients mixing a projection decoder's decoded channels into its output channels.
+/// Maps the coded channels of a projection decoder to its output channels.
 // Upstream C: include/opus_projection.h:OPUS_PROJECTION_GET_DEMIXING_MATRIX
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct DemixingMatrix {
@@ -26,10 +26,11 @@ pub struct DemixingMatrix {
 }
 
 impl DemixingMatrix {
-    /// Creates a matrix from its coefficients and its output gain in Q8 dB.
+    /// Creates a demixing matrix from its coefficients and its gain.
     ///
-    /// `bytes` holds a little-endian `i16` coefficient in Q15 per output channel and decoded
-    /// channel, each decoded channel's output channels in turn.
+    /// - `bytes`: The coefficients as little-endian `i16` values in Q15. They come in
+    ///   columns, one for each coded channel, with a value for each output channel.
+    /// - `gain`: The gain (in dB, S7.8 format), so 256 is 1 dB.
     #[must_use]
     pub fn new(bytes: &[u8], gain: i16) -> Self {
         Self {
@@ -38,13 +39,15 @@ impl DemixingMatrix {
         }
     }
 
-    /// Returns the coefficients as [`DemixingMatrix::new`] takes them.
+    /// Returns the coefficients of the demixing matrix, as [`DemixingMatrix::new`] takes them.
+    ///
+    /// The length is the size in bytes of the demixing matrix.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
-    /// Returns the output gain in Q8 dB.
+    /// Returns the gain (in dB, S7.8 format) of the demixing matrix.
     #[must_use]
     pub fn gain(&self) -> i16 {
         self.gain
