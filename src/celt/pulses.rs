@@ -1,20 +1,45 @@
 //! Combinatorial pulse coding (Pyramid Vector Quantization).
 //!
-//! The number of pulses of a vector is the sum of its absolute values. A vector with `n`
-//! dimensions and `k` pulses is coded as its index among all such vectors. Two functions count
-//! them:
+//! Although derived separately, the pulse vector coding scheme is equivalent to
+//! a Pyramid Vector Quantizer (Thomas R. Fischer, "A Pyramid Vector Quantizer",
+//! IEEE Transactions on Information Theory, volume IT-32, number 4, pages 568
+//! to 583, July 1986).
 //!
-//! - `V(n, k)` is the number of vectors with `n` dimensions and `k` pulses.
-//! - `U(n, k)` is the number of those with a negative first element.
+//! The conversion from a pulse vector to an integer index (encoding) and back
+//! (decoding) is governed by two related functions, `V(n, k)` and `U(n, k)`.
 //!
-//! The first element of the others is 0 or more, and `U(n, k + 1)` is their number, so
-//! `V(n, k) = U(n, k) + U(n, k + 1)`.
+//! `V(n, k)` is the number of combinations, with replacement, of `n` items,
+//! taken `k` at a time, when a sign bit is added to each item taken at least
+//! once (i.e. the number of n-dimensional unit pulse vectors with `k` pulses).
 //!
-//! `U` is symmetric. `U(0, 0)` is 1, `U(0, k)` is 0 for all other `k`, and the rest follows from
-//! `U(n, k) = U(n - 1, k) + U(n, k - 1) + U(n - 1, k - 1)`.
+//! `U(n, k)` is the number of such combinations wherein `n - 1` objects are
+//! taken at most `k - 1` at a time. This is given by
 //!
-//! The coding is equivalent to the one in Thomas R. Fischer, "A Pyramid Vector Quantizer", IEEE
-//! Transactions on Information Theory, volume IT-32, number 4, pages 568 to 583, July 1986.
+//! ```text
+//! U(n, k) = sum(j = 0..=k - 1, V(n - 1, j))
+//!         = k > 0 ? (V(n - 1, k - 1) + V(n, k - 1)) / 2 : 0
+//! ```
+//!
+//! The latter expression also makes clear that `U(n, k)` is half the number of
+//! such combinations wherein the first object is taken at least once. Although
+//! it may not be clear from either of these definitions, `U(n, k)` is the
+//! natural function to work with when enumerating the pulse vector codebooks,
+//! not `V(n, k)`.
+//!
+//! `U(n, k)` is not well-defined for `n = 0`, but with `U(0, 0) = 1` and `U(0,
+//! k) = 0` for all other `k`, the function becomes symmetric: `U(n, k) = U(k,
+//! n)`. With this extension, `V(n, k) = U(n, k) + U(n, k + 1)`. Thus `U(n, k +
+//! 1)` represents the number of combinations where the first element is
+//! positive or zero, and `U(n, k)` represents the number of combinations where
+//! it is negative.
+//!
+//! Both functions obey the same recurrence relation, with different initial
+//! conditions at `n = 0` or `k = 0`:
+//!
+//! ```text
+//! V(n, k) = V(n - 1, k) + V(n, k - 1) + V(n - 1, k - 1)
+//! U(n, k) = U(n - 1, k) + U(n, k - 1) + U(n - 1, k - 1)
+//! ```
 // Upstream C: `celt/cwrs.c`
 
 use alloc::vec;
@@ -23,8 +48,16 @@ use crate::celt::range_coder::RangeCoder;
 
 /// The values `U(n, k)` for `n <= k`, at `[n][k]`.
 ///
-/// The rows suffice for the bands below 20 kHz with up to 128 pulses, as long as `V(n, k)` fits in
-/// 32 bits. Some extra bands of the quality extension also need [`pvq_u_fallback`].
+/// For each `V(n, k)` supported, we will access element `U(min(n, k + 1),
+/// max(n, k + 1))`. Thus, the last entry in row `i` is the larger of the
+/// maximum number of pulses we will ever allocate for a given `n = i` (128, or
+/// however many fit in 32 bits, whichever is smaller), plus one, and the
+/// maximum `n` for which `i - 1` pulses fit in 32 bits.
+///
+/// We can limit things to the set of `n` which can be achieved by splitting a
+/// band from a standard Opus mode: 176, 144, 96, 88, 72, 64, 48, 44, 36, 32,
+/// 24, 22, 18, 16, 8, 4, 2. Some extra bands of the quality extension also need
+/// [`pvq_u_fallback`].
 const PVQ_U_DATA2: [&[u32]; 15] = [
     // n = 0, k = 0..=176
     &[
@@ -220,7 +253,10 @@ fn load_pvq_u(n: usize, k: usize) -> u32 {
     pvq_u_fallback(n.min(k), n.max(k))
 }
 
-/// Replaces a row of `U` by the next one, with `ui0` as its first value.
+/// Computes the next row or column of a recurrence, with `ui0` as its base case.
+///
+/// The recurrence obeys the relation `u[i][j] = u[i - 1][j] + u[i][j - 1] + u[i
+/// - 1][j - 1]`.
 // Upstream C: celt/cwrs.c:unext
 #[inline]
 fn unext(u: &mut [u32], mut ui0: u32) {
@@ -280,7 +316,7 @@ fn pvq_u_fallback(n: usize, k: usize) -> u32 {
     u[k]
 }
 
-/// Returns the number of pulse vectors with `n` dimensions and `k` pulses.
+/// Returns `V(n, k)`, the number of PVQ codewords for a band of size `n` with `k` pulses.
 ///
 /// The number has to fit in 32 bits.
 // Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
@@ -290,10 +326,14 @@ pub fn pvq_v(n: usize, k: usize) -> u32 {
     pvq_u(n, k) + pvq_u(n, k + 1)
 }
 
-/// Returns the index of `y` among the vectors with as many dimensions and pulses.
+/// Returns the index of the given combination of elements with associated sign bits.
 ///
-/// The first element that differs decides the order of two vectors. Values from 0 on come before
-/// negative ones, and among values of the same sign, larger absolute values come first.
+/// `y` is the vector of pulses. The combinations are those of as many elements
+/// as the sum of its absolute values, chosen from a set of size `y.len()`.
+///
+/// The first element that differs decides the order of two combinations. Values
+/// from 0 on come before negative ones, and among values of the same sign,
+/// larger absolute values come first.
 // Upstream C: celt/cwrs.c:icwrs
 #[must_use]
 pub fn icwrs(y: &[i32]) -> u32 {
@@ -388,7 +428,10 @@ fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usiz
     (k, i, yy)
 }
 
-/// Writes the vector with the index `i` of [`icwrs`] to `y`, and returns its energy.
+/// Writes the `i`'th combination of `k` elements with associated sign bits to `y`.
+///
+/// The elements are chosen from a set of size `y.len()`. This is the inverse of
+/// [`icwrs`], and returns the energy of the pulses.
 // Upstream C: celt/cwrs.c:cwrsi
 pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     let n = y.len();
