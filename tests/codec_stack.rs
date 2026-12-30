@@ -14,15 +14,15 @@ use opurs::{
     projection,
 };
 
-/// Less than a debug build needs if the large state of a codec is on the stack.
+/// For a codec without neural models. A debug build needs more if the state is on the stack.
 const STACK: usize = 40 << 10;
-/// Enough for an encoder and for DRED, which build the models of `dred` on the stack.
+/// For an encoder and for DRED, which build the models of `dred` on the stack.
 const DRED_STACK: usize = if cfg!(feature = "dred") {
     96 << 10
 } else {
     STACK
 };
-/// Enough for a decoder, which builds the models of `deep-plc` and `osce` on the stack.
+/// For a decoder, which builds the models of `deep-plc` and `osce` on the stack.
 const DECODER_STACK: usize = if cfg!(any(feature = "deep-plc", feature = "osce")) {
     192 << 10
 } else {
