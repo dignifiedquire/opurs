@@ -29,7 +29,9 @@ export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
 clone=$(mktemp -d)
 trap 'rm -rf "$clone"' EXIT
 git init -q "$clone"
-git -C "$clone" fetch -q --depth 1 "$repo" "$commit"
+fetch() { git -C "$clone" fetch -q --depth 1 "$repo" "$commit"; }
+# GitHub can stall in the middle of a download, so this tries three times.
+fetch || { sleep 5; fetch; } || { sleep 15; fetch; }
 git -C "$clone" -c core.autocrlf=false checkout -q FETCH_HEAD -- "${folders[@]}"
 mkdir -p "$dest"
 for folder in "${folders[@]}"; do
