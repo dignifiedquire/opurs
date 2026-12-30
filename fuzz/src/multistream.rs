@@ -5,7 +5,7 @@ use libopus_sys::{OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG};
 use opurs::{SampleRate, packet::count_samples};
 use opurs_tools::parity::{
     ChannelMap, DecoderOp, EncoderControl, EncoderLayout, EncoderOp, MultistreamDecoderPair,
-    MultistreamEncoderPair, PacketPart, StreamLayout, compare_multistream_unpad,
+    MultistreamEncoderPair, PacketPart, Pcm, StreamLayout, compare_multistream_unpad,
 };
 
 use crate::{
@@ -23,6 +23,8 @@ const MAX_PACKET: u16 = 20_000;
 const MAX_STREAMS: i32 = 19;
 /// The most input bytes that a frame takes as samples.
 const MAX_FRAME_INPUT: usize = 512;
+/// The length of a pause in units of 2.5 ms. DTX starts after 80 of them.
+const PAUSE_UNITS: usize = 120;
 /// The codec time of an input, in units of 2.5 ms for each stream. It ends slow inputs.
 const MAX_WORK: usize = 600;
 /// The entry of a channel table for a silent channel.
@@ -124,42 +126,41 @@ struct Session {
 impl Session {
     fn step(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
         let kind = u.int_in_range(0..=15)?;
-        if let Some((encoder, signal)) = &mut self.encoder {
-            match kind {
-                0..=6 => {
-                    let pcm = signal.next_frame(u, &FRAME_UNITS)?;
-                    let max_bytes = draw_buffer_size(u, 600, MAX_PACKET)?;
-                    // One frame of 2.5 ms has as many samples as `frame_size(1)`, in each channel.
-                    let channels = usize::try_from(encoder.layout().channels).unwrap_or(0);
-                    let units = pcm.len() / (signal.frame_size(1) * channels).max(1);
-                    self.work += 2 * units * usize::from(self.streams);
-                    let encode = EncoderOp::Encode { pcm, max_bytes };
-                    check(describe(&encode), encoder.apply(&encode));
-                    self.packet = encoder.last_packet().to_vec();
-                    return self.receive(u);
-                }
-                7 => {
-                    let op = EncoderOp::Set(draw_shared_control(u)?);
-                    check(describe(&op), encoder.apply(&op));
-                    return Ok(());
-                }
-                8 => {
-                    // One index above the last stream is invalid.
-                    let stream = u.int_in_range(0..=self.streams)?;
-                    let control = draw_encoder_control(u)?;
-                    check(
-                        format_args!("{control:?} of stream {stream}"),
-                        encoder.set_stream(stream, control),
-                    );
-                    return Ok(());
-                }
-                9 => {
-                    check("encoder reset", encoder.apply(&EncoderOp::Reset));
-                    return Ok(());
-                }
-                _ => {}
+        let Some((encoder, signal)) = &mut self.encoder else {
+            return self.step_decoder(u, kind);
+        };
+        match kind {
+            0..=5 => {
+                let pcm = signal.next_frame(u, &FRAME_UNITS)?;
+                let max_bytes = draw_buffer_size(u, 600, MAX_PACKET)?;
+                self.encode(pcm, max_bytes);
+                self.receive(u)
             }
+            6 => self.pause(u),
+            7 => {
+                let op = EncoderOp::Set(draw_shared_control(u)?);
+                check(describe(&op), encoder.apply(&op));
+                Ok(())
+            }
+            8 => {
+                // One index above the last stream is invalid.
+                let stream = u.int_in_range(0..=self.streams)?;
+                let control = draw_encoder_control(u)?;
+                check(
+                    format_args!("{control:?} of stream {stream}"),
+                    encoder.set_stream(stream, control),
+                );
+                Ok(())
+            }
+            9 => {
+                check("encoder reset", encoder.apply(&EncoderOp::Reset));
+                Ok(())
+            }
+            _ => self.step_decoder(u, kind),
         }
+    }
+
+    fn step_decoder(&mut self, u: &mut Unstructured<'_>, kind: u8) -> Result<()> {
         match kind {
             10 => {
                 let op = draw_decoder_control(u)?;
@@ -185,6 +186,35 @@ impl Session {
                 self.receive(u)
             }
         }
+    }
+
+    /// Enables DTX, and encodes and decodes silence for longer than DTX needs to start.
+    fn pause(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
+        let units = *u.choose(&FRAME_UNITS[2..])?;
+        let Some((encoder, signal)) = &mut self.encoder else {
+            return Ok(());
+        };
+        let enable = EncoderOp::Set(EncoderControl::Dtx(1));
+        check(describe(&enable), encoder.apply(&enable));
+        let channels = usize::try_from(encoder.layout().channels).unwrap_or(0);
+        let samples = signal.frame_size(units) * channels;
+        for _ in 0..PAUSE_UNITS.div_ceil(units) {
+            self.encode(Pcm::I16(vec![0; samples]), MAX_PACKET);
+            self.receive(u)?;
+        }
+        Ok(())
+    }
+
+    fn encode(&mut self, pcm: Pcm, max_bytes: u16) {
+        let Some((encoder, signal)) = &mut self.encoder else {
+            return;
+        };
+        let channels = usize::try_from(encoder.layout().channels).unwrap_or(0);
+        let units = pcm.len() / (signal.frame_size(1) * channels).max(1);
+        self.work += units * usize::from(self.streams);
+        let encode = EncoderOp::Encode { pcm, max_bytes };
+        check(describe(&encode), encoder.apply(&encode));
+        self.packet = encoder.last_packet().to_vec();
     }
 
     /// Unpads the packet, and decodes it as it arrives: whole, damaged, late or never.

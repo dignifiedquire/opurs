@@ -178,6 +178,12 @@ def stream_seeds(streams, recordings, layouts, output):
         pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
         sample_format = FORMATS[(i + i // 5) % len(FORMATS)]
         seed = bytes([i % 5, (i + i // 6) % 6, 0, rate]) + layout + bytes([i // 3 % 5, 0])
+        if i % 2:
+            # 20 percent packet loss and 1 s of DRED, for the first stream alone.
+            seed += b"\x08\0\5\x15" + b"\x08\0\x11\x65"
+        if i % 5 == 0:
+            # A pause in frames of 20 ms.
+            seed += b"\6\1" + 15 * b"\0\0\0"
         for n, (index, units) in enumerate(DURATIONS):
             samples = RATES[rate] // 400 * units * channels
             seed += b"\7" + CONTROLS[(3 * i + n) % len(CONTROLS)][1:]
