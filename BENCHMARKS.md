@@ -222,8 +222,8 @@ The size of a codec on 64-bit systems, without the neural features:
 
 | Codec | opurs | libopus |
 |---|---|---|
-| Encoder, mono | 74.0 kB | 31.7 kB |
-| Encoder, stereo | 91.0 kB | 48.7 kB |
+| Encoder, mono | 50.4 kB | 31.7 kB |
+| Encoder, stereo | 79.5 kB | 48.7 kB |
 | Decoder, mono | 32.7 kB | 18.5 kB |
 | Decoder, stereo | 41.4 kB | 27.2 kB |
 
