@@ -245,6 +245,7 @@ pub(crate) enum Clip {
 /// decoder lacks the ones before them. RFC 7845 recommends starting 80 ms
 /// before the target, and dropping the audio up to it.
 // Upstream C: include/opus.h:OpusDecoder
+#[doc(alias = "OpusDecoder")]
 pub struct Decoder {
     #[debug(skip)]
     pub(crate) celt_dec: celt::Decoder,
@@ -304,6 +305,8 @@ impl Decoder {
     /// Returns [`Error::InternalError`] if a model of the feature
     /// `builtin-weights` does not load. Every combination of arguments is valid.
     // Upstream C: src/opus_decoder.c:opus_decoder_init
+    #[doc(alias = "opus_decoder_create")]
+    #[doc(alias = "opus_decoder_init")]
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = sample_rate as u32;
 
@@ -386,6 +389,7 @@ impl Decoder {
     /// [`Error::BadArg`] if `pcm` has another length than described. The decoder can
     /// then go on, and conceal a malformed packet with [`Input::Lost`].
     // Upstream C: src/opus_decoder.c:opus_decode
+    #[doc(alias = "opus_decode")]
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
@@ -424,6 +428,7 @@ impl Decoder {
     /// have a normal range of +/-1.0. Louder ones are not clipped, and
     /// [`SoftClip`](crate::packet::SoftClip) limits them.
     // Upstream C: src/opus_decoder.c:opus_decode_float
+    #[doc(alias = "opus_decode_float")]
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
@@ -449,6 +454,7 @@ impl Decoder {
     /// twice full scale, -16777216 to 16777216. `input`, `pcm` and the errors are as
     /// for [`decode`](Self::decode).
     // Upstream C: src/opus_decoder.c:opus_decode24
+    #[doc(alias = "opus_decode24")]
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
@@ -506,6 +512,7 @@ impl Decoder {
     /// parsed with [`Processing::Deferred`](crate::dred::Processing::Deferred) and not
     /// processed, and one parsed from a packet without DRED.
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
+    #[doc(alias = "opus_decoder_dred_decode")]
     #[cfg(feature = "dred")]
     pub fn decode_dred(
         &mut self,
@@ -548,6 +555,7 @@ impl Decoder {
     /// `dred`, `offset`, `pcm` and the errors are as for
     /// [`decode_dred`](Self::decode_dred).
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
+    #[doc(alias = "opus_decoder_dred_decode24")]
     #[cfg(feature = "dred")]
     pub fn decode_dred24(
         &mut self,
@@ -589,6 +597,7 @@ impl Decoder {
     /// `dred`, `offset`, `pcm` and the errors are as for
     /// [`decode_dred`](Self::decode_dred).
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
+    #[doc(alias = "opus_decoder_dred_decode_float")]
     #[cfg(feature = "dred")]
     pub fn decode_dred_float(
         &mut self,
@@ -646,12 +655,14 @@ impl Decoder {
     /// Ogg Opus file has the same unit, and can be passed on. The gain comes before
     /// the clipping of [`decode`](Self::decode).
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_SET_GAIN")]
     pub fn set_gain(&mut self, gain: i16) {
         self.decode_gain = i32::from(gain);
     }
 
     /// Returns the decoder's configured gain adjustment, in Q8 dB units.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_GAIN")]
     #[must_use]
     pub fn gain(&self) -> i16 {
         // `set_gain` is the only writer, so the gain fits `i16`.
@@ -660,6 +671,7 @@ impl Decoder {
 
     /// Returns the decoder's last bandpass, or `None` before the first packet.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_BANDWIDTH")]
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.bandwidth
@@ -669,6 +681,7 @@ impl Decoder {
     ///
     /// This simply returns the `sample_rate` value passed to [`Decoder::new`].
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_SAMPLE_RATE")]
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         self.fs
@@ -681,6 +694,7 @@ impl Decoder {
     /// bugs). [`Encoder::final_range`](crate::Encoder::final_range) returns the state
     /// of the encoder.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_FINAL_RANGE")]
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
@@ -694,6 +708,7 @@ impl Decoder {
     ///
     /// The result is the pitch period at 48 kHz.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_PITCH")]
     #[must_use]
     pub fn pitch(&self) -> usize {
         if self.prev_mode == Some(Mode::CeltOnly) {
@@ -709,6 +724,7 @@ impl Decoder {
     /// duration is 0 before the first packet. It tells how long the output for a lost
     /// packet should be.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_LAST_PACKET_DURATION")]
     #[must_use]
     pub fn last_packet_duration(&self) -> usize {
         self.last_packet_duration
@@ -722,12 +738,14 @@ impl Decoder {
     /// [RFC 8251](https://www.rfc-editor.org/rfc/rfc8251) allows a decoder to disable
     /// it.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_SET_PHASE_INVERSION_DISABLED")]
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt_dec.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
     /// Returns the decoder's configured phase inversion status.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_PHASE_INVERSION_DISABLED")]
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt_dec.disable_inv {
@@ -755,6 +773,7 @@ impl Decoder {
     /// feature `builtin-weights` or by `Decoder::set_dnn_blob`. Without these
     /// features, the setting has no effect.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_SET_COMPLEXITY")]
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.complexity = complexity;
         self.celt_dec.complexity = complexity.get();
@@ -762,6 +781,7 @@ impl Decoder {
 
     /// Returns the decoder's complexity configuration.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_COMPLEXITY")]
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.complexity
@@ -771,12 +791,14 @@ impl Decoder {
     ///
     /// [`Extensions`] describes the two settings.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_SET_IGNORE_EXTENSIONS")]
     pub fn set_extensions(&mut self, extensions: Extensions) {
         self.ignore_extensions = extensions == Extensions::Disabled;
     }
 
     /// Returns whether the decoder is ignoring extensions.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_IGNORE_EXTENSIONS")]
     #[must_use]
     pub fn extensions(&self) -> Extensions {
         if self.ignore_extensions {
@@ -791,6 +813,7 @@ impl Decoder {
     /// The default is [`OsceBwe::Disabled`]. The extension runs only at complexity 4
     /// and above.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_SET_OSCE_BWE")]
     #[cfg(feature = "osce")]
     pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
         self.dec_control.enable_osce_bwe = bwe == OsceBwe::Enabled;
@@ -798,6 +821,7 @@ impl Decoder {
 
     /// Returns the blind bandwidth extension setting.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_GET_OSCE_BWE")]
     #[cfg(feature = "osce")]
     #[must_use]
     pub fn osce_bwe(&self) -> OsceBwe {
@@ -839,6 +863,7 @@ impl Decoder {
     /// `osce`, where enabled. Deep PLC then keeps the models loaded before, and OSCE is off unless
     /// `data` holds all of its models.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_SET_DNN_BLOB")]
     #[cfg(any(feature = "deep-plc", feature = "osce"))]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
         let Some(arrays) = parse_weights(data) else {
@@ -878,6 +903,7 @@ impl Decoder {
     /// back decoding from giving different results from one at a time decoding. The
     /// settings stay.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_RESET_STATE")]
     pub fn reset(&mut self) {
         self.celt_dec.reset();
         self.silk_dec.reset();

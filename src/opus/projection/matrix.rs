@@ -42,12 +42,15 @@ impl DemixingMatrix {
     /// Returns the coefficients of the demixing matrix, as [`DemixingMatrix::new`] takes them.
     ///
     /// The length is the size in bytes of the demixing matrix.
+    #[doc(alias = "OPUS_PROJECTION_GET_DEMIXING_MATRIX")]
+    #[doc(alias = "OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE")]
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// Returns the gain (in dB, S7.8 format) of the demixing matrix.
+    #[doc(alias = "OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN")]
     #[must_use]
     pub fn gain(&self) -> i16 {
         self.gain

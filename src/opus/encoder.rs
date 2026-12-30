@@ -60,11 +60,11 @@ use crate::{
 /// The largest packet a single frame can take.
 // Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(not(feature = "qext"))]
-const MAX_FRAME_PACKET: usize = 1276;
+pub(super) const MAX_FRAME_PACKET: usize = 1276;
 
 // Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(feature = "qext")]
-const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
+pub(super) const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
 /// The extensions of a packet padded without any.
 const NO_EXTENSIONS: &[ExtensionData] = &[];
@@ -285,6 +285,7 @@ pub(crate) struct State {
 /// # Ok::<(), opurs::Error>(())
 /// ```
 // Upstream C: include/opus.h:OpusEncoder
+#[doc(alias = "OpusEncoder")]
 pub struct Encoder {
     #[debug(skip)]
     pub(crate) state: Box<State>,
@@ -460,6 +461,8 @@ impl Encoder {
     ///
     /// Returns no error today, because every combination of arguments is valid.
     // Upstream C: src/opus_encoder.c:opus_encoder_init
+    #[doc(alias = "opus_encoder_create")]
+    #[doc(alias = "opus_encoder_init")]
     pub fn new(
         sample_rate: SampleRate,
         channels: Channels,
@@ -610,6 +613,7 @@ impl Encoder {
     ///
     /// The length of `pcm` has to be a multiple of the channel count.
     // Upstream C: src/opus_encoder.c:opus_encode
+    #[doc(alias = "opus_encode")]
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let frame_size = frame_size_select(
@@ -656,6 +660,7 @@ impl Encoder {
     ///
     /// Returns the errors of [`encode`](Self::encode).
     // Upstream C: src/opus_encoder.c:opus_encode_float
+    #[doc(alias = "opus_encode_float")]
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let Ok(frame_size) = frame_size_select(
@@ -694,6 +699,7 @@ impl Encoder {
     ///
     /// Returns the errors of [`encode`](Self::encode).
     // Upstream C: src/opus_encoder.c:opus_encode24
+    #[doc(alias = "opus_encode24")]
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let frame_size = frame_size_select(
@@ -730,6 +736,7 @@ impl Encoder {
     /// settings stay, except the DRED duration, which goes back to 0.
     /// [`Encoder::set_application`] can change the application again.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_RESET_STATE")]
     pub fn reset(&mut self) {
         let mut dummy = EncoderControl::default();
         self.state.analysis.reset();

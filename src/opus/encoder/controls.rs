@@ -49,6 +49,7 @@ impl Encoder {
     /// [`Application::RestrictedCelt`], on an encoder created with either, and for a change after
     /// the first frame.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_APPLICATION")]
     pub fn set_application(&mut self, app: Application) -> Result<(), Error> {
         if self.application == Application::RestrictedSilk
             || self.application == Application::RestrictedCelt
@@ -68,6 +69,7 @@ impl Encoder {
 
     /// Returns the encoder's configured application.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_APPLICATION")]
     #[must_use]
     pub fn application(&self) -> Application {
         self.application
@@ -109,6 +111,7 @@ impl Encoder {
     /// Packets below 3 bytes hold no audio, so frames of 20 ms need at least
     /// 1.2 kb/s, frames of 2.5 ms 9.6 kb/s, and frames above 20 ms 2.4 kb/s.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_BITRATE")]
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
         self.user_bitrate_bps = bitrate.clamp_rate(500, 750_000 * self.channels as u32);
     }
@@ -122,6 +125,7 @@ impl Encoder {
     /// The value counts at most 1276 bytes for each frame. After a frame of 20 ms, it
     /// is at most 510.4 kb/s, and can be less than the bitrate that was set.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_BITRATE")]
     #[must_use]
     pub fn bitrate(&self) -> u32 {
         self.user_bitrate(self.prev_framesize, 1276)
@@ -153,6 +157,7 @@ impl Encoder {
     /// WebRTC uses on Android and iOS. Below 7, a hint from
     /// [`Encoder::set_signal`] takes the place of the analysis.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_COMPLEXITY")]
     pub fn set_complexity(&mut self, complexity: Complexity) {
         let complexity = complexity.get();
         self.silk_mode.complexity = complexity;
@@ -161,6 +166,7 @@ impl Encoder {
 
     /// Returns the encoder's complexity configuration.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_COMPLEXITY")]
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         Complexity::saturating_from(i32::from(self.silk_mode.complexity))
@@ -176,12 +182,14 @@ impl Encoder {
     /// 16 to 48 kHz. A hint helps at a lower complexity, or if the program knows the
     /// type of the audio.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_SIGNAL")]
     pub fn set_signal(&mut self, signal: Option<Signal>) {
         self.signal_type = signal;
     }
 
     /// Returns the encoder's configured signal type.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_SIGNAL")]
     #[must_use]
     pub fn signal(&self) -> Option<Signal> {
         self.signal_type
@@ -213,6 +221,7 @@ impl Encoder {
     /// # Ok::<(), opurs::Error>(())
     /// ```
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_BANDWIDTH")]
     pub fn set_bandwidth(&mut self, bw: Option<Bandwidth>) {
         self.user_bandwidth = bw;
         self.silk_mode.max_internal_sample_rate = match bw {
@@ -271,6 +280,7 @@ impl Encoder {
     /// # Ok::<(), opurs::Error>(())
     /// ```
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_BANDWIDTH")]
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.bandwidth
@@ -288,6 +298,7 @@ impl Encoder {
     /// its sample rate allows. [`Encoder::set_bandwidth`] overrides the maximum. CELT
     /// frames have no mediumband, and use wideband for that maximum.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_MAX_BANDWIDTH")]
     pub fn set_max_bandwidth(&mut self, bw: Bandwidth) {
         self.max_bandwidth = bw;
         match bw {
@@ -299,6 +310,7 @@ impl Encoder {
 
     /// Returns the encoder's configured maximum allowed bandpass.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_MAX_BANDWIDTH")]
     #[must_use]
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.max_bandwidth
@@ -318,6 +330,8 @@ impl Encoder {
     /// of encrypted packets can also reveal what is said, for example in
     /// recorded prompts or a plain yes or no.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_VBR")]
+    #[doc(alias = "OPUS_SET_VBR_CONSTRAINT")]
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
         let (use_vbr, vbr_constraint) = match rate_control {
             RateControl::Cbr => (false, self.vbr_constraint),
@@ -331,6 +345,8 @@ impl Encoder {
 
     /// Returns the use of variable bitrate (VBR) in the encoder.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_VBR")]
+    #[doc(alias = "OPUS_GET_VBR_CONSTRAINT")]
     #[must_use]
     pub fn rate_control(&self) -> RateControl {
         if !self.use_vbr {
@@ -356,6 +372,7 @@ impl Encoder {
     /// Returns [`Error::BadArg`] for [`Channels::Stereo`] on a mono encoder. The
     /// setting then stays as it was.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_FORCE_CHANNELS")]
     pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         if channels == Some(Channels::Stereo) && self.channels == Channels::Mono {
             return Err(Error::BadArg);
@@ -366,6 +383,7 @@ impl Encoder {
 
     /// Returns the encoder's forced channel configuration.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_FORCE_CHANNELS")]
     #[must_use]
     pub fn force_channels(&self) -> Option<Channels> {
         self.force_channels
@@ -422,6 +440,7 @@ impl Encoder {
     /// # Ok::<(), opurs::Error>(())
     /// ```
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_INBAND_FEC")]
     pub fn set_inband_fec(&mut self, fec: InbandFec) {
         self.fec_config = fec;
         self.silk_mode.use_in_band_fec = fec != InbandFec::Disabled;
@@ -429,6 +448,7 @@ impl Encoder {
 
     /// Returns the encoder's configured use of in-band forward error correction.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_INBAND_FEC")]
     #[must_use]
     pub fn inband_fec(&self) -> InbandFec {
         self.fec_config
@@ -444,6 +464,7 @@ impl Encoder {
     /// receiver's reports. It adds no redundancy by itself, but a higher value gives
     /// more bits to DRED and to FEC, which [`Encoder::set_inband_fec`] switches on.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_PACKET_LOSS_PERC")]
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         let pct = loss.get();
         self.silk_mode.packet_loss_percentage = pct;
@@ -452,6 +473,7 @@ impl Encoder {
 
     /// Returns the encoder's configured packet loss percentage.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_PACKET_LOSS_PERC")]
     #[must_use]
     pub fn packet_loss(&self) -> PacketLoss {
         PacketLoss::saturating_from(i32::from(self.silk_mode.packet_loss_percentage))
@@ -464,12 +486,14 @@ impl Encoder {
     /// ordinary one every 400 ms. The short ones need not be sent. [`Dtx`]
     /// describes when they start, and how the receiver fills the gap.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_DTX")]
     pub fn set_dtx(&mut self, dtx: Dtx) {
         self.use_dtx = dtx == Dtx::Enabled;
     }
 
     /// Returns the encoder's configured use of discontinuous transmission.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_DTX")]
     #[must_use]
     pub fn dtx(&self) -> Dtx {
         if self.use_dtx {
@@ -490,12 +514,14 @@ impl Encoder {
     /// When using [`encode`](Self::encode), the encoder uses the minimum of the value
     /// set here and the value 16.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_LSB_DEPTH")]
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         self.lsb_depth = depth.get();
     }
 
     /// Returns the encoder's configured signal depth.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_LSB_DEPTH")]
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(i32::from(self.lsb_depth))
@@ -512,12 +538,14 @@ impl Encoder {
     ///
     /// An encode call with a shorter input returns [`Error::BadArg`].
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_EXPERT_FRAME_DURATION")]
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.variable_duration = duration;
     }
 
     /// Returns the encoder's configured use of variable duration frames.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_EXPERT_FRAME_DURATION")]
     #[must_use]
     pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
@@ -531,12 +559,14 @@ impl Encoder {
     /// [`Encoder::set_packet_loss`] is the better control. It also makes frames
     /// depend less on each other, and the more the higher the loss is.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_PREDICTION_DISABLED")]
     pub fn set_prediction(&mut self, prediction: Prediction) {
         self.silk_mode.reduced_dependency = prediction == Prediction::Disabled;
     }
 
     /// Returns the encoder's configured prediction status.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_PREDICTION_DISABLED")]
     #[must_use]
     pub fn prediction(&self) -> Prediction {
         if self.silk_mode.reduced_dependency {
@@ -555,6 +585,7 @@ impl Encoder {
     /// With the inversion, the two channels can cancel each other if a receiver adds
     /// them to mono.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_PHASE_INVERSION_DISABLED")]
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         if self.application != Application::RestrictedSilk {
             self.celt_enc.disable_inv = phase_inversion == PhaseInversion::Disabled;
@@ -563,6 +594,7 @@ impl Encoder {
 
     /// Returns the encoder's configured phase inversion status.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_PHASE_INVERSION_DISABLED")]
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.application != Application::RestrictedSilk && self.celt_enc.disable_inv {
@@ -579,6 +611,7 @@ impl Encoder {
     ///
     /// Audio at 96 kHz needs it for the frequencies above 20 kHz.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_QEXT")]
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         self.enable_qext = qext == Qext::Enabled;
@@ -586,6 +619,7 @@ impl Encoder {
 
     /// Returns the encoder's configured quality extension (QEXT).
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_QEXT")]
     #[cfg(feature = "qext")]
     #[must_use]
     pub fn qext(&self) -> Qext {
@@ -616,6 +650,7 @@ impl Encoder {
     ///
     /// This simply returns the `sample_rate` value passed to [`Encoder::new`].
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_SAMPLE_RATE")]
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         // `new` takes a `SampleRate`, so the fallback is never used.
@@ -639,6 +674,7 @@ impl Encoder {
     /// Opus file counts them at 48 kHz, whatever the rate of the encoder. A recording
     /// needs as many extra input samples at its end.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_LOOKAHEAD")]
     #[must_use]
     pub fn lookahead(&self) -> usize {
         let mut la = self.fs as usize / 400;
@@ -659,6 +695,7 @@ impl Encoder {
     ///
     /// An encode call that returns an error can set it to 0.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_FINAL_RANGE")]
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
@@ -669,6 +706,7 @@ impl Encoder {
     /// This is whether the last encoded frame was either a comfort noise update
     /// during DTX or not encoded because of DTX.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_IN_DTX")]
     #[must_use]
     pub fn in_dtx(&self) -> bool {
         if self.silk_mode.use_dtx
@@ -699,6 +737,7 @@ impl Encoder {
     /// packet loss is above zero. At zero, only the unused bytes of
     /// [`RateControl::Cbr`] packets carry it.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_DRED_DURATION")]
     #[cfg(feature = "dred")]
     pub fn set_dred_duration(&mut self, duration: DredDuration) {
         self.dred_duration = usize::from(duration.get());
@@ -707,6 +746,7 @@ impl Encoder {
 
     /// Returns the encoder's configured Deep Redundancy (DRED) maximum number of frames.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_DRED_DURATION")]
     #[cfg(feature = "dred")]
     #[must_use]
     pub fn dred_duration(&self) -> DredDuration {
@@ -736,6 +776,7 @@ impl Encoder {
     /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model of DRED, and the
     /// loaded models stay.
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_DNN_BLOB")]
     #[cfg(feature = "dred")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
         let arrays = parse_weights(data).ok_or(Error::BadArg)?;
