@@ -86,13 +86,12 @@ while IFS=: read -r file line text; do
 done < <(rg -n '//[/!]\s*Upstream C:' src tests opurs-tools opurs-weights)
 
 # A `doc(alias)` leads a search for a C identifier to the Rust item, so the public headers need it.
-while IFS=: read -r file line text; do
-  alias="$(printf "%s" "$text" | sed -E 's/^.*alias = "([^"]*)".*$/\1/')"
+while IFS=: read -r file line alias; do
   if ! rg -q -w -F -- "$alias" "$UPSTREAM_ROOT/include"; then
     echo "MISSING_ALIAS $file:$line -> $alias"
     fail=1
   fi
-done < <(rg -n 'doc\(alias' src | rg -v 'alias = \$alias')
+done < <(rg -n -o -r '$1' 'alias = "([^"]*)"' src)
 
 # Enforce style: `Upstream C:` must be the last non-empty line in its
 # contiguous comment block.
