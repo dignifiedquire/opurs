@@ -83,9 +83,15 @@ fn run_demo(backend: &str, args: &[&str], input: &Path, output: &Path) -> Vec<u8
 ))]
 fn join_model_files() -> Vec<u8> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../opurs-weights/data");
-    fs::read_dir(folder)
+    let mut files: Vec<PathBuf> = fs::read_dir(folder)
         .unwrap()
-        .flat_map(|entry| fs::read(entry.unwrap().path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "bin"))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .flat_map(|path| fs::read(path).unwrap())
         .collect()
 }
 
