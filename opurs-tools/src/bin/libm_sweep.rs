@@ -30,9 +30,12 @@ struct Args {
 impl Args {
     fn apply(&self) {
         #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+        #[allow(unsafe_code, reason = "calls the C runtime")]
         if self.without_fma {
+            use std::ffi::c_int;
+
             unsafe extern "C" {
-                fn _set_FMA3_enable(flag: std::ffi::c_int) -> std::ffi::c_int;
+                fn _set_FMA3_enable(flag: c_int) -> c_int;
             }
 
             // SAFETY: the Universal C Runtime, which std links, exports the function with this
