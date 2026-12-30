@@ -131,6 +131,7 @@ pub(crate) fn soft_clip(
 /// The state memory for the soft clipping process carries over from one
 /// [`SoftClip::apply`] call to the next, so consecutive frames join without a
 /// discontinuity. Each stream needs a clipper of its own.
+#[doc(alias = "opus_pcm_soft_clip")]
 #[derive(Clone, Debug)]
 pub struct SoftClip {
     // The clipping coefficient of each channel at the end of the last frame, C's `softclip_mem`.
@@ -153,6 +154,7 @@ impl SoftClip {
     /// on in this one, also if the signal is already within the range. Samples are
     /// limited to [-2,2] first, so louder peaks are distorted.
     // Upstream C: include/opus.h:opus_pcm_soft_clip
+    #[doc(alias = "opus_pcm_soft_clip")]
     pub fn apply(&mut self, pcm: &mut [f32]) {
         let channels = self.mem.len();
         let frame_size = pcm.len().checked_div(channels).unwrap_or(0);

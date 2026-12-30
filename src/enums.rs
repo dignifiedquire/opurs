@@ -19,6 +19,7 @@ macro_rules! c_enum {
         $vis:vis enum $name:ident {
             $(
                 $(#[doc = $doc:literal])*
+                $(#[doc(alias = $alias:literal)])?
                 $(#[error($($message:tt)*)])?
                 $(#[cfg($cfg:meta)])?
                 $variant:ident = $c_value:literal,
@@ -30,6 +31,7 @@ macro_rules! c_enum {
         $vis enum $name {
             $(
                 $(#[doc = $doc])*
+                $(#[doc(alias = $alias)])?
                 $(#[error($($message)*)])?
                 $(#[cfg($cfg)])?
                 $variant = $c_value,
@@ -89,26 +91,31 @@ c_enum! {
         ///
         /// The encoder keeps its speech modes up to higher bitrates, and filters
         /// out frequencies below a cutoff of 60 to 100 Hz.
+        #[doc(alias = "OPUS_APPLICATION_VOIP")]
         Voip = 2048,
         /// Best for broadcast/high-fidelity application where the decoded audio should be as
         /// close as possible to the input.
+        #[doc(alias = "OPUS_APPLICATION_AUDIO")]
         Audio = 2049,
         /// Only use when lowest-achievable latency is what matters most.
         ///
         /// Voice-optimized modes cannot be used. The codec adds 2.5 ms to the
         /// duration of a frame, and 6.5 ms with [`Voip`](Self::Voip) and
         /// [`Audio`](Self::Audio).
+        #[doc(alias = "OPUS_APPLICATION_RESTRICTED_LOWDELAY")]
         RestrictedLowDelay = 2051,
         /// Experts only: forces SILK encoding.
         ///
         /// It disables [`Encoder::set_application`](crate::Encoder::set_application).
         /// Frames last at least 10 ms, and the bandwidth is wideband at most.
+        #[doc(alias = "OPUS_APPLICATION_RESTRICTED_SILK")]
         RestrictedSilk = 2052,
         /// Experts only: forces CELT encoding.
         ///
         /// It disables [`Encoder::set_application`](crate::Encoder::set_application).
         /// The encoder codes as with
         /// [`RestrictedLowDelay`](Self::RestrictedLowDelay).
+        #[doc(alias = "OPUS_APPLICATION_RESTRICTED_CELT")]
         RestrictedCelt = 2053,
     }
 }
@@ -169,14 +176,19 @@ c_enum! {
     #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     pub enum Bandwidth {
         /// 4 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_NARROWBAND")]
         Narrowband = 1101,
         /// 6 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_MEDIUMBAND")]
         Mediumband = 1102,
         /// 8 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_WIDEBAND")]
         Wideband = 1103,
         /// 12 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_SUPERWIDEBAND")]
         Superwideband = 1104,
         /// 20 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_FULLBAND")]
         Fullband = 1105,
     }
 }
@@ -206,10 +218,12 @@ c_enum! {
         /// Signal being encoded is voice.
         ///
         /// Bias thresholds towards choosing LPC or Hybrid modes.
+        #[doc(alias = "OPUS_SIGNAL_VOICE")]
         Voice = 3001,
         /// Signal being encoded is music.
         ///
         /// Bias thresholds towards choosing MDCT modes.
+        #[doc(alias = "OPUS_SIGNAL_MUSIC")]
         Music = 3002,
     }
 }
@@ -226,22 +240,31 @@ c_enum! {
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum FrameDuration {
         /// Use 2.5 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_2_5_MS")]
         Ms2_5 = 5001,
         /// Use 5 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_5_MS")]
         Ms5 = 5002,
         /// Use 10 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_10_MS")]
         Ms10 = 5003,
         /// Use 20 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_20_MS")]
         Ms20 = 5004,
         /// Use 40 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_40_MS")]
         Ms40 = 5005,
         /// Use 60 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_60_MS")]
         Ms60 = 5006,
         /// Use 80 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_80_MS")]
         Ms80 = 5007,
         /// Use 100 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_100_MS")]
         Ms100 = 5008,
         /// Use 120 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_120_MS")]
         Ms120 = 5009,
     }
 }
@@ -345,11 +368,13 @@ pub enum Bitrate {
     /// The bitrate is determined based on the number of channels, the input sampling
     /// rate and the frame duration. At 48 kHz with 20 ms frames, it is 51 kb/s for
     /// mono and 99 kb/s for stereo.
+    #[doc(alias = "OPUS_AUTO")]
     Auto,
     /// Maximum bitrate.
     ///
     /// The codec uses as much rate as it can, which is useful for controlling the
     /// rate by adjusting the output buffer size.
+    #[doc(alias = "OPUS_BITRATE_MAX")]
     Max,
     /// Bitrate in bits per second.
     ///

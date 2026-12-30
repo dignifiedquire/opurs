@@ -138,6 +138,7 @@ pub enum Fill {
 /// Merged packets save the overhead of packet headers, and raise the delay. The
 /// audio is not coded again, so it keeps its quality.
 // Upstream C: include/opus.h:@ref opus_repacketizer
+#[doc(alias = "OpusRepacketizer")]
 #[derive(Clone, derive_more::Debug)]
 pub struct Repacketizer {
     toc: u8,
@@ -174,6 +175,7 @@ impl Default for Repacketizer {
 impl Repacketizer {
     /// Creates a new repacketizer, without any packet.
     // Upstream C: src/repacketizer.c:opus_repacketizer_create
+    #[doc(alias = "opus_repacketizer_create")]
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -201,6 +203,7 @@ impl Repacketizer {
     /// bandwidth, frame size, or channel count). Failure to do so will prevent a new
     /// packet from being added with [`Repacketizer::push`].
     // Upstream C: src/repacketizer.c:opus_repacketizer_init
+    #[doc(alias = "opus_repacketizer_init")]
     pub fn clear(&mut self) {
         self.nb_frames = 0;
         self.data.clear();
@@ -240,6 +243,7 @@ impl Repacketizer {
     /// match), or adding this packet would increase the total amount of audio stored in
     /// the repacketizer state to more than 120 ms.
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat
+    #[doc(alias = "opus_repacketizer_cat")]
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
         self.push_framed(packet, Framing::Standard)
     }
@@ -249,6 +253,7 @@ impl Repacketizer {
     /// It counts from the last call to [`Repacketizer::clear`]. This defines the valid
     /// range of frames that can be extracted with [`Repacketizer::emit`].
     // Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
+    #[doc(alias = "opus_repacketizer_get_nb_frames")]
     #[must_use]
     pub fn frame_count(&self) -> usize {
         self.nb_frames
@@ -278,6 +283,8 @@ impl Repacketizer {
     /// insufficient to contain the complete output packet, and [`Error::InvalidPacket`]
     /// if the padding of a submitted packet holds invalid extensions.
     // Upstream C: src/repacketizer.c:opus_repacketizer_out_range
+    #[doc(alias = "opus_repacketizer_out")]
+    #[doc(alias = "opus_repacketizer_out_range")]
     pub fn emit(&mut self, frames: Range<usize>, out: &mut [u8]) -> Result<usize> {
         self.emit_framed(frames, out, Framing::Standard, Fill::Extensions)
     }
@@ -572,6 +579,7 @@ pub fn pad_with_extensions(
 /// the rare case that the extensions grow and do not fit. The contents of `buf` are
 /// unspecified after an error.
 // Upstream C: src/repacketizer.c:opus_packet_pad
+#[doc(alias = "opus_packet_pad")]
 pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
     pad_with_extensions(buf, len, buf.len(), Fill::Length, &[]).map(|_| ())
 }
@@ -588,6 +596,7 @@ pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
 /// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it
 /// did not contain a valid Opus packet.
 // Upstream C: src/repacketizer.c:opus_packet_unpad
+#[doc(alias = "opus_packet_unpad")]
 pub fn unpad(buf: &mut [u8]) -> Result<usize> {
     if buf.is_empty() {
         return Err(Error::BadArg);
@@ -618,6 +627,7 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
 /// invalid extensions, and [`Error::BufferTooSmall`] as for [`pad`]. The contents of
 /// `buf` are unspecified after an error.
 // Upstream C: src/repacketizer.c:opus_multistream_packet_pad
+#[doc(alias = "opus_multistream_packet_pad")]
 pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()> {
     if len == 0 || len > buf.len() {
         return Err(Error::BadArg);
@@ -648,6 +658,7 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
 /// Returns [`Error::BadArg`] if `buf` is empty, and [`Error::InvalidPacket`] if it
 /// did not contain a valid multistream packet.
 // Upstream C: src/repacketizer.c:opus_multistream_packet_unpad
+#[doc(alias = "opus_multistream_packet_unpad")]
 pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
     if buf.is_empty() {
         return Err(Error::BadArg);

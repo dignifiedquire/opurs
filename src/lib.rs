@@ -373,5 +373,5 @@ pub use crate::{
         decoder::{Decoder, Input},
         encoder::Encoder,
     },
-    version::opus_get_version_string as version,
+    version::version,
 };
