@@ -358,6 +358,13 @@ fn a_comment_header_can_have_several_pages() {
 }
 
 #[test]
+fn a_long_vendor_text_is_shown_as_its_length() {
+    let tags = [b"OpusTags\xe9\x03\0\0", &[b'A'; 1001][..], &[0; 4]].concat();
+    let pages = stream_with(SERIAL, &head(2, 0, &[]), &tags, &PACKET);
+    assert_eq!(info(&pages.concat()).values("Written by"), ["1001 bytes"]);
+}
+
+#[test]
 fn chained_streams_are_shown_one_by_one() {
     let report = info(&[stream(SERIAL), stream(5)].concat().concat());
     assert_eq!(report.values("Serial number"), ["0x00001234", "0x00000005"]);
@@ -553,6 +560,39 @@ fn a_packet_has_a_length_limit_for_each_stream() {
             ["pages after missing packets (1)", "no audio packets (1)"]
         );
     }
+}
+
+#[test]
+fn the_streams_of_a_link_have_a_common_limit() {
+    // Each stream takes 4096 bytes and its packets.
+    const MAX_STREAMS: u32 = 34_546;
+    let link = |streams: u32, others: &[Vec<u8>]| {
+        let starts = (0..streams).map(|serial| page(FIRST, 0, serial, 0, &[&head(2, 0, &[])]));
+        [starts.collect::<Vec<_>>().concat(), others.concat()].concat()
+    };
+    let tags_page = |serial: u32, len: usize| {
+        let mut tags = tags(&[]);
+        tags.resize(len, 0);
+        page(0, 0, serial, 1, &[&tags])
+    };
+    let assert_tags = |file: &[u8], expected: &[&str]| {
+        assert_eq!(info(file).values("Tags"), expected);
+    };
+    let largest = link(MAX_STREAMS - 4, &[tags_page(0, 4 * 4096)]);
+    assert_tags(&largest.repeat(2), &["16384 bytes"; 2]);
+    let error = "the comment header is missing or invalid";
+    let file = link(MAX_STREAMS - 4, &[tags_page(0, 4 * 4096 + 1)]);
+    assert_refused(&file, error);
+    assert_refused(&link(MAX_STREAMS + 1, &[tags_page(0, 20)]), error);
+
+    let next = tags_page(1, 20);
+    assert_tags(&[&largest[..], &next].concat(), &["16384 bytes"]);
+    let open = page_of_segments(0, NO_POSITION, 1, 1, &[&[0; 255][..]; 64]);
+    let file = link(MAX_STREAMS - 4, &[open, tags_page(0, 100)]);
+    assert_refused(&file, error);
+    let invalid = page(0, 0, 1, 1, &[b""]);
+    let file = link(MAX_STREAMS - 4, &[invalid, tags_page(0, 5 * 4096)]);
+    assert_tags(&file, &["20480 bytes"]);
 }
 
 #[test]

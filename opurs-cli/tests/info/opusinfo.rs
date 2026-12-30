@@ -83,6 +83,16 @@ const KNOWN: &[Known] = &[
         reason: "opusinfo goes on after an invalid header, and players refuse the file",
     },
     Known {
+        files: &["other codec without an end"],
+        labels: &["Problems"],
+        reason: "opusinfo also checks the end of streams that have another codec",
+    },
+    Known {
+        files: &["frame with 1276 bytes"],
+        labels: &["Bitrate", "Bitrate with overhead", "Page durations"],
+        reason: "opusinfo does not know the limit of 1275 bytes for a frame",
+    },
+    Known {
         files: &["invalid comments"],
         labels: &["Comments"],
         reason: "opusinfo leaves invalid comments out",
@@ -458,12 +468,24 @@ fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
         let pages = stereo_with(&|pages| set_position(&mut pages[index], NO_POSITION));
         add(&format!("no position on page {index}"), &pages);
     }
-    for (label, invalid) in [("empty packet", &b""[..]), ("invalid packet", b"\xff\0")] {
+    let long_frame = [0xfc; 1277];
+    for (label, invalid) in [
+        ("empty packet", &b""[..]),
+        ("invalid packet", b"\xff\0"),
+        ("frame with 1276 bytes", &long_frame),
+    ] {
         let position = position(&stereo[2]) + 5 * 960;
         let packets = [packet, packet, invalid, packet, packet];
         let new = page(0, position, SERIAL, 3, &packets);
         add(label, &[&stereo[..3], &[new]].concat());
     }
+    let vorbis = [
+        page(FIRST, 0, 5, 0, &[b"\x01vorbis"]),
+        page(0, 0, 5, 1, &[b"\x03vorbis"]),
+    ];
+    let [first, second] = vorbis;
+    let streams = [&[stereo[0].clone(), first, second], &stereo[1..]];
+    add("other codec without an end", &streams.concat());
     add(
         "position without a packet",
         &stereo_with(&|pages| {

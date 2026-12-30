@@ -15,6 +15,12 @@ use crate::{
 const MAX_TAGS_LEN: usize = 125_829_120;
 const MAX_PACKET_LEN: usize = 61_440;
 
+/// More than the length of everything that is kept for a stream, except its packets.
+const STREAM_LEN: usize = 4096;
+
+/// The limit for everything that is kept for the streams of a link. A single stream never needs more.
+const MAX_LINK_LEN: usize = STREAM_LEN + MAX_TAGS_LEN + 255 * MAX_PACKET_LEN;
+
 /// The length of a page without its lacing values and data.
 const PAGE_HEADER_LEN: usize = 27;
 
@@ -85,6 +91,8 @@ pub(crate) struct Reader<R> {
     streams: BTreeMap<u32, Stream>,
     /// The first Opus stream of this link.
     main: Option<u32>,
+    /// The length of everything that is kept for `streams`.
+    len: usize,
     /// The number of streams with both headers in this link.
     started: usize,
     /// The last page started a stream. All streams of a link start before their other pages.
@@ -103,6 +111,7 @@ impl<R: Read> Reader<R> {
             pages: PageReader::new(input),
             streams: BTreeMap::new(),
             main: None,
+            len: 0,
             started: 0,
             is_at_start: false,
             others: BTreeSet::new(),
@@ -151,11 +160,15 @@ impl<R: Read> Reader<R> {
                 self.problems.lost_pages += u64::from(!self.others.contains(&page.serial));
                 continue;
             };
-            let audio = stream.read(&page);
+            let other_len = self.len - stream.len();
+            let audio = stream.read(&page, MAX_LINK_LEN - other_len);
             if let Some(number) = stream.number {
+                self.len = other_len + stream.len();
                 return Ok(Some(Event::Audio(number, audio)));
             }
-            match stream.start(audio) {
+            let start = stream.start(audio);
+            self.len = other_len + stream.len();
+            match start {
                 Ok(None) => {}
                 Ok(Some(start)) => {
                     stream.number = Some(self.started);
@@ -195,10 +208,12 @@ impl<R: Read> Reader<R> {
             Err(Error::Head)
         };
         match head {
-            Ok(head) => {
+            Ok(head) if self.len + STREAM_LEN <= MAX_LINK_LEN => {
                 self.streams.insert(serial, Stream::new(page, head));
+                self.len += STREAM_LEN;
                 Ok(())
             }
+            Ok(_) => self.refuse(serial, Error::Head),
             Err(error) => self.refuse(serial, error),
         }
     }
@@ -208,7 +223,9 @@ impl<R: Read> Reader<R> {
         if self.main == Some(serial) {
             return Err(error);
         }
-        self.streams.remove(&serial);
+        if let Some(stream) = self.streams.remove(&serial) {
+            self.len -= stream.len();
+        }
         self.others.insert(serial);
         self.problems.refused_streams += 1;
         Ok(())
@@ -224,6 +241,7 @@ impl<R: Read> Reader<R> {
         self.streams.clear();
         self.others.clear();
         self.main = None;
+        self.len = 0;
         self.started = 0;
         Ok(())
     }
@@ -239,6 +257,8 @@ struct Stream {
     sequence: u32,
     /// The start of a packet that goes on in the next page.
     partial: Option<Vec<u8>>,
+    /// The length of the comment header, which the user of [`Start`] keeps.
+    tags_len: usize,
     /// The length of the pages with headers.
     header_bytes: u64,
     /// A page between the headers is missing.
@@ -253,17 +273,25 @@ impl Stream {
             number: None,
             sequence: page.sequence,
             partial: None,
+            tags_len: 0,
             header_bytes: page_len(page),
             has_header_gap: false,
         }
     }
 
-    fn read(&mut self, page: &Page) -> AudioPage {
-        let max_len = if self.number.is_some() {
+    /// Returns the length of everything that is kept for this stream.
+    fn len(&self) -> usize {
+        STREAM_LEN + self.tags_len + self.partial.as_ref().map_or(0, Vec::len)
+    }
+
+    /// Reads the packets on `page`. The stream can have `max_len` bytes at the end.
+    fn read(&mut self, page: &Page, max_len: usize) -> AudioPage {
+        let max_packet_len = if self.number.is_some() {
             MAX_PACKET_LEN * usize::from(self.head.streams)
         } else {
             MAX_TAGS_LEN
         };
+        let max_len = max_packet_len.min(max_len - STREAM_LEN - self.tags_len);
         let is_next = page.sequence == self.sequence.wrapping_add(1);
         self.sequence = page.sequence;
         let partial = self.partial.take().filter(|_| is_next);
@@ -311,6 +339,7 @@ impl Stream {
         if !page.packets.is_empty() || self.partial.is_some() {
             return Err(Error::Tags);
         }
+        self.tags_len = packet.len();
         Ok(Some(Start {
             serial: self.serial,
             head: self.head.clone(),

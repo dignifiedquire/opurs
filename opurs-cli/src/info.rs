@@ -280,7 +280,7 @@ impl Summary {
         writeln!(out, "  Pre-skip:      {} samples", head.pre_skip)?;
         writeln!(out, "  Gain:          {} dB", f64::from(head.gain) / 256.0)?;
         self.write_packets(out)?;
-        writeln!(out, "  Written by:    {}", terminal_text(tags.vendor()))?;
+        writeln!(out, "  Written by:    {}", short_text(tags.vendor()))?;
         writeln!(out, "  Tags:          {} bytes", tags.packet_len())?;
         let mut problems = CommentProblems::default();
         for comment in tags.comments() {
