@@ -36,15 +36,19 @@ use opurs::{
     projection::{self, DemixingMatrix},
 };
 
+#[cfg(feature = "dred")]
+use super::DredPair;
 use super::{
-    DecoderOp, DecoderState, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp,
-    EncoderPair, EncoderState, PacketPart, Pcm, Query, SampleFormat, VbrFlags, compare_bytes,
-    compare_codes, compare_output, compare_query, control_decoder, narrow, saturate, set_or_reject,
+    DecoderOp, DecoderPair, DecoderState, Divergence, ENCODER_INT_REQUESTS, EncoderControl,
+    EncoderOp, EncoderPair, EncoderState, PacketPart, Pcm, Query, SampleFormat, VbrFlags,
+    compare_bytes, compare_codes, compare_output, compare_query, narrow, saturate, set_or_reject,
     to_option, to_status,
 };
 
 /// The mapping family of an ambisonics projection.
 const PROJECTION_FAMILY: i32 = 3;
+/// C's private request for the surround mask of an encoder.
+const OPUS_SET_ENERGY_MASK_REQUEST: i32 = 10026;
 
 /// How a multistream or projection encoder assigns channels to streams.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +100,16 @@ impl StreamLayout {
             streams: saturate(layout.streams()),
             coupled_streams: saturate(layout.coupled_streams()),
             mapping,
+        }
+    }
+
+    /// Returns the channel count of a stream.
+    #[must_use]
+    pub fn stream_channels(&self, stream: u8) -> usize {
+        if i32::from(stream) < self.coupled_streams {
+            2
+        } else {
+            1
         }
     }
 }
@@ -298,29 +312,32 @@ impl MultistreamEncoderPair {
         self.compare_state()
     }
 
-    /// Applies `control` to one stream on both sides, and compares results and state.
+    /// Applies `op` to one stream on both sides, and compares results and state.
+    ///
+    /// After an encode, [`last_packet`](Self::last_packet) is the packet of the stream.
     ///
     /// Does nothing for the two VBR flags. C sets one flag of all streams and opurs both, so the
     /// streams must keep the same flags.
-    pub fn set_stream(&mut self, stream: u8, control: EncoderControl) -> Result<(), Divergence> {
+    pub fn apply_to_stream(&mut self, stream: u8, op: &EncoderOp) -> Result<(), Divergence> {
         if matches!(
-            control,
-            EncoderControl::Vbr(_) | EncoderControl::VbrConstraint(_)
+            op,
+            EncoderOp::Set(EncoderControl::Vbr(_) | EncoderControl::VbrConstraint(_))
         ) {
             return Ok(());
         }
-        let rust = match self.rust.stream_mut(stream.into()) {
-            Some(encoder) => EncoderPair::set_rust(encoder, &mut self.vbr, control),
-            None => OPUS_BAD_ARG,
-        };
-        let c = match self.c.stream(stream.into()) {
-            Some(mut encoder) => {
-                let (request, value) = control.request();
-                encoder.set(request, value)
+        match (
+            self.rust.stream_mut(stream.into()),
+            self.c.stream(stream.into()),
+        ) {
+            (Some(rust), Some(mut c)) => {
+                c.channels = self.layout.stream_channels(stream);
+                if matches!(op, EncoderOp::Encode { .. }) {
+                    clear_surround_mask(rust, &mut c)?;
+                }
+                EncoderPair::apply_to_both(rust, &mut c, &mut self.vbr, &mut self.last_packet, op)?;
             }
-            None => OPUS_BAD_ARG,
-        };
-        compare_codes(rust, c)?;
+            (rust, c) => compare_codes(stream_status(rust), stream_status(c))?,
+        }
         self.compare_state()
     }
 
@@ -377,14 +394,37 @@ impl MultistreamEncoderPair {
     }
 }
 
+/// Returns the C status of a request for the codec of a stream.
+fn stream_status<T>(codec: Option<T>) -> i32 {
+    codec.map_or(OPUS_BAD_ARG, |_| OPUS_OK)
+}
+
+/// Clears the surround mask of one stream's encoder on both sides.
+fn clear_surround_mask(
+    rust: &mut opurs::Encoder,
+    c: &mut super::CEncoder,
+) -> Result<(), Divergence> {
+    // C has the mask only during an encode of all streams.
+    let mask = ptr::null::<f32>();
+    // SAFETY: the encoder is live as long as `c` is borrowed, and this request's handler reads one
+    // pointer. A null pointer stands for no mask.
+    let c = unsafe { c::opus_encoder_ctl(c.encoder.as_ptr(), OPUS_SET_ENERGY_MASK_REQUEST, mask) };
+    let rust = internals::set_energy_mask(rust, None).map(|()| OPUS_OK);
+    compare_codes(to_status(rust), c)
+}
+
 /// An opurs multistream or projection decoder and its C counterpart fed the same operations.
 #[derive(Debug)]
 pub struct MultistreamDecoderPair {
     rust: RustDecoder,
     c: CDecoder,
     sample_rate: SampleRate,
+    layout: StreamLayout,
     channels: usize,
     streams: u8,
+    /// The DRED data for the decoders of single streams.
+    #[cfg(feature = "dred")]
+    dred: DredPair,
 }
 
 impl MultistreamDecoderPair {
@@ -421,8 +461,11 @@ impl MultistreamDecoderPair {
                 rust,
                 c,
                 sample_rate,
+                layout: layout.clone(),
                 channels: usize::try_from(layout.channels).unwrap_or(0),
                 streams: u8::try_from(layout.streams).unwrap_or(0),
+                #[cfg(feature = "dred")]
+                dred: DredPair::new()?,
             })),
             (Err(rust), Err(c)) if i32::from(rust) == c => Ok(None),
             (rust, c) => Err(Divergence::Creation {
@@ -483,22 +526,21 @@ impl MultistreamDecoderPair {
         self.compare_state()
     }
 
-    /// Applies the control or reset `op` to one stream on both sides, and compares results and
-    /// state.
+    /// Applies `op` to one stream on both sides, and compares results and state.
     pub fn apply_to_stream(&mut self, stream: u8, op: &DecoderOp) -> Result<(), Divergence> {
         match (
             self.rust.stream_mut(stream.into()),
             self.c.stream(stream.into()),
         ) {
-            (Some(rust), Some(mut c)) => control_decoder(rust, &mut c, op)?,
-            (rust, c) => compare_codes(
-                if rust.is_some() {
-                    OPUS_OK
-                } else {
-                    OPUS_BAD_ARG
-                },
-                if c.is_some() { OPUS_OK } else { OPUS_BAD_ARG },
+            (Some(rust), Some(mut c)) => DecoderPair::apply_to_both(
+                rust,
+                &mut c,
+                self.layout.stream_channels(stream),
+                #[cfg(feature = "dred")]
+                &mut self.dred,
+                op,
             )?,
+            (rust, c) => compare_codes(stream_status(rust), stream_status(c))?,
         }
         self.compare_state()
     }
@@ -1047,7 +1089,7 @@ impl CEncoder {
             },
         };
         let encoder = NonNull::new(encoder)?;
-        // Only the encode functions read the channel count, and nothing encodes with this one.
+        // Only an encode reads the channel count, and `apply_to_stream` sets it before.
         let channels = 0;
         Some(ManuallyDrop::new(super::CEncoder { encoder, channels }))
     }

@@ -13,18 +13,15 @@ use libfuzzer_sys::{
     arbitrary::{Result, Unstructured},
     fuzz_target,
 };
-use opurs::{
-    dred::Processing,
-    internals::{ExtensionData, Fill, pad_with_extensions},
+use opurs::internals::{ExtensionData, Fill, pad_with_extensions};
+use opurs_fuzz::{
+    SAMPLE_RATES, check, draw_arch_cap, draw_channels, draw_dred_op, draw_sample_format,
 };
-use opurs_fuzz::{SAMPLE_RATES, check, draw_arch_cap, draw_channels, draw_sample_format};
 use opurs_tools::parity::{DecoderOp, DecoderPair, PacketPart};
 
 const MAX_OPS: usize = 16;
 const MAX_FRAME_BYTES: usize = 120;
 const MAX_DRED_BYTES: usize = 600;
-/// The largest `max_dred_samples` and `dred_offset` C takes as an `opus_int32`.
-const C_INT_MAX: usize = i32::MAX as usize;
 // The extension id and header of DRED in libopus, from dnn/dred_config.h.
 const DRED_EXTENSION_ID: u8 = 126;
 const DRED_HEADER: [u8; 2] = [b'D', 12];
@@ -42,49 +39,27 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
     let Some(packet) = build_carrier(u)? else {
         return Ok(());
     };
-    let unit = i32::from(sample_rate) / 400;
+    let unit = u16::try_from(i32::from(sample_rate) / 400).unwrap_or(0);
     for _ in 0..MAX_OPS {
         if u.is_empty() {
             break;
         }
-        let op = match u.int_in_range(0..=7)? {
+        let kind = u.int_in_range(0..=7)?;
+        let op = match kind {
             0 => DecoderOp::Decode {
                 packet: packet.clone(),
                 part: PacketPart::Audio,
                 format: draw_sample_format(u)?,
-                frame_size: clamp_to_u16(48 * unit),
+                frame_size: 48 * unit,
             },
             1 => DecoderOp::Decode {
                 packet: Vec::new(),
                 part: PacketPart::Audio,
                 format: draw_sample_format(u)?,
-                frame_size: clamp_to_u16(u.int_in_range(1..=48)? * unit),
+                frame_size: u.int_in_range(1..=48)? * unit,
             },
             2 => DecoderOp::SetComplexity(u.int_in_range(0..=10)?),
-            3 | 4 => DecoderOp::DredParse {
-                packet: packet.clone(),
-                max_dred_samples: if u.ratio(1, 8)? {
-                    u.int_in_range(0..=C_INT_MAX)?
-                } else {
-                    u.int_in_range(0..=200_000)?
-                },
-                sampling_rate: *u.choose(SAMPLE_RATES)?,
-                processing: if u.arbitrary()? {
-                    Processing::Deferred
-                } else {
-                    Processing::Now
-                },
-            },
-            5 => DecoderOp::DredProcess,
-            _ => DecoderOp::DredDecode {
-                dred_offset: if u.ratio(1, 8)? {
-                    u.int_in_range(0..=C_INT_MAX)?
-                } else {
-                    u.int_in_range(0..=200_000)?
-                },
-                format: draw_sample_format(u)?,
-                frame_size: clamp_to_u16(u.int_in_range(1..=48)? * unit),
-            },
+            _ => draw_dred_op(u, kind - 3, &packet, unit)?,
         };
         check(format_args!("{op:?}"), pair.apply(&op));
     }
@@ -125,8 +100,4 @@ fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     };
     packet.truncate(padded_len);
     Ok(Some(packet))
-}
-
-fn clamp_to_u16(samples: i32) -> u16 {
-    u16::try_from(samples).unwrap_or(u16::MAX)
 }

@@ -285,8 +285,8 @@ Only the math library differs between the platforms. On `wasm32-unknown-unknown`
   without built-in weights, and the built-in one with them. The second case shows
   only in C's inner functions, because `OPUS_SET_DNN_BLOB` does not exist in a C
   build with built-in weights.
-- Encoding, decoding and DRED on a single stream of a multistream or projection
-  codec, and the reset of a single encoder.
+- The surround mask in an encode of a single stream. C has a mask only during an
+  encode of all streams, and opurs uses the last one.
 - 32-bit x86 and 32-bit ARM without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness
