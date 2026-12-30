@@ -23,27 +23,26 @@ impl Size {
 
 /// A picture as FLAC describes it.
 #[derive(Debug)]
-pub(crate) struct Picture {
+pub(crate) struct Picture<'a> {
     /// The purpose, for example 3 for the front cover.
     pub(crate) kind: u32,
-    pub(crate) mime_type: Vec<u8>,
-    pub(crate) description: Vec<u8>,
+    pub(crate) mime_type: &'a [u8],
+    pub(crate) description: &'a [u8],
     /// The size in the image, or the one next to it if the format is unknown.
     pub(crate) size: Size,
     /// The size next to the image differs from the one in it.
     pub(crate) has_wrong_size: bool,
     /// The image, or its address.
-    pub(crate) data: Vec<u8>,
+    pub(crate) data: &'a [u8],
 }
 
-impl Picture {
-    pub(crate) const KEY: &[u8] = b"METADATA_BLOCK_PICTURE";
+impl<'a> Picture<'a> {
+    pub(crate) const KEY: &'static [u8] = b"METADATA_BLOCK_PICTURE";
 
-    /// Decodes the value of a comment.
-    // Upstream C: opusfile/src/info.c:opus_picture_tag_parse
-    pub(crate) fn decode(value: &[u8]) -> Option<Self> {
-        let block = decode_base64(value)?;
-        let mut rest = &block[..];
+    /// Decodes the block from [`decode_base64`].
+    // Upstream C: opusfile/src/info.c:opus_picture_tag_parse_impl
+    pub(crate) fn decode(block: &'a [u8]) -> Option<Self> {
+        let mut rest = block;
         let kind = split_u32(&mut rest)?;
         let mime_type = split_bytes(&mut rest)?;
         let description = split_bytes(&mut rest)?;
@@ -81,11 +80,11 @@ impl Picture {
         }
         Some(Self {
             kind,
-            mime_type: mime_type.to_vec(),
-            description: description.to_vec(),
+            mime_type,
+            description,
             size,
             has_wrong_size: is_declared && !declared.is_equal_without_colors(size),
-            data: data.to_vec(),
+            data,
         })
     }
 
@@ -94,8 +93,10 @@ impl Picture {
     }
 }
 
-// Upstream C: opusfile/src/info.c:opus_picture_tag_parse_impl
-fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
+/// Decodes the value of a comment with a picture. A picture can be large, so [`Picture`] only
+/// borrows from the result.
+// Upstream C: opusfile/src/info.c:opus_picture_tag_parse, opusfile/src/info.c:opus_picture_tag_parse_impl
+pub(crate) fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
     let end = text.iter().rev().take(2).take_while(|&&byte| byte == b'=');
     let padding = end.count();
     if !text.len().is_multiple_of(4) {

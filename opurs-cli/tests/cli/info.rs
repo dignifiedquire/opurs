@@ -390,6 +390,36 @@ fn a_repeated_start_is_a_problem() {
 }
 
 #[test]
+fn a_start_flag_in_the_middle_does_not_end_the_stream() {
+    for index in [1, 3] {
+        let mut pages = stream(SERIAL);
+        pages[index][5] |= FIRST;
+        set_checksum(&mut pages[index]);
+        assert_problems(
+            &pages.concat(),
+            &["repeated starts of a stream (1)"],
+            DURATION,
+        );
+    }
+}
+
+#[test]
+fn a_new_start_follows_a_stream_without_an_end() {
+    let file = [&stream(SERIAL)[..3], &stream(SERIAL)].concat().concat();
+    let report = info(&file);
+    let first = "0:00.094 (4488 samples at 48 kHz)";
+    assert_eq!(report.values("Duration"), [first, DURATION]);
+}
+
+#[test]
+fn another_codec_can_take_the_serial_number_after_the_end() {
+    let vorbis = page(FIRST, 0, SERIAL, 0, &[b"\x01vorbis"]);
+    let report = info(&[stream(SERIAL).concat(), vorbis].concat());
+    assert_eq!(report.values("Duration"), [DURATION]);
+    assert_eq!(report.values("Other streams"), ["Vorbis (1)"]);
+}
+
+#[test]
 fn a_stream_before_a_broken_one_is_shown() {
     let broken = stream_with(5, &head(0, 0, &[]), &tags(&[]), &PACKET);
     let report = info(&[stream(SERIAL), broken].concat().concat());

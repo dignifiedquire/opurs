@@ -12,7 +12,7 @@ use opurs::{
 
 use crate::{
     error::Error,
-    picture::{Picture, Size},
+    picture::{Picture, Size, decode_base64},
     reader::{AudioPage, Event, Reader, Start},
     terminal_text,
 };
@@ -416,7 +416,8 @@ impl CommentProblems {
     }
 
     fn picture_text(&mut self, value: &[u8]) -> String {
-        let Some(picture) = Picture::decode(value) else {
+        let block = decode_base64(value).unwrap_or_default();
+        let Some(picture) = Picture::decode(&block) else {
             self.invalid_pictures += 1;
             return short_text(value);
         };
@@ -429,7 +430,7 @@ impl CommentProblems {
         } = picture.size;
         let mut parts = vec![format!("type {}", picture.kind)];
         if !picture.mime_type.is_empty() {
-            parts.push(short_text(&picture.mime_type));
+            parts.push(short_text(picture.mime_type));
         }
         if width > 0 {
             parts.push(format!("{width}x{height}"));
@@ -439,12 +440,12 @@ impl CommentProblems {
             parts.push(format!("{colors} colors"));
         }
         parts.push(if picture.is_address() {
-            short_text(&picture.data)
+            short_text(picture.data)
         } else {
             format!("{} bytes", picture.data.len())
         });
         if !picture.description.is_empty() {
-            parts.push(short_text(&picture.description));
+            parts.push(short_text(picture.description));
         }
         parts.join(", ")
     }

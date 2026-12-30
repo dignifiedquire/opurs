@@ -148,7 +148,12 @@ impl<R: Read> Reader<R> {
     // Upstream C: opusfile/src/opusfile.c:op_fetch_headers_impl, opusfile/src/opusfile.c:op_fetch_and_process_page
     pub(crate) fn next_event(&mut self) -> Result<Option<Event>, Error> {
         while let Some(page) = self.pages.next_page()? {
-            if page.is_first {
+            // Without an identification header, the flag does not start a stream again.
+            let stream = self.streams.get(&page.serial);
+            let is_running = stream.is_some_and(|stream| !stream.has_ended);
+            let is_repeated = page.is_first && is_running && !page.body.starts_with(Head::MAGIC);
+            self.problems.repeated_starts += u64::from(is_repeated);
+            if page.is_first && !is_repeated {
                 let is_new_link = !self.is_at_start;
                 if is_new_link {
                     self.end_link()?;
@@ -268,6 +273,8 @@ struct Stream {
     header_bytes: u64,
     /// A page between the headers is missing.
     has_header_gap: bool,
+    /// The last page had the end flag.
+    has_ended: bool,
 }
 
 impl Stream {
@@ -281,6 +288,7 @@ impl Stream {
             tags_len: 0,
             header_bytes: page_len(page),
             has_header_gap: false,
+            has_ended: page.is_last,
         }
     }
 
@@ -299,6 +307,7 @@ impl Stream {
         let max_len = max_packet_len.min(max_len - STREAM_LEN - self.tags_len);
         let is_next = page.sequence == self.sequence.wrapping_add(1);
         self.sequence = page.sequence;
+        self.has_ended = page.is_last;
         let partial = self.partial.take().filter(|_| is_next);
         let mut has_gap = !is_next || page.is_continued != partial.is_some();
         // `None` if the start of the packet is missing, or if it is too long.
