@@ -3,6 +3,7 @@ corpus/*
 !corpus/extensions_fuzzer/
 !corpus/extensions_fuzzer/*
 corpus/extensions_fuzzer/seed-*
+nightly-corpus
 artifacts
 coverage
 Cargo.lock

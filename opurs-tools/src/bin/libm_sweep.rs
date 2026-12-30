@@ -15,7 +15,37 @@ use std::{
     process::ExitCode,
 };
 
+use clap::Parser;
 use rayon::prelude::*;
+
+/// Compares std with the `libm` crate for every `f32` argument.
+#[derive(Parser)]
+struct Args {
+    /// Let the C runtime compute without FMA instructions, as on older CPUs.
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+    #[arg(long)]
+    without_fma: bool,
+}
+
+impl Args {
+    fn apply(&self) {
+        #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+        #[allow(unsafe_code, reason = "calls the C runtime")]
+        if self.without_fma {
+            use std::ffi::c_int;
+
+            unsafe extern "C" {
+                fn _set_FMA3_enable(flag: c_int) -> c_int;
+            }
+
+            // SAFETY: the Universal C Runtime, which std links, exports the function with this
+            // signature. It accepts any integer, and only selects the code of the math functions.
+            // No other thread calls them at the same time, because `main` starts the first threads
+            // after this call.
+            unsafe { _set_FMA3_enable(0) };
+        }
+    }
+}
 
 /// The functions whose `f64` results depend on the library.
 struct FloatFunctions {
@@ -94,6 +124,8 @@ fn pitch_period(ratio: f64) -> f64 {
 }
 
 fn main() -> ExitCode {
+    Args::parse().apply();
+
     let expressions: &[(&str, Expression<'_>)] = &[
         // CELT and Opus
         ("cos(PI / 2 * x)", &|m, x| (m.cos)(0.5 * PI * x)),
