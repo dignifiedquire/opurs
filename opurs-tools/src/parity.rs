@@ -470,32 +470,14 @@ impl DecoderPair {
 
     /// Applies `op` to both decoders and compares results and state.
     pub fn apply(&mut self, op: &DecoderOp) -> Result<(), Divergence> {
-        match op {
-            DecoderOp::Decode {
-                packet,
-                part,
-                format,
-                frame_size,
-            } => self.decode(packet, *part, *format, *frame_size)?,
+        Self::apply_to_both(
+            &mut self.rust,
+            &mut self.c,
+            self.channels,
             #[cfg(feature = "dred")]
-            DecoderOp::DredParse {
-                packet,
-                max_dred_samples,
-                sampling_rate,
-                processing,
-            } => self
-                .dred
-                .parse(packet, *max_dred_samples, *sampling_rate, *processing)?,
-            #[cfg(feature = "dred")]
-            DecoderOp::DredProcess => self.dred.process()?,
-            #[cfg(feature = "dred")]
-            DecoderOp::DredDecode {
-                dred_offset,
-                format,
-                frame_size,
-            } => self.dred_decode(*dred_offset, *format, *frame_size)?,
-            control => control_decoder(&mut self.rust, &mut self.c, control)?,
-        }
+            &mut self.dred,
+            op,
+        )?;
         let rust = DecoderState::from_rust(&self.rust);
         let c = DecoderState::from_c(&mut self.c);
         if rust == c {
@@ -513,6 +495,40 @@ impl DecoderPair {
         saturate(self.rust.last_packet_duration())
     }
 
+    /// Applies `op` to both decoders and compares the results.
+    fn apply_to_both(
+        rust: &mut Decoder,
+        c: &mut CDecoder,
+        channels: usize,
+        #[cfg(feature = "dred")] dred: &mut DredPair,
+        op: &DecoderOp,
+    ) -> Result<(), Divergence> {
+        match op {
+            DecoderOp::Decode {
+                packet,
+                part,
+                format,
+                frame_size,
+            } => Self::decode(rust, c, channels, packet, *part, *format, *frame_size),
+            #[cfg(feature = "dred")]
+            DecoderOp::DredParse {
+                packet,
+                max_dred_samples,
+                sampling_rate,
+                processing,
+            } => dred.parse(packet, *max_dred_samples, *sampling_rate, *processing),
+            #[cfg(feature = "dred")]
+            DecoderOp::DredProcess => dred.process(),
+            #[cfg(feature = "dred")]
+            DecoderOp::DredDecode {
+                dred_offset,
+                format,
+                frame_size,
+            } => Self::dred_decode(rust, c, channels, dred, *dred_offset, *format, *frame_size),
+            control => control_decoder(rust, c, control),
+        }
+    }
+
     /// Decodes on both sides and compares return values and output samples.
     ///
     /// Also compares the number of samples each side counts in the packet.
@@ -520,13 +536,15 @@ impl DecoderPair {
     /// The C decoder writes up to `frame_size * channels` samples, so every output buffer
     /// holds that many.
     fn decode(
-        &mut self,
+        rust_decoder: &mut Decoder,
+        c_decoder: &mut CDecoder,
+        channels: usize,
         packet: &[u8],
         part: PacketPart,
         format: SampleFormat,
         frame_size: u16,
     ) -> Result<(), Divergence> {
-        let len = usize::from(frame_size) * self.channels;
+        let len = usize::from(frame_size) * channels;
         let frame_size = i32::from(frame_size);
         let data = if packet.is_empty() {
             ptr::null()
@@ -540,19 +558,21 @@ impl DecoderPair {
             PacketPart::Fec => Input::Fec(packet),
             PacketPart::Audio => Input::Packet(packet),
         };
-        let decoder = self.c.0.as_ptr();
-        let counted = to_status(count_samples(packet, self.rust.sample_rate()));
-        // SAFETY: `decoder` lives until `self.c` drops, and `data` is null or covers `data_len`
-        // bytes of `packet`. C reads no byte if `data_len` is 0, as it is where `data` is null.
+        let decoder = c_decoder.0.as_ptr();
+        let counted = to_status(count_samples(packet, rust_decoder.sample_rate()));
+        // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, and `data` is null or
+        // covers `data_len` bytes of `packet`. C reads no byte if `data_len` is 0, as it is where
+        // `data` is null.
         let c_counted = unsafe { c::opus_decoder_get_nb_samples(decoder, data, data_len) };
         compare_query(Query::DecoderSampleCount, counted, c_counted)?;
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = to_status(self.rust.decode(input, &mut rust));
-                // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
-                // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
+                let rust_ret = to_status(rust_decoder.decode(input, &mut rust));
+                // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, `data` is null or
+                // covers `data_len` bytes of `packet`, and `c` holds the `frame_size * channels`
+                // samples C may write.
                 let c_ret = unsafe {
                     c::opus_decode(
                         decoder,
@@ -563,16 +583,17 @@ impl DecoderPair {
                         decode_fec,
                     )
                 };
-                compare_output(rust_ret, c_ret, &rust, &c, self.channels, |s| {
+                compare_output(rust_ret, c_ret, &rust, &c, channels, |s| {
                     u32::from(s.cast_unsigned())
                 })
             }
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = to_status(self.rust.decode24(input, &mut rust));
-                // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
-                // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
+                let rust_ret = to_status(rust_decoder.decode24(input, &mut rust));
+                // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, `data` is null or
+                // covers `data_len` bytes of `packet`, and `c` holds the `frame_size * channels`
+                // samples C may write.
                 let c_ret = unsafe {
                     c::opus_decode24(
                         decoder,
@@ -583,21 +604,15 @@ impl DecoderPair {
                         decode_fec,
                     )
                 };
-                compare_output(
-                    rust_ret,
-                    c_ret,
-                    &rust,
-                    &c,
-                    self.channels,
-                    i32::cast_unsigned,
-                )
+                compare_output(rust_ret, c_ret, &rust, &c, channels, i32::cast_unsigned)
             }
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret = to_status(self.rust.decode_float(input, &mut rust));
-                // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
-                // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
+                let rust_ret = to_status(rust_decoder.decode_float(input, &mut rust));
+                // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, `data` is null or
+                // covers `data_len` bytes of `packet`, and `c` holds the `frame_size * channels`
+                // samples C may write.
                 let c_ret = unsafe {
                     c::opus_decode_float(
                         decoder,
@@ -608,7 +623,7 @@ impl DecoderPair {
                         decode_fec,
                     )
                 };
-                compare_output(rust_ret, c_ret, &rust, &c, self.channels, f32::to_bits)
+                compare_output(rust_ret, c_ret, &rust, &c, channels, f32::to_bits)
             }
         }
     }
@@ -664,24 +679,27 @@ fn control_decoder(rust: &mut Decoder, c: &mut CDecoder, op: &DecoderOp) -> Resu
 impl DecoderPair {
     /// Conceals from the DRED state on both sides and compares return values and samples.
     fn dred_decode(
-        &mut self,
+        rust_decoder: &mut Decoder,
+        c_decoder: &mut CDecoder,
+        channels: usize,
+        dred: &DredPair,
         offset: usize,
         format: SampleFormat,
         frame_size: u16,
     ) -> Result<(), Divergence> {
-        let len = usize::from(frame_size) * self.channels;
+        let len = usize::from(frame_size) * channels;
         let frame_size = i32::from(frame_size);
-        let decoder = self.c.0.as_ptr();
-        let dred = self.dred.c.dred.as_ptr();
-        let rust_dred = &self.dred.rust;
+        let decoder = c_decoder.0.as_ptr();
+        let rust_dred = &dred.rust;
+        let dred = dred.c.dred.as_ptr();
         let dred_offset = saturate(offset);
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = to_status(self.rust.decode_dred(rust_dred, offset, &mut rust));
-                // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
-                // `frame_size * channels` samples C may write.
+                let rust_ret = to_status(rust_decoder.decode_dred(rust_dred, offset, &mut rust));
+                // SAFETY: `decoder` and `dred` are live as long as their owners are borrowed, and
+                // `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decoder_dred_decode(
                         decoder,
@@ -691,16 +709,16 @@ impl DecoderPair {
                         frame_size,
                     )
                 };
-                compare_output(rust_ret, c_ret, &rust, &c, self.channels, |s| {
+                compare_output(rust_ret, c_ret, &rust, &c, channels, |s| {
                     u32::from(s.cast_unsigned())
                 })
             }
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = to_status(self.rust.decode_dred24(rust_dred, offset, &mut rust));
-                // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
-                // `frame_size * channels` samples C may write.
+                let rust_ret = to_status(rust_decoder.decode_dred24(rust_dred, offset, &mut rust));
+                // SAFETY: `decoder` and `dred` are live as long as their owners are borrowed, and
+                // `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decoder_dred_decode24(
                         decoder,
@@ -710,21 +728,15 @@ impl DecoderPair {
                         frame_size,
                     )
                 };
-                compare_output(
-                    rust_ret,
-                    c_ret,
-                    &rust,
-                    &c,
-                    self.channels,
-                    i32::cast_unsigned,
-                )
+                compare_output(rust_ret, c_ret, &rust, &c, channels, i32::cast_unsigned)
             }
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret = to_status(self.rust.decode_dred_float(rust_dred, offset, &mut rust));
-                // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
-                // `frame_size * channels` samples C may write.
+                let rust_ret =
+                    to_status(rust_decoder.decode_dred_float(rust_dred, offset, &mut rust));
+                // SAFETY: `decoder` and `dred` are live as long as their owners are borrowed, and
+                // `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decoder_dred_decode_float(
                         decoder,
@@ -734,7 +746,7 @@ impl DecoderPair {
                         frame_size,
                     )
                 };
-                compare_output(rust_ret, c_ret, &rust, &c, self.channels, f32::to_bits)
+                compare_output(rust_ret, c_ret, &rust, &c, channels, f32::to_bits)
             }
         }
     }
@@ -1274,19 +1286,36 @@ impl EncoderPair {
 
     /// Applies `op` to both encoders and compares results and state.
     pub fn apply(&mut self, op: &EncoderOp) -> Result<(), Divergence> {
+        let (rust, c) = (&mut self.rust, &mut self.c);
+        Self::apply_to_both(rust, c, &mut self.vbr, &mut self.last_packet, op)?;
+        self.compare_state()
+    }
+
+    /// Applies `op` to both encoders and compares the results.
+    ///
+    /// An encode replaces `last_packet`, by an empty one if it fails.
+    fn apply_to_both(
+        rust: &mut Encoder,
+        c: &mut CEncoder,
+        vbr: &mut VbrFlags,
+        last_packet: &mut Vec<u8>,
+        op: &EncoderOp,
+    ) -> Result<(), Divergence> {
         match op {
-            EncoderOp::Encode { pcm, max_bytes } => self.encode(pcm, *max_bytes)?,
+            EncoderOp::Encode { pcm, max_bytes } => {
+                *last_packet = Self::encode(rust, c, pcm, *max_bytes)?;
+                Ok(())
+            }
             EncoderOp::Set(control) => {
                 let (request, value) = control.request();
-                let c = self.c.set(request, value);
-                compare_codes(Self::set_rust(&mut self.rust, &mut self.vbr, *control), c)?;
+                let c = c.set(request, value);
+                compare_codes(Self::set_rust(rust, vbr, *control), c)
             }
             EncoderOp::Reset => {
-                self.rust.reset();
-                compare_codes(OPUS_OK, self.c.reset())?;
+                rust.reset();
+                compare_codes(OPUS_OK, c.reset())
             }
         }
-        self.compare_state()
     }
 
     /// Compares the state as the getters report it, and the private state if it is accessible.
@@ -1403,16 +1432,21 @@ impl EncoderPair {
         }
     }
 
-    /// Encodes on both sides and compares return values and packet bytes.
-    fn encode(&mut self, pcm: &Pcm, max_bytes: u16) -> Result<(), Divergence> {
+    /// Encodes on both sides, compares return values and packet bytes, and returns the packet.
+    fn encode(
+        rust_encoder: &mut Encoder,
+        c_encoder: &mut CEncoder,
+        pcm: &Pcm,
+        max_bytes: u16,
+    ) -> Result<Vec<u8>, Divergence> {
         let mut rust = vec![0u8; usize::from(max_bytes)];
         let mut c = vec![0u8; usize::from(max_bytes)];
         let rust_ret = match pcm {
-            Pcm::I16(samples) => to_status(self.rust.encode(samples, &mut rust)),
-            Pcm::I24(samples) => to_status(self.rust.encode24(samples, &mut rust)),
-            Pcm::F32(samples) => to_status(self.rust.encode_float(samples, &mut rust)),
+            Pcm::I16(samples) => to_status(rust_encoder.encode(samples, &mut rust)),
+            Pcm::I24(samples) => to_status(rust_encoder.encode24(samples, &mut rust)),
+            Pcm::F32(samples) => to_status(rust_encoder.encode_float(samples, &mut rust)),
         };
-        let c_ret = self.c.encode_into(pcm, &mut c);
+        let c_ret = c_encoder.encode_into(pcm, &mut c);
         let shape = |packet: &[u8], len: i32| {
             let len = usize::try_from(len).ok()?;
             PacketShape::parse(&packet[..len])
@@ -1426,8 +1460,7 @@ impl EncoderPair {
         let len = usize::try_from(c_ret).unwrap_or(0);
         compare_bytes(&rust, &c, len)?;
         rust.truncate(len);
-        self.last_packet = rust;
-        Ok(())
+        Ok(rust)
     }
 }
 
