@@ -17,7 +17,7 @@ fn matrix_index(rows: usize, row: usize, col: usize) -> usize {
     rows * col + row
 }
 
-/// Coefficients mixing a projection decoder's decoded channels into its output channels.
+/// Maps the coded channels of a projection decoder to its output channels.
 // Upstream C: include/opus_projection.h:OPUS_PROJECTION_GET_DEMIXING_MATRIX
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct DemixingMatrix {
@@ -26,10 +26,11 @@ pub struct DemixingMatrix {
 }
 
 impl DemixingMatrix {
-    /// Creates a matrix from its coefficients and its output gain in Q8 dB.
+    /// Creates a demixing matrix from its coefficients and its gain.
     ///
-    /// `bytes` holds a little-endian `i16` coefficient in Q15 per output channel and decoded
-    /// channel, each decoded channel's output channels in turn.
+    /// - `bytes`: The coefficients as little-endian `i16` values in Q15. They come in
+    ///   columns, one for each coded channel, with a value for each output channel.
+    /// - `gain`: The gain (in dB, S7.8 format), so 256 is 1 dB.
     #[must_use]
     pub fn new(bytes: &[u8], gain: i16) -> Self {
         Self {
@@ -38,13 +39,15 @@ impl DemixingMatrix {
         }
     }
 
-    /// Returns the coefficients as [`DemixingMatrix::new`] takes them.
+    /// Returns the coefficients of the demixing matrix, as [`DemixingMatrix::new`] takes them.
+    ///
+    /// The length is the size in bytes of the demixing matrix.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
-    /// Returns the output gain in Q8 dB.
+    /// Returns the gain (in dB, S7.8 format) of the demixing matrix.
     #[must_use]
     pub fn gain(&self) -> i16 {
         self.gain
@@ -57,7 +60,7 @@ impl DemixingMatrix {
 pub struct MappingMatrix {
     rows: usize,
     cols: usize,
-    /// The multiplications do not apply the gain.
+    /// In dB, in S7.8 format. The multiplications do not apply it.
     gain: i16,
     #[debug(skip)]
     data: Vec<i16>,
@@ -65,10 +68,13 @@ pub struct MappingMatrix {
 
 impl MappingMatrix {
     /// Returns whether a matrix of these dimensions is supported.
+    ///
+    /// A mapping matrix must only support up to 255 channels in or out.
+    /// Additionally, the coefficients must be <= 65004 octets in order for the
+    /// matrix to be stored in an Ogg header.
     // Upstream C: src/mapping_matrix.c:mapping_matrix_get_size
     fn is_supported_size(rows: usize, cols: usize) -> bool {
-        // The coefficients have to fit an Ogg page of 65025 bytes, next to the 21 other bytes of
-        // the Opus header.
+        // An Ogg page holds 65025 bytes, and the rest of the Opus header takes 21 of them.
         rows <= MAX_CHANNELS && cols <= MAX_CHANNELS && 2 * rows * cols <= 65004
     }
 
@@ -89,7 +95,10 @@ impl MappingMatrix {
         })
     }
 
-    /// Returns the matrix with its rows and columns exchanged, and with the same gain.
+    /// Returns the transposed matrix.
+    ///
+    /// The gain is stored as given, so the result is the inverse of the matrix
+    /// only if the matrix is orthogonal and unscaled (gain 0).
     // Upstream C: src/mapping_matrix.c:mapping_matrix_init_transposed
     #[must_use]
     pub fn transpose(&self) -> Self {

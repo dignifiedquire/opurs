@@ -9,7 +9,7 @@ use crate::float;
 const TONE_LAGS: usize = if cfg!(feature = "qext") { 9 } else { 8 };
 
 /// Values past a frame [`correlate_delays`] reads and ignores.
-const TONE_PADDING: usize = 1 << (TONE_LAGS - 2);
+pub const TONE_PADDING: usize = 1 << (TONE_LAGS - 2);
 
 /// Correlates the first `len` samples of `x` with themselves for each delay of the tone detector.
 ///
@@ -34,10 +34,13 @@ fn correlate_delays(x: &[f32], len: usize) -> [[f32; 3]; TONE_LAGS - 2] {
     correlations
 }
 
-/// Computes the factors `lpc` that best predict `x` from its values `delay` and `2 * delay` before.
+/// Computes the LPC coefficients using a least-squares fit.
 ///
-/// The error counts in both directions of time. `correlations` holds the sums
-/// [`correlate_delays`] returns for `delay`. Returns `true` without factors if the covariances are
+/// The fit is for both forward and backward prediction. `lpc` receives the
+/// factors of the values `delay` and `2 * delay` before a sample.
+/// `correlations` holds the sums [`correlate_delays`] returns for `delay`.
+///
+/// This returns `true` without coefficients if the covariances are
 /// ill-conditioned.
 // Upstream C: celt/celt_encoder.c:tone_lpc
 fn tone_lpc(x: &[f32], delay: usize, correlations: [f32; 3], lpc: &mut [f32; 2]) -> bool {
@@ -89,22 +92,16 @@ fn tone_lpc(x: &[f32], delay: usize, correlations: [f32; 3], lpc: &mut [f32; 2])
 pub struct Tone {
     /// Frequency in radians per sample, or -1 without a tone.
     pub freq: f32,
-    /// How close the frame is to a pure tone, from 0 to 1.
+    /// Squared radius of the poles, from 0 to 1. A pure tone has a value close to 1.
     pub toneishness: f32,
 }
 
-/// Detects a pure or nearly pure tone, so that it causes no problems in the encoder.
+/// Detects pure or nearly pure tones so we can prevent them from causing problems with the encoder.
 ///
 /// `scratch` holds at least `n + TONE_PADDING` values.
 // Upstream C: celt/celt_encoder.c:tone_detect
 #[must_use]
-pub(crate) fn tone_detect(
-    input: &[f32],
-    channels: usize,
-    n: usize,
-    fs: i32,
-    scratch: &mut [f32],
-) -> Tone {
+pub fn tone_detect(input: &[f32], channels: usize, n: usize, fs: i32, scratch: &mut [f32]) -> Tone {
     let mut delay: usize = 1;
     let mut lpc = [0.0f32; 2];
     let padded = &mut scratch[..n + TONE_PADDING];

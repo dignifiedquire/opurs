@@ -14,7 +14,7 @@ use crate::{
     data::{Data, Run, parse_count},
     error::{Error, run},
     fetch::{origin, sha256},
-    plan::{Build, Codec, Libopus, OPURS_FILE, ORDERS, Platform, RELEASE_TAG, Selection},
+    plan::{Build, Codec, Libopus, OPURS_FILE, ORDERS, Platform, RELEASE_COMMIT, Selection},
 };
 
 /// The folder with the runs of the document, in a folder for each platform.
@@ -149,7 +149,7 @@ impl Measure {
                 continue;
             }
             if build.program.libopus == Libopus::Release {
-                add("tag", RELEASE_TAG);
+                add("commit", RELEASE_COMMIT);
             }
             let program = format!("{PROGRAMS}/{} ", build.program.file);
             for (key, text) in &description.setup {
@@ -179,6 +179,7 @@ impl Measure {
                     case: case.arguments.to_owned(),
                     passes: case.passes,
                     input: value(&lines, "input")?.to_owned(),
+                    nanoseconds: count("nanoseconds")?,
                     cycles: count("cycles")?,
                     instructions: count("instructions")?,
                     output: value(&lines, "output")?.to_owned(),
@@ -224,7 +225,7 @@ impl Measure {
         self.dir.join("copies")
     }
 
-    /// Runs a case and returns the lines that `codec_cycles` prints.
+    /// Runs a case and returns the lines that `codec_time` prints.
     fn start(&self, build: &Build, case: &str, passes: u32) -> Result<String, Error> {
         let copies = env::current_dir()
             .map_err(Error::file("."))?

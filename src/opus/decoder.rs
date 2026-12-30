@@ -45,32 +45,35 @@ use crate::{
 /// A decoder needs an input for every packet of the stream, also for the lost
 /// ones. The page of [`Decoder`] describes the choice after a loss.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Input<'a> {
-    /// A received packet.
+    /// A received packet of compressed audio data.
     ///
-    /// An empty packet is concealed as [`Input::Lost`] is.
+    /// The slice needs the exact number of bytes contained in the packet, because
+    /// the last frame ends with the slice. An empty slice is malformed, because a
+    /// packet has at least one byte.
     Packet(&'a [u8]),
-    /// A lost packet, concealed for the duration of the output.
-    ///
-    /// The decoder first continues the sound before the loss at a falling level,
-    /// and then goes on with background noise. The noise has no end, so a program
-    /// that wants silence after a long loss has to mute the output itself.
+    /// A lost packet, replaced with loss concealment for the duration of the output.
     Lost,
-    /// A lost packet, recovered from the in-band FEC data of the packet after it.
+    /// A lost packet, decoded from in-band forward error correction data of the packet after it.
     ///
-    /// Without FEC data, the decoder conceals the loss. The packet holding the
-    /// data still needs its own call, as [`Input::Packet`].
+    /// If no such data is available, the frame is decoded as if it were lost. The
+    /// packet holding the data still needs its own call, as [`Input::Packet`].
     Fec(&'a [u8]),
 }
 
 impl<'a> Input<'a> {
-    /// Returns the packet bytes, and the part of the packet to decode.
-    #[must_use]
-    pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
+    /// Returns the packet bytes, empty for a loss, and the part of the packet to decode.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPacket`] if the input is a packet without bytes.
+    pub(crate) fn into_parts(self) -> Result<(&'a [u8], PacketPart), Error> {
         match self {
-            Input::Packet(data) => (data, PacketPart::Audio),
-            Input::Lost => (&[], PacketPart::Audio),
-            Input::Fec(data) => (data, PacketPart::Fec),
+            Input::Packet([]) | Input::Fec([]) => Err(Error::InvalidPacket),
+            Input::Packet(data) => Ok((data, PacketPart::Audio)),
+            Input::Lost => Ok((&[], PacketPart::Audio)),
+            Input::Fec(data) => Ok((data, PacketPart::Fec)),
         }
     }
 }
@@ -95,24 +98,54 @@ pub(crate) enum Clip {
 
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-/// A codec state decoding Opus packets into mono or stereo audio.
+/// Contains the complete state of an Opus decoder.
 ///
-/// # Creating a decoder
+/// It can be freely copied.
 ///
-/// [`Decoder::new`] takes the sample rate and the channels of the output. They
-/// need not match those of the encoder. A mono decoder mixes the channels of
-/// stereo packets, and a stereo decoder plays mono packets on both channels. A
-/// rate of 48 kHz keeps all frequencies of a packet.
+/// The decoding process starts with creating a decoder state with
+/// [`Decoder::new`]. To decode a frame, [`Decoder::decode`] or
+/// [`Decoder::decode_float`] must be called with a packet of compressed audio
+/// data:
 ///
-/// A decoder remembers the audio before each packet. Each stream therefore
-/// needs a decoder of its own, from its first packet to its last one.
-/// [`Decoder::reset`] starts a new stream and keeps the settings.
+/// ```
+/// use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
 ///
-/// # Decoding
+/// let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
+/// let mut packet = [0u8; 4000];
+/// let len = encoder.encode(&[0i16; 2 * 960], &mut packet)?;
 ///
-/// Each call of [`Decoder::decode`] takes a single packet, writes its samples
-/// interleaved, and returns their number per channel. Packets go in one at a
-/// time and in order.
+/// let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo)?;
+/// let mut decoded = [0i16; 2 * 5760];
+/// let samples = decoder.decode(Input::Packet(&packet[..len]), &mut decoded)?;
+/// assert_eq!(samples, 960);
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
+/// where
+///
+/// - `packet` is the byte array containing the compressed data.
+/// - `len` is the exact number of bytes contained in the packet.
+/// - `decoded` is the decoded audio data in `i16` (or `f32` for
+///   [`Decoder::decode_float`]).
+/// - 5760 is the max duration of the frame in samples (per channel) that can fit
+///   into the `decoded` array.
+///
+/// [`Decoder::decode`] and [`Decoder::decode_float`] return the number of samples
+/// (per channel) decoded from the packet. An error can occur if the packet is
+/// corrupted or if the audio buffer is too small to hold the decoded audio.
+/// [`Decoder::decode24`] writes 24-bit samples in the same way.
+///
+/// Opus is a stateful codec with overlapping blocks and as a result Opus packets
+/// are not coded independently of each other. Packets must be passed into the
+/// decoder serially and in the correct order for a correct decode. Lost packets
+/// can be replaced with loss concealment by calling the decoder with
+/// [`Input::Lost`] for the missing packet.
+///
+/// Separate streams must be decoded with separate decoder states and can be
+/// decoded in parallel. After [`Decoder::reset`], a decoder can take another
+/// stream.
+///
+/// # Duration of packets
 ///
 /// The encoder can change the duration of its packets at any time. Output for
 /// 120 ms has room for each of them:
@@ -122,28 +155,40 @@ pub(crate) enum Clip {
 /// | Samples per channel in 120 ms | 960 | 1440 | 1920 | 2880 | 5760 |
 ///
 /// With shorter output, a longer packet returns
-/// [`Error::BufferTooSmall`](crate::Error::BufferTooSmall), and the call can be
+/// [`Error::BufferTooSmall`], and the call can be
 /// repeated with more room. [`Packet::samples`](crate::packet::Packet::samples)
 /// returns the size before the call.
 ///
-/// [`Decoder::decode_float`] and [`Decoder::decode24`] write other sample
-/// formats.
-///
 /// # Lost packets
 ///
-/// Each lost packet needs a call too, or the audio after it comes too early.
-/// The call fills its whole output, so the output should be exactly as long as
-/// the missing audio. [`Decoder::last_packet_duration`] is a good estimate,
-/// because most streams keep their packet duration. It is 0 before the first
-/// packet, so a loss at the start of a stream needs another estimate.
+/// Each lost packet needs a call too, or the audio after it comes too early. The
+/// call fills its whole output. This needs to be exactly the duration of audio
+/// that is missing, otherwise the decoder will not be in the optimal state to
+/// decode the next incoming packet. [`Decoder::last_packet_duration`] is a good
+/// estimate, because most streams keep their packet duration. It is 0 before the
+/// first packet, so a loss at the start of a stream needs another estimate.
+///
+/// ```
+/// # use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
+/// # let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
+/// # let mut packet = [0u8; 4000];
+/// # let len = encoder.encode(&[0i16; 2 * 960], &mut packet)?;
+/// # let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo)?;
+/// # let mut decoded = [0i16; 2 * 5760];
+/// # decoder.decode(Input::Packet(&packet[..len]), &mut decoded)?;
+/// let missing = 2 * decoder.last_packet_duration();
+/// let samples = decoder.decode(Input::Lost, &mut decoded[..missing])?;
+/// assert_eq!(samples, 960);
+/// # Ok::<(), opurs::Error>(())
+/// ```
 ///
 /// - [`Input::Lost`] continues the sound before the loss. Its level falls for up
 ///   to half a second, down to the background noise of the recording. This noise
 ///   goes on without an end, and after music it stays clearly audible. A program
 ///   that wants silence after a long loss has to mute the output itself.
-/// - [`Input::Fec`] takes the packet after the lost one, and decodes the copy
-///   of the lost speech in it. The same packet then follows as
-///   [`Input::Packet`].
+/// - [`Input::Fec`] takes the packet after the lost one, and requests that any
+///   in-band forward error correction data be decoded. The same packet then
+///   follows as [`Input::Packet`].
 /// - `Decoder::decode_dred` (feature `dred`) restores up to a second of speech
 ///   from the packet after the loss.
 ///
@@ -164,36 +209,41 @@ pub(crate) enum Clip {
 /// | [Packet extensions](Decoder::set_extensions) | On |
 /// | Bandwidth extension (feature `osce`) | Off |
 ///
+/// Other functions tell about the last packet. Some usage examples:
+///
+/// ```
+/// # use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate, packet::Packet};
+/// # let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)?;
+/// # let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
+/// # let mut packet = [0u8; 4000];
+/// # let input: Vec<f32> = (0..960).map(|i| (i % 240) as f32 / 480.0 - 0.25).collect();
+/// # let mut len = 0;
+/// # for _ in 0..2 {
+/// #     len = encoder.encode_float(&input, &mut packet)?;
+/// #     decoder.decode_float(Input::Packet(&packet[..len]), &mut [0.0; 960])?;
+/// # }
+/// // The packet holds a tone of 200 Hz, with a period of 240 samples.
+/// assert_eq!(decoder.pitch(), 240);
+///
+/// assert_eq!(decoder.bandwidth(), Some(Packet::parse(&packet[..len])?.bandwidth()));
+/// assert_eq!(decoder.final_range(), encoder.final_range());
+///
+/// encoder.reset();
+/// decoder.reset();
+/// assert_eq!(decoder.last_packet_duration(), 0);
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
 /// # Starting and seeking
 ///
 /// The codec delays the audio, so the output starts with
 /// [`Encoder::lookahead`](crate::Encoder::lookahead) samples per channel from
-/// before the recording. A player drops them.
+/// before the recording. A player drops them. They count at the sample rate of
+/// the encoder, so a decoder at another rate has to convert the number.
 ///
 /// After a jump in a recording, the first packets can sound wrong, because the
 /// decoder lacks the ones before them. RFC 7845 recommends starting 80 ms
 /// before the target, and dropping the audio up to it.
-///
-/// # Examples
-///
-/// ```
-/// use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
-///
-/// let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
-/// let mut packet = [0u8; 4000];
-/// let len = encoder.encode(&[0i16; 2 * 960], &mut packet)?;
-///
-/// let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo)?;
-/// let mut pcm = [0i16; 2 * 5760];
-/// let samples = decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
-/// assert_eq!(samples, 960);
-///
-/// // The next packet is lost, and probably as long as the one before it.
-/// let missing = 2 * decoder.last_packet_duration();
-/// let samples = decoder.decode(Input::Lost, &mut pcm[..missing])?;
-/// assert_eq!(samples, 960);
-/// # Ok::<(), opurs::Error>(())
-/// ```
 // Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
     #[debug(skip)]
@@ -226,16 +276,33 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// Returns the channel count of the output.
+    /// Returns the number of channels the decoder was initialized with.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn channels(&self) -> Channels {
         self.channels
     }
-    /// Creates a decoder producing audio at `sample_rate`.
+    /// Creates a decoder state.
     ///
-    /// Both arguments describe the output, and can differ from those of the
-    /// encoder. 48 kHz in stereo suits every packet.
+    /// - `sample_rate`: Sample rate to decode at. This must be one of 8, 12, 16, 24 or
+    ///   48 kHz, and with the feature `qext` also 96 kHz.
+    /// - `channels`: Number of channels (1 or 2) to decode.
+    ///
+    /// Internally Opus stores data at up to 48 kHz, so that should be the default value
+    /// for `sample_rate`. However, the decoder can efficiently decode to buffers at 8,
+    /// 12, 16, and 24 kHz so if for some reason the caller cannot use data at the full
+    /// sample rate, or knows the compressed data doesn't use the full frequency range,
+    /// it can request decoding at a reduced rate. Likewise, the decoder is capable of
+    /// filling in either mono or interleaved stereo buffers, at the caller's request.
+    ///
+    /// Both arguments can differ from those of the encoder. A mono decoder mixes the
+    /// channels of stereo packets, and a stereo decoder plays mono packets on both
+    /// channels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InternalError`] if a model of the feature
+    /// `builtin-weights` does not load. Every combination of arguments is valid.
     // Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = sample_rate as u32;
@@ -293,31 +360,38 @@ impl Decoder {
         Ok(st)
     }
 
-    /// Decodes `input` into interleaved `i16` samples, and returns the samples per channel written.
+    /// Decodes an Opus packet, and returns the number of decoded samples per channel.
     ///
-    /// For [`Input::Packet`], `pcm` needs room for the whole packet. 120 ms
-    /// always suffice, such as 5760 samples per channel at 48 kHz.
-    ///
-    /// For [`Input::Lost`] and [`Input::Fec`], the call fills all of `pcm`. Its
-    /// length has to be a multiple of 2.5 ms, and should be the duration of the
-    /// missing audio, or the next packet joins it less smoothly.
-    /// [`Decoder::last_packet_duration`] is a good estimate.
+    /// - `input`: Input payload. Use [`Input::Lost`] to indicate packet loss.
+    ///   [`Input::Fec`] requests that any in-band forward error correction data be
+    ///   decoded. If no such data is available, the frame is decoded as if it were
+    ///   lost.
+    /// - `pcm`: Output signal (interleaved if 2 channels). This must contain room for
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the decoder. `frame_size` is the number of samples per channel of
+    ///   available space. If this is less than the maximum packet duration (120 ms,
+    ///   or 5760 for 48 kHz), this function will not be capable of decoding some
+    ///   packets. In the case of PLC ([`Input::Lost`]) or FEC ([`Input::Fec`]),
+    ///   `frame_size` needs to be exactly the duration of audio that is missing,
+    ///   otherwise the decoder will not be in the optimal state to decode the next
+    ///   incoming packet. For the PLC and FEC cases, `frame_size` **must** be a
+    ///   multiple of 2.5 ms.
     ///
     /// Loud audio is clipped as by [`SoftClip`](crate::packet::SoftClip).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidPacket`] if the packet is malformed,
-    /// [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
-    /// [`Error::BadArg`] if `pcm` has no valid frame size. The decoder can then
-    /// go on, and conceal a malformed packet with [`Input::Lost`].
+    /// Returns [`Error::InvalidPacket`] if the packet is empty or otherwise
+    /// malformed, [`Error::BufferTooSmall`] if it does not fit in `pcm`, and
+    /// [`Error::BadArg`] if `pcm` has another length than described. The decoder can
+    /// then go on, and conceal a malformed packet with [`Input::Lost`].
     // Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
@@ -343,10 +417,11 @@ impl Decoder {
         )
     }
 
-    /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
+    /// Decodes an Opus packet with floating point output, and returns the number of decoded samples
+    /// per channel.
     ///
-    /// The frame size and the errors are as for [`decode`](Self::decode). Loud
-    /// samples can exceed `[-1.0, 1.0]`, and
+    /// `input`, `pcm` and the errors are as for [`decode`](Self::decode). The samples
+    /// have a normal range of +/-1.0. Louder ones are not clipped, and
     /// [`SoftClip`](crate::packet::SoftClip) limits them.
     // Upstream C: src/opus_decoder.c:opus_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
@@ -354,7 +429,7 @@ impl Decoder {
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let (samples, _) = self.decode_native(
             data,
             pcm,
@@ -367,19 +442,19 @@ impl Decoder {
         Ok(samples)
     }
 
-    /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
-    /// channel written.
+    /// Decodes an Opus packet with 24-bit output, and returns the number of decoded samples per
+    /// channel.
     ///
-    /// The frame size and the errors are as for [`decode`](Self::decode).
-    /// Samples are limited to twice full scale, -16777216 to 16777216, so loud
-    /// ones can exceed 24 bits.
+    /// The samples represent (or slightly exceed) 24-bit values. They are limited to
+    /// twice full scale, -16777216 to 16777216. `input`, `pcm` and the errors are as
+    /// for [`decode`](Self::decode).
     // Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         if !data.is_empty() && part == PacketPart::Audio {
             match count_samples(data, self.fs) {
                 Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
@@ -409,19 +484,27 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved `i16` samples, and returns the samples per
-    /// channel written.
+    /// Decodes audio from an Opus DRED packet with 16-bit output, and returns the number of decoded
+    /// samples per channel.
     ///
-    /// `offset` counts the samples from the start of the concealed audio to the start of the packet
-    /// `dred` was parsed from. An `offset` above `i32::MAX` returns [`Error::BadArg`]. The frame
-    /// size is as for [`Input::Lost`] in [`decode`](Self::decode).
+    /// - `dred`: DRED state.
+    /// - `offset`: Position of the redundancy to decode (in samples before the beginning
+    ///   of the real audio data in the packet).
+    /// - `pcm`: Output signal (interleaved if 2 channels). This must contain room for
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the decoder. `frame_size` is the number of samples per channel to decode,
+    ///   and **must** be a multiple of 2.5 ms.
     ///
-    /// Several lost packets take a call each, from the oldest to the newest. DRED works at every
-    /// complexity. Audio outside its span is concealed as for [`Input::Lost`].
+    /// Several lost packets take a call each, from the oldest to the newest. DRED works
+    /// at every complexity. Audio outside its span is concealed as for
+    /// [`Input::Lost`].
     ///
-    /// A `dred` without processed DRED data returns [`Error::BadArg`]: a new one, one parsed with
-    /// [`Processing::Deferred`](crate::dred::Processing::Deferred) and not processed, and one parsed
-    /// from a packet without DRED.
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` has another length than described, `offset` is
+    /// above `i32::MAX`, or `dred` has no processed DRED data. That is a new one, one
+    /// parsed with [`Processing::Deferred`](crate::dred::Processing::Deferred) and not
+    /// processed, and one parsed from a packet without DRED.
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
     #[cfg(feature = "dred")]
     pub fn decode_dred(
@@ -459,8 +542,11 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved 24-bit samples in `i32`, as
-    /// [`decode_dred`](Self::decode_dred) does, with the same errors.
+    /// Decodes audio from an Opus DRED packet with 24-bit output, and returns the number of decoded
+    /// samples per channel.
+    ///
+    /// `dred`, `offset`, `pcm` and the errors are as for
+    /// [`decode_dred`](Self::decode_dred).
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
     #[cfg(feature = "dred")]
     pub fn decode_dred24(
@@ -497,8 +583,11 @@ impl Decoder {
         )
     }
 
-    /// Conceals lost audio from `dred` into interleaved `f32` samples, as
-    /// [`decode_dred`](Self::decode_dred) does, with the same errors.
+    /// Decodes audio from an Opus DRED packet with floating point output, and returns the number of
+    /// decoded samples per channel.
+    ///
+    /// `dred`, `offset`, `pcm` and the errors are as for
+    /// [`decode_dred`](Self::decode_dred).
     // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
     #[cfg(feature = "dred")]
     pub fn decode_dred_float(
@@ -547,17 +636,21 @@ impl Decoder {
         result.map(|(decoded, _)| decoded)
     }
 
-    /// Sets the output gain in Q8 dB, so 256 raises the output by 1 dB (default 0).
+    /// Configures decoder gain adjustment.
     ///
-    /// The range is -128 to 128 dB. The output gain in the header of an Ogg
-    /// Opus file has the same unit, and can be passed on. The gain comes before
+    /// Scales the decoded output by a factor specified in Q8 dB units. The default is
+    /// zero indicating no adjustment. This setting survives decoder reset.
+    ///
+    /// The factor is `pow(10, gain / (20.0 * 256))`. A `gain` of 256 raises the output
+    /// by 1 dB, and the range is -128 to 128 dB. The output gain in the header of an
+    /// Ogg Opus file has the same unit, and can be passed on. The gain comes before
     /// the clipping of [`decode`](Self::decode).
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_gain(&mut self, gain: i16) {
         self.decode_gain = i32::from(gain);
     }
 
-    /// Returns the output gain in Q8 dB.
+    /// Returns the decoder's configured gain adjustment, in Q8 dB units.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn gain(&self) -> i16 {
@@ -565,33 +658,41 @@ impl Decoder {
         self.decode_gain as i16
     }
 
-    /// Returns the bandwidth of the last packet, or `None` before the first packet.
+    /// Returns the decoder's last bandpass, or `None` before the first packet.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.bandwidth
     }
 
-    /// Returns the sample rate of the output.
+    /// Returns the sampling rate the decoder was initialized with.
+    ///
+    /// This simply returns the `sample_rate` value passed to [`Decoder::new`].
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         self.fs
     }
 
-    /// Returns the range coder state after the last packet.
+    /// Returns the final state of the codec's entropy coder.
     ///
-    /// [`Encoder::final_range`](crate::Encoder::final_range) returns the same value after it codes
-    /// the packet, so a test can compare the two.
+    /// This is used for testing purposes. The encoder and decoder state should be
+    /// identical after coding a payload (assuming no data corruption or software
+    /// bugs). [`Encoder::final_range`](crate::Encoder::final_range) returns the state
+    /// of the encoder.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
     }
 
-    /// Returns the pitch period of the last frame in samples at 48 kHz, or 0 without a pitch.
+    /// Returns the pitch of the last decoded frame, if available.
     ///
-    /// It serves programs stretching or shortening the audio in time.
+    /// This can be used for any post-processing algorithm requiring the use of pitch,
+    /// e.g. time stretching/shortening. If the last frame was not voiced, or if the
+    /// pitch was not coded in the frame, then zero is returned.
+    ///
+    /// The result is the pitch period at 48 kHz.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn pitch(&self) -> usize {
@@ -602,9 +703,10 @@ impl Decoder {
         }
     }
 
-    /// Returns the samples per channel of the last packet decoded or concealed.
+    /// Returns the duration (in samples) of the last packet successfully decoded or concealed.
     ///
-    /// It is 0 before the first packet. It tells how long the output for a lost
+    /// The samples are counted for each channel, at the current sampling rate. The
+    /// duration is 0 before the first packet. It tells how long the output for a lost
     /// packet should be.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
@@ -612,18 +714,19 @@ impl Decoder {
         self.last_packet_duration
     }
 
-    /// Sets whether intensity stereo may invert the phase of a channel.
+    /// Enables or disables the use of phase inversion for intensity stereo.
     ///
-    /// The default is [`PhaseInversion::Enabled`] for a stereo decoder and
-    /// [`PhaseInversion::Disabled`] for a mono one. A program adding the two
-    /// channels of a stereo decoder to mono should disable it, because inverted
-    /// phases can cancel each other.
+    /// It is enabled by default for a stereo decoder, and disabled for a mono one.
+    /// Disabling it improves the quality of mono downmixes, but slightly reduces normal
+    /// stereo quality. Section 10 of
+    /// [RFC 8251](https://www.rfc-editor.org/rfc/rfc8251) allows a decoder to disable
+    /// it.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt_dec.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
-    /// Returns the phase inversion setting.
+    /// Returns the decoder's configured phase inversion status.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
@@ -634,10 +737,10 @@ impl Decoder {
         }
     }
 
-    /// Sets the complexity from 0 to 10, selecting neural enhancements.
+    /// Configures the decoder's computational complexity (default 0).
     ///
-    /// The default is 0. Each value adds to the ones below it, and costs CPU
-    /// time:
+    /// The supported range is 0-10 inclusive with 10 representing the highest
+    /// complexity. Each value adds to the ones below it, and costs CPU time:
     ///
     /// | From | Feature | Adds |
     /// |---|---|---|
@@ -657,24 +760,22 @@ impl Decoder {
         self.celt_dec.complexity = complexity.get();
     }
 
-    /// Returns the complexity.
+    /// Returns the decoder's complexity configuration.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.complexity
     }
 
-    /// Sets whether the decoder reads the extensions in packet padding, as it does by default.
+    /// Sets whether the decoder reads or ignores the extensions found in the padding area.
     ///
-    /// The setting matters only with the feature `qext`.
-    /// [`Extensions::Disabled`] plays the standard part of packets with the
-    /// quality extension.
+    /// [`Extensions`] describes the two settings.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_extensions(&mut self, extensions: Extensions) {
         self.ignore_extensions = extensions == Extensions::Disabled;
     }
 
-    /// Returns the extension setting.
+    /// Returns whether the decoder is ignoring extensions.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn extensions(&self) -> Extensions {
@@ -685,16 +786,17 @@ impl Decoder {
         }
     }
 
-    /// Sets whether OSCE extends wideband SILK audio to fullband, off by default.
+    /// Enables blind bandwidth extension for wideband signals if decoding sampling rate is 48 kHz.
     ///
-    /// The extension runs only at complexity 4 and above, with 48 kHz output.
+    /// The default is [`OsceBwe::Disabled`]. The extension runs only at complexity 4
+    /// and above.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
     pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
         self.dec_control.enable_osce_bwe = bwe == OsceBwe::Enabled;
     }
 
-    /// Returns whether OSCE bandwidth extension is enabled.
+    /// Returns the blind bandwidth extension setting.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
     #[must_use]
@@ -726,7 +828,10 @@ impl Decoder {
         Ok(())
     }
 
-    /// Loads the deep PLC and OSCE models from a weight blob in the upstream "DNNw" format.
+    /// Provides external DNN weights from a binary object.
+    ///
+    /// The object has the upstream "DNNw" format, and holds the deep PLC and OSCE
+    /// models. It also replaces built-in weights.
     ///
     /// # Errors
     ///
@@ -767,9 +872,11 @@ impl Decoder {
         }
     }
 
-    /// Clears the state carried between packets, keeping the settings.
+    /// Resets the codec state to be equivalent to a freshly initialized state.
     ///
-    /// The next packet can then start a new stream.
+    /// This should be called when switching streams in order to prevent the back to
+    /// back decoding from giving different results from one at a time decoding. The
+    /// settings stay.
     // Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn reset(&mut self) {
         self.celt_dec.reset();
@@ -792,7 +899,7 @@ impl Decoder {
         self.range_final = 0;
     }
 
-    /// Internal decoder invariant checks used in debug builds.
+    /// Checks the invariants of the decoder in debug builds.
     // Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
         debug_assert!(self.dec_control.api_sample_rate == self.fs as u32);
@@ -1316,9 +1423,10 @@ impl Decoder {
         celt_ret.map(|_| audiosize)
     }
 
-    /// Core decode path shared by the typed decode entry points.
+    /// Decodes a packet for all public decode functions, or conceals a loss if `data` is empty.
     ///
-    /// Returns the samples per channel, and the bytes of `data` the packet takes.
+    /// For FEC/PLC, `frame_size` has to be a multiple of 2.5 ms. Returns the
+    /// samples per channel, and the bytes of `data` that the packet takes.
     // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn decode_native(
         &mut self,
@@ -1491,11 +1599,6 @@ mod tests {
     use alloc::vec;
 
     use super::*;
-    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-    use crate::dnn::{
-        bbwenet_data::bbwenetlayers_arrays, osce_lace_data::lacelayers_arrays,
-        osce_nolace_data::nolacelayers_arrays, weights::write_weights,
-    };
     use crate::{Application, Bitrate, Encoder, celt::math::lcg_rand};
 
     #[test]
@@ -1640,10 +1743,10 @@ mod tests {
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
     fn set_dnn_blob_without_every_osce_model_unloads_osce() {
-        for blob in [write_weights(&lacelayers_arrays()), vec![0; 64], Vec::new()] {
+        for blob in [opurs_weights::LACE, &[0; 64], &[]] {
             let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
             assert!(dec.silk_dec.osce_model.loaded);
-            assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
+            assert_eq!(dec.set_dnn_blob(blob), Err(Error::BadArg));
             assert!(!dec.silk_dec.osce_model.loaded);
         }
     }
@@ -1651,10 +1754,10 @@ mod tests {
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     #[test]
     fn set_dnn_blob_needs_the_deep_plc_models_only_with_deep_plc() {
-        let arrays = [
-            lacelayers_arrays(),
-            nolacelayers_arrays(),
-            bbwenetlayers_arrays(),
+        let blob = [
+            opurs_weights::LACE,
+            opurs_weights::NOLACE,
+            opurs_weights::BBWENET,
         ]
         .concat();
         let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
@@ -1664,7 +1767,7 @@ mod tests {
         } else {
             Ok(())
         };
-        assert_eq!(dec.set_dnn_blob(&write_weights(&arrays)), expected);
+        assert_eq!(dec.set_dnn_blob(&blob), expected);
         assert!(dec.silk_dec.osce_model.loaded);
     }
 }

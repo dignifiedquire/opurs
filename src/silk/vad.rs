@@ -19,9 +19,11 @@ use crate::silk::{
 
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
 
-/// The allpass coefficient for odd input samples in Q16.
+/// Coefficient of the first-order allpass filter for odd input samples, in Q16.
 const A_FB1_20: i16 = ((5394) << 1) as i16;
-/// The allpass coefficient for even input samples in Q16, less 1 to fit into 16 bits.
+/// Coefficient of the first-order allpass filter for even input samples, in Q16.
+///
+/// It is less by 1 to fit into 16 bits.
 const A_FB1_21: i16 = -24290_i16;
 
 /// Decision of the voice activity detector of the Opus encoder.
@@ -44,28 +46,29 @@ impl From<bool> for OpusActivity {
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub struct VadState {
-    /// The filter bank state for the full band.
+    /// Analysis filterbank state: 0-8 kHz, at an internal sample rate of 16 kHz.
     #[debug(skip)]
     pub ana_state: [i32; 2],
-    /// The filter bank state for the lower half of the band.
+    /// Analysis filterbank state: 0-4 kHz, at an internal sample rate of 16 kHz.
     #[debug(skip)]
     pub ana_state1: [i32; 2],
-    /// The filter bank state for the lowest quarter of the band.
+    /// Analysis filterbank state: 0-2 kHz, at an internal sample rate of 16 kHz.
     #[debug(skip)]
     pub ana_state2: [i32; 2],
     pub x_nrg_subfr: [i32; 4],
     pub nrg_ratio_smth_q8: [i32; 4],
-    /// The state of the differentiator in the lowest band.
+    /// State of differentiator in the lowest band.
     #[debug(skip)]
     pub hp_state: i16,
-    /// The noise energy of each band.
+    /// Noise energy level in each band.
     pub nl: [i32; 4],
-    /// The smoothed inverse of `nl`, scaled to `i32::MAX / nl`.
+    /// Inverse noise energy level in each band, smoothed and scaled to `i32::MAX / nl`.
     pub inv_nl: [i32; 4],
     pub noise_level_bias: [i32; 4],
-    /// Counts up to 1000 frames, 20 s at 20 ms each.
+    /// Frame counter used in the initial phase, up to 1000 frames.
     ///
-    /// Until then, the adaptation of the noise levels has a minimum speed.
+    /// This is 20 s at 20 ms each. Until then, the adaptation of the noise
+    /// levels has a minimum speed.
     pub counter: i32,
 }
 
@@ -318,7 +321,7 @@ impl CommonEncoderState {
     }
 }
 
-/// Splits the signal into two bands at half the sample rate, with first-order allpass filters.
+/// Splits signal into two decimated bands using first-order allpass filters.
 ///
 /// `s` holds the state in Q10.
 // Upstream C: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1

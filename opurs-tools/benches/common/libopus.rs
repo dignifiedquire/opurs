@@ -87,6 +87,7 @@ impl CDecoder {
             Input::Packet(packet) => (packet.as_ptr(), packet.len(), 0),
             Input::Lost => (ptr::null(), 0, 0),
             Input::Fec(packet) => (packet.as_ptr(), packet.len(), 1),
+            _ => panic!("libopus has no call for {input:?}"),
         };
         let frame_size = pcm.len() / self.channels as usize;
         // SAFETY: the decoder is live, `packet` is readable for `len` bytes or null for a loss, and

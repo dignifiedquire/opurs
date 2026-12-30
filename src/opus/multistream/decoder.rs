@@ -15,9 +15,10 @@ use crate::{
     },
 };
 
-/// A codec state decoding multistream Opus packets into the channels of a [`Layout`].
+/// Contains the complete state of a multistream Opus decoder.
 ///
-/// The page of [`multistream`](crate::multistream) has a guide.
+/// It can be freely copied. The page of [`multistream`](crate::multistream) has
+/// a guide.
 // Upstream C: include/opus_multistream.h:OpusMSDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
@@ -38,12 +39,23 @@ impl Decoder {
         max_frame_size(self.sample_rate)
     }
 
-    /// Creates a decoder for the streams and channels of `layout`.
+    /// Creates a multistream decoder for the streams and channels of `layout`.
+    ///
+    /// - `sample_rate`: Sampling rate to decode at.
+    /// - `layout`: The streams coded in the input, and the mapping from coded
+    ///   channels to output channels. The number of channels to output may be
+    ///   different from the number of coded channels (`streams + coupled_streams` of
+    ///   the layout).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InternalError`] if a model of the feature `builtin-weights` does not load.
+    /// Every combination of arguments is valid.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
     pub fn new(sample_rate: SampleRate, layout: &Layout) -> Result<Self, Error> {
-        let mut decoders = Vec::with_capacity(layout.streams());
-        for stream in 0..layout.streams() {
-            let stream_channels = if stream < layout.coupled_streams() {
+        let mut decoders = Vec::with_capacity(usize::from(layout.streams()));
+        for stream in 0..usize::from(layout.streams()) {
+            let stream_channels = if stream < usize::from(layout.coupled_streams()) {
                 Channels::Stereo
             } else {
                 Channels::Mono
@@ -58,7 +70,7 @@ impl Decoder {
         })
     }
 
-    /// Returns the sample rate of the output.
+    /// Returns the sampling rate the decoder was initialized with.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_init
     #[inline]
     #[must_use]
@@ -66,7 +78,7 @@ impl Decoder {
         self.sample_rate
     }
 
-    /// Returns the streams and channels the decoder decodes.
+    /// Returns the channel configuration the decoder was initialized with.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
     #[inline]
     #[must_use]
@@ -74,7 +86,11 @@ impl Decoder {
         &self.layout
     }
 
-    /// Clears the state of every stream, keeping the settings.
+    /// Resets the codec state to be equivalent to a freshly initialized state.
+    ///
+    /// This should be called when switching streams in order to prevent the back to
+    /// back decoding from giving different results from one at a time decoding. The
+    /// settings stay.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn reset(&mut self) {
         for decoder in &mut self.decoders {
@@ -82,7 +98,11 @@ impl Decoder {
         }
     }
 
-    /// Returns the XOR of the streams' range coder states after the last packet.
+    /// Returns the final state of the codec's entropy coder, combined by XOR over the streams.
+    ///
+    /// This is used for testing purposes. The encoder and decoder state should be
+    /// identical after coding a payload (assuming no data corruption or software
+    /// bugs).
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn final_range(&self) -> u32 {
@@ -91,15 +111,33 @@ impl Decoder {
             .fold(0u32, |acc, dec| acc ^ dec.final_range())
     }
 
-    /// Decodes `input` into interleaved `i16` samples, and returns the samples per channel written.
+    /// Decodes a multistream Opus packet, and returns the number of samples decoded per channel.
     ///
-    /// The frame size is `pcm.len()` divided by the channel count, as for
-    /// [`crate::Decoder::decode`].
+    /// - `input`: Input payload. Use [`Input::Lost`] to indicate packet loss.
+    ///   [`Input::Fec`] requests that any in-band forward error correction data be
+    ///   decoded. If no such data is available, the frame is decoded as if it were
+    ///   lost.
+    /// - `pcm`: Output signal, with interleaved samples. This must contain room for
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the decoder. `frame_size` is the number of samples per channel of
+    ///   available space. If this is less than the maximum packet duration (120 ms,
+    ///   or 5760 for 48 kHz), this function will not be capable of decoding some
+    ///   packets. In the case of PLC ([`Input::Lost`]) or FEC ([`Input::Fec`]),
+    ///   `frame_size` needs to be exactly the duration of audio that is missing,
+    ///   otherwise the decoder will not be in the optimal state to decode the next
+    ///   incoming packet. For the PLC and FEC cases, `frame_size` **must** be a
+    ///   multiple of 2.5 ms.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BufferTooSmall`] if the packet does not fit in `pcm`, also
+    /// for FEC, [`Error::InvalidPacket`] if the packet is not valid for the layout,
+    /// and [`Error::BadArg`] if `pcm` has another length than described.
     // Upstream C: include/opus_multistream.h:opus_multistream_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -123,14 +161,16 @@ impl Decoder {
         )
     }
 
-    /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
+    /// Decodes a multistream Opus packet with floating point output, and returns the number of
+    /// samples decoded per channel.
     ///
-    /// The frame size is as for [`decode`](Self::decode).
+    /// `input`, `pcm` and the errors are as for [`decode`](Self::decode). The samples
+    /// have a normal range of +/-1.0, and louder ones are not clipped.
     // Upstream C: include/opus_multistream.h:opus_multistream_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -154,15 +194,16 @@ impl Decoder {
         )
     }
 
-    /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
-    /// channel written.
+    /// Decodes a multistream Opus packet with 24-bit output, and returns the number of samples
+    /// decoded per channel.
     ///
-    /// The frame size is as for [`decode`](Self::decode).
+    /// The samples represent (or slightly exceed) 24-bit values. `input`, `pcm` and the
+    /// errors are as for [`decode`](Self::decode).
     // Upstream C: include/opus_multistream.h:opus_multistream_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        let (data, part) = input.into_parts();
+        let (data, part) = input.into_parts()?;
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
@@ -206,11 +247,12 @@ impl Decoder {
         let do_plc = data.is_empty();
         // Upstream limits the frame size to 120 ms before decoding any stream.
         let mut frame_size = frame_size.min(self.max_decode_frame_size());
-        if !do_plc && data.len() < 2 * self.layout.streams() - 1 {
+        if !do_plc && data.len() < 2 * usize::from(self.layout.streams()) - 1 {
             return Err(Error::InvalidPacket);
         }
         if !do_plc {
-            let samples = validate_packet(data, self.layout.streams(), self.sample_rate)?;
+            let samples =
+                validate_packet(data, usize::from(self.layout.streams()), self.sample_rate)?;
             if samples > frame_size {
                 return Err(Error::BufferTooSmall);
             }
@@ -219,8 +261,8 @@ impl Decoder {
         let mut payload = data;
         let mut remaining = data.len();
 
-        for stream_id in 0..self.layout.streams() {
-            let stream_channels = if stream_id < self.layout.coupled_streams() {
+        for stream_id in 0..usize::from(self.layout.streams()) {
+            let stream_channels = if stream_id < usize::from(self.layout.coupled_streams()) {
                 2usize
             } else {
                 1usize
@@ -229,7 +271,7 @@ impl Decoder {
                 return Err(Error::InternalError);
             }
             let buf = &mut self.buf[..frame_size * stream_channels];
-            let framing = if stream_id + 1 == self.layout.streams() {
+            let framing = if stream_id + 1 == usize::from(self.layout.streams()) {
                 Framing::Standard
             } else {
                 Framing::SelfDelimited
@@ -270,7 +312,12 @@ impl Decoder {
         Ok(frame_size)
     }
 
-    /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.
+    /// Configures decoder gain adjustment.
+    ///
+    /// Scales the decoded output by a factor specified in Q8 dB units. The default is
+    /// zero indicating no adjustment. This setting survives decoder reset.
+    ///
+    /// The factor is `pow(10, gain / (20.0 * 256))`.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_gain(&mut self, gain: i16) {
         for decoder in &mut self.decoders {
@@ -278,7 +325,10 @@ impl Decoder {
         }
     }
 
-    /// Sets the complexity of every stream, as [`crate::Decoder::set_complexity`] does.
+    /// Configures the decoder's computational complexity (default 0).
+    ///
+    /// The supported range is 0-10 inclusive with 10 representing the highest
+    /// complexity. [`crate::Decoder::set_complexity`] lists what each value does.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         for decoder in &mut self.decoders {
@@ -286,10 +336,12 @@ impl Decoder {
         }
     }
 
-    /// Sets whether intensity stereo may invert the phase of a channel.
+    /// Enables or disables the use of phase inversion for intensity stereo.
     ///
-    /// By default, it may in coupled streams.
-    /// [`crate::Decoder::set_phase_inversion`] describes when to switch it off.
+    /// It is enabled by default in coupled streams. Disabling it improves the quality
+    /// of mono downmixes, but slightly reduces normal stereo quality. Section 10 of
+    /// [RFC 8251](https://www.rfc-editor.org/rfc/rfc8251) allows a decoder to disable
+    /// it.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         for decoder in &mut self.decoders {
@@ -297,34 +349,40 @@ impl Decoder {
         }
     }
 
-    /// Returns the decoder of stream `index`, or `None` past the last stream.
+    /// Returns the decoder state for an individual stream of the multistream decoder.
+    ///
+    /// `index` is the index of the stream. This must be less than the number of
+    /// streams, or the result is `None`.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn stream(&self, index: usize) -> Option<&opus::Decoder> {
         self.decoders.get(index)
     }
 
-    /// Returns the decoder of stream `index` to change, or `None` past the last stream.
+    /// Returns the decoder state for an individual stream, to apply settings to it.
+    ///
+    /// `index` is the index of the stream. This must be less than the number of
+    /// streams, or the result is `None`.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder> {
         self.decoders.get_mut(index)
     }
 
-    /// Returns the output gain in Q8 dB.
+    /// Returns the configured gain adjustment, in Q8 dB units.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn gain(&self) -> i16 {
         self.decoders.first().map_or(0, opus::Decoder::gain)
     }
 
-    /// Returns the bandwidth of the first stream's last packet, or `None` before the first packet.
+    /// Returns the last bandpass of the first stream, or `None` before the first packet.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoders.first().and_then(opus::Decoder::bandwidth)
     }
 
-    /// Returns the complexity of the first stream.
+    /// Returns the complexity configuration of the first stream.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
@@ -333,7 +391,7 @@ impl Decoder {
             .map_or_else(|| Complexity::saturating_from(0), opus::Decoder::complexity)
     }
 
-    /// Returns the phase inversion setting of the first stream.
+    /// Returns the configured phase inversion status of the first stream.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
@@ -342,7 +400,9 @@ impl Decoder {
             .map_or(PhaseInversion::Enabled, opus::Decoder::phase_inversion)
     }
 
-    /// Returns the samples per channel of the last packet decoded or concealed.
+    /// Returns the duration (in samples) of the last packet successfully decoded or concealed.
+    ///
+    /// The samples are counted for each channel, at the current sampling rate.
     // Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn last_packet_duration(&self) -> usize {

@@ -32,7 +32,9 @@ pub(super) struct ResamplerDownFirState {
 }
 
 impl ResamplerDownFirState {
-    /// Downsamples `in_0` into `out` with an AR filter and FIR interpolation, and overwrites `buf`.
+    /// Resamples with a 2nd order AR filter followed by FIR interpolation.
+    ///
+    /// This overwrites `buf`.
     // Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
     pub(super) fn resample(
         &mut self,

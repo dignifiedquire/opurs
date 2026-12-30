@@ -42,7 +42,7 @@ pub(crate) const NB_BANDS: usize = 18;
 
 // --- FFT ---
 
-/// Forward FFT: real input (WINDOW_SIZE) -> complex output (FREQ_SIZE).
+/// Computes the FFT of [`WINDOW_SIZE`] real samples, and writes [`FREQ_SIZE`] complex bins.
 // Upstream C: dnn/freq.c:forward_transform
 pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
     let fft_state = kfft();
@@ -57,7 +57,7 @@ pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
 
 // --- DCT ---
 
-/// Type-II DCT over NB_BANDS values.
+/// Computes the type-II DCT of [`NB_BANDS`] values.
 // Upstream C: dnn/freq.c:dct
 pub(crate) fn dct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double

@@ -1,11 +1,16 @@
 //! Restores lost speech from deep redundancy (DRED) in later packets.
 //!
-//! A packet can carry a very small copy of the speech before it, up to one
-//! second long. After a loss, the next packet that arrives contains this copy,
-//! and a neural network generates the missing speech from it. The copy holds
-//! only a coarse spectrum and the pitch of the voice for every 10 ms. The
-//! restored speech therefore sounds similar to the original, but its samples
-//! differ.
+//! A deep learning based redundancy encoder enhances audio in lossy networks by
+//! embedding up to one second of recovery data in the padding data of each
+//! packet. The underlying algorithm behind encoding and decoding the recovery
+//! data is called the deep redundancy (DRED) algorithm. By leveraging the padding
+//! data within the packet, DRED is fully backward compatible with prior revisions
+//! of Opus.
+//!
+//! After a loss, the next packet that arrives contains this data for the lost
+//! speech, and a neural network generates the speech from it. The data holds only
+//! a coarse spectrum and the pitch of the voice for every 10 ms. The restored
+//! speech therefore sounds similar to the original, but its samples differ.
 //!
 //! DRED fills long gaps. The other ways to handle a loss suit other cases:
 //!
@@ -25,10 +30,11 @@
 //! A [`Decoder`] without models gives no error. It only conceals the loss as
 //! with [`Input::Lost`].
 //!
-//! **The format is still experimental.** Packets carry its version, and
-//! [`DredDecoder::parse`] ignores DRED data of any other version. Update sender
-//! and receiver together. All other Opus decoders play the packets as usual,
-//! because the data is in the padding.
+//! **The format is still experimental.** Its standardization process is at the
+//! IETF, in
+//! [draft-ietf-mlcodec-opus-dred](https://datatracker.ietf.org/doc/draft-ietf-mlcodec-opus-dred/).
+//! Packets carry the version of the format, and [`DredDecoder::parse`] ignores
+//! DRED data of any other version. Update sender and receiver together.
 //!
 //! # Sending
 //!
@@ -70,7 +76,8 @@
 //!   [`InbandFec::Enabled`](crate::InbandFec::Enabled) and 20 percent, packets
 //!   cover about 100 ms at 40 kb/s, and about 300 ms at 64 kb/s.
 //! - **Silence is left out.** During a pause, the copy still covers the speech
-//!   before the pause.
+//!   before the pause. [`DredSpan::end`] then says about how many samples
+//!   before the packet that speech ended.
 //! - [`Encoder::reset`] sets the duration back to 0.
 //!
 //! # Receiving
@@ -87,9 +94,9 @@
 //!    from the oldest to the newest.
 //! 4. The packet itself is decoded as [`Input::Packet`].
 //!
-//! The offset of [`Decoder::decode_dred`] says where the missing audio starts,
-//! in samples before the packet with the DRED data. These are the offsets for
-//! three lost packets of 20 ms at 48 kHz:
+//! The offset of [`Decoder::decode_dred`] is the position of the redundancy to
+//! decode (in samples before the beginning of the real audio data in the packet).
+//! These are the offsets for three lost packets of 20 ms at 48 kHz:
 //!
 //! ```text
 //! offset          2880      1920      960       0

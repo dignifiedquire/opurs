@@ -20,7 +20,9 @@ pub(crate) enum DredStage {
     Processed,
 }
 
-/// Neural redundancy parsed from a packet, for concealing the audio lost before it.
+/// Contains the complete state of an Opus DRED packet.
+///
+/// It can be freely copied.
 // Upstream C: dnn/dred_decoder.h:OpusDRED
 #[derive(Clone, derive_more::Debug)]
 pub struct Dred {
@@ -36,7 +38,7 @@ pub struct Dred {
 }
 
 impl Dred {
-    /// Creates a state without redundancy.
+    /// Creates and initializes a DRED state, without redundancy.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -49,9 +51,10 @@ impl Dred {
         }
     }
 
-    /// Parse and decode DRED data from entropy-coded bytes.
+    /// Decodes the DRED data in `bytes`, and returns the number of latent vectors.
     ///
-    /// Returns number of latent frames decoded.
+    /// `dred_frame_offset` is in 2.5 ms units, and `max_dred_features` is in 10
+    /// ms units.
     // Upstream C: dnn/dred_decoder.c:dred_ec_decode
     pub(crate) fn decode_payload(
         &mut self,
@@ -137,7 +140,10 @@ impl Default for Dred {
     }
 }
 
-/// The RDOVAE model, and the parser for the redundancy in packet extensions.
+/// Contains the complete state of an Opus DRED decoder.
+///
+/// It holds the model, and keeps nothing between packets. A single one can
+/// therefore serve several streams.
 ///
 /// # Examples
 ///
@@ -186,10 +192,14 @@ pub struct DredDecoder {
 }
 
 impl DredDecoder {
-    /// Creates a decoder with the built-in model.
+    /// Creates and initializes a DRED decoder state, with the built-in model.
     ///
     /// Without the `builtin-weights` feature the decoder has no model until
     /// [`set_dnn_blob`](Self::set_dnn_blob) loads one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InternalError`] if the built-in model does not load.
     // Upstream C: src/opus_decoder.c:opus_dred_decoder_create
     pub fn new() -> Result<Self> {
         #[cfg(feature = "builtin-weights")]
@@ -205,11 +215,14 @@ impl DredDecoder {
         Ok(decoder)
     }
 
-    /// Loads the model from a weight blob in the upstream "DNNw" format.
+    /// Provides external DNN weights from a binary object.
+    ///
+    /// The object has the upstream "DNNw" format. It also replaces a built-in model.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model stays.
+    /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model
+    /// stays.
     // Upstream C: src/opus_decoder.c:dred_decoder_load_model
     pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
         let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
@@ -237,28 +250,34 @@ impl DredDecoder {
     }
 }
 
-/// The step decoding the features of a DRED parse.
+/// The time of the CPU-intensive part of the DRED decoding.
 ///
-/// The features take most of the CPU time. A deferred step saves it for the packets without a loss
-/// before them.
+/// A receiver that defers it saves the time for all packets without a loss before
+/// them.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Processing {
-    /// The parse decodes them.
+    /// [`DredDecoder::parse`] does all of the decoding.
     Now,
-    /// [`DredDecoder::process`] decodes them later.
+    /// The CPU-intensive part of the DRED decoding is deferred until [`DredDecoder::process`] is
+    /// called.
     Deferred,
 }
 
 /// The audio a DRED parse covers, in samples before the start of its packet.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct DredSpan {
-    /// The offset of the oldest audio covered, zero for a packet without DRED.
+    /// The offset (positive) of the first decoded DRED samples, zero if no DRED is present.
+    ///
+    /// This is the oldest audio covered.
     pub available: usize,
-    /// The offset of the newest audio covered.
+    /// The number of non-encoded (silence) samples between the DRED timestamp and the last DRED
+    /// sample.
+    ///
+    /// This is the offset of the newest audio covered.
     pub end: usize,
 }
 
-/// Decode latents from entropy-coded bytes.
+/// Decodes latents from entropy-coded bytes.
 // Upstream C: dnn/dred_decoder.c:dred_decode_latents
 fn decode_latents(
     ec: &mut RangeCoder<'_>,

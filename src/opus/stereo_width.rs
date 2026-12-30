@@ -5,9 +5,9 @@ use crate::celt::math::{EPSILON, Q15ONE, sqrt};
 
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-/// Helper state for stereo width tracking during analysis.
+/// Smoothed energies, correlation and width of the stereo input, for the choice of the mode.
 // Upstream C: src/opus_encoder.c:StereoWidthState
-pub(crate) struct StereoWidthState {
+pub struct StereoWidthState {
     pub xx: f32,
     pub xy: f32,
     pub yy: f32,

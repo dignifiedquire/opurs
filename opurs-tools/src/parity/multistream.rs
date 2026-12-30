@@ -20,8 +20,9 @@ use libopus_sys::{
     OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
-    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED,
+    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST,
+    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_UNIMPLEMENTED,
 };
 #[cfg(feature = "qext")]
 use opurs::Qext;
@@ -189,7 +190,8 @@ pub struct MultistreamEncoderPair {
 }
 
 impl MultistreamEncoderPair {
-    /// Creates both encoders, or returns `None` if both reject the configuration alike.
+    /// Creates both encoders and compares their state, or returns `None` if both reject the
+    /// configuration alike.
     pub fn new(
         sample_rate: SampleRate,
         layout: &EncoderLayout,
@@ -245,13 +247,15 @@ impl MultistreamEncoderPair {
                         c: Box::new(c_layout),
                     });
                 }
-                Ok(Some(Self {
+                let mut pair = Self {
                     rust,
                     c,
                     channels: usize::try_from(c_layout.channels).unwrap_or(0),
                     layout: c_layout,
                     vbr: VbrFlags::new(1),
-                }))
+                };
+                pair.compare_state()?;
+                Ok(Some(pair))
             }
             (Err(rust), Err(c)) if i32::from(rust) == c => Ok(None),
             (rust, c) => Err(Divergence::Creation {
@@ -280,6 +284,40 @@ impl MultistreamEncoderPair {
                 self.rust.reset();
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
+        }
+        self.compare_state()
+    }
+
+    /// Sets the application of one stream on both sides, and compares results and state.
+    pub fn set_stream_application(
+        &mut self,
+        stream: u8,
+        application: Application,
+    ) -> Result<(), Divergence> {
+        let rust = match self.rust.stream_mut(stream.into()) {
+            Some(encoder) => to_status(encoder.set_application(application).map(|()| OPUS_OK)),
+            None => OPUS_BAD_ARG,
+        };
+        compare_codes(rust, self.c.set_stream_application(stream, application))?;
+        self.compare_state()
+    }
+
+    /// Compares the state as the getters report it, and the private state of every stream if it is
+    /// accessible.
+    fn compare_state(&mut self) -> Result<(), Divergence> {
+        #[cfg(feature = "hot-functions")]
+        for stream in 0..self.layout.streams {
+            let index = usize::try_from(stream).unwrap_or(usize::MAX);
+            if let (Some(rust), Some(c)) = (self.rust.stream(index), self.c.stream(stream)) {
+                // SAFETY: `c` is a stream's encoder in `self.c`, which lives until drop, and
+                // nothing changes it during the call.
+                unsafe { super::encoder_state::compare(rust, c) }?;
+            }
+        }
+        #[cfg(feature = "hot-functions")]
+        if let (RustEncoder::Multistream(rust), CEncoder::Multistream(c)) = (&self.rust, &self.c) {
+            // SAFETY: the encoder lives until drop, and nothing changes it during the call.
+            unsafe { super::encoder_state::compare_surround(rust, *c) }?;
         }
         let rust = self.rust.state(self.vbr);
         let c = self.c.state();
@@ -432,8 +470,8 @@ impl MultistreamDecoderPair {
         let frame_size = i32::from(frame_size);
         let fec = part == PacketPart::Fec;
         let input = match part {
+            _ if packet.is_empty() => Input::Lost,
             PacketPart::Fec => Input::Fec(packet),
-            PacketPart::Audio if packet.is_empty() => Input::Lost,
             PacketPart::Audio => Input::Packet(packet),
         };
         let channels = self.channels;
@@ -651,6 +689,21 @@ impl RustEncoder {
             (Self::Projection(encoder), Pcm::F32(samples)) => {
                 to_status(encoder.encode_float(samples, output))
             }
+        }
+    }
+
+    #[cfg(feature = "hot-functions")]
+    fn stream(&self, stream: usize) -> Option<&opurs::Encoder> {
+        match self {
+            Self::Multistream(encoder) => encoder.stream(stream),
+            Self::Projection(encoder) => encoder.stream(stream),
+        }
+    }
+
+    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Encoder> {
+        match self {
+            Self::Multistream(encoder) => encoder.stream_mut(stream),
+            Self::Projection(encoder) => encoder.stream_mut(stream),
         }
     }
 
@@ -904,27 +957,53 @@ impl CEncoder {
     ///
     /// C has no multistream request for it, so this asks the encoder of the stream.
     fn max_bandwidth(&self) -> i32 {
-        let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
-        let mut stream = ptr::null_mut::<c::OpusEncoder>();
-        match self {
-            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `stream`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_ctl(state.as_ptr(), request, 0, &raw mut stream)
-            },
-            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `stream`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_ctl(state.as_ptr(), request, 0, &raw mut stream)
-            },
-        };
         let mut value = i32::MIN;
-        if !stream.is_null() {
-            // SAFETY: C pointed `stream` at an encoder inside this one, which lives until drop, and
-            // this request's handler writes one `opus_int32` through the pointer to `value`.
-            unsafe { c::opus_encoder_ctl(stream, OPUS_GET_MAX_BANDWIDTH_REQUEST, &raw mut value) };
+        if let Some(stream) = self.stream(0) {
+            // SAFETY: `stream` is an encoder inside this one, which lives until drop, and this
+            // request's handler writes one `opus_int32` through the pointer to `value`.
+            unsafe {
+                c::opus_encoder_ctl(
+                    stream.as_ptr(),
+                    OPUS_GET_MAX_BANDWIDTH_REQUEST,
+                    &raw mut value,
+                )
+            };
         }
         value
+    }
+
+    fn set_stream_application(&mut self, stream: u8, application: Application) -> i32 {
+        let Some(encoder) = self.stream(stream.into()) else {
+            return OPUS_BAD_ARG;
+        };
+        // SAFETY: `encoder` is an encoder inside this one, which lives until drop, and this
+        // request's handler reads one `opus_int32`.
+        unsafe {
+            c::opus_encoder_ctl(
+                encoder.as_ptr(),
+                OPUS_SET_APPLICATION_REQUEST,
+                i32::from(application),
+            )
+        }
+    }
+
+    /// Returns the encoder of `stream`, or `None` if the control fails.
+    fn stream(&self, stream: i32) -> Option<NonNull<c::OpusEncoder>> {
+        let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
+        let mut encoder = ptr::null_mut::<c::OpusEncoder>();
+        match self {
+            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `encoder`.
+            Self::Multistream(state) => unsafe {
+                c::opus_multistream_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
+            },
+            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `encoder`.
+            Self::Projection(state) => unsafe {
+                c::opus_projection_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
+            },
+        };
+        NonNull::new(encoder)
     }
 
     /// Encodes `pcm` into `output` and returns the C return value.

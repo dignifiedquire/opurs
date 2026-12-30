@@ -175,20 +175,27 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
-| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON | lockstep at levels 0 to 2, which run the scalar code. At level 3, the kernels of CELT and of the output one by one, with the feature `nightly` |
+| 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON, 4 DOTPROD | lockstep at levels 0 to 2, which run the scalar code, and at level 3 with the feature `nightly`. opurs has no level 4 and gives the output of level 3 on CPUs with DOTPROD |
 
 `opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
 The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
 build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
-Two tests compare intermediate values, because a small error in them seldom changes a packet. Both
-code random audio at one level, and keep a state of their own on each side:
+Three tests compare intermediate values, because a small error in them seldom changes a packet. They
+use random audio at one level, and keep a state of their own on each side:
 
+- `opurs-tools/tests/celt_analysis_c_parity.rs`: the tone and the transient that CELT finds in a
+  frame, and the band energies of surround audio relative to their masks.
 - `opurs-tools/tests/tonality_c_parity.rs`: the state and the result of the tonality analysis after
   every call.
 - `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
   coefficients and gains of every SILK frame, one step at a time.
+
+With the feature `hot-functions`, which these tests need, the encoder and multistream harnesses also
+compare the state that each encoder keeps between packets. It holds the memories of the filters, the
+band energies, the decisions of the last frame, the VBR values and the memories of the surround
+analysis.
 
 An error in the last digit can still pass them if the value only decides a comparison or is rounded.
 
@@ -197,16 +204,28 @@ without the custom API, as it is by default. The scalar loop of other builds ret
 different samples. opurs has the kernel without `qext`, except in `custom::Decoder`, and the reference
 for aarch64 without `qext` has no custom API.
 
-On aarch64 and 32-bit ARM, C's NEON limiter does not find a peak if one of its blocks of 16 samples
-holds a NaN, so the soft clip of C then leaves samples above 1 in the frame. opurs finds the peak on
-both, as the scalar code of C does.
+On aarch64, C's NEON limiter does not find a peak in its blocks of 16 samples if one of them holds a
+NaN, so the soft clip of C then leaves samples above 1 in the frame. On 32-bit ARM, C still finds a
+peak at an odd index if every NaN is at an even index. opurs always finds the peak, as the scalar code
+of C does.
+
+An empty packet returns `Error::InvalidPacket`, because RFC 7845 (section 3) treats it as malformed.
+The decode calls of C conceal a loss for it instead, as opurs does only for `Input::Lost`.
+
+Creating a projection decoder with a matrix of more than 65004 bytes returns `Error::BadArg`, as
+`opus_projection_decoder_init` does. `opus_projection_decoder_create` returns `OPUS_ALLOC_FAIL` for
+it.
 
 On 32-bit ARM, the compiler decides which output of C opurs matches:
 
 | opurs | Output of C |
 |---|---|
 | stable compiler | C with NEON hidden, on every CPU |
-| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON. The SILK quantizer differs where a sum in C's kernel overflows, and the DNN features differ because opurs runs its scalar code for them |
+| nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON, on a CPU with DOTPROD too |
+
+On 32-bit ARM, opurs matches the DNN features of C built for NEON without an FMA unit. With one, as for VFPv4, ARMv8 or DOTPROD, C fuses the multiply-adds of float layers, and with DOTPROD built by clang it also rounds 8-bit inputs to the nearest, ties to even. Such builds return slightly different samples.
+
+With a flag such as `-C target-cpu=cortex-a9`, opurs can return 0 for a subnormal sample that C keeps.
 
 Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
@@ -231,7 +250,7 @@ CI repeats the sweep every night on Linux with glibc on aarch64, which finds cha
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the NEON kernels for 32-bit ARM one by one. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the lockstep harnesses also with NEON visible. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
 | CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
@@ -259,8 +278,16 @@ opurs reproduces these upstream behaviors so that its output stays identical:
 - The projection encoder's 24-bit entry point analyzes its input through
   `downmix_int`, which reads 32-bit samples as 16-bit halves.
 - The NEON delayed-decision quantizer sums two harmonic shaping taps with
-  `silk_ADD32`; the overflow is evaluated in 64 bits, as clang's optimized
-  builds do. gcc wraps to 32 bits, so its output can differ there on aarch64.
+  `silk_ADD32`. On aarch64, opurs evaluates an overflow in 64 bits, as clang's
+  optimized builds do. gcc wraps to 32 bits, so its output can differ there. On
+  32-bit ARM, opurs wraps as gcc does.
+- On 32-bit x86, the C library returns `log` with 80 bits. An optimized build of
+  opurs rounds it to `f32` at once, as C built by clang with its default flags
+  does. C built for SSE2 by gcc, or by clang with `-ffp-model=strict` as in CI,
+  rounds it to `f64` first. With glibc, the last bit differs for five of all
+  `f32` arguments, and the tonality analysis can reach such an argument.
+  Logarithms in OSCE and in the Burg cepstrum of deep PLC and DRED can differ in
+  the same way.
 - Where upstream's 32-bit arithmetic overflows (for example the CBR budget at
   96 kHz), opurs wraps, as optimized C builds do.
 - On crafted QEXT payloads, upstream's decoder uses a band of its output as

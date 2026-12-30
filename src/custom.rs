@@ -1,18 +1,34 @@
 //! Encodes and decodes Opus Custom packets, for programs with a peer that uses
 //! Opus Custom.
 //!
-//! Opus Custom uses only CELT, the part of Opus for music and low delay. **All
-//! other programs are better off with [`crate::Encoder`].** Its application
-//! [`RestrictedLowDelay`](crate::Application::RestrictedLowDelay) uses CELT
-//! too, and has the same delay of 2.5 ms besides the frame. This module lacks
-//! the modes for speech, FEC, DTX, a bandwidth that follows the bitrate, and
-//! frames above 20 ms.
+//! Opus Custom is an optional part of the Opus specification and reference
+//! implementation which uses a distinct API from the regular API. Use of Opus
+//! Custom is discouraged for all but very special applications where
+//! interoperability is less important. **All other programs are better off with
+//! [`crate::Encoder`].**
+//!
+//! In addition to the interoperability limitations the use of Opus Custom
+//! disables a substantial chunk of the codec and generally lowers the quality
+//! available at a given bitrate. It uses only CELT, the part of Opus for music and
+//! low delay. This module lacks the modes for speech, FEC, DTX, a bandwidth that
+//! follows the bitrate, and frames above 20 ms. For low delay,
+//! [`RestrictedLowDelay`](crate::Application::RestrictedLowDelay) of the regular
+//! API uses CELT too, and has the same delay of 2.5 ms besides the frame.
+//!
+//! The Opus Custom API is similar to the regular API. Both the encoder and decoder
+//! must use the same sample rate and frame size so these parameters must either be
+//! signaled out of band or fixed in a particular implementation. With
+//! [`Header::Enabled`], each packet signals its frame size. [Settings of both
+//! sides](#settings-of-both-sides) lists all parameters.
+//!
+//! Similar to regular Opus the custom modes support on the fly frame size
+//! switching. Frames have 2.5, 5, 10 or 20 ms.
 //!
 //! # Example
 //!
 //! ```
 //! use opurs::{
-//!     Bitrate, Channels, SampleRate,
+//!     Bitrate, Channels, Input, SampleRate,
 //!     custom::{Decoder, Encoder, Header},
 //! };
 //!
@@ -33,7 +49,7 @@
 //!     let len = encoder.encode(frame, &mut packet)?;
 //!     assert_eq!(len, 40);
 //!     let mut pcm = [0i16; 240];
-//!     decoder.decode(&packet[..len], &mut pcm)?;
+//!     decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
 //!     output.extend_from_slice(&pcm);
 //! }
 //!
@@ -74,8 +90,8 @@
 //! 1276 bytes. [`Encoder::set_bitrate`] or a shorter buffer sets the size. The
 //! transport has to deliver the length of each packet.
 //!
-//! A frame has 2.5, 5, 10 or 20 ms. An empty packet conceals a lost frame, and
-//! the length of `pcm` sets the duration of that frame.
+//! [`Input::Lost`] conceals a lost frame, and the length of `pcm` sets the
+//! duration of that frame.
 //!
 //! # Limits
 //!
@@ -84,7 +100,7 @@
 //! this module does not support.
 
 use alloc::{vec, vec::Vec};
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 use core::mem;
 
 #[cfg(feature = "qext")]
@@ -102,6 +118,7 @@ use crate::{
         SampleRate, bounded_u8, c_enum,
     },
     error::{Error, Result},
+    opus::decoder::{Input, PacketPart},
 };
 
 /// The samples in a stereo frame of the longest duration a static mode codes.
@@ -134,24 +151,33 @@ bounded_u8!(
 );
 
 c_enum! {
-    /// The dependence of a frame on earlier frames.
+    /// Controls the use of interframe prediction.
     ///
-    /// After a lost packet, a stream with less dependence recovers faster.
+    /// After a lost packet, a stream with less prediction recovers faster.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum InterframePrediction {
-        /// Frames use neither the energies nor the pitch of earlier frames.
+        /// Independent frames.
+        ///
+        /// They use neither the energies nor the pitch of earlier frames.
         Independent = 0,
+        /// Short term interframe prediction allowed.
+        ///
         /// Frames may predict their energies from the previous frame.
         ShortTerm = 1,
-        /// Frames may also filter their input with the pitch of earlier audio (default).
+        /// Long term prediction allowed (default).
+        ///
+        /// Frames may also filter their input with the pitch of earlier audio.
         LongTerm = 2,
     }
 }
 
-/// A CELT-only coder turning PCM into Opus Custom packets.
+/// Contains the state of an Opus Custom encoder.
 ///
-/// Every packet holds a single frame. The page of [`custom`](crate::custom) has a guide, and lists
-/// the settings that both sides have to share.
+/// One encoder state is needed for each stream. It is initialized once at the
+/// beginning of the stream. Do **not** re-initialize the state for every frame.
+///
+/// Every packet holds a single frame. The page of [`custom`](crate::custom) has a
+/// guide, and lists the settings that both sides have to share.
 // Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
@@ -163,11 +189,19 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// Creates an encoder for the static mode running at `rate`.
+    /// Creates a new encoder state.
+    ///
+    /// Each stream needs its own encoder state (can't be shared across simultaneous
+    /// streams).
+    ///
+    /// - `rate`: Sampling rate of the input signal. It must be the same as used for the
+    ///   decoder.
+    /// - `channels`: Number of channels.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
+    /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext`
+    /// feature.
     // Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt = celt::Encoder::new(mode_rate(rate)? as u32, channels as usize, select_arch())?;
@@ -177,14 +211,21 @@ impl Encoder {
         })
     }
 
-    /// Encodes the interleaved `i16` frame `pcm` into `out` and returns the bytes written.
+    /// Encodes a frame of audio, and returns the number of bytes written to `out`.
     ///
-    /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With the default settings, the packet
-    /// fills `out` up to 1276 bytes.
+    /// - `pcm`: PCM audio in signed 16-bit format, with interleaved samples. There must
+    ///   be exactly the samples of a frame of 2.5, 5, 10 or 20 ms.
+    /// - `out`: The compressed data is written here. Its length is the maximum number of
+    ///   bytes to use for compressing the frame (can change from one frame to another).
+    ///   With the default settings, the packet fills `out` up to 1276 bytes.
+    ///
+    /// It is **important** that the length returned be somehow transmitted to the
+    /// decoder. Otherwise, no decoding is possible.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] for an [`EndBand`] below 21 with [`Header::Enabled`].
+    /// Returns [`Error::BadArg`] if `pcm` has another length than described, if `out` has
+    /// less than 2 bytes, and for an [`EndBand`] below 21 with [`Header::Enabled`].
     // Upstream C: celt/celt_encoder.c:opus_custom_encode
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
@@ -195,15 +236,17 @@ impl Encoder {
         Self::encode_native(&mut self.celt, buf, out)
     }
 
-    /// Encodes an `f32` frame as [`Encoder::encode`] does.
+    /// Encodes a frame of audio in float format, and returns the number of bytes written to `out`.
     ///
-    /// Samples are nominally in `[-1.0, 1.0]`. The encoder keeps louder ones, but
-    /// [`Decoder::decode`] clips them.
+    /// `pcm` and `out` are as for [`encode`](Self::encode). The samples have a normal
+    /// range of +/-1.0. Samples with a range beyond +/-1.0 are supported but will be
+    /// clipped by decoders using the integer API and should only be used if it is known
+    /// that the far end supports extended dynamic range.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `pcm` contains a NaN, and for an [`EndBand`] below 21 with
-    /// [`Header::Enabled`].
+    /// Returns [`Error::BadArg`] as [`encode`](Self::encode) does, and if `pcm` contains
+    /// a NaN.
     // Upstream C: celt/celt_encoder.c:opus_custom_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         // The encoder asserts that its spectrum holds no NaN.
@@ -213,11 +256,10 @@ impl Encoder {
         Self::encode_native(&mut self.celt, pcm, out)
     }
 
-    /// Encodes a 24-bit `i32` frame as [`Encoder::encode`] does.
+    /// Encodes a frame of audio in 24-bit format, and returns the number of bytes written to `out`.
     ///
-    /// # Errors
-    ///
-    /// Returns [`Error::BadArg`] for an [`EndBand`] below 21 with [`Header::Enabled`].
+    /// `pcm` represents (or slightly exceeds) 24-bit values. `pcm`, `out` and the errors
+    /// are otherwise as for [`encode`](Self::encode).
     // Upstream C: celt/celt_encoder.c:opus_custom_encode24
     pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
@@ -245,7 +287,12 @@ impl Encoder {
         )
     }
 
-    /// Sets the bitrate, clamped to 750 kb/s per channel (default [`Bitrate::Max`]).
+    /// Configures the bitrate in the encoder, [`Bitrate::Max`] by default.
+    ///
+    /// Rates above 500 and up to 750000 bits per second for each channel are meaningful.
+    /// The value [`Bitrate::Max`] can be used to cause the codec to use as much rate as
+    /// it can, which is useful for controlling the rate by adjusting the output buffer
+    /// size.
     ///
     /// # Errors
     ///
@@ -254,9 +301,12 @@ impl Encoder {
         self.celt.set_bitrate(bitrate)
     }
 
-    /// Sets the bitrate control mode, [`RateControl::Cbr`] by default.
+    /// Enables or disables variable bitrate (VBR) and constrained VBR in the encoder.
     ///
-    /// [`RateControl::Cbr`] keeps the constraint of the previous mode, and QEXT reads it in CBR.
+    /// The default is [`RateControl::Cbr`].
+    /// The configured bitrate may not be met exactly because frames must be an integer
+    /// number of bytes in length. [`RateControl::Cbr`] keeps the constraint of the
+    /// previous mode, and QEXT reads it in CBR.
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
         match rate_control {
             RateControl::Cbr => self.celt.vbr = false,
@@ -271,33 +321,49 @@ impl Encoder {
         }
     }
 
-    /// Sets the complexity, 5 by default.
+    /// Configures the encoder's computational complexity (default 5).
+    ///
+    /// The supported range is 0-10 inclusive with 10 representing the highest
+    /// complexity.
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.celt.complexity = complexity.get();
     }
 
-    /// Sets the expected packet loss.
+    /// Configures the encoder's expected packet loss percentage (default 0).
+    ///
+    /// Higher values trigger progressively more loss resistant behavior in the
+    /// encoder at the expense of quality at a given bitrate in the absence of packet
+    /// loss, but greater quality under loss.
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         self.celt.loss_rate = loss.get();
     }
 
-    /// Sets the input bit depth.
+    /// Configures the depth of signal being encoded, 24 bits by default.
+    ///
+    /// This is a hint which helps the encoder identify silence and near-silence. It
+    /// represents the number of significant bits of linear intensity below which the
+    /// signal contains ignorable quantization or other noise. For example, 14 would
+    /// be an appropriate setting for G.711 u-law input, and 16 for 16-bit linear PCM
+    /// input.
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         self.celt.lsb_depth = depth.get();
     }
 
-    /// Returns the input bit depth.
+    /// Returns the encoder's configured signal depth.
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(i32::from(self.celt.lsb_depth))
     }
 
-    /// Sets whether intensity stereo may invert the phase of a channel.
+    /// Enables or disables the use of phase inversion for intensity stereo, enabled by default.
+    ///
+    /// Disabling it improves the quality of mono downmixes, but slightly reduces
+    /// normal stereo quality.
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
-    /// Returns the phase inversion setting.
+    /// Returns the encoder's configured phase inversion status.
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt.disable_inv {
@@ -307,13 +373,16 @@ impl Encoder {
         }
     }
 
-    /// Enables or disables QEXT.
+    /// Enables or disables the quality extension (QEXT), off by default.
+    ///
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         self.celt.enable_qext = qext == Qext::Enabled;
     }
 
-    /// Returns the QEXT setting.
+    /// Returns the encoder's configured quality extension (QEXT).
     #[cfg(feature = "qext")]
     #[must_use]
     pub fn qext(&self) -> Qext {
@@ -338,14 +407,13 @@ impl Encoder {
         EndBand::saturating_from(self.celt.end as i32)
     }
 
-    /// Sets the dependence of frames on earlier frames, [`InterframePrediction::LongTerm`] by
-    /// default.
+    /// Controls the use of interframe prediction, [`InterframePrediction::LongTerm`] by default.
     pub fn set_prediction(&mut self, prediction: InterframePrediction) {
         self.celt.disable_pf = prediction != InterframePrediction::LongTerm;
         self.celt.force_intra = prediction == InterframePrediction::Independent;
     }
 
-    /// Returns the dependence of frames on earlier frames.
+    /// Returns the encoder's configured use of interframe prediction.
     #[must_use]
     pub fn prediction(&self) -> InterframePrediction {
         if self.celt.force_intra {
@@ -384,19 +452,30 @@ impl Encoder {
         self.celt.signalling = header == Header::Enabled;
     }
 
-    /// Returns the range coder state after the last packet.
+    /// Returns the final state of the codec's entropy coder.
+    ///
+    /// This is used for testing purposes. The encoder and decoder state should be
+    /// identical after coding a payload (assuming no data corruption or software
+    /// bugs).
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
     }
 
-    /// Clears the state carried between packets, keeping the settings.
+    /// Resets the codec state to be equivalent to a freshly initialized state.
+    ///
+    /// This should be called when switching streams in order to prevent the back to
+    /// back decoding from giving different results from one at a time decoding. The
+    /// settings stay.
     pub fn reset(&mut self) {
         self.celt.reset();
     }
 }
 
-/// A CELT-only coder turning Opus Custom packets into PCM.
+/// Contains the state of an Opus Custom decoder.
+///
+/// One decoder state is needed for each stream. It is initialized once at the
+/// beginning of the stream. Do **not** re-initialize the state for every frame.
 // Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
@@ -408,11 +487,19 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// Creates a decoder for the static mode running at `rate`.
+    /// Creates a new decoder state.
+    ///
+    /// Each stream needs its own decoder state (can't be shared across simultaneous
+    /// streams).
+    ///
+    /// - `rate`: Sampling rate of the output signal. It must be the same as used for the
+    ///   encoder.
+    /// - `channels`: Number of channels.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
+    /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext`
+    /// feature.
     // Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let mut celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
@@ -426,18 +513,26 @@ impl Decoder {
         })
     }
 
-    /// Decodes `packet` into the interleaved `i16` PCM `pcm` and returns the samples per channel.
+    /// Decodes an Opus Custom frame, and returns the number of decoded samples per channel.
     ///
-    /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With [`Header::Enabled`] the TOC byte
-    /// of a received packet sets the duration instead, and `pcm` may be longer. An empty `packet`
-    /// conceals a lost frame.
+    /// - `input`: Input payload. Use [`Input::Lost`] to indicate packet loss. Opus Custom
+    ///   has no FEC, so [`Input::Fec`] conceals the loss as [`Input::Lost`] does.
+    /// - `pcm`: Output signal (interleaved if 2 channels). Its length must be that of a
+    ///   frame of 2.5, 5, 10 or 20 ms. With [`Header::Enabled`], the first byte of a
+    ///   received packet sets the duration instead, and `pcm` may be longer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPacket`] if the packet is empty or its header is malformed,
+    /// [`Error::BufferTooSmall`] if the frame does not fit in `pcm`, and
+    /// [`Error::BadArg`] if `pcm` has another length than described or the frame has more
+    /// than 1275 bytes.
     // Upstream C: celt/celt_decoder.c:opus_custom_decode
-    pub fn decode(&mut self, packet: &[u8], pcm: &mut [i16]) -> Result<usize> {
+    pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
         let len = pcm.len().min(MAX_FRAME_SAMPLES);
-        let samples =
-            Self::decode_native(&mut self.celt, packet, frame_size, &mut self.buf[..len])?;
+        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
         let out = &self.buf;
         // C converts each sample with `RES2INT16`, never the SIMD batch conversion.
         let n = samples * self.celt.channels;
@@ -447,21 +542,27 @@ impl Decoder {
         Ok(samples)
     }
 
-    /// Decodes into `f32` PCM as [`Decoder::decode`] does.
+    /// Decodes an Opus Custom frame with floating point output, and returns the number of decoded
+    /// samples per channel.
+    ///
+    /// `input`, `pcm` and the errors are as for [`decode`](Self::decode).
     // Upstream C: celt/celt_decoder.c:opus_custom_decode_float
-    pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
+    pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
-        Self::decode_native(&mut self.celt, packet, frame_size, pcm)
+        Self::decode_native(&mut self.celt, input, frame_size, pcm)
     }
 
-    /// Decodes into 24-bit `i32` PCM as [`Decoder::decode`] does.
+    /// Decodes an Opus Custom frame with 24-bit output, and returns the number of decoded samples
+    /// per channel.
+    ///
+    /// The samples represent (or slightly exceed) 24-bit values. `input`, `pcm` and the
+    /// errors are as for [`decode`](Self::decode).
     // Upstream C: celt/celt_decoder.c:opus_custom_decode24
-    pub fn decode24(&mut self, packet: &[u8], pcm: &mut [i32]) -> Result<usize> {
+    pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
         let len = pcm.len().min(MAX_FRAME_SAMPLES);
-        let samples =
-            Self::decode_native(&mut self.celt, packet, frame_size, &mut self.buf[..len])?;
+        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
         let out = &self.buf;
         let n = samples * self.celt.channels;
         for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
@@ -472,14 +573,13 @@ impl Decoder {
 
     fn decode_native(
         celt: &mut celt::Decoder,
-        packet: &[u8],
+        input: Input<'_>,
         frame_size: i32,
         pcm: &mut [f32],
     ) -> Result<usize> {
-        let packet = if packet.is_empty() {
-            None
-        } else {
-            Some(packet)
+        let packet = match input.into_parts()? {
+            ([], _) | (_, PacketPart::Fec) => None,
+            (data, PacketPart::Audio) => Some(data),
         };
         celt.decode(
             packet,
@@ -499,12 +599,18 @@ impl Decoder {
         self.celt.signalling = header == Header::Enabled;
     }
 
-    /// Sets whether intensity stereo may invert the phase of a channel.
+    /// Enables or disables the use of phase inversion for intensity stereo.
+    ///
+    /// It is enabled by default for a stereo decoder, and disabled for a mono one.
+    /// Disabling it improves the quality of mono downmixes, but slightly reduces normal
+    /// stereo quality. Section 10 of
+    /// [RFC 8251](https://www.rfc-editor.org/rfc/rfc8251) allows a decoder to disable
+    /// it.
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
-    /// Returns the phase inversion setting.
+    /// Returns the decoder's configured phase inversion status.
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt.disable_inv {
@@ -541,35 +647,49 @@ impl Decoder {
         to_channels(self.celt.stream_channels)
     }
 
-    /// Returns the samples per channel the codec delays its input by.
+    /// Returns the total samples of delay added by the entire codec.
     ///
-    /// Decoded audio starts with as many extra samples, and a player skips them.
+    /// This number of samples can be skipped on from the start of the decoder's output
+    /// to provide time aligned input and output. The samples are counted for each
+    /// channel, at the sampling rate of the decoder.
     #[must_use]
     pub fn lookahead(&self) -> usize {
         self.celt.overlap / self.celt.downsample
     }
 
-    /// Returns the pitch period of the last frame in samples at 48 kHz, or 0 without a pitch.
+    /// Returns the pitch of the last decoded frame, if available.
     ///
-    /// It serves programs stretching or shortening the audio in time.
+    /// This can be used for any post-processing algorithm requiring the use of pitch,
+    /// e.g. time stretching/shortening. If the pitch was not coded in the frame, then
+    /// zero is returned.
+    ///
+    /// The result is the pitch period at 48 kHz.
     #[must_use]
     pub fn pitch(&self) -> usize {
         self.celt.postfilter_period
     }
 
-    /// Returns the range coder state after the last packet.
+    /// Returns the final state of the codec's entropy coder.
+    ///
+    /// This is used for testing purposes. The encoder and decoder state should be
+    /// identical after coding a payload (assuming no data corruption or software
+    /// bugs).
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
     }
 
-    /// Clears the state carried between packets, keeping the settings.
+    /// Resets the codec state to be equivalent to a freshly initialized state.
+    ///
+    /// This should be called when switching streams in order to prevent the back to
+    /// back decoding from giving different results from one at a time decoding. The
+    /// settings stay.
     // Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
     pub fn reset(&mut self) {
         self.celt.reset();
     }
 
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[doc(hidden)]
     #[must_use]
     pub fn complexity(&self) -> i32 {
@@ -577,7 +697,7 @@ impl Decoder {
     }
 
     /// Returns the error flag and clears it.
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[doc(hidden)]
     pub fn take_error(&mut self) -> bool {
         mem::take(&mut self.celt.error)
@@ -646,10 +766,10 @@ mod tests {
             .expect("valid frame");
         let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("48 kHz");
         let mut mem = [0.0; 2];
-        for packet in [&packet[..len], &[]] {
+        for input in [Input::Packet(&packet[..len]), Input::Lost] {
             let mut decoded = vec![0.0; pcm.len()];
             decoder
-                .decode_float(packet, &mut decoded)
+                .decode_float(input, &mut decoded)
                 .expect("valid packet");
 
             let celt = &decoder.celt;
@@ -694,9 +814,9 @@ mod tests {
                 let mut packet = [0; 4000];
                 assert_eq!(encoder.encode(pcm, &mut packet), Ok(bytes));
                 let (mut out, mut opus_out) = (vec![0.0; frame], vec![0.0; frame]);
-                decoder.decode_float(&packet[..bytes], &mut out).unwrap();
-                opus.decode_float(crate::Input::Packet(&packet[..bytes]), &mut opus_out)
-                    .unwrap();
+                let input = Input::Packet(&packet[..bytes]);
+                decoder.decode_float(input, &mut out).unwrap();
+                opus.decode_float(input, &mut opus_out).unwrap();
                 assert_eq!(out, opus_out);
             }
         }
@@ -720,15 +840,16 @@ mod tests {
         let pcm: Vec<i16> = (0..960).map(|i| 50 * (i % 320)).collect();
         let mut packet = [0; 160];
         encoder.encode(&pcm, &mut packet).unwrap();
+        let input = Input::Packet(&packet);
         let mut expected = [0; 960];
-        decoder.decode(&packet, &mut expected).unwrap();
+        decoder.decode(input, &mut expected).unwrap();
         for mut decoder in [other_band, other_channels] {
             let mut out = [0; 960];
-            assert_eq!(decoder.decode(&packet, &mut out), Ok(960));
+            assert_eq!(decoder.decode(input, &mut out), Ok(960));
             assert_ne!(out, expected);
         }
         let mut out = [0; 480];
-        assert_eq!(other_frame.decode(&packet, &mut out), Ok(480));
+        assert_eq!(other_frame.decode(input, &mut out), Ok(480));
         assert_ne!(out, expected[..480]);
     }
 
@@ -761,7 +882,9 @@ mod tests {
                 for _ in 0..3 {
                     let mut packet = [0; 200];
                     let len = encoder.encode(&pcm, &mut packet).unwrap();
-                    decoder.decode(&packet[..len], &mut [0; 960]).unwrap();
+                    decoder
+                        .decode(Input::Packet(&packet[..len]), &mut [0; 960])
+                        .unwrap();
                     assert_eq!(decoder.final_range(), encoder.final_range());
                     encoder.reset();
                     decoder.reset();
@@ -838,6 +961,33 @@ mod tests {
     fn decode_rejects_a_partial_frame() {
         let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("48 kHz");
         let mut pcm = [0i16; 2 * 120 + 1];
-        assert_eq!(decoder.decode(&[], &mut pcm), Err(Error::BadArg));
+        assert_eq!(decoder.decode(Input::Lost, &mut pcm), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn decode_rejects_an_empty_packet_and_conceals_a_lost_one() {
+        let (rate, channels) = (SampleRate::Hz48000, Channels::Mono);
+        let pcm: Vec<i16> = (0..960).map(|i| 50 * (i % 320)).collect();
+        let mut packet = [0; 160];
+        let len = Encoder::new(rate, channels)
+            .and_then(|mut encoder| encoder.encode(&pcm, &mut packet))
+            .expect("valid frame");
+        let packet = &packet[..len];
+        let mut decoder = Decoder::new(rate, channels).expect("48 kHz");
+        decoder
+            .decode(Input::Packet(packet), &mut [0; 960])
+            .expect("valid packet");
+        let mut without_error = decoder.clone();
+
+        for input in [Input::Packet(&[]), Input::Fec(&[])] {
+            let result = decoder.decode(input, &mut [0; 960]);
+            assert_eq!(result, Err(Error::InvalidPacket));
+        }
+
+        let (mut lost, mut fec) = ([0; 960], [0; 960]);
+        assert_eq!(without_error.decode(Input::Lost, &mut lost), Ok(960));
+        assert_eq!(decoder.decode(Input::Fec(packet), &mut fec), Ok(960));
+        assert_ne!(lost, [0; 960]);
+        assert_eq!(fec, lost);
     }
 }

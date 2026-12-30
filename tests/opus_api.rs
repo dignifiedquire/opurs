@@ -6,6 +6,7 @@ use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
     FrameDuration, InbandFec, Input, LsbDepth, PacketLoss, Prediction, RateControl, SampleRate,
     Signal,
+    multistream::{self, Layout},
     packet::{Packet, Repacketizer, pad, unpad},
 };
 use test_common::error_code;
@@ -1620,4 +1621,40 @@ fn test_repacketizer_api_1() {
         rp.emit(0..1, &mut po[..1]) == Ok(1),
         "assertion failed at upstream test_opus_api.c:1756"
     );
+}
+
+fn list_sample_rates() -> Vec<SampleRate> {
+    [8000, 12000, 16000, 24000, 48000, 96000]
+        .into_iter()
+        .filter_map(|rate| SampleRate::try_from(rate).ok())
+        .collect()
+}
+
+#[test]
+fn encoders_and_decoders_accept_every_combination_of_arguments() {
+    let rates = list_sample_rates();
+    assert_eq!(rates.len(), if cfg!(feature = "qext") { 6 } else { 5 });
+    for rate in rates {
+        for channels in [Channels::Mono, Channels::Stereo] {
+            assert!(Decoder::new(rate, channels).is_ok());
+            for application in 2048..=2053 {
+                if let Ok(application) = Application::try_from(application) {
+                    assert!(Encoder::new(rate, channels, application).is_ok());
+                }
+            }
+        }
+        let layout = Layout::new(2, 1, &[0, 1, 2, 255]).unwrap();
+        assert!(multistream::Decoder::new(rate, &layout).is_ok());
+    }
+}
+
+#[test]
+fn an_encoder_takes_the_bitrate_of_another_one() {
+    let setup_encoder =
+        || Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
+    let mut first = setup_encoder();
+    first.set_bitrate(Bitrate::try_from(42_000).unwrap());
+    let mut second = setup_encoder();
+    second.set_bitrate(Bitrate::try_from(first.bitrate()).unwrap());
+    assert_eq!(second.bitrate(), 42_000);
 }

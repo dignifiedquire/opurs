@@ -1,9 +1,8 @@
-//! SIMD-accelerated CELT functions.
+//! SIMD dispatch for performance-critical CELT functions.
 //!
-//! This module provides SIMD dispatch for performance-critical CELT functions.
-//! On x86/x86_64, the `Arch` enum selects SSE/SSE2/SSE4.1/AVX2 paths.
-//! On aarch64, and on 32-bit ARM with the `nightly` feature, NEON is selected when arch indicates it.
-//! On other architectures (or with the `simd` feature disabled), falls through to scalar.
+//! On x86 and x86_64, [`Arch`] selects the kernels for SSE, SSE2 and AVX2. On
+//! aarch64, and on 32-bit ARM with the `nightly` feature, it selects those for
+//! NEON. The scalar code runs everywhere else.
 
 #![allow(
     unsafe_code,
@@ -51,8 +50,7 @@ pub(crate) fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize,
     super::pitch::xcorr_kernel_scalar(x, y, sum, len);
 }
 
-/// SIMD-accelerated inner products.
-/// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
+/// Returns inner products, with SSE on x86, NEON on ARM, and the scalar code elsewhere.
 #[inline(always)]
 #[must_use]
 pub(crate) fn inner_prods<const N: usize>(
@@ -83,8 +81,9 @@ pub(crate) fn inner_prods<const N: usize>(
     super::pitch::inner_prods_scalar(pairs, n)
 }
 
-/// Computes the rotations and the FFT of the inverse MDCT with NEON on aarch64, and with the
-/// scalar code elsewhere.
+/// Computes the rotations and the FFT of the inverse MDCT, with NEON on aarch64.
+///
+/// The scalar code runs elsewhere.
 // Upstream C: celt/mdct.h:clt_mdct_backward
 #[inline(always)]
 pub(crate) fn inverse_mdct(
@@ -106,8 +105,7 @@ pub(crate) fn inverse_mdct(
     super::mdct::inverse_mdct_scalar(st, input, stride, trig, out);
 }
 
-/// SIMD-accelerated pitch cross-correlation.
-/// Dispatches to AVX2 on x86 or NEON on aarch64, with scalar fallback.
+/// Computes the correlations of `x` and `y`, with AVX2 on x86, and NEON on ARM.
 ///
 /// Below AVX2, x86 runs the scalar loop with the SSE kernels, as C does.
 // Upstream C: celt/pitch.h:celt_pitch_xcorr
@@ -160,8 +158,7 @@ fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
     }
 }
 
-/// SIMD-accelerated constant-coefficient comb filter.
-/// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
+/// Filters `x` with constant gains into `y`, with SSE on x86, and NEON on aarch64.
 // Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
 pub fn comb_filter_const(
@@ -194,8 +191,7 @@ pub fn comb_filter_const(
     super::comb_filter::comb_filter_const_scalar(y, x, x_start, t, g10, g11, g12);
 }
 
-/// SIMD-accelerated constant-coefficient in-place comb filter.
-/// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
+/// Filters in place with constant gains, with SSE on x86, and NEON on aarch64.
 // Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
 pub fn comb_filter_const_inplace(
@@ -227,10 +223,9 @@ pub fn comb_filter_const_inplace(
     super::comb_filter::comb_filter_const_inplace_scalar(buf, start, t, g10, g11, g12);
 }
 
-/// SIMD-accelerated de-emphasis of one channel.
-/// Dispatches to NEON on aarch64, with scalar fallback.
+/// Runs the de-emphasis on a single channel, with NEON on aarch64.
 ///
-/// Returns the filter state after the last sample.
+/// It returns the filter state after the last sample.
 // Upstream C: celt/pitch.h:celt_deemphasis
 #[inline(always)]
 #[must_use]
@@ -246,8 +241,9 @@ pub(crate) fn deemphasis_mono(x: &[f32], y: &mut [f32], coef0: f32, m: f32, arch
     super::decoder::deemphasis_mono_scalar(x, y, coef0, m)
 }
 
-/// SIMD-accelerated de-emphasis of two channels into interleaved output.
-/// Dispatches to NEON on aarch64 without the `qext` feature, with scalar fallback.
+/// Runs the de-emphasis on two channels with interleaved output, with NEON on aarch64.
+///
+/// With the `qext` feature, it only runs the scalar code.
 // Upstream C: celt/pitch.h:deemphasis_stereo_simple
 #[inline(always)]
 pub(crate) fn deemphasis_stereo(
@@ -272,8 +268,7 @@ pub(crate) fn deemphasis_stereo(
     super::decoder::deemphasis_stereo_scalar(ch0, ch1, pcm, coef0, mem);
 }
 
-/// SIMD-accelerated conversion of samples to 16 bits.
-/// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
+/// Converts samples to 16 bits, with SSE2 on x86, and NEON on ARM.
 // Upstream C: celt/mathops.h:celt_float2int16
 #[inline(always)]
 pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
@@ -304,8 +299,7 @@ pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
     super::float_cast::float2int16_slice_scalar(input, output);
 }
 
-/// SIMD-accelerated limit and search for peaks.
-/// Dispatches to NEON on 32-bit ARM, with scalar fallback.
+/// Limits samples to `[-2, 2]`, and searches them for peaks first, with NEON on 32-bit ARM.
 // Upstream C: celt/mathops.h:opus_limit2_checkwithin1
 #[inline(always)]
 pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
@@ -316,18 +310,19 @@ pub(crate) fn limit_and_find_peaks(samples: &mut [f32], arch: Arch) -> Peaks {
         // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
         // Detection returns it if the target includes NEON or if Linux reports NEON for this CPU.
         // Only CPUs with ARMv7 or later have it, so `v7` holds too.
-        let peaks = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) };
-        return match super::math::limit_and_find_peaks_scalar(tail) {
-            Peaks::Absent => peaks,
-            Peaks::Found => Peaks::Found,
-        };
+        if let Some(peaks) = unsafe { neon::limit_blocks_and_find_peaks_neon(blocks) } {
+            return match super::math::limit_and_find_peaks_scalar(tail) {
+                Peaks::Absent => peaks,
+                Peaks::Found => Peaks::Found,
+            };
+        }
     }
 
     let _ = arch;
     super::math::limit_and_find_peaks_scalar(samples)
 }
 
-/// Runs the PVQ search in caller-provided scratch.
+/// Runs the PVQ search in caller-provided scratch, with SSE2 on x86.
 ///
 /// The SSE2 search pads its arrays to `n + 3` values, so it handles every `n`, as C does.
 // Upstream C: celt/vq.h:op_pvq_search

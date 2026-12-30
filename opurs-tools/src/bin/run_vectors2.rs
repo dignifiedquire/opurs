@@ -2417,8 +2417,8 @@ fn run_test(
                     }
                 };
 
-                let rust_streams = rust_enc.layout().streams() as i32;
-                let rust_coupled = rust_enc.layout().coupled_streams() as i32;
+                let rust_streams = i32::from(rust_enc.layout().streams());
+                let rust_coupled = i32::from(rust_enc.layout().coupled_streams());
                 if rust_streams != c_streams || rust_coupled != c_coupled {
                     return Ok(TestResult::fail(format!(
                         "stream topology mismatch rust=({rust_streams},{rust_coupled}) c=({c_streams},{c_coupled})"

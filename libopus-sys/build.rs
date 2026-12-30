@@ -131,7 +131,7 @@ fn build_opus() {
     let builtin_weights = env::var("CARGO_FEATURE_BUILTIN_WEIGHTS").is_ok();
     let qext = env::var("CARGO_FEATURE_QEXT").is_ok();
     let fuzzing = env::var("CARGO_FEATURE_FUZZING").is_ok();
-    let assertions = env::var("CARGO_FEATURE_ASSERTIONS").is_ok();
+    let assertions = env::var("CARGO_CFG_OPURS_ASSERTIONS").is_ok();
     let hot_functions = env::var("CARGO_FEATURE_HOT_FUNCTIONS").is_ok();
 
     // Parse upstream .mk files for source and header lists
@@ -350,6 +350,7 @@ fn build_opus() {
             "celt/celt_encoder.c",
             "celt/celt_decoder.c",
             "src/opus_encoder.c",
+            "src/opus_multistream_encoder.c",
             "src/analysis.c",
         ] {
             sources.retain(|source| source != included);

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use super::config::*;
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{dred::rdovae_enc_data::rdovaeenc_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{layers::*, weights::WeightArray},
@@ -99,7 +99,7 @@ pub struct RdovaeEnc {
 }
 
 impl RdovaeEnc {
-    /// Initialize RDOVAE encoder model from weight arrays.
+    /// Creates the RDOVAE encoder model from weight arrays.
     // Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -400,7 +400,7 @@ impl RdovaeEnc {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<RdovaeEnc>>> = OnceLock::new();
-        shared_builtin(&MODEL, rdovaeenc_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::RDOVAE_ENC, Self::from_weights)
     }
 }
 
@@ -451,7 +451,7 @@ impl RdovaeEncState {
         }
     }
 
-    /// Encode a double feature frame (two concatenated 20-dim feature vectors).
+    /// Encodes a double feature frame (two concatenated 20-dim feature vectors).
     ///
     /// Produces a latent vector and an initial state for the decoder.
     // Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
@@ -668,7 +668,7 @@ impl Default for RdovaeEncState {
     }
 }
 
-/// Conditionally initialize conv state on first use.
+/// Clears the convolution state on first use.
 // Upstream C: dnn/dred_rdovae_enc.c:conv1_cond_init
 fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {

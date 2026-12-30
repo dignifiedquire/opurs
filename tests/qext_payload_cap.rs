@@ -56,7 +56,7 @@ fn custom_decoder_ignores_a_qext_payload_above_the_largest_size() {
         let mut dec =
             custom::Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
         let mut pcm = vec![0i16; FRAME_SIZE];
-        dec.decode(data, &mut pcm).expect("decodes");
+        dec.decode(Input::Packet(data), &mut pcm).expect("decodes");
         pcm
     };
     assert_eq!(decode(&packet), decode(&frame));

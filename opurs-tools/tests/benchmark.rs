@@ -1,4 +1,4 @@
-//! Runs `benchmark` with a script in place of `codec_cycles`.
+//! Runs `benchmark` with a script in place of `codec_time`.
 
 #![cfg(unix)]
 
@@ -14,6 +14,7 @@ const SCRIPT: &str = "
 echo 'version libopus 1.6.1'
 echo \"input $2 $3\"
 echo \"output $1\"
+echo 'cycles 3000'
 echo 'instructions 4000'
 ";
 /// Cases on i686, and those of the controls.
@@ -31,7 +32,7 @@ fn setup_benchmark(test: &str) -> Benchmark {
     }
     fs::create_dir_all(dir.join("programs")).unwrap();
     let benchmark = Benchmark { dir };
-    benchmark.build("first", "echo cycles 1000");
+    benchmark.build("first", "echo nanoseconds 1000");
     benchmark
 }
 
@@ -94,13 +95,13 @@ fn a_change_to_opurs_needs_no_runs_of_c_but_the_controls() {
     let c = benchmark.read("chromium.csv");
     assert_eq!(rows(&c), 8 * CASES);
     assert_eq!(rows(&benchmark.read("opurs.csv")), 8 * (CASES + CONTROLS));
-    let ratio = "| Encode voice, 12 kbps | 10 | 1.000 [1.000, 1.000] |";
+    let speedup = "| Encode voice, 12 kbps | 10 | 1.000 [1.000, 1.000] |";
     let report = benchmark.run("report", [benchmark.dir.as_os_str()]);
-    assert!(report.unwrap().contains(ratio));
+    assert!(report.unwrap().contains(speedup));
 
     let log = benchmark.dir.join("log");
     let lines = format!(
-        "echo $1 >> '{}'\n[ $1 = opurs ] && echo cycles 900 || echo cycles 1002",
+        "echo $1 >> '{}'\n[ $1 = opurs ] && echo nanoseconds 900 || echo nanoseconds 1002",
         log.display()
     );
     benchmark.build("second", &lines);
@@ -115,8 +116,8 @@ fn a_change_to_opurs_needs_no_runs_of_c_but_the_controls() {
 
     let report = benchmark.run("report", [benchmark.dir.as_os_str()]);
     let report = report.unwrap();
-    let ratio = "| Encode voice, 12 kbps | 10 | 0.900 [0.898, 0.902] |";
-    assert!(report.contains(ratio), "{report}");
+    let speedup = "| Encode voice, 12 kbps | 10 | 1.111 [1.109, 1.113] |";
+    assert!(report.contains(speedup), "{report}");
     let controls = "| chromium | 0.9980 | 0.9980 | 0.9980 | 0.9980 |";
     assert!(report.contains(controls), "{report}");
     assert!(report.contains("| i686 | opurs | - | rustc 1 | second | 8 | none |"));
@@ -152,7 +153,7 @@ fn opurs_alone_on_x86_64_has_a_dnn_control() {
 #[test]
 fn each_round_has_another_function_order_and_the_builds_take_turns() {
     let benchmark = setup_benchmark("orders");
-    benchmark.build("first", "echo cycles 100ORDER");
+    benchmark.build("first", "echo nanoseconds 100ORDER");
     benchmark.measure(&["all", "--rounds", "10"]).unwrap();
     let opurs = benchmark.read("opurs.csv");
     for round in 0..10 {
@@ -164,8 +165,8 @@ fn each_round_has_another_function_order_and_the_builds_take_turns() {
         let builds = [first[1], second[1]];
         let turns = [["opurs", "Chromium"], ["Chromium", "opurs"]];
         assert_eq!(builds, turns[round % 2], "round {round}");
-        let cycles = (1000 + round % 8).to_string();
-        assert_eq!([first[5], second[5]], [&cycles; 2], "round {round}");
+        let nanoseconds = (1000 + round % 8).to_string();
+        assert_eq!([first[5], second[5]], [&nanoseconds; 2], "round {round}");
     }
 }
 
@@ -174,7 +175,7 @@ fn measure_adds_only_missing_rounds() {
     let benchmark = setup_benchmark("missing_rounds");
     benchmark.measure(&["all", "--rounds", "1"]).unwrap();
     let old = benchmark.read("chromium.csv");
-    benchmark.build("first", "echo cycles 2000");
+    benchmark.build("first", "echo nanoseconds 2000");
     benchmark.measure(&["c", "--rounds", "2"]).unwrap();
     let new = benchmark.read("chromium.csv");
     assert!(new.starts_with(&old));
@@ -186,10 +187,30 @@ fn measure_adds_only_missing_rounds() {
 }
 
 #[test]
+fn a_stopped_measurement_continues_with_the_missing_round() {
+    let benchmark = setup_benchmark("stopped");
+    let stop = "echo nanoseconds 1000\n[ \"ORDER $2\" != '2 decode' ] || exit 1";
+    benchmark.build("first", stop);
+    let all = ["all", "--rounds", "4"];
+    benchmark.measure(&all).unwrap_err();
+    let old = ["opurs.csv", "chromium.csv"].map(|file| (file, benchmark.read(file)));
+    benchmark.build("first", "echo nanoseconds 2000");
+    let rounds = benchmark.measure(&all).unwrap();
+    let rounds: Vec<_> = rounds.lines().map(|line| &line[..8]).collect();
+    assert_eq!(rounds, ["round 2:", "round 3:"]);
+    for ((file, old), cases) in old.iter().zip([CASES + CONTROLS, CASES]) {
+        assert_eq!(rows(old), 2 * cases);
+        let new = benchmark.read(file);
+        assert!(new.starts_with(old));
+        assert_eq!(rows(&new), 4 * cases);
+    }
+}
+
+#[test]
 fn replace_measures_only_the_disturbed_round_again() {
     let benchmark = setup_benchmark("replace");
     benchmark.measure(&["all", "--rounds", "8"]).unwrap();
-    benchmark.build("first", "echo cycles 2000");
+    benchmark.build("first", "echo nanoseconds 2000");
     let replace = ["all", "--replace", "3", "--reason", "a copy ran"];
     let rounds = benchmark.measure(&replace).unwrap();
     assert!(rounds.starts_with("round 3: "), "{rounds}");
@@ -220,6 +241,7 @@ fn damaged_files_are_refused_with_the_command_to_write_them_again() {
         fs::write(benchmark.dir.join(file), text).unwrap();
     };
     check("opurs.csv", "\n0,", "\n0;", "measure opurs --new");
+    check("opurs.csv", "nanoseconds,", "", "measure opurs --new");
     let c = "measure c --only chromium --new";
     check("chromium.csv", "# commit", "# core", c);
     check("setup.txt", "# target", "# other", "build");
@@ -250,7 +272,7 @@ fn changed_packets_need_new_runs_of_c() {
     let benchmark = setup_benchmark("packets");
     benchmark.measure(&["all", "--rounds", "8"]).unwrap();
     let packets = "[ $2 = decode ] && echo input other packets";
-    benchmark.build("second", &format!("echo cycles 1000\n{packets}"));
+    benchmark.build("second", &format!("echo nanoseconds 1000\n{packets}"));
     let new = benchmark.measure(&["opurs", "--new", "--rounds", "8"]);
     let error = new.unwrap_err();
     assert!(
@@ -274,15 +296,15 @@ fn failures_leave_the_old_file() {
         assert_eq!(benchmark.read("opurs.csv"), opurs);
     };
 
-    benchmark.build("second", "echo cycles 1000");
+    benchmark.build("second", "echo nanoseconds 1000");
     let advice = "run `benchmark measure opurs --new`";
     check(&["opurs", "--rounds", "2"], &["commit is `second`", advice]);
     let new = ["opurs", "--new", "--rounds", "1"];
-    let last_case = "echo cycles 1000\n[ $3 != music-cbr ] || exit 1";
+    let last_case = "echo nanoseconds 1000\n[ \"$2 $3\" != 'decode music-low-delay' ] || exit 1";
     benchmark.build("second", last_case);
-    check(&new, &["music-cbr"]);
-    benchmark.build("second", "echo cycles 0");
-    check(&new, &["no `cycles`, or zero"]);
+    check(&new, &["decode music-low-delay"]);
+    benchmark.build("second", "echo nanoseconds 0");
+    check(&new, &["no `nanoseconds`, or zero"]);
 }
 
 #[test]

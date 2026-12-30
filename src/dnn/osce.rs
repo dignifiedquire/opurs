@@ -5,11 +5,11 @@
 
 #![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 use alloc::string::ToString;
 use alloc::sync::Arc;
 use core::array;
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 use std::{eprintln, fs::File, io, sync::LazyLock};
 
 use crate::{
@@ -87,7 +87,6 @@ impl OsceBweState {
         state: BbweNetState::ZERO,
     };
 
-    /// Reset OSCE BWE state.
     // Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
         *self = Self::ZERO;
@@ -113,7 +112,8 @@ pub struct OsceModel {
 }
 
 impl OsceModel {
-    /// Load OSCE models from parsed weight arrays.
+    /// Loads the OSCE models from parsed weight arrays.
+    // Upstream C: dnn/osce.c:osce_load_models
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.lace = Lace::from_weights(arrays).map(Arc::new);
         self.nolace = NoLace::from_weights(arrays).map(Arc::new);
@@ -133,7 +133,11 @@ impl OsceModel {
         self.loaded
     }
 
-    /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
+    /// Enhances one decoded SILK frame using OSCE (LACE or NoLACE).
+    ///
+    /// `num_bits` is the size of the SILK payload in bits. Enhancement is only
+    /// implemented for 20 ms frames at 16 kHz, and any other frame resets the
+    /// state.
     // Upstream C: dnn/osce.c:osce_enhance_frame
     pub(crate) fn enhance_frame(
         &self,
@@ -184,7 +188,7 @@ impl OsceModel {
         // Scale input to float [-1, 1]
         let in_buffer: [f32; 320] = array::from_fn(|i| f32::from(xq[i]) * (1.0 / 32768.0));
 
-        #[cfg(feature = "osce-dump-debug")]
+        #[cfg(opurs_osce_dump)]
         {
             static FEAT_FILE: DebugDump =
                 DebugDump::new(|| File::create("/tmp/osce_rs_features.bin"));
@@ -244,7 +248,7 @@ impl OsceModel {
             }
         }
 
-        #[cfg(feature = "osce-dump-debug")]
+        #[cfg(opurs_osce_dump)]
         {
             static IN_F: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_in_buffer.bin"));
             static OUT_F: DebugDump =
@@ -350,7 +354,7 @@ impl OsceState {
         method: OsceMethod::None,
     };
 
-    /// Reset OSCE state for given method.
+    /// Clears the features and the state of `method`, and selects it.
     // Upstream C: dnn/osce.c:osce_reset
     pub(crate) fn reset(&mut self, method: OsceMethod) {
         self.features = OsceFeatureState::ZERO;
@@ -375,11 +379,11 @@ impl Default for OsceState {
 }
 
 /// A debug output file, created on its first use.
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 type DebugDump = LazyLock<io::Result<File>>;
 
 /// Appends `bytes` to `dump`, or prints why that failed.
-#[cfg(feature = "osce-dump-debug")]
+#[cfg(opurs_osce_dump)]
 fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
     use std::io::Write;
 

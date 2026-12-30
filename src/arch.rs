@@ -1,11 +1,12 @@
 //! CPU architecture detection and SIMD dispatch support.
 //!
-//! Mirrors upstream C RTCD (Run-Time Code Dispatch) architecture levels.
-//! Detection happens once at encoder/decoder init via [`select_arch()`],
-//! and the result is stored in state and threaded through all dispatch calls.
+//! Mirrors the architecture levels that C uses with run-time CPU detection
+//! (RTCD). Encoders and decoders call [`select_arch`] when they are created, and
+//! the SILK decoder again when it is reset. They keep the result in their state,
+//! and pass it to all dispatch calls.
 // Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 use core::sync::atomic::{AtomicI32, Ordering};
 #[cfg(all(
     feature = "simd",
@@ -16,7 +17,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use std::fs;
 
 /// The highest C arch level [`select_arch`] returns, or -1 for no cap.
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
 
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
@@ -30,14 +31,14 @@ cpufeatures::new!(cpuid_avx2_fma, "avx2", "fma");
 #[cfg(all(feature = "simd", target_arch = "aarch64"))]
 cpufeatures::new!(cpuid_dotprod, "dotprod");
 
-/// CPU architecture level for SIMD dispatch, mirroring upstream C RTCD.
+/// CPU architecture level for SIMD dispatch, mirroring the levels of C.
 ///
-/// Variants are platform-gated: x86 ISA variants only exist on x86/x86_64,
-/// ARM variants only on aarch64. [`Scalar`](Arch::Scalar) is always available.
+/// The x86 variants only exist on x86 and x86_64, and the ARM variants only on
+/// aarch64 and 32-bit ARM. [`Scalar`](Arch::Scalar) is always available.
 ///
-/// A value other than `Scalar` proves that runtime detection found its CPU features, because only
-/// [`select_arch`] and [`Arch::capped`] produce one outside this crate. Each tier's features
-/// include those of every lower tier.
+/// A value other than `Scalar` proves that runtime detection found its CPU
+/// features, because only [`select_arch`] and `Arch::capped` produce one
+/// outside this crate. Each tier's features include those of every lower tier.
 ///
 /// ```compile_fail,E0639
 /// #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -48,16 +49,17 @@ cpufeatures::new!(cpuid_dotprod, "dotprod");
 /// let _tier = opurs::internals::Arch::Neon;
 /// ```
 ///
-/// C RTCD arch levels for reference:
-/// - x86:     0=none, 1=SSE, 2=SSE2, 3=SSE4.1, 4=AVX2
-/// - aarch64: 0=none, ..., 3=NEON, 4=DOTPROD
+/// C supports 5 variants for each architecture:
+///
+/// - x86: 0 non-sse, 1 sse, 2 sse2, 3 sse4.1, 4 avx2 with fma
+/// - ARM: 0 ARMv4, 1 ARMv5E, 2 ARMv6, 3 NEON, 4 NEON+DOTPROD
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(
     not(feature = "simd"),
     allow(dead_code, reason = "only the `simd` feature selects a SIMD tier")
 )]
 pub enum Arch {
-    /// No SIMD — scalar fallback. All platforms.
+    /// No SIMD, the scalar fallback on all platforms.
     #[default]
     Scalar,
 
@@ -80,7 +82,7 @@ pub enum Arch {
     Avx2,
 
     // -- aarch64 --
-    /// ARM NEON (128-bit SIMD, always available on aarch64). C arch level 3.
+    /// ARM NEON (128-bit SIMD). C arch level 3.
     #[cfg(target_arch = "aarch64")]
     #[non_exhaustive]
     Neon,
@@ -90,11 +92,11 @@ pub enum Arch {
     DotProd,
 
     // -- arm (32-bit) --
-    /// ARM EDSP. C arch level 1.
+    /// ARM EDSP (ARMv5E). C arch level 1.
     #[cfg(target_arch = "arm")]
     #[non_exhaustive]
     Edsp,
-    /// ARM MEDIA. C arch level 2.
+    /// ARM MEDIA (ARMv6). C arch level 2.
     #[cfg(target_arch = "arm")]
     #[non_exhaustive]
     Media,
@@ -108,7 +110,7 @@ pub enum Arch {
 impl Arch {
     // -- x86 / x86_64 helpers --
 
-    /// True for any x86 SIMD level (SSE or higher).
+    /// Returns whether the tier has SSE, as every tier but `Scalar` does.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
@@ -116,7 +118,7 @@ impl Arch {
         matches!(self, Self::Sse | Self::Sse2 | Self::Sse4_1 | Self::Avx2)
     }
 
-    /// True for SSE2 or higher (x86).
+    /// Returns whether the tier has SSE2.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
@@ -124,7 +126,7 @@ impl Arch {
         matches!(self, Self::Sse2 | Self::Sse4_1 | Self::Avx2)
     }
 
-    /// True for SSE4.1 or higher (x86).
+    /// Returns whether the tier has SSE4.1.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
@@ -132,7 +134,7 @@ impl Arch {
         matches!(self, Self::Sse4_1 | Self::Avx2)
     }
 
-    /// True for AVX2 (x86).
+    /// Returns whether the tier has AVX2 and FMA.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
@@ -142,7 +144,7 @@ impl Arch {
 
     // -- aarch64 helpers --
 
-    /// True for NEON or higher (aarch64).
+    /// Returns whether the tier has NEON, as every tier but `Scalar` does.
     #[cfg(target_arch = "aarch64")]
     #[inline]
     #[must_use]
@@ -150,7 +152,7 @@ impl Arch {
         matches!(self, Self::Neon | Self::DotProd)
     }
 
-    /// True for NEON (32-bit ARM).
+    /// Returns whether the tier has NEON.
     #[cfg(all(target_arch = "arm", target_feature = "v7", feature = "nightly"))]
     #[inline]
     #[must_use]
@@ -158,10 +160,10 @@ impl Arch {
         self == Self::Neon
     }
 
-    /// True for DOTPROD (aarch64).
+    /// Returns whether the tier has DOTPROD.
     #[cfg(all(
         target_arch = "aarch64",
-        any(feature = "deep-plc", feature = "osce", feature = "internals")
+        any(feature = "deep-plc", feature = "osce", feature = "__internals")
     ))]
     #[inline]
     #[must_use]
@@ -170,7 +172,7 @@ impl Arch {
     }
 }
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 impl Arch {
     /// Returns the C arch level of this tier.
     #[must_use]
@@ -248,17 +250,16 @@ impl Arch {
     }
 }
 
-/// Detect the highest supported SIMD architecture at runtime.
+/// Detects the highest supported SIMD tier at runtime.
 ///
-/// Mirrors upstream C `select_arch()` from `celt/x86/x86cpu.c` and
-/// `celt/arm/armcpu.c`. Called once at encoder/decoder initialization;
-/// the result is stored in state and passed through dispatch calls.
-///
-/// When the `simd` feature is disabled, always returns [`Arch::Scalar`].
+/// Encoders and decoders call this when they are created, and the SILK decoder
+/// again when it is reset. They pass the result to the dispatch calls. Without
+/// the `simd` feature, it always returns [`Arch::Scalar`].
+// Upstream C: celt/x86/x86cpu.c:opus_select_arch, celt/arm/armcpu.c:opus_select_arch
 #[must_use]
 pub fn select_arch() -> Arch {
     let arch = detect_arch();
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     let arch = match ARCH_CAP.load(Ordering::Relaxed) {
         cap if cap >= 0 => arch.capped(cap),
         _ => arch,
@@ -270,7 +271,7 @@ pub fn select_arch() -> Arch {
 ///
 /// Encoders and decoders select their tier when created, so the cap applies to those created
 /// afterwards.
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 #[doc(hidden)]
 pub fn set_arch_cap(level: i32) {
     ARCH_CAP.store(level, Ordering::Relaxed);
@@ -413,19 +414,22 @@ pub fn detect_arch() -> Arch {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
-    use super::Arch;
-
-    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
+    #[cfg(all(feature = "simd", feature = "__internals", target_arch = "aarch64"))]
     #[test]
     fn dotprod_implies_neon() {
+        use super::Arch;
+
         assert!(Arch::DotProd.has_dotprod());
         assert!(Arch::DotProd.has_neon());
         assert!(Arch::Neon.has_neon());
         assert!(!Arch::Neon.has_dotprod());
     }
 
-    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(
+        feature = "simd",
+        feature = "__internals",
+        any(target_arch = "x86", target_arch = "x86_64")
+    ))]
     #[test]
     fn x86_detection_matches_std() {
         let ladder = [
@@ -445,6 +449,8 @@ mod tests {
     ))]
     #[test]
     fn aarch64_detection_matches_std() {
+        use super::Arch;
+
         let expected = if std::arch::is_aarch64_feature_detected!("dotprod") {
             Arch::DotProd
         } else {

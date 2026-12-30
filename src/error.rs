@@ -5,28 +5,32 @@ use core::result;
 use crate::enums::c_enum;
 
 c_enum! {
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     impl TryFrom<i32, Error = i32> else |code| code;
     /// An error of an Opus call, one per upstream `OPUS_*` error code.
+    ///
+    /// Its [`Display`](core::fmt::Display) implementation converts an Opus error code
+    /// into a human readable string.
     ///
     /// A decoder can conceal a packet it rejects as a lost one, and go on with the
     /// next packet.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
+    #[non_exhaustive]
     pub enum Error {
-        /// An argument is invalid or out of range.
+        /// One or more invalid/out of range arguments.
         ///
         /// An encode or decode call returns it for PCM without a valid frame size.
         #[error("invalid argument")]
         BadArg = -1,
-        /// An output buffer is too small.
+        /// Not enough bytes allocated in the buffer.
         ///
         /// PCM for 120 ms, the longest packet, always suffices for a decode call.
         #[error("buffer too small")]
         BufferTooSmall = -2,
-        /// A packet is malformed.
+        /// The compressed data passed is corrupted.
         #[error("corrupted stream")]
         InvalidPacket = -4,
-        /// The codec detected an internal error.
+        /// An internal error was detected.
         #[error("internal error")]
         InternalError = -3,
         /// The operation is not supported.
@@ -36,16 +40,16 @@ c_enum! {
         /// model is loaded.
         #[error("request not implemented")]
         Unimplemented = -5,
-        /// A codec state is invalid. No call of this crate returns it.
+        /// An encoder or decoder structure is invalid. No call of this crate returns it.
         #[error("invalid state")]
         InvalidState = -6,
-        /// Memory allocation failed. No call of this crate returns it.
+        /// Memory allocation has failed. No call of this crate returns it.
         #[error("memory allocation failed")]
         AllocFail = -7,
     }
 }
 
-/// A [`Result`](std::result::Result) with an [`Error`].
+/// A [`Result`](core::result::Result) with an [`Error`].
 pub type Result<T> = result::Result<T, Error>;
 
 #[cfg(test)]
@@ -66,7 +70,7 @@ mod tests {
         assert_eq!(Error::AllocFail as i32, -7);
     }
 
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[test]
     fn error_code_from_unknown_values() {
         for code in [0, 1, -8, -100, i32::MIN] {
@@ -74,7 +78,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "internals")]
+    #[cfg(feature = "__internals")]
     #[test]
     fn error_code_roundtrip() {
         let errors = [

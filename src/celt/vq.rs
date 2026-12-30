@@ -44,7 +44,7 @@ pub(crate) enum Split {
     Stereo,
 }
 
-/// Dispatch wrapper for `pvq_search`.
+/// Searches the pulse vector closest to `x` with the implementation for `arch`.
 // Upstream C: celt/vq.h:op_pvq_search
 #[cfg(feature = "simd")]
 #[inline]
@@ -58,7 +58,7 @@ pub(crate) fn pvq_search(
     super::simd::pvq_search(x, iy, k, arch, scratch)
 }
 
-/// Dispatch wrapper for `pvq_search` (scalar-only build).
+/// Searches the pulse vector closest to `x`.
 // Upstream C: celt/vq.h:op_pvq_search
 #[cfg(not(feature = "simd"))]
 #[inline]
@@ -187,7 +187,9 @@ pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, sp
     }
 }
 
-/// Writes the pulses `iy` with the energy `ryy` to `x`, scaled to a norm of `gain`.
+/// Normalizes the decoded integer PVQ codeword `iy` to a norm of `gain`.
+///
+/// `ryy` is the energy of `iy`, and `x` receives the result.
 // Upstream C: celt/vq.c:normalise_residual
 #[inline]
 fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
@@ -197,7 +199,9 @@ fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
     }
 }
 
-/// Returns a bit for each of the `b` blocks with pulses, or 1 for a single block.
+/// Returns a mask indicating which of the `b` blocks in the band received pulses.
+///
+/// The mask has a bit for each block, and is 1 for a single block.
 // Upstream C: celt/vq.c:extract_collapse_mask
 fn extract_collapse_mask(iy: &[i32], b: usize) -> u32 {
     if b <= 1 {
@@ -465,8 +469,10 @@ fn pvq_search_extra(
 impl RangeCoder<'_> {
     /// Encodes the difference between a fine pulse count and `up` times the coarse one.
     ///
-    /// A flag with a probability of `2^-large_logp` marks a magnitude above `up / 2`, and
-    /// `extra_bits` bits follow in both cases.
+    /// This takes advantage of the fact that "large" refine values are much
+    /// less likely than smaller ones. A flag with a probability of
+    /// `2^-large_logp` marks a magnitude above `up / 2`, and `extra_bits` bits
+    /// follow in both cases.
     // Upstream C: celt/vq.c:ec_enc_refine
     #[cfg(feature = "qext")]
     fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, large_logp: u32) {
@@ -609,11 +615,14 @@ pub(crate) fn cubic_unquant(
     (1u32 << b) - 1
 }
 
-/// Encodes a band with `k` pulses, and returns a bit for each of the `b` blocks with pulses.
+/// Encodes a band with the algebraic pulse-vector quantizer, using `k` pulses.
 ///
-/// With [`Resynthesis::Run`], `x` becomes the decoded band with a norm of
-/// `gain`. Its contents are lost in any case. `iy` is scratch of at least
-/// `n + 3` values.
+/// This returns a mask indicating which of the `b` blocks in the band received
+/// pulses.
+///
+/// With [`Resynthesis::Run`], the signal `x` is replaced by a combination of
+/// pulses such that its norm is equal to `gain`. Its contents are lost in any
+/// case. `iy` is scratch of at least `n + 3` values.
 // Upstream C: celt/vq.c:alg_quant
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn alg_quant(
@@ -705,9 +714,11 @@ pub(crate) fn alg_quant(
     collapse_mask
 }
 
-/// Decodes a band coded by [`alg_quant`] to a norm of `gain`, and returns the collapse mask.
+/// Decodes the pulse vector of [`alg_quant`] to produce the final normalized signal in the band.
 ///
-/// `iy` is scratch of at least `n` values, overwritten with the decoded pulses.
+/// The norm of `x` becomes `gain`. This returns a mask indicating which of the
+/// `b` blocks in the band received pulses. `iy` is scratch of at least `n`
+/// values, overwritten with the decoded pulses.
 // Upstream C: celt/vq.c:alg_unquant
 #[inline]
 pub(crate) fn alg_unquant(
@@ -802,8 +813,9 @@ pub(crate) fn renormalise_vector(x: &mut [f32], gain: f32, _arch: Arch) {
     }
 }
 
-/// Returns the angle between two vectors in Q30, from 0 for a silent second one to 2^30 for a
-/// silent first one.
+/// Returns the angle between two vectors in Q30.
+///
+/// It goes from 0 for a silent second vector to 2^30 for a silent first one.
 // Upstream C: celt/vq.c:stereo_itheta
 #[inline(never)]
 #[must_use]

@@ -1,4 +1,4 @@
-//! Codes a test clip with opurs or libopus, and counts the cycles.
+//! Codes a test clip with opurs or libopus, and measures the time.
 
 #![allow(
     unsafe_code,
@@ -48,7 +48,7 @@ use opurs::{
 };
 use thiserror::Error;
 
-use crate::counter::{Count, CounterError, count};
+use crate::counter::{Cost, CounterError, measure};
 
 /// The sample rate of the test vectors.
 const SAMPLE_RATE: usize = 48000;
@@ -61,10 +61,11 @@ const LOST_PERCENT: u8 = 20;
 /// Samples by which the channels of a mix are delayed.
 const MIX_DELAY: usize = 576;
 
-/// Codes 5 seconds of audio with opurs or libopus, and counts the CPU cycles.
+/// Codes 5 seconds of audio with opurs or libopus, and measures the wall-clock time.
 ///
-/// Linux counts the cycles in user mode. On macOS the cycles are an estimate, with those of the
-/// kernel: the cycles for each instruction on the performance cores, times all instructions.
+/// It also counts the CPU cycles and instructions. Linux counts them in user mode. On macOS they
+/// include the kernel, and the cycles are an estimate: the cycles for each instruction on the
+/// performance cores, times all instructions.
 #[derive(Parser)]
 struct Cli {
     #[command(subcommand)]
@@ -91,7 +92,7 @@ struct Run {
     signal: Signal,
     /// Complexity of the encoder or decoder. A decoder's packets come from opurs at 10.
     complexity: u8,
-    /// Times the clip is coded while the cycles are counted, after a pass for the output. With 0
+    /// Times the clip is coded while the time is measured, after a pass for the output. With 0
     /// the program needs no counters.
     #[arg(long, default_value_t = 20)]
     passes: u32,
@@ -320,6 +321,8 @@ enum Error {
     NoFec,
     #[error("the FEC data does not change the output")]
     UnusedFec,
+    #[error("an input is neither a packet, a loss nor FEC data")]
+    UnknownInput,
     #[error(transparent)]
     Resampler(#[from] SilkError),
     #[error(transparent)]
@@ -608,8 +611,8 @@ impl Libopus {
                     create(
                         sample_rate,
                         channels,
-                        layout.streams() as c_int,
-                        layout.coupled_streams() as c_int,
+                        c_int::from(layout.streams()),
+                        c_int::from(layout.coupled_streams()),
                         layout.mapping().as_ptr(),
                         &raw mut error,
                     )
@@ -633,8 +636,8 @@ impl Libopus {
                     create(
                         sample_rate,
                         channels,
-                        layout.streams() as c_int,
-                        layout.coupled_streams() as c_int,
+                        c_int::from(layout.streams()),
+                        c_int::from(layout.coupled_streams()),
                         matrix.as_ptr().cast_mut(),
                         matrix.len() as i32,
                         &raw mut error,
@@ -723,6 +726,7 @@ unsafe fn start_decoder<S: 'static>(
             Input::Packet(packet) => (Some(packet), 0),
             Input::Fec(packet) => (Some(packet), 1),
             Input::Lost => (None, 0),
+            _ => return Err(Error::UnknownInput),
         };
         let (data, len) = packet.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len() as i32));
         let frame_size = (pcm.len() / channels) as c_int;
@@ -777,7 +781,8 @@ fn run(implementation: Implementation) -> Result<(), Error> {
     println!("frames {}", coding.frames);
     println!("input {:016x}", coding.input.0);
     println!("output {:016x}", coding.output.0);
-    if let Some(count) = coding.count {
+    if let Some(Cost { time, count }) = coding.cost {
+        println!("nanoseconds {}", time.as_nanos());
         println!("cycles {}", count.cycles);
         println!("instructions {}", count.instructions);
     }
@@ -800,7 +805,7 @@ struct Coding {
     /// The packets of an encoder or the samples of a decoder.
     output: Digest,
     /// The cost of all passes, or `None` without any.
-    count: Option<Count>,
+    cost: Option<Cost>,
 }
 
 /// An FNV-1a hash.
@@ -828,7 +833,7 @@ impl Digest {
     }
 }
 
-/// Encodes the clip once for its output, and `passes` times while it counts.
+/// Encodes the clip once for its output, and `passes` times for the cost.
 fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Coding, Error> {
     let mut encode = match libopus {
         Some(libopus) => libopus.encoder(run)?,
@@ -843,7 +848,7 @@ fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
     }
     let settings = run.signal.settings();
     let mut packet = vec![0; MAX_PACKET];
-    let count = count(run.passes, || {
+    let cost = measure(run.passes, || {
         for frame in pcm.chunks_exact(settings.frame_size * settings.channels) {
             encode(frame, &mut packet)?;
         }
@@ -853,7 +858,7 @@ fn encode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
         frames: packets.len(),
         input,
         output,
-        count,
+        cost,
     })
 }
 
@@ -889,7 +894,7 @@ fn encode_clip(run: &Run, encode: &mut Encode, pcm: &[i16]) -> Result<Vec<Vec<u8
     Ok(packets)
 }
 
-/// Decodes the packets of the clip once for the output, and `passes` times while it counts.
+/// Decodes the packets of the clip once for the output, and `passes` times for the cost.
 fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Coding, Error> {
     let (mut encode, format) = opurs_encoder(run, 10)?;
     let packets = encode_clip(run, &mut encode, pcm)?;
@@ -911,12 +916,13 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
             Input::Lost => (0, [].as_slice()),
             Input::Packet(packet) => (1, packet),
             Input::Fec(packet) => (2, packet),
+            _ => return Err(Error::UnknownInput),
         };
         input.add([kind]);
         input.add_packet(packet);
     }
     let mut pcm = vec![0; settings.frame_size * settings.channels];
-    let count = count(run.passes, || {
+    let cost = measure(run.passes, || {
         inputs
             .iter()
             .try_for_each(|input| decode_frame(&settings, &mut decode, *input, &mut pcm))
@@ -925,7 +931,7 @@ fn decode_passes(run: &Run, libopus: Option<Libopus>, pcm: &[i16]) -> Result<Cod
         frames: inputs.len(),
         input,
         output,
-        count,
+        cost,
     })
 }
 
@@ -1036,6 +1042,7 @@ mod tests {
             pcm.fill(match input {
                 Input::Packet(packet) | Input::Fec(packet) => packet[0].into(),
                 Input::Lost => 0,
+                _ => panic!("the clips have no {input:?}"),
             });
             Ok(samples)
         })

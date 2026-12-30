@@ -8,7 +8,7 @@
 
 pub(crate) const EC_CLZ0: i32 = 32;
 
-/// max Order of the LPC analysis in schur() and k2a()
+/// Maximum order of the LPC analysis in `schur` and `k2a`.
 pub const MAX_FILTER_ORDER: usize = 24;
 pub(crate) const RAND_MULTIPLIER: i32 = 196314165;
 pub(crate) const RAND_INCREMENT: i32 = 907633515;
@@ -74,7 +74,7 @@ pub(crate) fn smlaww(a32: i32, b32: i32, c32: i32) -> i32 {
     (i64::from(a32) + ((i64::from(b32) * i64::from(c32)) >> 16)) as i32
 }
 
-/// Rotates `a32` right by `rot` bits, or left if `rot` is negative.
+/// Rotates `a32` right by `rot` bits. Negative `rot` values result in rotating left.
 // Upstream C: silk/SigProc_FIX.h:silk_ROR32
 #[inline]
 #[must_use]
@@ -111,7 +111,7 @@ pub(crate) fn sat16(a: i32) -> i32 {
     }
 }
 
-/// Limits `a` to the values `shift` does not overflow, and shifts it left.
+/// Shifts `a` left by `shift`, and saturates before shifting.
 // Upstream C: silk/SigProc_FIX.h:silk_LSHIFT_SAT32
 #[inline]
 #[must_use]
@@ -119,7 +119,9 @@ pub(crate) fn lshift_sat32(a: i32, shift: i32) -> i32 {
     limit(a, i32::MIN >> shift, i32::MAX >> shift) << shift
 }
 
-/// Shifts `a` right by `shift`, at least 1, and rounds to the nearest integer.
+/// Shifts `a` right by `shift`, and rounds to the nearest integer.
+///
+/// This requires that `shift` > 0.
 // Upstream C: silk/SigProc_FIX.h:silk_RSHIFT_ROUND
 #[inline]
 #[must_use]
@@ -171,9 +173,11 @@ pub(crate) fn limit<T: Ord>(a: T, limit1: T, limit2: T) -> T {
     }
 }
 
-/// Returns a pseudo-random number. The next call takes it as its seed.
+/// Returns a pseudo-random number.
 ///
-/// Use the most significant bits if fewer than 32 are needed. The lowest ones
+/// Make sure to store the result as the seed for the next call (also in between
+/// frames), otherwise result won't be random at all. When only using some of
+/// the bits, take the most significant bits by right-shifting. The lowest ones
 /// repeat after a few calls.
 // Upstream C: silk/SigProc_FIX.h:silk_RAND
 #[inline]
@@ -190,7 +194,7 @@ pub(crate) fn smmul(a32: i32, b32: i32) -> i32 {
     ((i64::from(a32) * i64::from(b32)) >> 32) as i32
 }
 
-/// Returns the number of leading zeros, and the 7 bits after the leading one.
+/// Gets number of leading zeros and fractional part (the 7 bits right after the leading one).
 // Upstream C: silk/Inlines.h:silk_CLZ_FRAC
 #[inline]
 fn clz_frac(in_0: i32) -> (i32, i32) {
@@ -200,8 +204,8 @@ fn clz_frac(in_0: i32) -> (i32, i32) {
 
 /// Returns an approximation of the square root, or 0 if `x` is negative.
 ///
-/// The error is below 10% for results above 15, and below 3% for results above
-/// 120.
+/// The error is below 10% for output values above 15, and below 3% for output
+/// values above 120.
 // Upstream C: silk/Inlines.h:silk_SQRT_APPROX
 #[inline]
 #[must_use]
@@ -222,9 +226,10 @@ pub(crate) fn sqrt_approx(x: i32) -> i32 {
     y
 }
 
-/// Returns an approximation of `(a32 << qres) / b32`, saturated to 32 bits.
+/// Divides two `i32` values and returns the result in a given Q-domain.
 ///
-/// `b32` must not be 0.
+/// This is a good approximation of `(a32 << qres) / b32`, saturated to 32 bits.
+/// `qres` must be at least 0, and `b32` must not be 0.
 // Upstream C: silk/Inlines.h:silk_DIV32_varQ
 #[inline]
 #[must_use]
@@ -265,9 +270,10 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
     }
 }
 
-/// Returns an approximation of `(1 << qres) / b32`, saturated to 32 bits.
+/// Inverts an `i32` value and returns the result in a given Q-domain.
 ///
-/// `b32` must not be 0.
+/// This is a good approximation of `(1 << qres) / b32`, saturated to 32 bits.
+/// `qres` must be above 0, and `b32` must not be 0.
 // Upstream C: silk/Inlines.h:silk_INVERSE32_varQ
 #[inline]
 #[must_use]
@@ -303,7 +309,7 @@ pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
     }
 }
 
-/// Returns an approximation of `128 * log2(in_lin)`, almost the inverse of [`log2lin`].
+/// Returns an approximation of `128 * log2(in_lin)`, a very close inverse of [`log2lin`].
 // Upstream C: silk/lin2log.c:silk_lin2log
 #[must_use]
 pub(crate) fn lin2log(in_lin: i32) -> i32 {
@@ -313,9 +319,9 @@ pub(crate) fn lin2log(in_lin: i32) -> i32 {
         + ((31 - lz) << 7)
 }
 
-/// Returns an approximation of `2^(in_log_q7 / 128)`, almost the inverse of [`lin2log`].
+/// Returns an approximation of `2^(in_log_q7 / 128)`, a very close inverse of [`lin2log`].
 ///
-/// The result is 0 for a negative input, and `i32::MAX` for inputs from 3967 on.
+/// The result is 0 for a negative input, and `i32::MAX` from 3967 on.
 // Upstream C: silk/log2lin.c:silk_log2lin
 #[must_use]
 pub(crate) fn log2lin(in_log_q7: i32) -> i32 {

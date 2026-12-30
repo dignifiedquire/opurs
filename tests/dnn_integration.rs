@@ -9,13 +9,16 @@ use opurs::{
     internals::{
         Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, Lace, NB_FEATURES, NoLace,
         OsceModel, PitchDnn, PlcModel, PlcState, RdovaeDec, RdovaeEnc, WEIGHT_TYPE_FLOAT,
-        WeightArray, builtin_weights, fargan_arrays, lacelayers_arrays, nolacelayers_arrays,
-        pitchdnn_arrays, plcmodel_arrays, rdovaedec_arrays, rdovaeenc_arrays, write_weights,
+        WeightArray, builtin_weights, parse_weights, write_weights,
     },
 };
 
 fn get_weights() -> Vec<WeightArray> {
     builtin_weights()
+}
+
+fn get_model(blob: &[u8]) -> Vec<WeightArray> {
+    parse_weights(blob).unwrap()
 }
 
 // ---- Model loading tests ----
@@ -444,7 +447,7 @@ fn encoder_replaces_all_dred_models_or_none() {
             .collect()
     };
     let expected = encode(new_encoder());
-    let models = [rdovaeenc_arrays(), pitchdnn_arrays()].concat();
+    let models = get_model(&[opurs_weights::RDOVAE_ENC, opurs_weights::PITCHDNN].concat());
     let (complete, incomplete) = setup_halved_blobs(&models);
     assert_eq!(incomplete.len(), 32);
     let mut replaced = new_encoder();
@@ -492,7 +495,7 @@ fn dred_decoder_replaces_the_whole_model_or_nothing() {
         pcm
     };
     let expected = play(DredDecoder::new().unwrap());
-    let (complete, incomplete) = setup_halved_blobs(&rdovaedec_arrays());
+    let (complete, incomplete) = setup_halved_blobs(&get_model(opurs_weights::RDOVAE_DEC));
     assert_eq!(incomplete.len(), 29);
     let mut replaced = DredDecoder::new().unwrap();
     replaced.set_dnn_blob(&complete).unwrap();
@@ -538,17 +541,29 @@ fn retain_required(
 
 #[test]
 fn arrays_that_loading_does_not_require_have_no_effect() {
-    let mut bbwenet_arrays = get_weights();
-    bbwenet_arrays.retain(|array| array.name.starts_with("bbwenet_"));
     let mut required = [
-        retain_required(pitchdnn_arrays(), |a| PitchDnn::from_weights(a).is_some()),
-        retain_required(fargan_arrays(), |a| FarganState::new().load_model(a)),
-        retain_required(plcmodel_arrays(), |a| PlcModel::from_weights(a).is_some()),
-        retain_required(rdovaeenc_arrays(), |a| RdovaeEnc::from_weights(a).is_some()),
-        retain_required(rdovaedec_arrays(), |a| RdovaeDec::from_weights(a).is_some()),
-        retain_required(lacelayers_arrays(), |a| Lace::from_weights(a).is_some()),
-        retain_required(nolacelayers_arrays(), |a| NoLace::from_weights(a).is_some()),
-        retain_required(bbwenet_arrays, |a| {
+        retain_required(get_model(opurs_weights::PITCHDNN), |a| {
+            PitchDnn::from_weights(a).is_some()
+        }),
+        retain_required(get_model(opurs_weights::FARGAN), |a| {
+            FarganState::new().load_model(a)
+        }),
+        retain_required(get_model(opurs_weights::PLC), |a| {
+            PlcModel::from_weights(a).is_some()
+        }),
+        retain_required(get_model(opurs_weights::RDOVAE_ENC), |a| {
+            RdovaeEnc::from_weights(a).is_some()
+        }),
+        retain_required(get_model(opurs_weights::RDOVAE_DEC), |a| {
+            RdovaeDec::from_weights(a).is_some()
+        }),
+        retain_required(get_model(opurs_weights::LACE), |a| {
+            Lace::from_weights(a).is_some()
+        }),
+        retain_required(get_model(opurs_weights::NOLACE), |a| {
+            NoLace::from_weights(a).is_some()
+        }),
+        retain_required(get_model(opurs_weights::BBWENET), |a| {
             let mut model = OsceModel::default();
             model.load_model(a);
             model.bbwenet.is_some()

@@ -17,8 +17,23 @@ const CONTROLS: [(&str, &str); 5] = [
     ("Chromium", "decode voice32k 0"),
     ("Debian", "decode-lossy voice12k 5"),
 ];
-/// The tag of this repository whose `libopus-sys` has libopus 1.6.1.
-pub(crate) const RELEASE_TAG: &str = "v0.3.0";
+/// The cases of the summary.
+const SUMMARY: [&str; 8] = [
+    "encode voice12k 10",
+    "encode voice32k 10",
+    "encode music64k 10",
+    "encode music128k 10",
+    "decode voice12k 0",
+    "decode voice32k 0",
+    "decode music64k 0",
+    "decode music128k 0",
+];
+/// The build of C in the summary.
+pub(crate) const SUMMARY_BUILD: &str = "Chromium";
+/// Seconds of audio that `codec_time` codes in each pass.
+const CLIP_SECONDS: u32 = 5;
+/// The commit of this repository whose `libopus-sys` has libopus 1.6.1.
+pub(crate) const RELEASE_COMMIT: &str = "8cb57a937d74f59f197e6803d92cfef7f03b9373";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Platform {
@@ -86,7 +101,7 @@ impl Platform {
     }
 
     pub(crate) fn cases(self) -> impl Iterator<Item = &'static Case> {
-        [CASES, MORE_CASES, DNN_CASES]
+        [CASES, DNN_CASES]
             .into_iter()
             .flat_map(move |cases| self.select(cases))
     }
@@ -105,13 +120,17 @@ impl Platform {
 
     /// Returns the opurs build that `c` is compared with in `case`.
     pub(crate) fn opurs(self, c: &Build, case: &Case) -> Option<&'static Build> {
-        let opurs = |build: &&Build| build.codec == Codec::Opurs;
-        let builds = self.builds().iter().filter(opurs);
         let same_features = |build: &&Build| build.program == c.program && (build.covers)(case);
-        builds
-            .clone()
+        self.opurs_builds()
             .find(same_features)
-            .or_else(|| builds.clone().next())
+            .or_else(|| self.opurs_builds().next())
+    }
+
+    /// Returns the opurs builds. The first one with a case has no DNN features, unless the case
+    /// needs them.
+    pub(crate) fn opurs_builds(self) -> impl Iterator<Item = &'static Build> {
+        let builds = self.builds().iter();
+        builds.filter(|build| build.codec == Codec::Opurs)
     }
 }
 
@@ -157,7 +176,7 @@ enum Side {
     All,
 }
 
-/// `codec_cycles` with opurs and a libopus.
+/// `codec_time` with opurs and a libopus.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Program {
     pub(crate) file: &'static str,
@@ -187,7 +206,7 @@ impl Libopus {
     /// Returns the revision with the sources of this libopus.
     pub(crate) fn revision(self) -> &'static str {
         match self {
-            Self::Release => RELEASE_TAG,
+            Self::Release => RELEASE_COMMIT,
             Self::Followed => "HEAD",
         }
     }
@@ -383,7 +402,7 @@ const I686_BUILDS: &[Build] = &[OPURS, CHROMIUM_C];
 /// A codec setting to measure.
 #[derive(Debug)]
 pub(crate) struct Case {
-    /// The operation, the signal and the complexity, as `codec_cycles` takes them.
+    /// The operation, the signal and the complexity, as `codec_time` takes them.
     pub(crate) arguments: &'static str,
     pub(crate) passes: u32,
     pub(crate) title: &'static str,
@@ -412,6 +431,15 @@ impl Case {
         self.arguments.rsplit(' ').next().unwrap_or_default()
     }
 
+    pub(crate) fn is_in_summary(&self) -> bool {
+        SUMMARY.contains(&self.arguments)
+    }
+
+    /// Converts the nanoseconds of all passes to milliseconds for a second of audio.
+    pub(crate) fn milliseconds(&self, nanoseconds: f64) -> f64 {
+        nanoseconds / 1e6 / f64::from(self.passes * CLIP_SECONDS)
+    }
+
     pub(crate) fn is_dnn(&self) -> bool {
         self.dnn.is_some()
     }
@@ -435,46 +463,23 @@ enum Dnn {
     Dred,
 }
 
-/// The cases of the first table.
 pub(crate) const CASES: &[Case] = &[
+    Case::new("encode voice12k 2", 20, "Encode voice, 12 kbps"),
     Case::new("encode voice12k 5", 20, "Encode voice, 12 kbps"),
     Case::new("encode voice12k 10", 20, "Encode voice, 12 kbps"),
     Case::new("encode voice32k 5", 20, "Encode voice, 32 kbps"),
+    Case::new("encode voice32k 9", 20, "Encode voice, 32 kbps"),
     Case::new("encode voice32k 10", 20, "Encode voice, 32 kbps"),
+    Case::new("encode voice10ms 5", 20, "Encode voice, 32 kbps, 10 ms"),
+    Case::new("encode voice-fec 5", 20, "Encode voice, 32 kbps, FEC"),
+    Case::new("encode voice16khz 5", 20, "Encode voice, 16 kbps, 16 kHz"),
+    Case::new("encode music64k 2", 20, "Encode music, 64 kbps"),
     Case::new("encode music64k 5", 20, "Encode music, 64 kbps"),
+    Case::new("encode music64k 9", 20, "Encode music, 64 kbps"),
     Case::new("encode music64k 10", 20, "Encode music, 64 kbps"),
     Case::new("encode music128k 5", 20, "Encode music, 128 kbps"),
     Case::new("encode music128k 10", 20, "Encode music, 128 kbps"),
-    Case::new("decode voice12k 0", 60, "Decode voice, 12 kbps"),
-    Case::new("decode voice32k 0", 60, "Decode voice, 32 kbps"),
-    Case::new("decode music64k 0", 60, "Decode music, 64 kbps"),
-    Case::new("decode music128k 0", 60, "Decode music, 128 kbps"),
-    Case::new("encode surround 5", 6, "Encode 5.1, 256 kbps"),
-    Case::new("encode surround 10", 6, "Encode 5.1, 256 kbps"),
-    Case::new("decode surround 0", 20, "Decode 5.1, 256 kbps"),
-    Case::new("encode ambisonics 5", 8, "Encode projection, 192 kbps"),
-    Case::new("encode ambisonics 10", 8, "Encode projection, 192 kbps"),
-    Case::new("decode ambisonics 0", 20, "Decode projection, 192 kbps"),
-];
-
-/// The cases of the second table, with other settings and complexities.
-pub(crate) const MORE_CASES: &[Case] = &[
-    Case::new("encode voice12k 2", 20, "Encode voice, 12 kbps"),
-    Case::new("encode voice32k 9", 20, "Encode voice, 32 kbps"),
-    Case::new("encode music64k 2", 20, "Encode music, 64 kbps"),
-    Case::new("encode music64k 9", 20, "Encode music, 64 kbps"),
-    Case::new("encode voice16khz 5", 20, "Encode voice, 16 kbps, 16 kHz"),
-    Case::new("decode voice16khz 0", 60, "Decode voice, 16 kbps, 16 kHz"),
-    Case::new("encode voice10ms 5", 20, "Encode voice, 32 kbps, 10 ms"),
-    Case::new("decode voice10ms 0", 60, "Decode voice, 32 kbps, 10 ms"),
-    Case::new("encode voice-fec 5", 20, "Encode voice, 32 kbps, FEC"),
-    Case::new(
-        "decode-lossy voice-fec 0",
-        60,
-        "Decode voice, 32 kbps, FEC, loss",
-    ),
-    Case::new("decode-lossy voice32k 0", 60, "Decode voice, 32 kbps, loss"),
-    Case::new("decode-lossy music64k 0", 60, "Decode music, 64 kbps, loss"),
+    Case::new("encode music-cbr 5", 20, "Encode music, 128 kbps, CBR"),
     Case::new(
         "encode music-low-delay 5",
         20,
@@ -485,25 +490,50 @@ pub(crate) const MORE_CASES: &[Case] = &[
         20,
         "Encode music, 128 kbps, 5 ms",
     ),
+    Case::new("encode surround 5", 6, "Encode 5.1, 256 kbps"),
+    Case::new("encode surround 10", 6, "Encode 5.1, 256 kbps"),
+    Case::new("encode ambisonics 5", 8, "Encode projection, 192 kbps"),
+    Case::new("encode ambisonics 10", 8, "Encode projection, 192 kbps"),
+    Case::new("decode voice12k 0", 60, "Decode voice, 12 kbps"),
+    Case::new("decode voice32k 0", 60, "Decode voice, 32 kbps"),
+    Case::new("decode voice10ms 0", 60, "Decode voice, 32 kbps, 10 ms"),
+    Case::new("decode-lossy voice32k 0", 60, "Decode voice, 32 kbps, loss"),
+    Case::new(
+        "decode-lossy voice-fec 0",
+        60,
+        "Decode voice, 32 kbps, FEC, loss",
+    ),
+    Case::new("decode voice16khz 0", 60, "Decode voice, 16 kbps, 16 kHz"),
+    Case::new("decode music64k 0", 60, "Decode music, 64 kbps"),
+    Case::new("decode-lossy music64k 0", 60, "Decode music, 64 kbps, loss"),
+    Case::new("decode music128k 0", 60, "Decode music, 128 kbps"),
     Case::new(
         "decode music-low-delay 0",
         60,
         "Decode music, 128 kbps, 5 ms",
     ),
-    Case::new("encode music-cbr 5", 20, "Encode music, 128 kbps, CBR"),
+    Case::new("decode surround 0", 20, "Decode 5.1, 256 kbps"),
+    Case::new("decode ambisonics 0", 20, "Decode projection, 192 kbps"),
 ];
 
 pub(crate) const DNN_CASES: &[Case] = &[
-    Case::new("decode voice12k 6", 4, "LACE").with_dnn(Dnn::SpeechEnhancement),
-    Case::new("decode voice12k 7", 2, "NoLACE").with_dnn(Dnn::SpeechEnhancement),
-    Case::new("decode-bwe voice12k 4", 4, "Bandwidth extension").with_dnn(Dnn::BandwidthExtension),
+    Case::new("decode voice12k 6", 4, "Decode voice, 12 kbps, LACE")
+        .with_dnn(Dnn::SpeechEnhancement),
+    Case::new("decode voice12k 7", 2, "Decode voice, 12 kbps, NoLACE")
+        .with_dnn(Dnn::SpeechEnhancement),
+    Case::new(
+        "decode-bwe voice12k 4",
+        4,
+        "Decode voice, 12 kbps, bandwidth extension",
+    )
+    .with_dnn(Dnn::BandwidthExtension),
     Case::new(
         "decode-lossy voice12k 5",
         4,
-        "Deep PLC, every fifth packet lost",
+        "Decode voice, 12 kbps, loss, deep PLC",
     )
     .with_dnn(Dnn::DeepPlc),
-    Case::new("encode-dred voice32k 10", 3, "DRED encoding").with_dnn(Dnn::Dred),
+    Case::new("encode-dred voice32k 10", 3, "Encode voice, 32 kbps, DRED").with_dnn(Dnn::Dred),
 ];
 
 #[cfg(test)]
@@ -551,6 +581,14 @@ mod tests {
         let c = builds.iter().filter(|build| build.codec != Codec::Opurs);
         let c: Vec<_> = c.map(|build| build.label).collect();
         assert_eq!(c, ["Chromium", "Debian"]);
+    }
+
+    #[test]
+    fn both_summaries_have_all_their_cases() {
+        for platform in [Platform::X86_64, Platform::Aarch64] {
+            let cases = platform.cases().filter(|case| case.is_in_summary());
+            assert_eq!(cases.count(), SUMMARY.len());
+        }
     }
 
     #[test]

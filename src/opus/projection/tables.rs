@@ -1,8 +1,17 @@
-//! Mixing matrices for the Ambisonics orders 1 to 5.
+//! Projection mixing matrices for 1st- to 5th-order Ambisonics.
 //!
-//! Each matrix covers the channels of its order and a non-diegetic pair. An encoder without the
-//! pair reads only the rows and columns of its channels. The matrices are orthogonal and have no
-//! gain, so a transposed mixing matrix is the demixing matrix.
+//! Each is the N3D spherical-harmonic matrix sampled at `(N+1)^2`
+//! maximum-determinant (Fekete) nodes and replaced by its polar factor `U.V^T`:
+//! energy-preserving decoding (Zotter, Pomberger & Noisternig, Acta Acustica
+//! 98(1), 2012) at critical sampling. The result is orthogonal, so demixing
+//! does not amplify coding noise, no gain field is needed, and the demixing
+//! matrix is the exact transpose, derived rather than stored (see
+//! [`MappingMatrix::transpose`](super::matrix::MappingMatrix::transpose)).
+//!
+//! The data is column-wise, like every `MappingMatrix`, so each row of the
+//! matrix (each coded channel) is a beam toward one node. The last two rows and
+//! columns pass the non-diegetic channels through unchanged, so without them
+//! the encoder can use just the top-left block.
 // Upstream C: `src/mapping_matrix.c`
 
 /// The arguments of [`MappingMatrix::new`](super::matrix::MappingMatrix::new).
@@ -247,7 +256,10 @@ const FIFTHOA_MIXING: MatrixDef = MatrixDef {
     data: &FIFTHOA_MIXING_DATA,
 };
 
-/// Returns the mixing matrix, or `None` outside the orders 1 to 5.
+/// Returns the built-in projection mixing matrix for the Ambisonics order `order_plus_one - 1`.
+///
+/// The demixing matrix is its transpose. The result is `None` if there is no
+/// matrix for that order: order 0, or above 5.
 // Upstream C: src/mapping_matrix.c:mapping_matrix_get_ambisonic
 #[must_use]
 pub(crate) fn mixing_matrix_def(order_plus_one: u8) -> Option<&'static MatrixDef> {

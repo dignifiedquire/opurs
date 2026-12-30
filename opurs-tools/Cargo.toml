@@ -5,9 +5,13 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 
+[package.metadata.release]
+release = false
+
 [dependencies]
-opurs = { path = "..", default-features = false, features = ["internals"] }
-libopus-sys = { path = "../libopus-sys" }
+opurs = { path = "..", version = "0.1.0", default-features = false, features = ["__internals"] }
+libopus-sys = { path = "../libopus-sys", version = "0.1.0" }
+opurs-weights = { path = "../opurs-weights", version = "0.1.0", optional = true }
 clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
 indicatif = { version = "0.17", features = ["rayon"] }
@@ -19,7 +23,7 @@ rand_core = "0.10.1"
 thiserror = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-# the CPU counters of codec_cycles
+# the CPU counters of codec_time
 libc = "0.2"
 
 [dev-dependencies]
@@ -42,11 +46,9 @@ dred = ["deep-plc", "opurs/dred", "libopus-sys/dred"]
 osce = ["opurs/osce", "libopus-sys/osce"]
 builtin-weights = ["opurs/builtin-weights", "libopus-sys/builtin-weights"]
 # All DNN features on both sides, with the models compiled in.
-dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn"]
-ent-dump = ["opurs/ent-dump"]
-assertions = ["opurs/assertions", "libopus-sys/assertions"]
+dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn", "dep:opurs-weights"]
 # The functions that the hot_functions benchmark times and some parity tests compare, on both sides.
-hot-functions = ["opurs/hot-functions", "libopus-sys/hot-functions"]
+hot-functions = ["opurs/__hot-functions", "libopus-sys/hot-functions"]
 
 [[bin]]
 name = "dnn_codegen"
@@ -61,6 +63,10 @@ name = "libm_sweep"
 required-features = ["libm"]
 
 # With `--test "*c_parity*"`, Cargo reports an error if the feature of these tests is missing.
+[[test]]
+name = "celt_analysis_c_parity"
+required-features = ["hot-functions"]
+
 [[test]]
 name = "silk_frame_c_parity"
 required-features = ["hot-functions"]

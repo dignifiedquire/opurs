@@ -6,9 +6,10 @@ use alloc::vec::Vec;
 
 use crate::{enums::c_enum, error::Error};
 
-/// The layout of each channel count, where the index is channels - 1.
+/// The Vorbis layout of each channel count, where the index is the number of channels - 1.
 ///
-/// The entries are mono, stereo, left/center/right, quadraphonic, 5.0, 5.1, 6.1 and 7.1.
+/// The entries are mono, stereo, left/center/right, quadraphonic surround,
+/// 5-channel surround, 5.1 surround, 6.1 surround and 7.1 surround.
 // Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
@@ -56,6 +57,7 @@ pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
 c_enum! {
     /// Channel mapping family of a multistream encoder, as Ogg Opus numbers them.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    #[non_exhaustive]
     pub enum MappingFamily {
         /// A single stream carries mono or stereo audio.
         Rtp = 0,
@@ -74,13 +76,11 @@ c_enum! {
     }
 }
 
-/// A mapping of channels to the streams of a multistream packet.
+/// Describes the channel configuration of a multistream encoder or decoder.
 ///
-/// The streams decode to `streams + coupled_streams` channels: the left and right channels of each
-/// coupled stream, then one channel per mono stream.
-///
-/// A packet does not describe its layout, so a decoder needs it from elsewhere, such as the header
-/// of a file. With a single stream, the packets are ordinary Opus packets.
+/// It holds the number of `streams`, the number of `coupled_streams` and the
+/// `mapping` table, as described in [`multistream`](crate::multistream). The
+/// encoder and decoder must negotiate it, because a packet does not contain it.
 // Upstream C: src/opus_private.h:ChannelLayout
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
@@ -90,15 +90,25 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Creates a layout with one channel per entry of `mapping`.
+    /// Creates a layout with one input or output channel per entry of `mapping`.
     ///
-    /// Each entry is the decoded channel the channel carries, or 255 for a silent channel. The
-    /// first `coupled_streams` streams are stereo. A decoder can reorder the entries to produce its
-    /// channels in another order.
+    /// - `streams`: The total number of streams to encode from the input, or coded in
+    ///   the input of a decoder. This must be no more than 255.
+    /// - `coupled_streams`: Number of coupled (2 channel) streams to encode or
+    ///   decode. This must be no larger than the total number of streams.
+    ///   Additionally, the total number of coded channels
+    ///   (`streams + coupled_streams`) must be no more than 255.
+    /// - `mapping`: Mapping from coded channels to input or output channels, as
+    ///   described in [`multistream`](crate::multistream). It has one entry for each
+    ///   input or output channel, and this must be at most 255. The number of
+    ///   channels may be different from the number of coded channels.
+    ///
+    /// [`Encoder::new`](crate::multistream::Encoder::new) has extra constraints.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if a count is out of range or an entry names no decoded channel.
+    /// Returns [`Error::BadArg`] if there is no stream or no channel, or if an
+    /// argument exceeds these limits.
     // Upstream C: src/opus_multistream_decoder.c:opus_multistream_decoder_init
     pub fn new(streams: u8, coupled_streams: u8, mapping: &[u8]) -> Result<Self, Error> {
         if !(1..=255).contains(&mapping.len())
@@ -119,28 +129,34 @@ impl Layout {
         Ok(layout)
     }
 
-    /// Returns the channel count.
+    /// Returns the number of input or output channels.
     #[inline]
     #[must_use]
     pub fn channels(&self) -> usize {
         self.mapping.len()
     }
 
-    /// Returns the stream count.
+    /// Returns the total number of streams.
     #[inline]
     #[must_use]
-    pub fn streams(&self) -> usize {
-        usize::from(self.nb_streams)
+    pub fn streams(&self) -> u8 {
+        self.nb_streams
     }
 
-    /// Returns the number of stereo streams.
+    /// Returns the number of coupled (2 channel) streams.
     #[inline]
     #[must_use]
-    pub fn coupled_streams(&self) -> usize {
-        usize::from(self.nb_coupled_streams)
+    pub fn coupled_streams(&self) -> u8 {
+        self.nb_coupled_streams
     }
 
-    /// Returns the decoded channel of each channel, or 255 for a silent one.
+    /// Returns the number of channels the streams decode to.
+    #[must_use]
+    pub(crate) fn decoded_channels(&self) -> usize {
+        usize::from(self.nb_streams) + usize::from(self.nb_coupled_streams)
+    }
+
+    /// Returns the decoded channel for each input or output channel, or 255 for an omitted one.
     #[inline]
     #[must_use]
     pub fn mapping(&self) -> &[u8] {
@@ -150,7 +166,7 @@ impl Layout {
     /// Returns whether every entry of the mapping is a decoded channel or 255.
     // Upstream C: src/opus_multistream.c:validate_layout
     fn validate_layout(&self) -> bool {
-        let max_channel = self.streams() + self.coupled_streams();
+        let max_channel = self.decoded_channels();
         if max_channel > 255 {
             return false;
         }
@@ -163,11 +179,11 @@ impl Layout {
     // Upstream C: src/opus_multistream_encoder.c:validate_encoder_layout
     #[must_use]
     pub(crate) fn validate_for_encoder(&self) -> bool {
-        if self.streams() + self.coupled_streams() > self.channels() {
+        if self.decoded_channels() > self.channels() {
             return false;
         }
-        (0..self.streams()).all(|stream| {
-            if stream < self.coupled_streams() {
+        (0..usize::from(self.streams())).all(|stream| {
+            if stream < usize::from(self.coupled_streams()) {
                 self.left_channels(stream).next().is_some()
                     && self.right_channels(stream).next().is_some()
             } else {
@@ -191,7 +207,7 @@ impl Layout {
     /// Returns the channels for mono stream `stream`.
     // Upstream C: src/opus_multistream.c:get_mono_channel
     pub(crate) fn mono_channels(&self, stream: usize) -> impl Iterator<Item = usize> {
-        self.channels_of(self.coupled_streams() + stream)
+        self.channels_of(usize::from(self.coupled_streams()) + stream)
     }
 
     fn channels_of(&self, decoded_channel: usize) -> impl Iterator<Item = usize> {
@@ -216,7 +232,8 @@ pub(crate) fn frame_size(len: usize, channels: usize) -> Result<usize, Error> {
 
 /// Returns the Ambisonics order plus one, and whether two of the channels are non-diegetic.
 ///
-/// The result is `None` unless `channels` is `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
+/// Allowed numbers of channels are `(1 + n)^2 + 2j`, for `n` = 0...14 and `j` =
+/// 0 or 1. The result for all others is `None`.
 // Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels
 // Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
 #[must_use]

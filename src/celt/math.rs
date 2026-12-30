@@ -23,7 +23,10 @@ const C_C: f32 = 0.08595542f32;
 // Upstream C: celt/mathops.h:cE
 const C_E: f32 = PI / 2_f32;
 
-/// Approximates `atan2(y, x)` in radians, or returns 0 if both are nearly 0.
+/// Approximates `atan2(y, x)` in radians.
+///
+/// For very small values, we don't care about the answer, so we can just return
+/// 0.
 // Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
 #[must_use]
@@ -43,7 +46,10 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     }
 }
 
-/// Approximates `2 / pi * atan(x)` for `x` from 0 to 1.
+/// Calculates `2 / pi` times the arctangent of `x`, for an `x` from 0 to 1.
+///
+/// This uses a Remez approximation of order 15, incorporating only odd-powered
+/// terms.
 // Upstream C: celt/mathops.h:celt_atan_norm
 #[inline]
 #[allow(
@@ -198,14 +204,14 @@ pub(crate) fn cos_norm(x: f32) -> f32 {
     float::cos(0.5 * f64::consts::PI * f64::from(x)) as f32
 }
 
-/// Approximates `cos(x * pi / 2)` with a polynomial of degree 8.
+/// Computes estimated cosine values for `pi / 2 * x` using only terms with even exponents.
 ///
-/// The quality extension depends on the exact results, and `cos_norm` gives
-/// others.
+/// The polynomial has the degree 8. The quality extension depends on the exact
+/// results, and `cos_norm` gives others.
 // Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-#[cfg(any(feature = "qext", feature = "osce", feature = "internals"))]
+#[cfg(any(feature = "qext", feature = "osce", feature = "__internals"))]
 #[must_use]
 pub fn cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A0: f32 = 9.999999403953552246093750000000e-01;
@@ -383,7 +389,7 @@ fn sudiv_by_reciprocal(n: i32, d: i32) -> i32 {
     if n < 0 { q.wrapping_neg() } else { q }
 }
 
-/// The rounded down values of 2^32 / (2 * i + 1), and `u32::MAX` for 2^32.
+/// Result of 2^32 / (2 * i + 1) rounded down, except for `i = 0`, which has `u32::MAX`.
 // Upstream C: celt/entcode.c:SMALL_DIV_TABLE
 static RECIPROCALS: [u32; 129] = {
     let mut table = [u32::MAX; 129];

@@ -11,11 +11,11 @@ use crate::{
     },
 };
 
-/// 25 dB as a ratio of energies.
+/// 10^(25/10), which is 25 dB as a ratio of energies.
 // Upstream C: src/opus_encoder.c:PSEUDO_SNR_THRESHOLD
 pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
 
-// Upstream C: src/analysis.c:is_digital_silence
+// Upstream C: src/opus_encoder.c:is_digital_silence
 #[must_use]
 pub(crate) fn is_digital_silence(pcm: &[f32], lsb_depth: u8) -> bool {
     maxabs16(pcm) <= 1_f32 / (1_i32 << lsb_depth) as f32
@@ -29,7 +29,10 @@ pub(crate) fn compute_frame_energy(pcm: &[f32], arch: Arch) -> f32 {
 }
 
 impl Encoder {
-    /// Tracks the time without activity, and returns whether DTX drops the frame.
+    /// Decides if DTX should be turned on (`true`) or off (`false`) for this frame.
+    ///
+    /// DTX drops the frame if it is on. `frame_size_ms_q1` is the number of milliseconds
+    /// in this update, in Q1.
     // Upstream C: src/opus_encoder.c:decide_dtx_mode
     pub(crate) fn decide_dtx_mode(
         &mut self,

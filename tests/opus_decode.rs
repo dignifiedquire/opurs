@@ -13,7 +13,9 @@ use std::{collections::HashSet, env};
 use opurs::{
     Application, Bitrate, Channels, Decoder, Encoder, Error, InbandFec, Input, PacketLoss,
     SampleRate, Signal,
+    multistream::{self, Layout, MappingFamily},
     packet::{Packet, SoftClip},
+    projection,
 };
 use rand_core::Rng;
 use test_common::{TestRng, debruijn2, error_code, opus_decode};
@@ -731,6 +733,8 @@ fn rejected_calls_leave_the_decoder_as_it_was() {
 
 fn reject_calls(decoder: &mut Decoder) {
     for (input, samples, error) in [
+        (Input::Packet(&[]), 960, Error::InvalidPacket),
+        (Input::Fec(&[]), 960, Error::InvalidPacket),
         (Input::Packet(&[0xff][..]), 960, Error::InvalidPacket),
         (Input::Packet(&[0x03, 0x00]), 960, Error::InvalidPacket),
         (
@@ -750,6 +754,70 @@ fn reject_calls(decoder: &mut Decoder) {
         let mut output = vec![0.0; 2 * samples];
         assert_eq!(decoder.decode_float(input, &mut output), Err(error));
     }
+}
+
+/// Checks that every decode call rejects an empty packet, and leaves the decoder and the output.
+macro_rules! reject_empty_packets {
+    ($decoder:expr, $packet:expr, $channels:literal) => {
+        let (mut decoder, packet) = ($decoder, Input::Packet($packet));
+        assert_eq!(
+            decoder.decode_float(packet, &mut [0.0; $channels * 960]),
+            Ok(960)
+        );
+        let mut undisturbed = decoder.clone();
+        for input in [Input::Packet(&[]), Input::Fec(&[])] {
+            let mut pcm16 = [7; $channels * 960];
+            let mut pcm24 = [7; $channels * 960];
+            let mut pcm = [7.0; $channels * 960];
+            assert_eq!(decoder.decode(input, &mut pcm16), Err(Error::InvalidPacket));
+            assert_eq!(
+                decoder.decode24(input, &mut pcm24),
+                Err(Error::InvalidPacket)
+            );
+            assert_eq!(
+                decoder.decode_float(input, &mut pcm),
+                Err(Error::InvalidPacket)
+            );
+            assert_eq!(pcm16, [7; $channels * 960]);
+            assert_eq!(pcm24, [7; $channels * 960]);
+            assert_eq!(pcm, [7.0; $channels * 960]);
+        }
+        for input in [Input::Lost, packet] {
+            let (mut pcm, mut expected) = ([0.0; $channels * 960], [0.0; $channels * 960]);
+            assert_eq!(undisturbed.decode_float(input, &mut expected), Ok(960));
+            assert_eq!(decoder.decode_float(input, &mut pcm), Ok(960));
+            assert_eq!(pcm, expected);
+            assert_eq!(decoder.final_range(), undisturbed.final_range());
+        }
+    };
+}
+
+#[test]
+fn every_decoder_rejects_an_empty_packet() {
+    let rate = SampleRate::Hz48000;
+    let application = Application::Audio;
+    let mut packet = [0; 4000];
+    let tone: Vec<f32> = (0..4 * 960)
+        .map(|i| (i as f32 / 40.0).sin() / 2.0)
+        .collect();
+
+    let mut encoder = Encoder::new(rate, Channels::Stereo, application).unwrap();
+    let len = encoder.encode_float(&tone[..2 * 960], &mut packet).unwrap();
+    let decoder = Decoder::new(rate, Channels::Stereo).unwrap();
+    reject_empty_packets!(decoder, &packet[..len], 2);
+
+    let layout = Layout::new(2, 1, &[0, 1, 2]).unwrap();
+    let mut encoder = multistream::Encoder::new(rate, &layout, application).unwrap();
+    let len = encoder.encode_float(&tone[..3 * 960], &mut packet).unwrap();
+    let decoder = multistream::Decoder::new(rate, &layout).unwrap();
+    reject_empty_packets!(decoder, &packet[..len], 3);
+
+    let family = MappingFamily::AmbisonicsProjection;
+    let mut encoder = projection::Encoder::new(rate, 4, family, application).unwrap();
+    let len = encoder.encode_float(&tone, &mut packet).unwrap();
+    let matrix = encoder.demixing_matrix();
+    let decoder = projection::Decoder::new(rate, encoder.layout(), &matrix).unwrap();
+    reject_empty_packets!(decoder, &packet[..len], 4);
 }
 
 #[test]

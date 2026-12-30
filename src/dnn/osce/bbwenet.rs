@@ -9,7 +9,7 @@ use core::f64::consts::PI;
 use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{bbwenet_data::bbwenetlayers_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{
@@ -105,7 +105,7 @@ impl UpsamplerState {
         interpol_buffer: [0.0; 8],
     };
 
-    /// 2x upsampling via IIR allpass filter.
+    /// Upsamples by 2 with IIR allpass filters.
     // Upstream C: dnn/osce.c:upsamp_2x
     fn upsample_2x(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
         debug_assert!(num_samples > 1);
@@ -153,7 +153,7 @@ impl UpsamplerState {
         }
     }
 
-    /// 3:2 polyphase interpolation (upsamples by factor 1.5).
+    /// Upsamples by 1.5 with a 3:2 polyphase interpolation filter.
     // Upstream C: dnn/osce.c:interpol_3_2
     fn interpolate_3_2(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
         debug_assert!(num_samples > 1);
@@ -273,7 +273,7 @@ impl BbweNetState {
         ],
     };
 
-    /// BBWENet feature network: conv1 → conv2 → tconv → GRU.
+    /// Runs the BBWENet feature network: conv1, conv2, tconv and GRU.
     // Upstream C: dnn/osce.c:bbwe_feature_net
     fn run_feature_net(
         &mut self,
@@ -358,9 +358,11 @@ impl BbweNetState {
         }
     }
 
-    /// Process frames through BBWENet signal path.
+    /// Processes frames through the BBWENet signal path.
     ///
-    /// Pipeline: AF1 → `upsample_2x` → TDShape1 → AF2 → `interpolate_3_2` → TDShape2 → AF3
+    /// Pipeline: AF1, `upsample_2x`, TDShape1, AF2, `interpolate_3_2`, TDShape2
+    /// and AF3. After each upsampling, TDShape changes the second channel, and
+    /// the Valin activation the third one.
     // Upstream C: dnn/osce.c:bbwenet_process_frames
     pub(super) fn process_frames(
         &mut self,
@@ -553,7 +555,6 @@ impl BbweNetState {
         }
     }
 
-    /// Reset BBWENet state.
     // Upstream C: dnn/osce.c:reset_bbwenet_state
     pub(super) fn reset(&mut self) {
         *self = Self::ZERO;
@@ -580,7 +581,7 @@ pub struct BbweNet {
 }
 
 impl BbweNet {
-    /// Initialize BBWENet model from weight arrays.
+    /// Initializes the BBWENet model from weight arrays.
     // Upstream C: dnn/osce.c:init_bbwenet
     #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -809,7 +810,7 @@ impl BbweNet {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<BbweNet>>> = OnceLock::new();
-        shared_builtin(&MODEL, bbwenetlayers_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::BBWENET, Self::from_weights)
     }
 }
 
@@ -852,7 +853,7 @@ const FRAC_09_24: [f32; 8] = [
 /// The input samples kept for the next call, one more than the filters need.
 const DELAY_SAMPLES: usize = 8;
 
-/// Valin activation: x *= sin(log(|x| + eps)).
+/// Applies the Valin activation: `x *= sin(log(|x| + 1e-6))`.
 // Upstream C: dnn/osce.c:apply_valin_activation
 fn apply_valin_activation(x: &mut [f32]) {
     use crate::celt::math::{cos_norm2, log};

@@ -3,6 +3,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(target_arch = "arm")]
+use core::ops::Index;
 use core::{array, f32::consts::FRAC_1_SQRT_2};
 
 use num_complex::Complex32;
@@ -24,15 +26,69 @@ pub struct FftState<'a> {
     pub twiddles: &'a [Complex32],
 }
 
+/// The twiddles of a radix `R + 1` stage with up to `N` butterflies, by input and butterfly.
+#[cfg(not(target_arch = "arm"))]
+type StageTwiddles<'a, const R: usize, const N: usize> = [[Complex32; N]; R];
+#[cfg(target_arch = "arm")]
+type StageTwiddles<'a, const R: usize, const N: usize> = [TwiddleSteps<'a>; R];
+
+/// Every `step`th twiddle of `table`.
+#[cfg(target_arch = "arm")]
+#[derive(Copy, Clone)]
+struct TwiddleSteps<'a> {
+    table: &'a [Complex32],
+    step: usize,
+}
+
+#[cfg(target_arch = "arm")]
+impl Index<usize> for TwiddleSteps<'_> {
+    type Output = Complex32;
+
+    #[inline(always)]
+    fn index(&self, i: usize) -> &Complex32 {
+        &self.table[i * self.step]
+    }
+}
+
+/// Returns the first `m` twiddles of an input.
+#[cfg(not(target_arch = "arm"))]
+#[inline(always)]
+fn first(tw: &[Complex32], m: usize) -> &[Complex32] {
+    &tw[..m]
+}
+
+/// Returns the twiddles of an input.
+#[cfg(target_arch = "arm")]
+#[inline(always)]
+fn first<'a>(tw: &TwiddleSteps<'a>, _m: usize) -> TwiddleSteps<'a> {
+    *tw
+}
+
 impl FftState<'_> {
+    /// Returns the twiddles of a radix `R + 1` stage, without copying them.
+    // LLVM does not vectorize the butterflies for 32-bit ARM.
+    #[cfg(target_arch = "arm")]
+    #[inline]
+    fn stage_twiddles<const R: usize, const N: usize>(
+        &self,
+        fstride: usize,
+        _m: usize,
+    ) -> StageTwiddles<'_, R, N> {
+        array::from_fn(|k| TwiddleSteps {
+            table: self.twiddles,
+            step: (k + 1) * fstride,
+        })
+    }
+
     /// Copies the twiddles of a radix `R + 1` stage with `m` butterflies into one array per input.
     // Contiguous twiddles let LLVM vectorize the butterflies.
+    #[cfg(not(target_arch = "arm"))]
     #[inline]
     fn stage_twiddles<const R: usize, const N: usize>(
         &self,
         fstride: usize,
         m: usize,
-    ) -> [[Complex32; N]; R] {
+    ) -> StageTwiddles<'_, R, N> {
         let mut tw = [[Complex32::ZERO; N]; R];
         for (k, input_tw) in tw.iter_mut().enumerate() {
             let steps = self.twiddles.chunks_exact((k + 1) * fstride);
@@ -81,7 +137,10 @@ impl FftState<'_> {
         }
     }
 
-    /// Computes the FFT of `fin`, scaled by `1 / nfft`.
+    /// Performs an FFT on the complex input buffer `fin`, and scales by `1 / nfft`.
+    ///
+    /// `fin` should be `f[0], f[1], ..., f[nfft-1]`, and `fout` will be
+    /// `F[0], F[1], ..., F[nfft-1]`.
     // Upstream C: celt/kiss_fft.c:opus_fft_c
     #[inline]
     pub fn transform(&self, fin: &[Complex32], fout: &mut [Complex32]) {
@@ -175,11 +234,11 @@ fn butterfly4_group(
     f1: &mut [Complex32],
     f2: &mut [Complex32],
     f3: &mut [Complex32],
-    tw: &[[Complex32; MAX_M4]; 3],
+    tw: &StageTwiddles<'_, 3, MAX_M4>,
 ) {
     let m = f0.len();
     let (f1, f2, f3) = (&mut f1[..m], &mut f2[..m], &mut f3[..m]);
-    let [tw1, tw2, tw3]: [&[Complex32]; 3] = array::from_fn(|k| &tw[k][..m]);
+    let [tw1, tw2, tw3] = array::from_fn(|k| first(&tw[k], m));
     for j in 0..m {
         let scratch0 = f1[j] * tw1[j];
         let scratch1 = f2[j] * tw2[j];
@@ -205,7 +264,7 @@ fn butterfly3<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftSt
     for chunk in fout.chunks_exact_mut(3 * m) {
         let (f0, rest) = chunk.split_at_mut(m);
         let (f1, f2) = rest.split_at_mut(m);
-        butterfly3_group(f0, f1, f2, &tw, epi3);
+        butterfly3_group::<N>(f0, f1, f2, &tw, epi3);
     }
 }
 
@@ -214,12 +273,12 @@ fn butterfly3_group<const N: usize>(
     f0: &mut [Complex32],
     f1: &mut [Complex32],
     f2: &mut [Complex32],
-    tw: &[[Complex32; N]; 2],
+    tw: &StageTwiddles<'_, 2, N>,
     epi3: Complex32,
 ) {
     let m = f0.len();
     let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
-    let [tw1, tw2]: [&[Complex32]; 2] = array::from_fn(|k| &tw[k][..m]);
+    let [tw1, tw2] = array::from_fn(|k| first(&tw[k], m));
     for j in 0..m {
         let scratch1 = f1[j] * tw1[j];
         let scratch2 = f2[j] * tw2[j];
@@ -246,7 +305,7 @@ fn butterfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftSt
         let (f1, rest) = rest.split_at_mut(m);
         let (f2, rest) = rest.split_at_mut(m);
         let (f3, f4) = rest.split_at_mut(m);
-        butterfly5_group(f0, f1, f2, f3, f4, &tw, [ya, yb]);
+        butterfly5_group::<N>(f0, f1, f2, f3, f4, &tw, [ya, yb]);
     }
 }
 
@@ -257,13 +316,13 @@ fn butterfly5_group<const N: usize>(
     f2: &mut [Complex32],
     f3: &mut [Complex32],
     f4: &mut [Complex32],
-    tw: &[[Complex32; N]; 4],
+    tw: &StageTwiddles<'_, 4, N>,
     [ya, yb]: [Complex32; 2],
 ) {
     let m = f0.len();
     let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
     let (f3, f4) = (&mut f3[..m], &mut f4[..m]);
-    let [tw1, tw2, tw3, tw4]: [&[Complex32]; 4] = array::from_fn(|k| &tw[k][..m]);
+    let [tw1, tw2, tw3, tw4] = array::from_fn(|k| first(&tw[k], m));
     for u in 0..m {
         let scratch0 = f0[u];
 

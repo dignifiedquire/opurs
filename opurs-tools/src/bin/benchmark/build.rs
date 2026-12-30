@@ -1,4 +1,4 @@
-//! Builds `codec_cycles` with each libopus and in several function orders.
+//! Builds `codec_time` with each libopus and in several function orders.
 
 use std::{
     collections::HashMap,
@@ -126,20 +126,20 @@ impl Build {
         let targets = dir.join("target").join(program.libopus.folder());
         let mut built = targets.join(format!("bench-{}", program.flags));
         built.extend(&self.target);
-        let built = built.join("release/codec_cycles");
+        let built = built.join("release/codec_time");
         let mut functions = Vec::new();
         for number in 0..ORDERS {
             Random::new(number.into()).shuffle(&mut functions);
             fs::write(&order, functions.join("\n") + "\n").map_err(Error::file(&order))?;
             // Cargo does not see that the order changed, so a new time makes it link again.
-            let main = sources.join("opurs-tools/src/bin/codec_cycles/main.rs");
+            let main = sources.join("opurs-tools/src/bin/codec_time/main.rs");
             let file = File::options().append(true).open(&main);
             file.and_then(|file| file.set_modified(SystemTime::now()))
                 .map_err(Error::file(&main))?;
             let mut cargo = Command::new("bash");
             cargo.current_dir(&sources).arg("scripts/shipped_flags.sh");
             cargo.args([program.flags, "cargo", "rustc", "--release", "--quiet"]);
-            cargo.args(["-p", "opurs-tools", "--bin", "codec_cycles"]);
+            cargo.args(["-p", "opurs-tools", "--bin", "codec_time"]);
             cargo.args(["--features", program.features]);
             if let Some(target) = &self.target {
                 cargo.args(["--target", target]);

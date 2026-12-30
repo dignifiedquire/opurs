@@ -95,22 +95,15 @@ fn compiled_weights_array_count() {
     );
 }
 
-/// Per-model blob verification: each model's Rust data matches its C counterpart.
+/// Per-model verification: each file of `opurs-weights` matches its C counterpart.
 #[cfg(feature = "dnn")]
 mod per_model {
-    use opurs::internals::{
-        WeightArray, fargan_arrays, lacelayers_arrays, nolacelayers_arrays, pitchdnn_arrays,
-        plcmodel_arrays, rdovaedec_arrays, rdovaeenc_arrays, write_weights,
-    };
-
     fn verify_model(
-        rust_arrays_fn: fn() -> Vec<WeightArray>,
+        rust_blob: &[u8],
         c_size_fn: unsafe extern "C" fn() -> i32,
         c_write_fn: unsafe extern "C" fn(*mut u8) -> i32,
         model_name: &str,
     ) {
-        let rust_blob = write_weights(&rust_arrays_fn());
-
         // SAFETY: every caller passes the two functions of one model. The size function takes no
         // arguments, and the write function fills exactly that many bytes, the length of `buf`.
         let c_blob = unsafe {
@@ -134,7 +127,7 @@ mod per_model {
     #[test]
     fn pitchdnn_matches_c() {
         verify_model(
-            pitchdnn_arrays,
+            opurs_weights::PITCHDNN,
             libopus_sys::opus_dnn_pitchdnn_blob_size,
             libopus_sys::opus_dnn_pitchdnn_write,
             "PitchDNN",
@@ -144,7 +137,7 @@ mod per_model {
     #[test]
     fn fargan_matches_c() {
         verify_model(
-            fargan_arrays,
+            opurs_weights::FARGAN,
             libopus_sys::opus_dnn_fargan_blob_size,
             libopus_sys::opus_dnn_fargan_write,
             "FARGAN",
@@ -154,7 +147,7 @@ mod per_model {
     #[test]
     fn plcmodel_matches_c() {
         verify_model(
-            plcmodel_arrays,
+            opurs_weights::PLC,
             libopus_sys::opus_dnn_plcmodel_blob_size,
             libopus_sys::opus_dnn_plcmodel_write,
             "PlcModel",
@@ -164,7 +157,7 @@ mod per_model {
     #[test]
     fn rdovaeenc_matches_c() {
         verify_model(
-            rdovaeenc_arrays,
+            opurs_weights::RDOVAE_ENC,
             libopus_sys::opus_dnn_rdovaeenc_blob_size,
             libopus_sys::opus_dnn_rdovaeenc_write,
             "RdovaeEnc",
@@ -174,7 +167,7 @@ mod per_model {
     #[test]
     fn rdovaedec_matches_c() {
         verify_model(
-            rdovaedec_arrays,
+            opurs_weights::RDOVAE_DEC,
             libopus_sys::opus_dnn_rdovaedec_blob_size,
             libopus_sys::opus_dnn_rdovaedec_write,
             "RdovaeDec",
@@ -184,7 +177,7 @@ mod per_model {
     #[test]
     fn lace_matches_c() {
         verify_model(
-            lacelayers_arrays,
+            opurs_weights::LACE,
             libopus_sys::opus_dnn_lace_blob_size,
             libopus_sys::opus_dnn_lace_write,
             "LACE",
@@ -194,10 +187,20 @@ mod per_model {
     #[test]
     fn nolace_matches_c() {
         verify_model(
-            nolacelayers_arrays,
+            opurs_weights::NOLACE,
             libopus_sys::opus_dnn_nolace_blob_size,
             libopus_sys::opus_dnn_nolace_write,
             "NoLACE",
+        );
+    }
+
+    #[test]
+    fn bbwenet_matches_c() {
+        verify_model(
+            opurs_weights::BBWENET,
+            libopus_sys::opus_dnn_bbwenet_blob_size,
+            libopus_sys::opus_dnn_bbwenet_write,
+            "BBWENet",
         );
     }
 }

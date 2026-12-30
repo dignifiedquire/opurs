@@ -17,7 +17,11 @@ pub struct BandRange<'a> {
     pub channels: usize,
 }
 
-/// Sizes and tables of a CELT mode.
+/// Mode definition, with the sizes and tables of CELT.
+///
+/// The mode contains all the information necessary to create an encoder. Both
+/// the encoder and decoder need to be initialized with exactly the same mode,
+/// otherwise the output will be corrupted.
 ///
 /// The widths of the bands count the bins of a 2.5 ms block, 200 Hz each.
 // Upstream C: celt/modes.h:OpusCustomMode
@@ -32,10 +36,11 @@ pub struct CustomMode {
     pub(crate) eff_ebands: i32,
     /// Two coefficients of the pre-emphasis, its gain, and the inverse of the gain.
     ///
-    /// The filter at 48 kHz is `1 - 0.85 / z`. The one at 96 kHz has nearly the same response up
-    /// to 20 kHz.
+    /// The "standard" pre-emphasis is defined as `A(z) = 1 - 0.85 * z^-1` at 48
+    /// kHz. Other rates should approximate that. The filter at 96 kHz has
+    /// nearly the same response up to 20 kHz.
     pub(crate) preemph: [f32; 4],
-    /// Limits of the bands in bins.
+    /// Definition for each "pseudo-critical band", with the limits of the bands in bins.
     #[debug(skip)]
     pub(crate) ebands: &'static [i16],
     /// Base-2 logarithm of `nb_short_mdcts`.
@@ -45,7 +50,9 @@ pub struct CustomMode {
     /// Samples of a short block, 2.5 ms.
     pub short_mdct_size: usize,
     pub(crate) nb_alloc_vectors: i32,
-    /// Allocations from the lowest rate to the highest, in 1/32 bit for each bin of a band.
+    /// Number of bits in each band for several rates, from the lowest to the highest.
+    ///
+    /// The units are 1/32 bit per sample.
     #[debug(skip)]
     pub(crate) alloc_vectors: &'static [u8],
     /// Base-2 logarithm of the width of each band, in eighths and rounded up.
@@ -173,7 +180,7 @@ impl CustomMode {
     }
 }
 
-#[cfg(feature = "internals")]
+#[cfg(feature = "__internals")]
 impl CustomMode {
     #[doc(hidden)]
     #[must_use]
@@ -187,14 +194,19 @@ impl CustomMode {
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct PulseCache {
     pub size: i32,
-    /// Start of the row in `bits`, by `lm + 1` and band. An `lm` of -1 is for half a band in a
-    /// frame of 2.5 ms, and has a start of -1 for the bands of a single bin.
+    /// Start of the row in `bits`, by `lm + 1` and band.
+    ///
+    /// An `lm` of -1 is for half a band in a frame of 2.5 ms, and has a start
+    /// of -1 for the bands of a single bin.
     pub index: &'static [i16],
     /// Rows of the costs minus one, in eighths of a bit. Each row starts with its length.
     pub bits: &'static [u8],
     /// The result of [`compute_midpoints`] for `bits`.
     pub midpoints: &'static [u8],
-    /// Most bits of each band, in 1/32 bit for each bin and minus 64, by frame size and channels.
+    /// The maximum rate for each band at which we'll reliably use as many bits as we ask for.
+    ///
+    /// The values are in 1/32 bit per sample, minus 64, by frame size and
+    /// channels.
     pub caps: &'static [u8],
 }
 
@@ -261,7 +273,9 @@ use crate::{
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,
 ];
-/// The values of [`CustomMode::alloc_vectors`], 11 rows of 21 bands.
+/// Bit allocation table in units of 1/32 bit per sample (0.1875 dB SNR).
+///
+/// It has 11 rows of 21 bands.
 // Upstream C: celt/modes.c:band_allocation
 const BAND_ALLOCATION: [u8; 231] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 80, 75, 69, 63, 56, 49, 40,

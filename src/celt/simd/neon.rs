@@ -66,7 +66,7 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
     unsafe { vst1q_s16(v.as_mut_ptr(), a) }
 }
 
-/// Writes the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
+/// Computes 4 correlation values and stores them in `sum`, for the lags 0 to 3.
 ///
 /// The scalar version adds to `sum`, and rounds after every product, because it
 /// has no fused multiply-add.
@@ -118,7 +118,7 @@ fn add_products_neon(
     mul_add_lane(sum, vextq_f32(y0, y1, 3), vget_high_f32(x), 1)
 }
 
-/// NEON implementation of `inner_prods`.
+/// Runs `inner_prods` with NEON.
 // Upstream C: celt/arm/pitch_neon_intr.c:celt_inner_prod_neon
 // Upstream C: celt/arm/pitch_neon_intr.c:dual_inner_prod_neon
 #[target_feature(enable = "neon")]
@@ -144,8 +144,10 @@ pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: 
     })
 }
 
-/// NEON implementation of `pitch_xcorr`.
-/// Processes 4 correlations at a time using `xcorr_kernel_neon`.
+/// Runs `pitch_xcorr` with NEON, 4 lags at a time.
+///
+/// In case the number of lags isn't a multiple of 4, [`inner_prods_neon`]
+/// computes the last ones.
 // Upstream C: celt/arm/celt_neon_intr.c:celt_pitch_xcorr_float_neon
 #[target_feature(enable = "neon")]
 #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
@@ -181,15 +183,18 @@ pub(crate) fn float2int16_blocks_neon(input: &[[f32; 16]], output: &mut [[i16; 1
 
 /// Limits samples to `[-2, 2]`, and searches them for peaks first.
 ///
-/// Subnormal samples become zero if a sample is outside of `[-2, 2]`, as in C.
+/// Subnormal samples become zero if a sample is outside of `[-2, 2]`, as in C. If a sample is NaN,
+/// the function returns `None` and changes nothing.
 // Upstream C: celt/arm/celt_neon_intr.c:opus_limit2_checkwithin1_neon
 #[cfg(target_arch = "arm")]
 #[target_feature(enable = "neon,v7")]
-pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Peaks {
-    if !has_peaks_above(blocks, 1.0) {
-        return Peaks::Absent;
+pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Option<Peaks> {
+    let largest = max_magnitude(blocks);
+    // A NaN sample hides the peaks.
+    if largest.is_nan() {
+        return None;
     }
-    if has_peaks_above(blocks, 2.0) {
+    if largest > 2.0 {
         let (min, max) = (vdupq_n_f32(-2.0), vdupq_n_f32(2.0));
         for block in blocks {
             for i in [0, 4, 8, 12] {
@@ -198,22 +203,27 @@ pub(crate) fn limit_blocks_and_find_peaks_neon(blocks: &mut [[f32; 16]]) -> Peak
             }
         }
     }
-    Peaks::Found
+    let peaks = if largest > 1.0 {
+        Peaks::Found
+    } else {
+        Peaks::Absent
+    };
+    Some(peaks)
 }
 
-/// Returns true if the magnitude of a sample is above `limit`.
+/// Returns the largest magnitude of the samples, or NaN if one of them is NaN.
 #[cfg(target_arch = "arm")]
 #[inline]
 #[target_feature(enable = "neon,v7")]
-fn has_peaks_above(blocks: &[[f32; 16]], limit: f32) -> bool {
-    let limit = vdupq_n_f32(limit);
-    let mut found = vdupq_n_u32(0);
+fn max_magnitude(blocks: &[[f32; 16]]) -> f32 {
+    let mut max = [vdupq_n_f32(0.0); 4];
     for block in blocks {
-        // The maximum of the samples would let a NaN sample hide a peak.
-        for i in [0, 4, 8, 12] {
-            found = vorrq_u32(found, vcagtq_f32(ld1q(block, i), limit));
+        for (i, max) in max.iter_mut().enumerate() {
+            *max = vmaxq_f32(*max, vabsq_f32(ld1q(block, 4 * i)));
         }
     }
-    let found = vorr_u32(vget_low_u32(found), vget_high_u32(found));
-    vget_lane_u32(vpmax_u32(found, found), 0) != 0
+    let [a, b, c, d] = max;
+    let max = vmaxq_f32(vmaxq_f32(a, b), vmaxq_f32(c, d));
+    let max = vpmax_f32(vget_low_f32(max), vget_high_f32(max));
+    vget_lane_f32(vpmax_f32(max, max), 0)
 }

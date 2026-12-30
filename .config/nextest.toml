@@ -6,5 +6,5 @@ fail-fast = false
 
 [[profile.default.overrides]]
 # CI machines differ in speed by a factor of two.
-filter = "test(=test_opus_encode)"
+filter = "test(=test_opus_encode) | test(=tonality_analysis_matches_c)"
 slow-timeout = { period = "10s", terminate-after = 120 }

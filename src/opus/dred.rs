@@ -30,7 +30,7 @@ const DRED_BITS_TABLE: [f32; 16] = [
     73.2, 68.1, 62.5, 57.0, 51.5, 45.7, 39.9, 32.4, 26.4, 20.4, 16.3, 13.0, 9.3, 8.2, 7.2, 6.4,
 ];
 
-/// Returns the bits for `duration` in 10 ms frames, and how many chunks fit in `target_bits`.
+/// Returns the bits for `duration` frames of 10 ms, and how many chunks fit in `target_bits`.
 // Upstream C: src/opus_encoder.c:estimate_dred_bitrate
 fn estimate_dred_bitrate(
     q0: usize,
@@ -122,7 +122,10 @@ impl Encoder {
 }
 
 impl Decoder {
-    /// Queue DRED features for decode-time PLC/FEC synthesis.
+    /// Queues the DRED features that the concealment of `frame_size` samples needs.
+    ///
+    /// `dred_offset` is the position of the redundancy, in samples before the
+    /// packet that holds it.
     // Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn stage_dred_features(&mut self, frame_size: usize, dred: &Dred, dred_offset: i32) {
         let f10 = i32::from(self.fs) / 100;
@@ -160,8 +163,9 @@ impl Decoder {
     }
 }
 
-/// Finds the DRED payload of the packet `data`, and returns it with the offset of its frame in
-/// units of 2.5 ms.
+/// Finds the DRED payload of the packet `data`, and returns it with its position in the packet.
+///
+/// The position is in units of 2.5 ms like for the signaled DRED offset.
 // Upstream C: src/opus_decoder.c:dred_find_payload
 fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], usize)>, Error> {
     let layout = parse_frames(data, Framing::Standard)?;
@@ -184,18 +188,24 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], usize)>, Error> {
 }
 
 impl DredDecoder {
-    /// Parses the DRED extension of `packet` into `dred`, and returns the audio it covers.
+    /// Decodes an Opus DRED packet into `dred`, and returns the audio it covers.
     ///
-    /// `max_samples` and the returned span count samples at `rate`, independent of any decoder's
-    /// rate. The parse decodes no more redundancy than `max_samples` needs, and a packet without
-    /// DRED returns an empty span. A `max_samples` above `i32::MAX` returns [`Error::BadArg`].
+    /// - `packet`: Input payload.
+    /// - `max_samples`: Maximum number of DRED samples that may be needed (if available
+    ///   in the packet).
+    /// - `rate`: Sampling rate used for the `max_samples` argument and for the result.
+    ///   Needs not match the actual sampling rate of the decoder.
+    /// - `processing`: With [`Processing::Deferred`], the CPU-intensive part of the DRED
+    ///   decoding is deferred until [`DredDecoder::process`] is called.
+    /// - `dred`: DRED state.
     ///
-    /// The decoder keeps nothing between packets, so a single one can serve several streams.
+    /// A packet without DRED returns an empty span.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Unimplemented`] if no model is loaded, and [`Error::InvalidPacket`] if
-    /// `packet` is malformed.
+    /// Returns [`Error::Unimplemented`] if no model is loaded, [`Error::InvalidPacket`]
+    /// if `packet` is malformed, and [`Error::BadArg`] if `max_samples` is above
+    /// `i32::MAX`.
     // Upstream C: src/opus_decoder.c:opus_dred_parse
     pub fn parse(
         &self,
@@ -244,14 +254,15 @@ impl DredDecoder {
         })
     }
 
-    /// Decodes the features of a parse made with [`Processing::Deferred`].
+    /// Finishes decoding an Opus DRED packet.
     ///
-    /// A `dred` already processed stays unchanged.
+    /// The function only needs to be called if [`DredDecoder::parse`] was called with
+    /// [`Processing::Deferred`]. A `dred` already processed stays unchanged.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `dred` holds no parse, and [`Error::Unimplemented`] if no
-    /// model is loaded.
+    /// Returns [`Error::BadArg`] if `dred` holds no DRED data, and
+    /// [`Error::Unimplemented`] if no model is loaded.
     // Upstream C: src/opus_decoder.c:opus_dred_process
     pub fn process(&self, dred: &mut Dred) -> Result<(), Error> {
         if dred.process_stage == DredStage::Empty {

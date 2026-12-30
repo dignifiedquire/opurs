@@ -8,7 +8,7 @@ use alloc::{vec, vec::Vec};
 use std::sync::OnceLock;
 
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::{osce_nolace_data::nolacelayers_arrays, weights::shared_builtin};
+use crate::dnn::weights::shared_builtin;
 use crate::{
     arch::Arch,
     dnn::{
@@ -45,7 +45,7 @@ pub(crate) const NOLACE_NUMBITS_SCALES: [f32; 8] = [
     8.77063274383545,
 ];
 
-/// The widest layer of the NoLACE feature network.
+/// The most values per subframe that a layer of the NoLACE feature network returns.
 const NOLACE_FNET_MAX_DIM: usize = if NOLACE_COND_DIM > NOLACE_HIDDEN_FEATURE_DIM {
     NOLACE_COND_DIM
 } else {
@@ -163,7 +163,7 @@ pub struct NoLace {
 }
 
 impl NoLace {
-    /// Initialize NoLACE model from weight arrays.
+    /// Initializes the NoLACE model from weight arrays.
     // Upstream C: dnn/nolace_data.c:init_nolacelayers
     #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
@@ -587,7 +587,7 @@ impl NoLace {
     #[cfg(feature = "builtin-weights")]
     pub(crate) fn builtin() -> Option<Arc<Self>> {
         static MODEL: OnceLock<Option<Arc<NoLace>>> = OnceLock::new();
-        shared_builtin(&MODEL, nolacelayers_arrays, Self::from_weights)
+        shared_builtin(&MODEL, opurs_weights::NOLACE, Self::from_weights)
     }
 }
 
@@ -645,7 +645,7 @@ impl NoLaceState {
         deemph_mem: 0.0,
     };
 
-    /// Run NoLACE feature network.
+    /// Runs the NoLACE feature network.
     // Upstream C: dnn/osce.c:nolace_feature_net
     fn run_feature_net(
         &mut self,
@@ -746,7 +746,7 @@ impl NoLaceState {
         }
     }
 
-    /// Process one 20ms NoLACE frame.
+    /// Processes one 20 ms NoLACE frame.
     // Upstream C: dnn/osce.c:nolace_process_20ms_frame
     pub(crate) fn process_20ms_frame(
         &mut self,

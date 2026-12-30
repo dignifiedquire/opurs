@@ -1212,6 +1212,16 @@ unsafe extern "C" {
         nb_outputs: ::std::os::raw::c_int,
         arch: ::std::os::raw::c_int,
     );
+    pub fn opus_dnn_compute_int8_layer(
+        out: *mut f32,
+        weights: *const i8,
+        scale: *const f32,
+        idx: *const ::std::os::raw::c_int,
+        input: *const f32,
+        nb_inputs: ::std::os::raw::c_int,
+        nb_outputs: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
 }
 
 #[cfg(feature = "deep-plc")]
@@ -1385,13 +1395,35 @@ unsafe extern "C" {
         out: *mut f32,
         arch: ::std::os::raw::c_int,
     );
+    pub fn opurs_hot_tone_detect(
+        in_: *const f32,
+        channels: ::std::os::raw::c_int,
+        N: ::std::os::raw::c_int,
+        toneishness: *mut f32,
+        Fs: ::std::os::raw::c_int,
+    ) -> f32;
     pub fn opurs_hot_transient_analysis(
         in_: *const f32,
         len: ::std::os::raw::c_int,
         channels: ::std::os::raw::c_int,
         tf_estimate: *mut f32,
         tf_chan: *mut ::std::os::raw::c_int,
+        allow_weak_transients: ::std::os::raw::c_int,
+        weak_transient: *mut ::std::os::raw::c_int,
+        tone_freq: f32,
+        toneishness: f32,
     ) -> ::std::os::raw::c_int;
+    pub fn opurs_hot_surround_analysis(
+        mode: *const OpusCustomMode,
+        pcm: *const f32,
+        band_log_e: *mut f32,
+        window_mem: *mut f32,
+        preemph_mem: *mut f32,
+        len: ::std::os::raw::c_int,
+        channels: ::std::os::raw::c_int,
+        rate: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
     pub fn celt_encoder_get_size(channels: ::std::os::raw::c_int) -> ::std::os::raw::c_int;
     pub fn celt_encoder_init(
         st: *mut OpusCustomEncoder,

@@ -1,4 +1,4 @@
-//! CELT codec — low-latency, music-optimized audio coding.
+//! The CELT codec, for low-latency and music-optimized audio coding.
 // Upstream C: `celt/`
 
 #[cfg(feature = "simd")]

@@ -1,5 +1,6 @@
-/* Entry points for the hot_functions benchmark of opurs-tools. They call the static functions
-   and the dispatch macros of upstream files, which are compiled here as part of this file. */
+/* Entry points for the hot_functions benchmark and the parity harness of opurs-tools. They use the
+   static functions, private structs and dispatch macros of upstream files, which are compiled here
+   as part of this file. */
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -17,6 +18,7 @@
 #include "celt/celt_encoder.c"
 #include "celt/celt_decoder.c"
 #include "src/opus_encoder.c"
+#include "src/opus_multistream_encoder.c"
 /* dnn/freq.h declares another table of this name. */
 #define dct_table analysis_dct_table
 #include "src/analysis.c"
@@ -48,11 +50,25 @@ void opurs_hot_mdct_backward(const CELTMode *mode, int shift, int stride, float 
    clt_mdct_backward(&mode->mdct, in, out, mode->window, mode->overlap, shift, stride, arch);
 }
 
-int opurs_hot_transient_analysis(const float *in, int len, int channels, float *tf_estimate,
-      int *tf_chan)
+float opurs_hot_tone_detect(const float *in, int channels, int N, float *toneishness, int Fs)
 {
-   int weak_transient;
-   return transient_analysis(in, len, channels, tf_estimate, tf_chan, 0, &weak_transient, -1, 0);
+   return tone_detect(in, channels, N, toneishness, Fs);
+}
+
+int opurs_hot_transient_analysis(const float *in, int len, int channels, float *tf_estimate,
+      int *tf_chan, int allow_weak_transients, int *weak_transient, float tone_freq,
+      float toneishness)
+{
+   return transient_analysis(in, len, channels, tf_estimate, tf_chan, allow_weak_transients,
+         weak_transient, tone_freq, toneishness);
+}
+
+/* Computes the band energies relative to their masks for `len` samples of each channel. */
+void opurs_hot_surround_analysis(const CELTMode *mode, const float *pcm, float *band_log_e,
+      float *window_mem, float *preemph_mem, int len, int channels, int rate, int arch)
+{
+   surround_analysis(mode, pcm, band_log_e, window_mem, preemph_mem, len, mode->overlap, channels,
+         rate, opus_copy_channel_in_float, arch);
 }
 
 /* Filters a frame in place and keeps its pitch and gain for the next, as the encoder does. */
@@ -210,4 +226,131 @@ void *opurs_hot_mapping_matrix_create(int rows, int cols, const short *data)
    MappingMatrix *matrix = malloc(mapping_matrix_get_size(rows, cols));
    mapping_matrix_init(matrix, rows, cols, 0, data, rows*cols*sizeof(*data));
    return matrix;
+}
+
+/* The state that an encoder keeps between packets, with the layout of `CEncoderInternals` in
+   opurs-tools. The arrays point into the encoder. */
+typedef struct {
+   const float *delay_buffer;
+   const float *in_mem;
+   const float *prefilter_mem;
+   const float *old_band_e;
+   const float *energy_error;
+   const float *qext_old_band_e;
+   opus_int32 delay_len;
+   opus_int32 overlap;
+   opus_int32 max_period;
+   opus_int32 bands;
+
+   opus_int32 voice_ratio;
+   opus_int32 detected_bandwidth;
+   float peak_signal_energy;
+   float width_mem[5];
+   opus_int32 stream_channels;
+   opus_int32 mode;
+   opus_int32 bandwidth;
+   opus_int32 auto_bandwidth;
+   opus_int32 variable_hp_smth2_q15;
+   float hp_mem[4];
+   float prev_hb_gain;
+   opus_int32 hybrid_stereo_width_q14;
+   opus_int32 nb_no_activity_ms_q1;
+
+   float preemph_mem_e[2];
+   float overlap_max;
+   opus_int32 prefilter_period;
+   float prefilter_gain;
+   opus_int32 prefilter_tapset;
+   opus_int32 consec_transient;
+   float spec_avg;
+   float stereo_saving;
+   opus_int32 tonal_average;
+   opus_int32 hf_average;
+   opus_int32 spread_decision;
+   opus_int32 tapset_decision;
+   float delayed_intra;
+   opus_int32 intensity;
+   opus_int32 last_coded_bands;
+   opus_int32 vbr_reservoir;
+   opus_int32 vbr_drift;
+   opus_int32 vbr_offset;
+   opus_int32 vbr_count;
+   opus_uint32 rng;
+} opurs_encoder_internals;
+
+size_t opurs_encoder_internals_size(void)
+{
+   return sizeof(opurs_encoder_internals);
+}
+
+/* Copies the state. The CELT part stays as it is without a CELT encoder. */
+void opurs_read_encoder_internals(const OpusEncoder *st, opurs_encoder_internals *out)
+{
+   const CELTEncoder *celt = (const CELTEncoder *)((const char *)st + st->celt_enc_offset);
+
+   out->delay_buffer = st->delay_buffer;
+   out->delay_len = st->channels * st->encoder_buffer;
+   out->voice_ratio = st->voice_ratio;
+   out->detected_bandwidth = st->detected_bandwidth;
+   out->peak_signal_energy = st->peak_signal_energy;
+   out->width_mem[0] = st->width_mem.XX;
+   out->width_mem[1] = st->width_mem.XY;
+   out->width_mem[2] = st->width_mem.YY;
+   out->width_mem[3] = st->width_mem.smoothed_width;
+   out->width_mem[4] = st->width_mem.max_follower;
+   out->stream_channels = st->stream_channels;
+   out->mode = st->mode;
+   out->bandwidth = st->bandwidth;
+   out->auto_bandwidth = st->auto_bandwidth;
+   out->variable_hp_smth2_q15 = st->variable_HP_smth2_Q15;
+   OPUS_COPY(out->hp_mem, st->hp_mem, 4);
+   out->prev_hb_gain = st->prev_HB_gain;
+   out->hybrid_stereo_width_q14 = st->hybrid_stereo_width_Q14;
+   out->nb_no_activity_ms_q1 = st->nb_no_activity_ms_Q1;
+   if (st->application == OPUS_APPLICATION_RESTRICTED_SILK)
+      return;
+
+   out->overlap = celt->mode->overlap;
+#ifdef ENABLE_QEXT
+   out->max_period = celt->qext_scale * COMBFILTER_MAXPERIOD;
+#else
+   out->max_period = COMBFILTER_MAXPERIOD;
+#endif
+   out->bands = celt->mode->nbEBands;
+   out->in_mem = celt->in_mem;
+   out->prefilter_mem = out->in_mem + celt->channels * out->overlap;
+   out->old_band_e = out->prefilter_mem + celt->channels * out->max_period;
+   out->energy_error = out->old_band_e + 3 * celt->channels * out->bands;
+#ifdef ENABLE_QEXT
+   out->qext_old_band_e = out->energy_error + celt->channels * out->bands;
+#endif
+   OPUS_COPY(out->preemph_mem_e, celt->preemph_memE, 2);
+   out->overlap_max = celt->overlap_max;
+   out->prefilter_period = celt->prefilter_period;
+   out->prefilter_gain = celt->prefilter_gain;
+   out->prefilter_tapset = celt->prefilter_tapset;
+   out->consec_transient = celt->consec_transient;
+   out->spec_avg = celt->spec_avg;
+   out->stereo_saving = celt->stereo_saving;
+   out->tonal_average = celt->tonal_average;
+   out->hf_average = celt->hf_average;
+   out->spread_decision = celt->spread_decision;
+   out->tapset_decision = celt->tapset_decision;
+   out->delayed_intra = celt->delayedIntra;
+   out->intensity = celt->intensity;
+   out->last_coded_bands = celt->lastCodedBands;
+   out->vbr_reservoir = celt->vbr_reservoir;
+   out->vbr_drift = celt->vbr_drift;
+   out->vbr_offset = celt->vbr_offset;
+   out->vbr_count = celt->vbr_count;
+   out->rng = celt->rng;
+}
+
+/* Returns the number of samples in `window_mem`, and pointers to the state of the surround analysis.
+   An encoder without surround mapping has no such state. */
+int opurs_surround_state(OpusMSEncoder *st, const float **window_mem, const float **preemph_mem)
+{
+   *window_mem = ms_get_window_mem(st);
+   *preemph_mem = ms_get_preemph_mem(st);
+   return st->mapping_type == MAPPING_TYPE_SURROUND ? st->layout.nb_channels * MAX_OVERLAP : 0;
 }

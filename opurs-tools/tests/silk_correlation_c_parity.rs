@@ -53,6 +53,10 @@ fn generate_speech(rng: &mut TestRng, len: usize) -> Vec<f32> {
         .collect()
 }
 
+fn scale(values: &[f32], factor: f32) -> Vec<f32> {
+    values.iter().map(|v| v * factor).collect()
+}
+
 fn to_bits(values: &[f32]) -> Vec<u32> {
     values.iter().map(|v| v.to_bits()).collect()
 }
@@ -96,30 +100,72 @@ fn sums_match_c_at_every_tier() {
 }
 
 #[test]
+fn sums_of_subnormal_samples_match_c_at_every_tier() {
+    let mut rng = TestRng::from_iseed(0x50b);
+    for len in 1..200 {
+        let x = scale(&generate_speech(&mut rng, len), 1e-43);
+        let y = scale(&generate_speech(&mut rng, len), 1e-43);
+        assert!(x.iter().chain(&y).all(|v| v.is_subnormal()));
+        for arch in detect_tiers() {
+            assert_eq!(
+                inner_product(&x, &y, arch).to_bits(),
+                c_inner_product(&x, &y, arch).to_bits(),
+                "{arch:?} inner product, {len}"
+            );
+        }
+    }
+}
+
+/// Compares Burg's method with C, and returns the coefficients.
+fn assert_burg_modified_matches_c(
+    x: &[f32],
+    subfr_length: usize,
+    nb_subfr: usize,
+    d: usize,
+    arch: Arch,
+) -> [f32; 24] {
+    assert_eq!(x.len(), subfr_length * nb_subfr);
+    let (mut rust, mut c) = ([0.0f32; 24], [0.0f32; 24]);
+    let rust_nrg = burg_modified(&mut rust, x, 1e-4, subfr_length, nb_subfr, d, arch);
+    // SAFETY: `x` holds `subfr_length * nb_subfr` samples, `c` holds more than the `d`
+    // coefficients written, and `arch` is a level this CPU supports.
+    let c_nrg = unsafe {
+        silk_burg_modified_FLP(
+            c.as_mut_ptr(),
+            x.as_ptr(),
+            1e-4,
+            subfr_length as i32,
+            nb_subfr as i32,
+            d as i32,
+            arch.level(),
+        )
+    };
+    assert_eq!(rust_nrg.to_bits(), c_nrg.to_bits(), "{arch:?} energy");
+    assert_eq!(to_bits(&rust), to_bits(&c), "{arch:?} coefficients");
+    rust
+}
+
+#[test]
 fn burg_modified_matches_c_at_every_tier() {
     let mut rng = TestRng::from_iseed(0x5eed);
     for arch in detect_tiers() {
         for (subfr_length, nb_subfr, d) in [(96, 2, 16), (96, 4, 16), (50, 4, 10), (56, 2, 10)] {
             for _ in 0..500 {
                 let x = generate_speech(&mut rng, subfr_length * nb_subfr);
-                let (mut rust, mut c) = ([0.0f32; 24], [0.0f32; 24]);
-                let rust_nrg = burg_modified(&mut rust, &x, 1e-4, subfr_length, nb_subfr, d, arch);
-                // SAFETY: `x` holds `subfr_length * nb_subfr` samples, `c` holds more than the `d`
-                // coefficients written, and `arch` is a level this CPU supports.
-                let c_nrg = unsafe {
-                    silk_burg_modified_FLP(
-                        c.as_mut_ptr(),
-                        x.as_ptr(),
-                        1e-4,
-                        subfr_length as i32,
-                        nb_subfr as i32,
-                        d as i32,
-                        arch.level(),
-                    )
-                };
-                assert_eq!(rust_nrg.to_bits(), c_nrg.to_bits(), "{arch:?} energy");
-                assert_eq!(to_bits(&rust), to_bits(&c), "{arch:?} coefficients");
+                assert_burg_modified_matches_c(&x, subfr_length, nb_subfr, d, arch);
             }
+        }
+    }
+}
+
+#[test]
+fn burg_modified_matches_c_with_subnormal_coefficients() {
+    let mut rng = TestRng::from_iseed(0x50b);
+    for arch in detect_tiers() {
+        for _ in 0..500 {
+            let x = scale(&generate_speech(&mut rng, 4 * 96), 1e-24);
+            let a = assert_burg_modified_matches_c(&x, 96, 4, 16, arch);
+            assert!(a[..16].iter().any(|a| a.is_subnormal()));
         }
     }
 }

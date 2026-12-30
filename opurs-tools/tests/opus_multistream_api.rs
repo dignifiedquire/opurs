@@ -395,8 +395,8 @@ fn multistream_surround_create_parity_with_c() {
         match rust {
             Ok(enc) => {
                 let layout = enc.layout();
-                assert_eq!(layout.streams() as i32, c_streams);
-                assert_eq!(layout.coupled_streams() as i32, c_coupled);
+                assert_eq!(i32::from(layout.streams()), c_streams);
+                assert_eq!(i32::from(layout.coupled_streams()), c_coupled);
                 assert_eq!(layout.mapping(), &c_mapping[..channels as usize]);
             }
             Err(err) => assert_eq!(i32::from(err), c_error),

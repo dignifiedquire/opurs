@@ -5,7 +5,7 @@ implementation in `dnn/`. Provides three codec enhancements:
 
 - **Deep PLC** — Neural packet loss concealment using LPCNet/FARGAN vocoder
 - **DRED** — Deep REDundancy coding via RDOVAE for loss recovery
-- **OSCE** — Online Speech Coding Enhancement (LACE and NoLACE adaptive filtering)
+- **OSCE** — Opus Speech Coding Enhancement (LACE and NoLACE adaptive filtering)
 
 ## References
 
@@ -32,16 +32,11 @@ dnn/
 ├── spectrum_tables.rs   # FFT, window and DCT tables
 ├── pitchdnn.rs          # PitchDNN: neural pitch estimator
 ├── fargan.rs            # FARGAN: neural vocoder for speech synthesis
-├── pitchdnn_data.rs     # [generated] PitchDNN weights (28 arrays)
-├── fargan_data.rs       # [generated] FARGAN weights (66 arrays)
-├── plc_data.rs          # [generated] PLC model weights (20 arrays)
 ├── dred/                # DRED subsystem (feature: dred)
 │   ├── encoder.rs       # DRED encoder (DredEncoder)
 │   ├── decoder.rs       # DRED decoder (DredDecoder, Dred)
 │   ├── rdovae_enc.rs    # RDOVAE encoder network
 │   ├── rdovae_dec.rs    # RDOVAE decoder network
-│   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (105 arrays)
-│   ├── rdovae_dec_data.rs  # [generated] RDOVAE decoder weights (124 arrays)
 │   ├── stats.rs         # Quantization statistics
 │   ├── quantizer.rs     # Quantizer level of a DRED frame
 │   └── config.rs        # DRED constants
@@ -51,9 +46,6 @@ dnn/
 │   ├── lace.rs          # LACE model
 │   ├── nolace.rs        # NoLACE model
 │   └── bbwenet.rs       # BBWENet model for bandwidth extension
-├── osce_lace_data.rs    # [generated] LACE weights (42 arrays)
-├── osce_nolace_data.rs  # [generated] NoLACE weights (104 arrays)
-├── bbwenet_data.rs      # [generated] BBWENet weights (52 arrays)
 └── adaptive_filter.rs   # Adaptive convolution, comb filter and shaping for OSCE (feature: osce)
 ```
 
@@ -73,7 +65,7 @@ Models require weight data to function. Two loading methods are available:
 ### Compiled-in weights (recommended)
 
 With the `builtin-weights` feature, the weight data of the enabled features is
-compiled directly into the binary from the `*_data.rs` files (~4.2 MB total
+compiled directly into the binary from the crate `opurs-weights` (~4.2 MB total
 across all models). Encoders and decoders load it at creation, as upstream does,
 so no call is needed:
 
@@ -115,14 +107,15 @@ DRED encoding is controlled separately via `encoder.set_dred_duration()`.
 
 ## Regenerating Weight Data
 
-The `*_data.rs` files are auto-generated from the upstream C weight arrays.
-To regenerate after updating upstream libopus:
+The files in `opurs-weights/data` are generated from the upstream C weight
+arrays. To regenerate after updating upstream libopus:
 
 ```bash
 cargo run -p opurs-tools --features dnn --bin dnn_codegen
 ```
 
-This extracts the compiled-in C weights via `libopus-sys` and emits Rust source.
+This extracts the compiled-in C weights via `libopus-sys` and writes one blob for
+each model.
 
 ## Training / Export
 

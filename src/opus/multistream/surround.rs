@@ -25,7 +25,7 @@ pub(crate) const MAX_OVERLAP: usize = 120;
 #[cfg(feature = "qext")]
 pub(crate) const MAX_OVERLAP: usize = 240;
 
-/// The position of a channel in a surround mix.
+/// Position of a channel in the mix.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Position {
     /// The LFE, left out of the masking.
@@ -77,7 +77,7 @@ impl Encoder {
     /// `band_log_e` holds 21 bands per channel, in log2 of the amplitude. The LFE gets 0. A side is
     /// masked by its channels and the center at -3 dB, and the center by the weaker side.
     // Upstream C: src/opus_multistream_encoder.c:surround_analysis
-    pub(super) fn surround_analysis(
+    pub(crate) fn surround_analysis(
         &mut self,
         mode: &CustomMode,
         pcm: &ChannelSource<'_>,

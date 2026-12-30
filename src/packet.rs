@@ -8,7 +8,7 @@
 //! |---|---|
 //! | Read the duration, bandwidth, channels and mode | [`Packet`], or [`count_samples`] for the duration alone |
 //! | Find out whether FEC data can replace a lost packet | [`Packet::has_lbrr`] |
-//! | Merge packets, or split them | [`Repacketizer`] |
+//! | Merge multiple packets, or split packets that have been merged | [`Repacketizer`] |
 //! | Hide the length of packets, or fill a fixed size | [`pad`] |
 //! | Remove padding and extensions | [`unpad`] |
 //! | Bring decoded `f32` audio into the range of integers | [`SoftClip`] |
@@ -46,14 +46,13 @@
 //!
 //! # Merging and splitting
 //!
+//! The repacketizer can be used to merge multiple Opus packets into a single
+//! packet or alternatively to split Opus packets that have previously been
+//! merged. The page of [`Repacketizer`] has an example for both.
+//!
 //! Merged packets decode to the same samples as the single ones. Every packet
 //! on a network has headers of its own, so fewer packets need less bandwidth.
 //! In return, the delay rises, and a lost packet takes more audio with it.
-//!
-//! [`Repacketizer::push`] takes only packets with the same mode, bandwidth,
-//! frame duration and channels, up to 120 ms. An encoder can change all of
-//! these at any time. After an error, the program sends what it has, calls
-//! [`Repacketizer::clear`] and starts again with the refused packet.
 //!
 //! # Padding
 //!
@@ -86,7 +85,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate,
+        Application, Bitrate, Channels, Decoder, Encoder, Error, Input, SampleRate,
         multistream::{self, MappingFamily},
     };
 
@@ -168,13 +167,48 @@ mod tests {
     }
 
     #[test]
+    fn emit_needs_a_byte_per_frame_more_than_the_packets_without_extensions() {
+        let mut repacketizer = Repacketizer::new();
+        let mut submitted = 0;
+        for len in [300, 301, 302] {
+            let packet = vec![0x80; 1 + len];
+            repacketizer.push(&packet).unwrap();
+            submitted += packet.len();
+        }
+        let mut out = vec![0; 3 + submitted];
+        assert_eq!(repacketizer.emit(0..3, &mut out), Ok(out.len()));
+    }
+
+    #[test]
+    fn extensions_can_need_more_than_a_byte_per_frame() {
+        let mut repacketizer = Repacketizer::new();
+        let mut submitted = 0;
+        for (id, len) in [(124, 300), (125, 301)] {
+            // A single frame, and an extension of 254 bytes in the padding.
+            let mut packet = vec![0x83, 0x41, 254];
+            packet.resize(packet.len() + len, 0);
+            packet.push(id << 1);
+            packet.resize(packet.len() + 253, 0);
+            repacketizer.push(&packet).unwrap();
+            submitted += packet.len();
+        }
+        let mut out = vec![0; 2 + submitted + 1];
+        let len = out.len();
+        assert_eq!(
+            repacketizer.emit(0..2, &mut out[..len - 1]),
+            Err(Error::BufferTooSmall)
+        );
+        assert_eq!(repacketizer.emit(0..2, &mut out), Ok(len));
+    }
+
+    #[test]
     fn functions_for_single_streams_damage_multistream_packets() {
         let mut encoder =
             multistream::Encoder::surround(RATE, 6, MappingFamily::Vorbis, Application::Audio)
                 .unwrap();
         encoder.set_bitrate(Bitrate::try_from(256_000).unwrap());
         let mut decoder = multistream::Decoder::new(RATE, encoder.layout()).unwrap();
-        let streams = encoder.layout().streams();
+        let streams = usize::from(encoder.layout().streams());
         for frame in 0..10 {
             let pcm: Vec<i16> = (0..6 * 960)
                 .map(|i| ((frame + 1) * i % 997 * 20) as i16)

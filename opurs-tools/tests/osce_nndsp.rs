@@ -640,6 +640,9 @@ fn test_tanh_approx() {
     let mut c_tanh = [0.0f32; 2];
     // SAFETY: C writes 2 floats, the length of `c_tanh`.
     unsafe { libopus_sys::osce_test_tanh_approx(c_tanh.as_mut_ptr(), exact_val) };
+    // On 32-bit ARM, the C function above comes from a file without NEON.
+    #[cfg(target_arch = "arm")]
+    let arch = arch.capped(0);
     // A full vector holds the value of C's `tanh_approx`. The tail of `vec_tanh` differs on aarch64.
     let mut rust_tanh = [exact_val; 8];
     vec_tanh(&mut rust_tanh, arch);
@@ -719,7 +722,14 @@ fn detected_tiers() -> Vec<(Arch, i32, &'static str)> {
     ];
     #[cfg(target_arch = "aarch64")]
     let levels = [(0, "scalar"), (3, "neon"), (4, "dotprod")];
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(target_arch = "arm")]
+    let levels = [(0, "scalar"), (3, "neon")];
+    #[cfg(not(any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "arm"
+    )))]
     let levels = [(0, "scalar")];
     let detected = select_arch();
     levels
@@ -826,7 +836,8 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
     // The first two rows of each 8-row block meet inputs quantized to 254 in each block's first
     // byte pair. SSSE3 saturates these pair sums to 16 bits, and SSE2 keeps them exact.
     let mut prng = Prng::new(SEED);
-    let input: Vec<f32> = (0..COLS)
+    // C's AVX2 and NEON kernels read the inputs in blocks of 8.
+    let input: Vec<f32> = (0..COLS.next_multiple_of(8))
         .map(|j| {
             if j % 4 < 2 {
                 1.0
@@ -864,8 +875,8 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
             ("sparse", &sparse, idx.as_ptr()),
         ] {
             let mut c_out = vec![0.0f32; ROWS];
-            // SAFETY: C reads 32 weights per block of the layer, ROWS scales, COLS inputs and `idx`,
-            // and writes ROWS outputs. The vectors hold all of them.
+            // SAFETY: C reads 32 weights per block of the layer, ROWS scales, the inputs up to the
+            // next multiple of 8 and `idx`, and writes ROWS outputs. The vectors hold all of them.
             unsafe {
                 libopus_sys::osce_test_compute_linear_int8_layer(
                     c_out.as_mut_ptr(),
@@ -880,7 +891,7 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
             };
 
             let mut rust_out = vec![0.0f32; ROWS];
-            layer.compute(&mut rust_out, &input, arch);
+            layer.compute(&mut rust_out, &input[..COLS], arch);
 
             let label = format!("compute_linear_int8_{kind}_pair_overflow_tier_{name}");
             compare_outputs(&label, &rust_out, &c_out);
@@ -902,6 +913,107 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
                 cfg!(target_feature = "sse4.1"),
                 "{kind}: the input must reach the saturation"
             );
+        }
+    }
+}
+
+#[test]
+fn quantized_inputs_round_like_c_at_every_tier() {
+    use opurs::internals::{LinearLayer, SparseIndex};
+
+    const ROWS: usize = 8;
+    const COLS: usize = 12;
+    // The kernels multiply an input by 127 and round it. These are all ties and integers, and
+    // values close to them on both sides.
+    let values: Vec<f32> = (-254..=254)
+        .flat_map(|i| {
+            let x = i as f32 / 254.0;
+            let step = 1.0 / (127.0 * 256.0);
+            [
+                x,
+                x.next_up(),
+                x.next_down(),
+                x - step,
+                x + step,
+                x - step / 2.0,
+            ]
+        })
+        .collect();
+    let mut prng = Prng::new(SEED);
+    let weights: Vec<i8> = (0..ROWS * COLS)
+        .map(|_| (prng.next_float() * 127.0) as i8)
+        .collect();
+    let scale = vec![1.0; ROWS];
+    let idx = vec![3, 0, 4, 8];
+    let dense = LinearLayer {
+        weights: weights.as_slice().into(),
+        scale: scale.clone(),
+        nb_inputs: COLS,
+        nb_outputs: ROWS,
+        ..Default::default()
+    };
+    let sparse = LinearLayer {
+        weights_idx: SparseIndex::new(idx.clone(), ROWS, COLS).expect("valid index"),
+        ..dense.clone()
+    };
+
+    for (arch, c_arch, name) in detected_tiers() {
+        // C's AVX2 and NEON kernels read the inputs in blocks of 8.
+        for input in values.windows(COLS.next_multiple_of(8)) {
+            for (layer, c_idx) in [(&dense, ptr::null()), (&sparse, idx.as_ptr())] {
+                let mut c_out = [0.0f32; ROWS];
+                // SAFETY: C reads the 32 weights of each of the 3 blocks, ROWS scales, the inputs
+                // up to the next multiple of 8 and `idx`, and writes ROWS outputs. The arrays hold
+                // all of them.
+                unsafe {
+                    libopus_sys::osce_test_compute_linear_int8_layer(
+                        c_out.as_mut_ptr(),
+                        weights.as_ptr(),
+                        c_idx,
+                        scale.as_ptr(),
+                        COLS as i32,
+                        ROWS as i32,
+                        input.as_ptr(),
+                        c_arch,
+                    );
+                };
+                let mut rust_out = [0.0f32; ROWS];
+                layer.compute(&mut rust_out, &input[..COLS], arch);
+                compare_outputs(&format!("{input:?}, tier {name}"), &rust_out, &c_out);
+            }
+        }
+    }
+}
+
+#[test]
+fn activations_match_c_for_tiny_to_large_inputs_at_every_tier() {
+    use opurs::internals::compute_activation;
+
+    // Steps through all exponents below 2^20, subnormal numbers included.
+    let input: Vec<f32> = (0..=1.0e6f32.to_bits())
+        .step_by(19_997)
+        .flat_map(|bits| [f32::from_bits(bits), -f32::from_bits(bits)])
+        .collect();
+    for activation in [Activation::Sigmoid, Activation::Tanh, Activation::Exp] {
+        for (arch, c_arch, name) in detected_tiers() {
+            // Each length puts other values into the scalar tail.
+            for input in input.chunks(37).chain(input.chunks(8)) {
+                let mut c_out = vec![0.0f32; input.len()];
+                // SAFETY: C reads `input.len()` floats of `input` and writes as many floats of
+                // `c_out`, which has the same length.
+                unsafe {
+                    libopus_sys::osce_test_compute_activation_input_arch(
+                        c_out.as_mut_ptr(),
+                        input.as_ptr(),
+                        input.len() as i32,
+                        activation as i32,
+                        c_arch,
+                    );
+                };
+                let mut rust_out = input.to_vec();
+                compute_activation(&mut rust_out, activation, arch);
+                compare_outputs(&format!("{activation:?}, tier {name}"), &rust_out, &c_out);
+            }
         }
     }
 }

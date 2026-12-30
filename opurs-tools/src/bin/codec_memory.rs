@@ -16,8 +16,10 @@
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     f64::consts::TAU,
+    hint::black_box,
     iter,
     process::ExitCode,
+    ptr,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
@@ -278,6 +280,18 @@ fn create_c_encoder(config: &Config) -> *mut c::OpusEncoder {
     encoder
 }
 
+fn create_c_decoder(channels: Channels) -> *mut c::OpusDecoder {
+    let mut error = 0;
+    // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
+    let decoder =
+        unsafe { c::opus_decoder_create(SAMPLE_RATE, i32::from(channels), &raw mut error) };
+    assert!(
+        !decoder.is_null() && error == 0,
+        "C decoder creation failed"
+    );
+    decoder
+}
+
 /// Returns the packets the Rust encoder makes from `pcm` with `config`.
 fn encode_packets(config: &Config, pcm: &[i16]) -> Result<Vec<Vec<u8>>, Error> {
     let mut encoder = create_rust_encoder(config)?;
@@ -334,6 +348,45 @@ fn print_state_sizes() -> Result<(), Error> {
     Ok(())
 }
 
+fn print_constructors() -> Result<(), Error> {
+    let empty = measure(|| ()).stack;
+    println!("| Constructor | Rust stack | C stack |");
+    println!("|---|---|---|");
+    let config = &CONFIGS[0];
+    let mut created = Ok(());
+    let rust = measure(|| {
+        created = Encoder::new(SampleRate::Hz48000, config.channels, config.application)
+            .map(|encoder| drop(black_box(encoder)));
+    });
+    created?;
+    let mut encoder = ptr::null_mut();
+    let c = measure(|| encoder = create_c_encoder(config));
+    // SAFETY: `encoder` came from `opus_encoder_create` and is not used again.
+    unsafe { c::opus_encoder_destroy(encoder) };
+    print_constructor("Encoder", &rust, &c, empty);
+
+    let mut created = Ok(());
+    let rust = measure(|| {
+        created = Decoder::new(SampleRate::Hz48000, config.channels)
+            .map(|decoder| drop(black_box(decoder)));
+    });
+    created?;
+    let mut decoder = ptr::null_mut();
+    let c = measure(|| decoder = create_c_decoder(config.channels));
+    // SAFETY: `decoder` came from `opus_decoder_create` and is not used again.
+    unsafe { c::opus_decoder_destroy(decoder) };
+    print_constructor("Decoder", &rust, &c, empty);
+    Ok(())
+}
+
+fn print_constructor(codec: &str, rust: &Usage, c: &Usage, empty: Option<usize>) {
+    println!(
+        "| {codec} | {} | {} |",
+        format_stack(rust.stack, empty),
+        format_stack(c.stack, empty)
+    );
+}
+
 fn print_per_call() -> Result<(), Error> {
     let empty = measure(|| ()).stack;
     println!(
@@ -384,15 +437,7 @@ fn print_per_call() -> Result<(), Error> {
                 .try_for_each(|packet| decoder.decode(Input::Packet(packet), &mut out).map(drop));
         });
         decoded?;
-        let mut error = 0;
-        // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
-        let c_decoder = unsafe {
-            c::opus_decoder_create(SAMPLE_RATE, i32::from(config.channels), &raw mut error)
-        };
-        assert!(
-            !c_decoder.is_null() && error == 0,
-            "C decoder creation failed"
-        );
+        let c_decoder = create_c_decoder(config.channels);
         let c = measure(|| {
             for packet in &packets {
                 // SAFETY: `c_decoder` is a live C decoder, `packet` is readable for its length,
@@ -462,6 +507,8 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Error> {
     print_state_sizes()?;
+    println!();
+    print_constructors()?;
     println!();
     println!("Per call, over {FRAMES} frames of 20 ms:");
     println!();

@@ -61,7 +61,7 @@ fn sum_taps(
     vfmaq_n_f32(sum, vaddq_f32(taps3, taps1), g11)
 }
 
-/// NEON implementation of `comb_filter_const`.
+/// Runs `comb_filter_const` with NEON.
 // Upstream C: celt/arm/pitch_arm.h:comb_filter_const_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn comb_filter_const_neon(
@@ -94,7 +94,7 @@ pub(crate) fn comb_filter_const_neon(
     }
 }
 
-/// NEON implementation of `comb_filter_const_inplace`.
+/// Runs `comb_filter_const_inplace` with NEON.
 // Upstream C: celt/arm/pitch_arm.h:comb_filter_const_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn comb_filter_const_inplace_neon(
@@ -140,8 +140,10 @@ pub(crate) fn comb_filter_const_inplace_neon(
 
 /// Returns the weights of a sample in the output after it.
 ///
-/// Vector `i` of the first three holds the weights of sample `i` of a block of 4 in that block, and
-/// the last vector holds the weights of a sample in the 4 samples after it.
+/// The last vector is `{c, c^2, c^3, c^4}` with `c = coef0`, the weights of a
+/// sample in the 4 samples after it. Vector `i` of the first three is that
+/// vector shifted right by `i + 1` lanes, and holds the weights of sample `i`
+/// of a block of 4 in that block.
 #[target_feature(enable = "neon")]
 #[inline]
 fn decay_weights(coef0: f32) -> [float32x4_t; 4] {
@@ -156,7 +158,7 @@ fn decay_weights(coef0: f32) -> [float32x4_t; 4] {
     ]
 }
 
-/// Returns what the filter state `m` adds to each of the next 4 samples.
+/// Returns what the filter state `m` adds to the next 4 samples, `{1, c, c^2, c^3} * m`.
 #[target_feature(enable = "neon")]
 #[inline]
 fn spread_state(m: f32, [decay0, ..]: [float32x4_t; 4]) -> float32x4_t {
@@ -187,7 +189,7 @@ fn deemphasize_block(
     ([vmulq_n_f32(y0, scale), vmulq_n_f32(y4, scale)], state)
 }
 
-/// NEON implementation of `deemphasis_mono`.
+/// Runs `deemphasis_mono` with NEON.
 // Upstream C: celt/arm/pitch_arm.h:celt_deemphasis_neon
 #[target_feature(enable = "neon")]
 #[must_use]
@@ -211,7 +213,7 @@ pub(crate) fn deemphasis_mono_neon(x: &[f32], y: &mut [f32], coef0: f32, m: f32)
     m
 }
 
-/// NEON implementation of `deemphasis_stereo`.
+/// Runs `deemphasis_stereo` with NEON.
 // Upstream C: celt/arm/pitch_arm.h:deemphasis_stereo_simple_neon
 #[cfg(not(feature = "qext"))]
 #[target_feature(enable = "neon")]

@@ -6,13 +6,15 @@
 
 use crate::float;
 
-/// Room for 4 subframes of 5 ms at 16 kHz, each with 16 preceding samples.
+/// The largest `subfr_length * nb_subfr`, (0.005 * 16000 + 16) * 4 = 384.
+///
+/// These are 4 subframes of 5 ms at 16 kHz, each with 16 preceding samples.
 const MAX_FRAME_SIZE: usize = 384;
 const SILK_MAX_ORDER_LPC: usize = 16;
 /// Upstream defines this as the float `1e-5f`.
 const FIND_LPC_COND_FAC: f32 = 1e-5;
 
-/// Returns the sum of squares in double precision.
+/// Returns the sum of squares of an `f32` slice, with the result as `f64`.
 // Upstream C: dnn/burg.c:silk_energy_FLP
 fn energy(data: &[f32]) -> f64 {
     let mut result: f64 = 0.0;
@@ -28,12 +30,12 @@ fn energy(data: &[f32]) -> f64 {
     for &x in remainder {
         result += f64::from(x) * f64::from(x);
     }
-    #[cfg(feature = "assertions")]
+    #[cfg(opurs_assertions)]
     assert!(result >= 0.0);
     result
 }
 
-/// Returns the inner product in double precision.
+/// Returns the inner product of two `f32` slices, with the result as `f64`.
 // Upstream C: dnn/burg.c:silk_inner_product_FLP
 fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
@@ -132,14 +134,14 @@ pub(crate) fn burg_analysis(
             nrg_b += cab[k + 1] * atmp;
             nrg_f += caf[k + 1] * atmp;
         }
-        #[cfg(feature = "assertions")]
+        #[cfg(opurs_assertions)]
         assert!(nrg_f > 0.0);
-        #[cfg(feature = "assertions")]
+        #[cfg(opurs_assertions)]
         assert!(nrg_b > 0.0);
 
         // Calculate reflection coefficient
         let mut rc = -2.0 * num / (nrg_f + nrg_b);
-        #[cfg(feature = "assertions")]
+        #[cfg(opurs_assertions)]
         assert!(rc > -1.0 && rc < 1.0);
 
         // Update inverse prediction gain
@@ -210,7 +212,7 @@ pub(crate) fn burg_analysis(
     if 0.0 > nrg_f { 0.0 } else { nrg_f }
 }
 
-#[cfg(all(test, not(feature = "assertions")))]
+#[cfg(all(test, not(opurs_assertions)))]
 mod tests {
     use super::*;
 
