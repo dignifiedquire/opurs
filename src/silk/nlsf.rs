@@ -19,7 +19,7 @@ use crate::{
             MAX_FILTER_ORDER, fix_const, rshift_round, rshift_round64, smlawb, smulbb, smulww,
         },
         lpc::{bwexpander_32, lpc_fit},
-        nlsf_tables::LSF_COS_TAB_FIX_Q12,
+        nlsf_tables::{LSF_COS_TAB_FIX_Q12, nlsf_codebook},
     },
 };
 
@@ -87,7 +87,7 @@ impl CommonEncoderState {
                     as i16;
             }
         }
-        self.nlsf_codebook.encode(
+        nlsf_codebook(self.fs_khz).encode(
             &mut self.indices.nlsf_indices,
             p_nlsf_q15,
             &p_nlsfw_qw,

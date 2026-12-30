@@ -6,6 +6,8 @@
 
 use core::hint;
 
+#[cfg(all(feature = "simd", target_arch = "wasm32", target_feature = "simd128"))]
+use crate::silk::simd::wasm32::inner_product_simd128;
 use crate::silk::{
     constants::MAX_FS_KHZ,
     fixed_point::{rshift_round, sat16, smlawb, smulwb},
@@ -36,7 +38,7 @@ static INTERPOLATION_FILTERS: [[i16; RESAMPLER_ORDER_FIR_12]; 12] = {
     filters
 };
 
-#[derive(Default, Copy, Clone, derive_more::Debug)]
+#[derive(Default, Copy, Clone, derive_more::Debug, PartialEq)]
 pub(super) struct ResamplerIirFirState {
     #[debug(skip)]
     up2_hq: ResamplerUp2HqState,
@@ -90,6 +92,21 @@ impl ResamplerIirFirState {
     }
 }
 
+/// Returns the sum of the products of the samples in `window` and the coefficients of `filter`.
+#[inline]
+fn apply_filter(window: &[i16], filter: &[i16; RESAMPLER_ORDER_FIR_12]) -> i32 {
+    #[cfg(all(feature = "simd", target_arch = "wasm32", target_feature = "simd128"))]
+    if let Some(window) = window.first_chunk() {
+        return inner_product_simd128(window, filter);
+    }
+
+    let mut res_q15 = 0;
+    for (&sample, &coef) in window.iter().zip(filter) {
+        res_q15 += i32::from(sample) * i32::from(coef);
+    }
+    res_q15
+}
+
 // Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR_INTERPOL
 #[inline]
 fn iir_fir_interpol<'a>(
@@ -104,10 +121,7 @@ fn iir_fir_interpol<'a>(
         let table_index = ((i64::from(index_q16 & 0xffff) * 12_i64) >> 16) as usize;
         let window = &buf[(index_q16 >> 16) as usize..][..RESAMPLER_ORDER_FIR_12];
 
-        let mut res_q15 = 0;
-        for (&sample, &coef) in window.iter().zip(&INTERPOLATION_FILTERS[table_index]) {
-            res_q15 += i32::from(sample) * i32::from(coef);
-        }
+        let res_q15 = apply_filter(window, &INTERPOLATION_FILTERS[table_index]);
 
         out[0] = sat16(rshift_round(res_q15, 15)) as i16;
 
@@ -125,7 +139,7 @@ fn iir_fir_interpol<'a>(
 pub(super) type IirFirBuffer =
     [i16; 2 * MAX_FS_KHZ * RESAMPLER_MAX_BATCH_SIZE_MS + RESAMPLER_ORDER_FIR_12];
 
-#[derive(Default, Copy, Clone, derive_more::Debug)]
+#[derive(Default, Copy, Clone, derive_more::Debug, PartialEq)]
 pub(super) struct ResamplerUp2HqState {
     #[debug(skip)]
     iir_state: [i32; 6],

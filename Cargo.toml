@@ -95,8 +95,9 @@ debug = true
 # for complex numbers impl
 num-complex = { version = "0.4.6", default-features = false, features = ["bytemuck"] }
 
-# for casting slices between different types
-bytemuck = "1.16.1"
+# for casting slices between different types, and for state that starts as zeros. Older versions
+# accept a `bytemuck_derive` that cannot derive `Zeroable` for enums
+bytemuck = { version = "1.23.2", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
 
 
 # idiomatic error types
@@ -245,8 +246,8 @@ std = []
 # Float functions from the libm crate, for builds without std. `std` takes precedence.
 libm = ["dep:libm"]
 
-# SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64, and with `nightly` on
-# 32-bit ARM)
+# SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64, with `nightly` on 32-bit
+# ARM, and `simd128` on WebAssembly)
 simd = ["dep:cpufeatures"]
 
 # NEON on 32-bit ARM from ARMv7 on, with a nightly compiler. It changes nothing on other targets.

@@ -210,7 +210,7 @@ jobs:
         with:
           toolchain: stable
           components: clippy
-          targets: aarch64-unknown-linux-gnu
+          targets: aarch64-unknown-linux-gnu, wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -221,6 +221,12 @@ jobs:
         run: |
           ./scripts/check_internal_lints.sh
           ./scripts/check_internal_lints.sh --target aarch64-unknown-linux-gnu
+      - name: Lint the kernels for WebAssembly
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: |
+          cargo clippy -p opurs --lib --target wasm32-unknown-unknown -- -D warnings
+          ./scripts/check_internal_lints.sh --target wasm32-unknown-unknown
 
   clippy-dnn:
     name: Clippy DNN (${{ matrix.features }})
@@ -574,7 +580,7 @@ jobs:
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
       - name: Run projection strict full-matrix vector parity
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
-      # The digests do not hold with `deep-plc` or `osce`, and every other test with C enables one.
+      # The digests do not hold with `deep-plc` or `osce`, and every other run of this test enables one.
       - name: Check that the digests for WebAssembly hold for C
         run: |
           cargo test --release -p opurs-tools --test output_digests_c_parity
@@ -1273,6 +1279,10 @@ jobs:
           targets: wasm32-wasip1, wasm32-unknown-unknown
       - name: Run the tests in Node
         run: ./scripts/test_wasm.sh --release
+      - name: Run the unit tests and the digests with the SIMD kernels
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
+        run: ./scripts/test_wasm.sh --release --lib --test output_digests
 
   wasm-nightly:
     name: Test (wasm32, ${{ matrix.name }})
@@ -1288,6 +1298,9 @@ jobs:
             args: --release --features qext
           - name: dnn
             args: --release --features dnn,builtin-weights,qext
+          - name: simd128
+            args: --release
+            rustflags: -C target-feature=+simd128
       fail-fast: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -1301,6 +1314,8 @@ jobs:
         if: matrix.name == 'dnn'
         run: ./scripts/fetch_test_files.sh dnn
       - name: Run the tests in Node
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
         run: ./scripts/test_wasm.sh ${{ matrix.args }}
 
   cross-compile:

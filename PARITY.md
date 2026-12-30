@@ -176,6 +176,7 @@ compared on one machine.
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
 | 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON, 4 DOTPROD | lockstep at levels 0 to 2, which run the scalar code, and at level 3 with the feature `nightly`. opurs has no level 4 and gives the output of level 3 on CPUs with DOTPROD |
+| WebAssembly | none | libopus has no kernels for `simd128`. Those of opurs return the scalar results, and the [digests](#webassembly) are the same with and without them |
 
 `opurs-tools/tests/mdct_c_parity.rs` also compares the forward and the inverse MDCT with C directly.
 The inverse of opurs runs at every level, and C runs at its highest level each time, because a C

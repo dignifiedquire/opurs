@@ -10,6 +10,8 @@ mod tables;
 
 use core::cmp::Ordering;
 
+use bytemuck::Zeroable;
+
 pub(crate) use crate::silk::resampler::decimate::{resampler_down2, resampler_down2_3};
 use crate::silk::{
     errors::SilkError,
@@ -129,7 +131,7 @@ pub enum ResamplerUser {
 }
 
 // Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
-#[derive(Copy, Clone, derive_more::Debug)]
+#[derive(Copy, Clone, derive_more::Debug, PartialEq, Zeroable)]
 pub struct ResamplerState {
     params: ResamplerParams,
     mode: ResamplerMode,
@@ -341,7 +343,7 @@ impl Default for ResamplerState {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Zeroable)]
 struct ResamplerParams {
     pub batch_size: usize,
     pub inv_ratio_q16: i32,
@@ -352,7 +354,8 @@ struct ResamplerParams {
 }
 
 /// Resampling method, with its parameters and state.
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Zeroable)]
+#[repr(u8)]
 enum ResamplerMode {
     #[default]
     Copy,

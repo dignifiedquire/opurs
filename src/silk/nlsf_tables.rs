@@ -234,3 +234,14 @@ pub(crate) const LSF_COS_TAB_FIX_Q12: [i16; 129] = [
     -6922, -7026, -7128, -7226, -7318, -7406, -7490, -7568, -7644, -7714, -7778, -7840, -7896,
     -7946, -7994, -8034, -8072, -8104, -8130, -8152, -8170, -8182, -8190, -8192,
 ];
+
+/// Returns the codebook for the prediction order of a sampling rate.
+// Upstream C: silk/control_codec.c:silk_setup_fs
+#[must_use]
+pub(crate) fn nlsf_codebook(fs_khz: usize) -> &'static NlsfCodebook {
+    if fs_khz == 16 {
+        &NLSF_CB_WB
+    } else {
+        &NLSF_CB_NB_MB
+    }
+}

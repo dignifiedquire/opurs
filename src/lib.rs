@@ -42,6 +42,7 @@
 //! - Layouts for surround sound and Ambisonics
 //! - SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also
 //!   for [32-bit ARM](#32-bit-arm), selected at run time
+//! - SIMD code for [WebAssembly](#webassembly), selected at compile time
 //! - Optional Cargo features for 96 kHz audio, deep packet loss concealment,
 //!   deep redundancy (DRED) and neural enhancement of speech
 //!
@@ -207,9 +208,9 @@
 //!   be converted before the encoder.
 //! - **No checksums:** the format has none, so a damaged packet can decode into
 //!   noise.
-//! - **Differences between CPUs:** the SIMD code of each architecture rounds in
-//!   its own way, as in libopus. The same input can therefore give other bytes
-//!   on another CPU. Every decoder plays them.
+//! - **Differences between CPUs:** the SIMD code for x86 and the one for ARM
+//!   round in their own ways, as in libopus. The same input can therefore give
+//!   other bytes on another CPU. Every decoder plays them.
 //! - **Floating point only:** there is no fixed-point build for CPUs without
 //!   floating-point instructions.
 //!
@@ -232,11 +233,12 @@
 //! allocate nothing. The same is true for the decoders of [`multistream`] and
 //! [`projection`].
 //!
-//! Without the neural features, an [`Encoder`] has 49 kB and a [`Decoder`] 10 kB,
+//! Without the neural features, an [`Encoder`] has 7 kB and a [`Decoder`] 10 kB,
 //! apart from their heap memory. A [`Box`](alloc::boxed::Box) keeps them small in an
-//! enum or in an async task. The constructors need more stack than other calls,
-//! about 220 kB for an encoder and 45 kB for a decoder, and 280 kB and 72 kB in a
-//! dev build. [BENCHMARKS.md] lists the stack of each call.
+//! enum or in an async task. The constructors need about 26 kB of stack for an
+//! encoder and 45 kB for a decoder, and 42 kB and 72 kB in a dev build. Encoding
+//! voice needs about 60 kB, and 90 kB in a dev build. [BENCHMARKS.md] lists the
+//! stack of each call.
 //!
 //! [BENCHMARKS.md]: https://github.com/dignifiedquire/opurs/blob/main/BENCHMARKS.md#memory
 //!
@@ -266,6 +268,11 @@
 //! On aarch64 and x86_64, the feature `simd` needs a target with hardware floating point. The DNN
 //! features `deep-plc`, `dred` and `osce` need pointer-width atomics. Their models come from
 //! `set_dnn_blob`, because the feature `builtin-weights` turns on `std`.
+//!
+//! # WebAssembly
+//!
+//! The SIMD kernels need a build with `RUSTFLAGS="-C target-feature=+simd128"`, because a program
+//! cannot detect SIMD at run time. Packets and samples stay the same.
 //!
 //! # 32-bit ARM
 //!
