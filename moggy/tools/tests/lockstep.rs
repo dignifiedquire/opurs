@@ -349,7 +349,8 @@ proptest! {
     fn page_reader(stream in stream(), lens in vec(0..5000_usize, 1..40)) {
         let mut reader = moggy::PageReader::new(Blocks {
             rest: &stream,
-            lens: lens.into_iter().cycle(),
+            // Without the 1, a list of zeros would never return a byte.
+            lens: lens.into_iter().chain([1]).cycle(),
         });
         let mut ours = Vec::new();
         loop {
