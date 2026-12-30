@@ -18,4 +18,14 @@ pub(crate) enum Error {
     Family(u8),
     #[error("the comment header is missing or invalid")]
     Tags,
+    #[error("channel mapping family {0} has no fixed speakers, so it cannot be decoded")]
+    NoSpeakers(u8),
+    #[error("the first position is missing or too small")]
+    Position,
+    #[error("no audio found")]
+    NoAudio,
+    #[error("the number of channels changes from {0} to {1}, which needs `--force-stereo`")]
+    Channels(u8, u8),
+    #[error("the decoder failed: {0}")]
+    Decoder(#[from] opurs::Error),
 }

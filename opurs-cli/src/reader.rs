@@ -125,6 +125,11 @@ impl<R: Read> Reader<R> {
         &self.pages
     }
 
+    /// Returns the serial number of the first Opus stream in this link.
+    pub(crate) fn main_serial(&self) -> Option<u32> {
+        self.main
+    }
+
     /// Returns the number of streams for each other codec.
     pub(crate) fn other_codecs(&self) -> &BTreeMap<&'static str, u64> {
         &self.other_codecs

@@ -1,6 +1,6 @@
 use crate::{
     files::{PACKET, SERIAL, head, stream_with, tags},
-    info,
+    info::info,
 };
 
 const PNG: &str = "image/png";

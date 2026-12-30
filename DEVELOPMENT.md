@@ -63,10 +63,10 @@ With this feature, the tests also compare intermediate values of the encoders:
 cargo nextest run -p opurs-tools --cargo-profile=release --features hot-functions
 ```
 
-The nightly CI run compares `opurs info` with `opusinfo` from opus-tools. The script downloads and builds it in a folder of its own:
+The nightly CI run compares `opurs info` and `opurs decode` with `opusinfo` and `opusdec` from opus-tools. The script downloads and builds them in a folder of its own. Resampled output is only compared on x86-64:
 
 ```bash
-cargo build -p libopus-sys --target-dir ../opus-tools/libopus
+cargo build -p libopus-sys --features simd --target-dir ../opus-tools/libopus
 ./scripts/build_opus_tools.sh ../opus-tools "$(find ../opus-tools/libopus -name libopus.a)"
 OPUS_TOOLS="$PWD/../opus-tools/bin" cargo nextest run -p opurs-cli --run-ignored only
 ```

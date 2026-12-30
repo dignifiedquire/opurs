@@ -1324,12 +1324,12 @@ jobs:
       # No cache and no artifact may contain this folder, because opusinfo has the GPL.
       - name: Build opus-tools
         run: |
-          cargo build -p libopus-sys --target-dir "$RUNNER_TEMP/libopus"
+          cargo build -p libopus-sys --features simd --target-dir "$RUNNER_TEMP/libopus"
           libopus=$(find "$RUNNER_TEMP/libopus" -name libopus.a)
           ./scripts/build_opus_tools.sh "$RUNNER_TEMP/opus-tools" "$libopus"
       - name: Check the references of opurs-cli to the C sources
         run: ./scripts/check_upstream_refs.sh "$RUNNER_TEMP/opus-tools/src" opurs-cli
-      - name: Compare the values of opurs info with opusinfo
+      - name: Compare opurs with opusinfo and opusdec
         run: OPUS_TOOLS="$RUNNER_TEMP/opus-tools/bin" cargo nextest run -p opurs-cli --run-ignored only
 
   wasm-nightly:

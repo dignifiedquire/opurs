@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Builds opusenc and opusinfo of opus-tools without installing anything.
+# Builds opusenc, opusdec and opusinfo of opus-tools without installing anything.
 # Usage: build_opus_tools.sh FOLDER LIBOPUS
-# FOLDER gets the programs in bin and the sources in src, and LIBOPUS is a static library.
+# FOLDER gets the programs in bin and the sources in src. LIBOPUS is the file libopus.a of
+# libopus-sys.
 # The sources of opusinfo are deleted after the build, because they have the GPL.
 set -euo pipefail
 
 folder=${1:?} libopus=$(realpath "${2:?}")
 cc=${CC:-cc}
+# On x86 the SIMD code is in libraries of its own, and the linker reads them in this order.
+libopus=("${libopus%.a}"*.a "$libopus")
 headers=$(cd "$(dirname "$0")/../libopus-sys/opus/include" && pwd)
 mkdir -p "$folder"/{bin,obj,src}
 cd "$folder"
@@ -30,7 +33,9 @@ sed -E 's/@INCLUDE_[A-Z_]+@/1/; s/@SIZE([0-9]+)@/int\1_t/; s/@USIZE([0-9]+)@/uin
 
 flags=(-O2 -w -DHAVE_STDINT_H -DHAVE_LRINTF -DOPUSTOOLS)
 flags+=(-DOUTSIDE_SPEEX -DFLOATING_POINT -DRESAMPLE_FULL_SINC_TABLE)
-flags+=(-I"$headers" -Isrc/libogg/include -Isrc/libopusenc/include -Isrc/opus-tools/win32)
+flags+=(-DHAVE_FMINF -DHAVE_FMAXF -DVAR_ARRAYS -ffp-contract=off)
+flags+=(-I"$headers" -Isrc/libogg/include -Isrc/libopusenc/include -Isrc/opusfile/include)
+flags+=(-Isrc/opus-tools/win32)
 
 # Arguments: the project and its version, then its files without the ending.
 compile() {
@@ -42,12 +47,17 @@ compile() {
 }
 compile libogg 1.3.6 framing bitwise
 compile libopusenc 0.3 ogg_packer opus_header opusenc picture resample unicode_support
-compile opus-tools 0.2 audio-in diag_range flac info_opus opus_header opusenc opusinfo picture
+compile opusfile 0.12 http info internal opusfile stream
+compile opus-tools 0.2 audio-in diag_range flac info_opus opus_header opusdec opusenc opusinfo
+compile opus-tools 0.2 picture resample wav_io wave_out
 
 tools() { printf 'obj/opus-tools-%s.o ' "$@"; }
 # shellcheck disable=SC2046
 "$cc" $(tools audio-in diag_range flac opus_header opusenc picture) obj/libopusenc-*.o \
-  obj/libogg-*.o "$libopus" -lm -o bin/opusenc
+  obj/libogg-*.o "${libopus[@]}" -lm -o bin/opusenc
+# shellcheck disable=SC2046
+"$cc" $(tools diag_range opus_header opusdec resample wav_io wave_out) obj/opusfile-*.o \
+  obj/libogg-*.o "${libopus[@]}" -lm -o bin/opusdec
 # shellcheck disable=SC2046
 "$cc" $(tools info_opus opus_header opusinfo picture) obj/libogg-*.o -lm -o bin/opusinfo
 
