@@ -317,6 +317,7 @@ def single_stream_seeds(recordings):
         yield seed
     # Encode DRED on a single stream, and decode it on the same stream.
     for i in range(12):
+        rng = random.Random(i)
         kind, layout, streams, _ = SINGLE_STREAM_LAYOUTS[i % len(SINGLE_STREAM_LAYOUTS)]
         stream = i % streams
         recording = recordings[i % len(recordings)].read_bytes()
@@ -330,11 +331,13 @@ def single_stream_seeds(recordings):
             seed += bytes([16, stream, 1, 1, 3]) + draw_signal(0, pcm, STREAM_FRAME_INPUT)
             seed += b"\0\1\1"
             seed += b"\0\0\0" if n < 8 else b"\x09"
-        # Parse up to 1 s at 48 kHz, process it later or at once, and conceal two frames.
+        # Parse up to 1 s at 48 kHz, and process it later or at once. Then conceal three frames, each
+        # from any sample of the first 100 ms.
         seed += bytes([18, stream, 0, 1]) + (48000).to_bytes(3, "big") + bytes([4, i % 2])
         seed += bytes([18, stream, 2])
-        for offset in (1920, 960):
-            seed += bytes([18, stream, 3, 1]) + offset.to_bytes(3, "big") + bytes([i % 3, 7])
+        for _ in range(3):
+            offset = rng.randrange(4800).to_bytes(3, "big")
+            seed += bytes([18, stream, 3, 1]) + offset + bytes([i % 3, 7])
         yield seed
 
 
