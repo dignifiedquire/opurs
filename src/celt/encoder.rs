@@ -1761,6 +1761,28 @@ pub enum InputClipping {
     Clip,
 }
 
+/// Applies a pre-emphasis with the single coefficient `coef` to the first of `N` channels.
+fn preemphasize_frames<const N: usize>(
+    pcm: &[[f32; N]],
+    out: &mut [f32],
+    coef: f32,
+    mem: &mut f32,
+) {
+    let scale = |frame: &[f32; N]| frame[0] * SIG_SCALE;
+    let len = pcm.len().min(out.len());
+    let (pcm, out) = (&pcm[..len], &mut out[..len]);
+    let ([first, next @ ..], [first_out, next_out @ ..]) = (pcm, out) else {
+        return;
+    };
+    *first_out = scale(first) - *mem;
+    // Each sample computes the product of the one before it again. A product kept from sample to
+    // sample would prevent the use of vectors.
+    for ((out, x), previous) in next_out.iter_mut().zip(next).zip(pcm) {
+        *out = scale(x) - coef * scale(previous);
+    }
+    *mem = coef * scale(next.last().unwrap_or(first));
+}
+
 /// Applies the pre-emphasis to the first channel of interleaved PCM, and writes a frame to `inp`.
 ///
 /// `inp` has the rate of the mode, with zeros between the samples of upsampled
@@ -1776,30 +1798,19 @@ pub(crate) fn preemphasis(
     clipping: InputClipping,
 ) {
     let coef0: f32 = coef[0];
-    let mut m = *mem;
     if coef[1] == 0 as f32 && upsample == 1 && clipping == InputClipping::Pass {
-        let mut filter = |out: &mut f32, pcm: f32| {
-            let x = pcm * SIG_SCALE;
-            *out = x - m;
-            m = coef0 * x;
-        };
         if channels == 2 {
             // The second channel's slice starts one sample in, so its last frame is a lone sample.
             let (frames, last) = pcmp.as_chunks::<2>();
-            for (out, &[pcm, _]) in inp.iter_mut().zip(frames) {
-                filter(out, pcm);
-            }
-            for (out, &pcm) in inp.iter_mut().skip(frames.len()).zip(last) {
-                filter(out, pcm);
-            }
+            let (inp, inp_last) = inp.split_at_mut(frames.len().min(inp.len()));
+            preemphasize_frames(frames, inp, coef0, mem);
+            preemphasize_frames(last.as_chunks::<1>().0, inp_last, coef0, mem);
         } else {
-            for (out, &pcm) in inp.iter_mut().zip(pcmp) {
-                filter(out, pcm);
-            }
+            preemphasize_frames(pcmp.as_chunks::<1>().0, inp, coef0, mem);
         }
-        *mem = m;
         return;
     }
+    let mut m = *mem;
     if upsample != 1 {
         inp.fill(0.0);
     }
