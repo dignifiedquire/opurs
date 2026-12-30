@@ -64,13 +64,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "projection_fuzzer"
-path = "fuzz_targets/projection_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "repacketizer_fuzzer"
 path = "fuzz_targets/repacketizer_fuzzer.rs"
 test = false

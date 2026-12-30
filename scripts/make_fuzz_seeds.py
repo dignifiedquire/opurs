@@ -34,7 +34,7 @@ CONTROLS = [
     b"\0\2\1",  # CBR
     b"\0\1\1",  # complexity 0
 ]
-# Encoder layouts of multistream_fuzzer and projection_fuzzer with their channel counts.
+# Encoder layouts of the two codecs of multistream_fuzzer with their channel counts.
 MULTISTREAM_LAYOUTS = [
     (b"\1\1\5", 6),  # surround 5.1
     (b"\1\0\1", 2),  # family 0
@@ -43,7 +43,7 @@ MULTISTREAM_LAYOUTS = [
     (b"\1\5\2", 3),  # family 255
 ]
 PROJECTION_LAYOUTS = [(b"\1\0", 4), (b"\1\3", 6), (b"\1\5", 9)]
-# Decoder outputs of these targets for two coupled streams: one channel for each decoded one.
+# Decoder outputs of both for two coupled streams: one channel for each decoded one.
 MULTISTREAM_OUTPUT = b"\2\3\0\1\2\3"
 PROJECTION_OUTPUT = b"\2\3\1" + b"\xff\x3f\1\x20\0\xe0\0\x10" * 4
 # Sample formats of encode_fuzzer.
@@ -168,7 +168,7 @@ def pair_streams(streams):
     return pairs
 
 
-def stream_seeds(streams, recordings, layouts, output):
+def stream_seeds(streams, recordings, kind, layouts, output):
     # Encode after a control, and decode the packet, conceal it, or decode its FEC first.
     receptions = [b"\0\0\0", b"\0\1\0", b"\7\2\0", b"\x08\0\0\2\0"]
     for i in range(45):
@@ -177,7 +177,7 @@ def stream_seeds(streams, recordings, layouts, output):
         recording = recordings[i % len(recordings)].read_bytes()
         pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
         sample_format = FORMATS[(i + i // 5) % len(FORMATS)]
-        seed = bytes([i % 5, (i + i // 6) % 6, 0, rate]) + layout + bytes([i // 3 % 5, 0])
+        seed = bytes([kind, i % 5, (i + i // 6) % 6, 0, rate]) + layout + bytes([i // 3 % 5, 0])
         if i % 2:
             # 20 percent packet loss and 1 s of DRED, for the first stream alone.
             seed += b"\x08\0\5\x15" + b"\x08\0\x11\x65"
@@ -194,12 +194,17 @@ def stream_seeds(streams, recordings, layouts, output):
     pairs = pair_streams(streams)
     starts = range(0, len(pairs) - 8, max(1, len(pairs) // 30))
     for i, start in enumerate(starts):
-        seed = bytes([i % 5, i % 6, 2, 1, 1]) + output
+        seed = bytes([kind, i % 5, i % 6, 2, 1, 1]) + output
         for n, packet in enumerate(pairs[start : start + 8]):
             seed += b"\x0d" + raw_packet(packet) + bytes([0, n % 3, 0])
             if n % 4 == 3:
                 seed += bytes([12, n % 3, 0])
         yield seed
+
+
+def multistream_seeds(streams, recordings):
+    yield from stream_seeds(streams, recordings, 0, MULTISTREAM_LAYOUTS, MULTISTREAM_OUTPUT)
+    yield from stream_seeds(streams, recordings, 1, PROJECTION_LAYOUTS, PROJECTION_OUTPUT)
 
 
 def repacketizer_seeds(streams):
@@ -257,8 +262,7 @@ def main():
         "encode": encode_seeds(recordings),
         "dred": dred_seeds(streams),
         "extensions": extensions_seeds(streams),
-        "multistream": stream_seeds(streams, recordings, MULTISTREAM_LAYOUTS, MULTISTREAM_OUTPUT),
-        "projection": stream_seeds(streams, recordings, PROJECTION_LAYOUTS, PROJECTION_OUTPUT),
+        "multistream": multistream_seeds(streams, recordings),
         "repacketizer": repacketizer_seeds(streams),
         "custom": custom_seeds(streams, recordings),
     }

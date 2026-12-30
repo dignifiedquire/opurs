@@ -78,7 +78,7 @@ pub fn draw_encoder_control(u: &mut Unstructured<'_>) -> Result<EncoderControl> 
 }
 
 /// Returns a decoder control or a reset, some with an invalid value.
-pub(crate) fn draw_decoder_control(u: &mut Unstructured<'_>) -> Result<DecoderOp> {
+pub fn draw_decoder_control(u: &mut Unstructured<'_>) -> Result<DecoderOp> {
     let control = match u.int_in_range(0..=5)? {
         0 => DecoderOp::SetGain(u.int_in_range(-40_000..=40_000)?),
         1 => DecoderOp::SetComplexity(u.int_in_range(-1..=11)?),

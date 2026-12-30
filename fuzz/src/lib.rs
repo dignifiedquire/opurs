@@ -2,14 +2,12 @@
 
 mod check;
 mod controls;
-mod multistream;
 mod packets;
 mod setup;
 mod signal;
 
 pub use check::{check, describe};
-pub use controls::{draw_encoder_control, draw_flag};
-pub use multistream::{StreamKind, run_streams};
+pub use controls::{draw_decoder_control, draw_encoder_control, draw_flag};
 pub use packets::{
     damage, draw_bytes, draw_config, draw_multistream_packet, draw_packet, draw_raw_packet,
     draw_sample_format,
