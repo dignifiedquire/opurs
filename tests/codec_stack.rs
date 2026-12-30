@@ -11,10 +11,10 @@ use opurs::{Application, Channels, Encoder, SampleRate};
 const ENCODER_STACK: usize = if cfg!(feature = "dred") {
     160 << 10
 } else {
-    96 << 10
+    40 << 10
 };
 /// Less than a debug build needs if a clone has the large state on the stack.
-const CLONE_STACK: usize = 48 << 10;
+const CLONE_STACK: usize = 40 << 10;
 
 /// Runs `f` on a thread with a stack of `size` bytes, where an overflow ends the process.
 fn run_with_stack(size: usize, f: impl FnOnce() + Send + 'static) {
