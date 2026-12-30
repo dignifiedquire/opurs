@@ -1,5 +1,5 @@
 use opurs::{
-    Application, Bitrate, Channels, Encoder, Error, MAX_PACKET_LEN, SampleRate,
+    Application, Bitrate, Channels, Encoder, Error, MAX_PACKET_LEN, RateControl, SampleRate,
     multistream::{self, MappingFamily},
     projection,
 };
@@ -97,15 +97,14 @@ fn max_len_limits_the_packet_as_the_output_of_encode_does() {
 }
 
 #[test]
-fn a_length_beyond_the_memory_is_an_error_and_keeps_the_encoder() {
-    let pcm = noise(2 * FRAME_SIZE);
-    let mut encoder = setup_encoder();
-    let mut reference = encoder.clone();
-    assert_eq!(encoder.encode_vec(&pcm, usize::MAX), Err(Error::AllocFail));
-    assert_eq!(
-        encoder.encode_vec(&pcm, MAX_PACKET_LEN),
-        reference.encode_vec(&pcm, MAX_PACKET_LEN)
-    );
+fn multistream_packets_fill_max_len_in_cbr_at_the_maximum_bitrate() {
+    let rate = SampleRate::Hz48000;
+    let family = MappingFamily::Vorbis;
+    let mut encoder = multistream::Encoder::surround(rate, 6, family, Application::Audio).unwrap();
+    encoder.set_bitrate(Bitrate::Max);
+    encoder.set_rate_control(RateControl::Cbr);
+    let packet = encoder.encode_vec(&noise(6 * FRAME_SIZE), 1 << 20).unwrap();
+    assert_eq!(packet.len(), 1 << 20);
 }
 
 #[test]

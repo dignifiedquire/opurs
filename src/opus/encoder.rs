@@ -58,11 +58,11 @@ use crate::{
 /// The largest packet a single frame can take.
 // Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(not(feature = "qext"))]
-const MAX_FRAME_PACKET: usize = 1276;
+pub(super) const MAX_FRAME_PACKET: usize = 1276;
 
 // Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(feature = "qext")]
-const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
+pub(super) const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
 /// The extensions of a packet padded without any.
 const NO_EXTENSIONS: &[ExtensionData] = &[];

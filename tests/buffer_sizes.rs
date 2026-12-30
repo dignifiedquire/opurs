@@ -3,6 +3,8 @@ use opurs::Qext;
 use opurs::{
     Application, Bitrate, Channels, Decoder, Encoder, Error, FrameDuration, Input, MAX_FRAME_SIZE,
     MAX_PACKET_LEN, RateControl, SampleRate,
+    multistream::{self, Layout},
+    packet::unpad_multistream,
 };
 
 const DURATIONS: [FrameDuration; 9] = [
@@ -42,6 +44,16 @@ fn setup_encoder(rate: SampleRate, rate_control: RateControl) -> Encoder {
     encoder
 }
 
+/// Returns the packet for an output of `max_len` bytes.
+///
+/// `encode_vec_float` limits the length, and these tests check the limit.
+fn encode(encoder: &mut Encoder, pcm: &[f32], max_len: usize) -> Vec<u8> {
+    let mut packet = vec![0; max_len];
+    let len = encoder.encode_float(pcm, &mut packet).unwrap();
+    packet.truncate(len);
+    packet
+}
+
 #[test]
 fn an_output_above_max_packet_len_changes_no_packet() {
     for rate_control in [RateControl::Cbr, RateControl::Vbr] {
@@ -50,10 +62,8 @@ fn an_output_above_max_packet_len_changes_no_packet() {
             let mut encoder = setup_encoder(SampleRate::Hz48000, rate_control);
             let mut reference = encoder.clone();
             for _ in 0..3 {
-                let packet = encoder.encode_vec_float(&pcm, MAX_PACKET_LEN).unwrap();
-                let longer = reference
-                    .encode_vec_float(&pcm, 4 * MAX_PACKET_LEN)
-                    .unwrap();
+                let packet = encode(&mut encoder, &pcm, MAX_PACKET_LEN);
+                let longer = encode(&mut reference, &pcm, 4 * MAX_PACKET_LEN);
                 assert!(packet == longer, "{rate_control:?}, {duration:?}");
             }
         }
@@ -64,8 +74,31 @@ fn an_output_above_max_packet_len_changes_no_packet() {
 fn packets_reach_max_packet_len() {
     let pcm = noise(2 * MAX_FRAME_SIZE);
     let mut encoder = setup_encoder(SampleRate::Hz48000, RateControl::Cbr);
-    let packet = encoder.encode_vec_float(&pcm, 2 * MAX_PACKET_LEN).unwrap();
+    let packet = encode(&mut encoder, &pcm, 2 * MAX_PACKET_LEN);
     assert_eq!(packet.len(), MAX_PACKET_LEN);
+}
+
+#[test]
+fn max_packet_len_and_2_bytes_for_each_stream_hold_all_audio() {
+    let rate = SampleRate::Hz48000;
+    let layout = Layout::new(6, 0, &[0, 1, 2, 3, 4, 5]).unwrap();
+    let streams = usize::from(layout.streams());
+    let max_len = streams * (MAX_PACKET_LEN + 2);
+    for rate_control in [RateControl::Cbr, RateControl::Vbr] {
+        for duration in DURATIONS {
+            let pcm = noise(layout.channels() * duration.samples(rate));
+            let mut encoder = multistream::Encoder::new(rate, &layout, Application::Audio).unwrap();
+            encoder.set_bitrate(Bitrate::Max);
+            encoder.set_rate_control(rate_control);
+            let [audio, reference] = [max_len, 2 * max_len].map(|max_len| {
+                let mut packet = encoder.clone().encode_vec_float(&pcm, max_len).unwrap();
+                let len = unpad_multistream(&mut packet, streams).unwrap();
+                packet.truncate(len);
+                packet
+            });
+            assert!(audio == reference, "{rate_control:?}, {duration:?}");
+        }
+    }
 }
 
 #[cfg(feature = "qext")]
@@ -76,8 +109,7 @@ fn packets_with_the_quality_extension_need_three_times_max_packet_len() {
         let pcm = noise(2 * duration.samples(rate));
         let mut encoder = setup_encoder(rate, RateControl::Cbr);
         encoder.set_qext(Qext::Enabled);
-        let packet = encoder.encode_vec_float(&pcm, 10 * MAX_PACKET_LEN);
-        packet.unwrap().len()
+        encode(&mut encoder, &pcm, 10 * MAX_PACKET_LEN).len()
     });
     assert!(lengths[..5].iter().all(|&len| len <= MAX_PACKET_LEN));
     let longest = lengths.into_iter().max().unwrap();

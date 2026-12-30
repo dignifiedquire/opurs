@@ -53,8 +53,8 @@ c_enum! {
         /// Memory allocation has failed.
         ///
         /// The calls with a vector as their result, such as
-        /// [`Encoder::encode_vec`](crate::Encoder::encode_vec), return it for a length beyond
-        /// the available memory.
+        /// [`Encoder::encode_vec`](crate::Encoder::encode_vec), return it if the system has no
+        /// memory for their output.
         #[doc(alias = "OPUS_ALLOC_FAIL")]
         #[error("memory allocation failed")]
         AllocFail = -7,
