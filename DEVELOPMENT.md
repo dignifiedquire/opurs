@@ -35,6 +35,15 @@ With `--features qext` or `--features dnn`, it also runs the vectors of these fe
 
 On aarch64 Linux, set `CC=clang` for all comparisons with C. gcc evaluates an overflowing sum in the SILK quantizer differently.
 
+## WebAssembly
+
+This runs the tests on `wasm32-wasip1` and `wasm32-unknown-unknown`. It needs Node and both Rust targets:
+
+```bash
+./scripts/test_wasm.sh
+./scripts/test_wasm.sh --release --features dnn,builtin-weights,qext
+```
+
 ## Finding a difference from C
 
 With this feature, the tests also compare intermediate values of the encoders:
