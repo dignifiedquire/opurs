@@ -45,7 +45,7 @@ done
 # grows in steps of 16 kB.
 program_size() {
     if [ "$(uname -s)" = Darwin ]; then
-        size -m "$1" | awk '/Section/ && !/zerofill/ { sum += $NF } END { print sum }'
+        size -m "$1" | awk '/Section/ { sum += $NF } END { print sum }'
     else
         wc -c < "$1"
     fi
