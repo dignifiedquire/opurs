@@ -138,8 +138,6 @@ enum DredData {
 pub(crate) struct State {
     pub(crate) silk_enc: silk::Encoder,
     pub(crate) analysis: TonalityAnalysisState,
-    #[debug(skip)]
-    pub(crate) delay_buffer: [f32; 1920],
 }
 
 #[derive(Clone, derive_more::Debug)]
@@ -371,15 +369,16 @@ pub struct Encoder {
     pub(crate) activity_mem: [u8; DRED_MAX_FRAMES * 4],
     #[cfg(feature = "qext")]
     pub(crate) enable_qext: bool,
+    /// The last `encoder_buffer` samples of each channel after the high-pass filter, and room for
+    /// the 2.5 ms of the CELT prefill.
+    #[debug(skip)]
+    pub(crate) delay_buffer: Vec<f32>,
     /// The input of an integer encode call, converted to float.
     #[debug(skip)]
     pcm_in: Vec<f32>,
     /// The delayed and filtered input of a single frame.
     #[debug(skip)]
     pcm_buf: Vec<f32>,
-    /// The 2.5 ms of input before `pcm_buf`, kept for the CELT prefill.
-    #[debug(skip)]
-    tmp_prefill: Vec<f32>,
     /// The frames of a packet coded as several frames.
     #[debug(skip)]
     tmp_data: Vec<u8>,
@@ -468,6 +467,13 @@ impl Encoder {
     ) -> Result<Self, Error> {
         let fs = sample_rate as u32;
         let arch = select_arch();
+        let encoder_buffer = if application != Application::RestrictedCelt
+            && application != Application::RestrictedSilk
+        {
+            fs as usize / 100
+        } else {
+            0
+        };
         let mut state: Box<State> = zeroed_box();
         // Build silk encoder state
         let mut silk_mode = EncoderControl::default();
@@ -516,13 +522,7 @@ impl Encoder {
             bitrate_bps: 3000 + fs * channels as u32,
             user_bitrate_bps: Bitrate::Auto,
             lsb_depth: 24,
-            encoder_buffer: if application != Application::RestrictedCelt
-                && application != Application::RestrictedSilk
-            {
-                fs as usize / 100
-            } else {
-                0
-            },
+            encoder_buffer,
             lfe: false,
             arch,
             use_dtx: false,
@@ -566,11 +566,11 @@ impl Encoder {
             activity_mem: [0u8; DRED_MAX_FRAMES * 4],
             #[cfg(feature = "qext")]
             enable_qext: false,
+            delay_buffer: vec![0.0; (encoder_buffer + fs as usize / 400) * channels as usize],
             // C keeps these buffers on the stack. Each one grows to the largest frame or packet
-            // coded, and the prefill always holds 2.5 ms.
+            // coded.
             pcm_in: Vec::new(),
             pcm_buf: Vec::new(),
-            tmp_prefill: vec![0.0; fs as usize / 400 * channels as usize],
             tmp_data: Vec::new(),
             pad_data: Vec::new(),
         };
@@ -748,7 +748,7 @@ impl Encoder {
         self.energy_masking = [0.0; 2 * 21];
         self.energy_masking_len = 0;
         self.width_mem = StereoWidthState::default();
-        self.state.delay_buffer.fill(0.0);
+        self.delay_buffer.fill(0.0);
         self.detected_bandwidth = None;
         self.nb_no_activity_ms_q1 = 0;
         self.peak_signal_energy = 0.0;
@@ -1538,8 +1538,7 @@ impl Encoder {
         let pcm_buf = &mut self.pcm_buf[..pcm_buf_len];
         {
             let src_off = (self.encoder_buffer - total_buffer) * channels;
-            pcm_buf[..out_off]
-                .copy_from_slice(&self.state.delay_buffer[src_off..src_off + out_off]);
+            pcm_buf[..out_off].copy_from_slice(&self.delay_buffer[src_off..src_off + out_off]);
         }
         let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly {
             lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8
@@ -1761,19 +1760,18 @@ impl Encoder {
                 // before the redundant CELT frame. Only the CELT prefill below reads `delay_buffer`
                 // again before it is overwritten.
                 gain_fade(
-                    &mut self.state.delay_buffer
-                        [prefill_offset..prefill_offset + fs / 400 * channels],
+                    &mut self.delay_buffer[prefill_offset..prefill_offset + fs / 400 * channels],
                     0 as f32,
                     Q15ONE,
                     channels,
                     celt_mode.window,
                     self.fs,
                 );
-                self.state.delay_buffer[..prefill_offset].fill(0.0);
+                self.delay_buffer[..prefill_offset].fill(0.0);
                 // As in C, an error of the prefill has no effect.
                 let _ = self.state.silk_enc.encode(
                     &mut self.silk_mode,
-                    &self.state.delay_buffer,
+                    &self.delay_buffer[..self.encoder_buffer * channels],
                     self.encoder_buffer,
                     None,
                     prefill,
@@ -1820,7 +1818,7 @@ impl Encoder {
             if n_bytes == 0 {
                 // CELT misses this frame, so the next one restarts it as after a SILK frame.
                 update_delay_buffer(
-                    &mut self.state.delay_buffer[..self.encoder_buffer * channels],
+                    &mut self.delay_buffer[..self.encoder_buffer * channels],
                     &self.pcm_buf[..pcm_buf_len],
                     frame_size * channels,
                 );
@@ -1860,20 +1858,18 @@ impl Encoder {
         }
         let pcm_buf = &mut self.pcm_buf[..pcm_buf_len];
         let prefill_len = channels * fs / 400;
-        let tmp_prefill = &mut self.tmp_prefill[..prefill_len];
+        let (delay_buffer, tmp_prefill) = self
+            .delay_buffer
+            .split_at_mut(self.encoder_buffer * channels);
         if self.mode != Mode::SilkOnly
             && self
                 .prev_mode
                 .is_some_and(|prev_mode| prev_mode != self.mode)
         {
             let src_off = (self.encoder_buffer - total_buffer - fs / 400) * channels;
-            tmp_prefill.copy_from_slice(&self.state.delay_buffer[src_off..src_off + prefill_len]);
+            tmp_prefill.copy_from_slice(&delay_buffer[src_off..src_off + prefill_len]);
         }
-        update_delay_buffer(
-            &mut self.state.delay_buffer[..self.encoder_buffer * channels],
-            pcm_buf,
-            frame_size * channels,
-        );
+        update_delay_buffer(delay_buffer, pcm_buf, frame_size * channels);
         // The fades come after the copy into `delay_buffer`, because they must not reach SILK.
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
             gain_fade(

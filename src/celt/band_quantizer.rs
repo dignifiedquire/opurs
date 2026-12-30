@@ -30,23 +30,32 @@ use crate::{
 /// Bins of the widest CELT band.
 pub(crate) const MAX_BAND: usize = 176;
 
-/// Folding values of two channels, without the last band.
+/// Folding values of a channel, without the last band.
 ///
 /// No band folds from the last one. The widest range is that from bin 100 to
 /// bin 230 of a short block in the 96 kHz extension with QEXT, and from bin 0
 /// to bin 78 without it.
 #[cfg(feature = "qext")]
-const MAX_NORM: usize = 2 * 8 * 130;
+const MAX_NORM: usize = 8 * 130;
 
 #[cfg(not(feature = "qext"))]
-const MAX_NORM: usize = 2 * 8 * 78;
+const MAX_NORM: usize = 8 * 78;
 
-/// Scratch values [`quant_all_bands`] needs.
-pub(crate) const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
+/// Returns the scratch values that [`quant_all_bands`] needs to decode `channels` coded channels.
+pub(crate) const fn decode_scratch_len(channels: usize) -> usize {
+    channels * MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND
+}
 
-/// Scratch values [`quant_all_bands`] needs to encode.
-pub const BAND_ENCODE_SCRATCH_LEN: usize =
-    BAND_SCRATCH_LEN + PVQ_SEARCH_SCRATCH_LEN + ThetaRdoScratch::LEN;
+/// Returns the scratch values that [`quant_all_bands`] needs to encode `channels` coded channels.
+#[must_use]
+pub const fn encode_scratch_len(channels: usize) -> usize {
+    let theta_rdo = if channels == 2 {
+        ThetaRdoScratch::LEN
+    } else {
+        0
+    };
+    decode_scratch_len(channels) + PVQ_SEARCH_SCRATCH_LEN + theta_rdo
+}
 
 /// Rounding of the angle between mid and side when encoding.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1653,9 +1662,8 @@ pub enum StereoCoding {
 /// `lm` is log2 of the number of short blocks fitting in the frame, which are
 /// 2.5 ms long in Opus.
 ///
-/// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, or
-/// [`BAND_ENCODE_SCRATCH_LEN`] to encode, and its contents never affect the
-/// result.
+/// `scratch` holds at least [`decode_scratch_len`] values, or
+/// [`encode_scratch_len`] to encode, and its contents never affect the result.
 // Upstream C: celt/bands.c:quant_all_bands
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -1717,7 +1725,7 @@ pub fn quant_all_bands<'a>(
     // No band folds from the last one, so it needs no space.
     let norm_size = ((m.ebands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
 
-    let (norm, scratch) = scratch.split_at_mut(MAX_NORM);
+    let (norm, scratch) = scratch.split_at_mut(channels * MAX_NORM);
     let (ctx_scratch, lowband_scratch) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
     let (lowband_scratch, encode_scratch) = lowband_scratch.split_at_mut(MAX_BAND);
     let (norm, norm2) = norm[..channels * norm_size].split_at_mut(norm_size);

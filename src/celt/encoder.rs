@@ -16,7 +16,7 @@ use crate::{
     arch::Arch,
     celt::{
         allocation::{AllocationChoices, TRIM_ICDF, compute_allocation, init_caps},
-        band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
+        band_quantizer::{StereoCoding, encode_scratch_len, quant_all_bands},
         bands::{
             SPREAD_ICDF, Spread, TapsetChoice, compute_band_energies, hysteresis_decision,
             normalise_bands,
@@ -784,7 +784,8 @@ impl Encoder {
         }
         // The transform of short block `b` takes the slice of `n` values from `b` on, so the buffer
         // has `m_stride - 1` more values than the spectrum.
-        let (freq, band_scratch) = scratch_rest.split_at_mut(coded_channels * n + m_stride - 1);
+        let spectrum_len = coded_channels * n + m_stride - 1;
+        let freq = &mut scratch_rest[..spectrum_len];
         let mut band_e = [0.0f32; 2 * MAX_BANDS];
         let mut band_log_e = [0.0f32; 2 * MAX_BANDS];
         let second_mdct = block_size == BlockSize::Short && self.complexity >= 8;
@@ -962,6 +963,11 @@ impl Encoder {
         // Nothing reads the input after its last transform, so the normalized bands take its place.
         let x = &mut in_0[..channels * n];
         normalise_bands(mode, freq, x, &band_e, eff_end, channels, lm);
+        // Only QEXT reads the spectrum again, so without it the band coding takes its place.
+        #[cfg(feature = "qext")]
+        let (freq, band_scratch) = scratch_rest.split_at_mut(spectrum_len);
+        #[cfg(not(feature = "qext"))]
+        let band_scratch = scratch_rest;
         let enable_tf_analysis = effective_bytes >= 15 * c
             && !hybrid
             && self.complexity >= 2
@@ -1671,7 +1677,13 @@ fn scratch_len(mode: &CustomMode, channels: usize, max_period: usize) -> usize {
     let input = channels * (n + mode.overlap);
     let prefilter = (max_period + n) / 2 + PITCH_SCRATCH_LEN;
     let spectrum = channels * n + (1 << mode.max_lm) - 1;
-    input + prefilter.max(spectrum + BAND_ENCODE_SCRATCH_LEN)
+    let bands = encode_scratch_len(channels);
+    let bands = if cfg!(feature = "qext") {
+        spectrum + bands
+    } else {
+        spectrum.max(bands)
+    };
+    input + prefilter.max(bands)
 }
 
 /// Converts a custom header to an Opus TOC byte, or returns `None` for a bandwidth Opus lacks.

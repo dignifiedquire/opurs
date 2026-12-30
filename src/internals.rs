@@ -262,7 +262,7 @@ pub mod encoder_state {
             auto_bandwidth: encoder.auto_bandwidth,
             variable_hp_smth2_q15: encoder.variable_hp_smth2_q15,
             hp_mem: encoder.hp_mem,
-            delay_buffer: &encoder.state.delay_buffer[..delay_len],
+            delay_buffer: &encoder.delay_buffer[..delay_len],
             prev_hb_gain: encoder.prev_hb_gain,
             hybrid_stereo_width_q14: encoder.hybrid_stereo_width_q14,
             nb_no_activity_ms_q1: encoder.nb_no_activity_ms_q1,
@@ -308,7 +308,7 @@ pub mod hot_functions {
     pub use crate::{
         celt::{
             allocation::{bits2pulses, pulses2bits},
-            band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
+            band_quantizer::{StereoCoding, encode_scratch_len, quant_all_bands},
             decoder::{OutputMode, deemphasis},
             encoder::InputClipping,
             pulses::{decode_pulses, encode_pulses},

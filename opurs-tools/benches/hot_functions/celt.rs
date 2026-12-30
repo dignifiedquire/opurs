@@ -10,9 +10,9 @@ use opurs::{
         AnalysisInput, CustomMode, DownmixInput, MixedChannels, RangeCoder, Spread,
         float2int16_slice,
         hot_functions::{
-            BAND_ENCODE_SCRATCH_LEN, Complex32, Direction, InputClipping, OutputMode, Prefilter,
-            PvqSearch, StereoCoding, Tone, WeakTransients, bits2pulses, dc_reject, decode_pulses,
-            deemphasis, encode_pulses, hp_cutoff, preemphasis, pulses2bits, quant_all_bands,
+            Complex32, Direction, InputClipping, OutputMode, Prefilter, PvqSearch, StereoCoding,
+            Tone, WeakTransients, bits2pulses, dc_reject, decode_pulses, deemphasis, encode_pulses,
+            encode_scratch_len, hp_cutoff, preemphasis, pulses2bits, quant_all_bands,
             transient_analysis,
         },
         pitch_downsample, select_arch,
@@ -771,7 +771,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
     let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, arch, c_arch) = (create_c_mode(), select_arch(), select_c_arch());
 
-    let mut scratch = vec![0.0; BAND_ENCODE_SCRATCH_LEN];
+    let mut scratch = vec![0.0; encode_scratch_len(2)];
     let mut run = |direction: Direction,
                    [x, y]: &mut [Vec<f32>; 2],
                    masks: &mut [u8; 2 * BANDS],
