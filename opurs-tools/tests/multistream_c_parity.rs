@@ -823,8 +823,8 @@ fn lookahead_with_one_application_changed_matches_c() {
                 MultistreamEncoderPair::new(SampleRate::Hz48000, &layout, Application::Voip)
                     .expect("matches C")
                     .expect("valid layout");
-            pair.set_stream_application(stream, Application::RestrictedLowDelay)
-                .expect("matches C");
+            let control = EncoderControl::Application(OPUS_APPLICATION_RESTRICTED_LOWDELAY);
+            pair.set_stream(stream, control).expect("matches C");
         }
     }
 }

@@ -477,39 +477,6 @@ impl DecoderPair {
                 format,
                 frame_size,
             } => self.decode(packet, *part, *format, *frame_size)?,
-            DecoderOp::SetGain(gain) => compare_codes(
-                set_or_reject(i16::try_from(*gain).map_err(|_| Error::BadArg), |gain| {
-                    self.rust.set_gain(gain);
-                }),
-                self.c.set(OPUS_SET_GAIN_REQUEST, *gain),
-            )?,
-            DecoderOp::SetComplexity(complexity) => compare_codes(
-                set_or_reject(narrow::<Complexity>(*complexity), |complexity| {
-                    self.rust.set_complexity(complexity);
-                }),
-                self.c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity),
-            )?,
-            DecoderOp::SetPhaseInversionDisabled(flag) => compare_codes(
-                set_or_reject(PhaseInversion::try_from(*flag), |phase_inversion| {
-                    self.rust.set_phase_inversion(phase_inversion);
-                }),
-                self.c.set(OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, *flag),
-            )?,
-            DecoderOp::SetIgnoreExtensions(flag) => compare_codes(
-                set_or_reject(Extensions::try_from(*flag), |extensions| {
-                    self.rust.set_extensions(extensions);
-                }),
-                self.c.set(OPUS_SET_IGNORE_EXTENSIONS_REQUEST, *flag),
-            )?,
-            #[cfg(feature = "osce")]
-            DecoderOp::SetOsceBwe(flag) => compare_codes(
-                set_or_reject(OsceBwe::try_from(*flag), |bwe| self.rust.set_osce_bwe(bwe)),
-                self.c.set(OPUS_SET_OSCE_BWE_REQUEST, *flag),
-            )?,
-            DecoderOp::Reset => {
-                self.rust.reset();
-                compare_codes(OPUS_OK, self.c.reset())?;
-            }
             #[cfg(feature = "dred")]
             DecoderOp::DredParse {
                 packet,
@@ -527,6 +494,7 @@ impl DecoderPair {
                 format,
                 frame_size,
             } => self.dred_decode(*dred_offset, *format, *frame_size)?,
+            control => control_decoder(&mut self.rust, &mut self.c, control)?,
         }
         let rust = DecoderState::from_rust(&self.rust);
         let c = DecoderState::from_c(&mut self.c);
@@ -642,6 +610,52 @@ impl DecoderPair {
                 };
                 compare_output(rust_ret, c_ret, &rust, &c, self.channels, f32::to_bits)
             }
+        }
+    }
+}
+
+/// Applies the control or reset `op` to both decoders and compares the results.
+///
+/// Does nothing for an operation that decodes or parses.
+fn control_decoder(rust: &mut Decoder, c: &mut CDecoder, op: &DecoderOp) -> Result<(), Divergence> {
+    match op {
+        DecoderOp::SetGain(gain) => compare_codes(
+            set_or_reject(i16::try_from(*gain).map_err(|_| Error::BadArg), |gain| {
+                rust.set_gain(gain);
+            }),
+            c.set(OPUS_SET_GAIN_REQUEST, *gain),
+        ),
+        DecoderOp::SetComplexity(complexity) => compare_codes(
+            set_or_reject(narrow::<Complexity>(*complexity), |complexity| {
+                rust.set_complexity(complexity);
+            }),
+            c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity),
+        ),
+        DecoderOp::SetPhaseInversionDisabled(flag) => compare_codes(
+            set_or_reject(PhaseInversion::try_from(*flag), |phase_inversion| {
+                rust.set_phase_inversion(phase_inversion);
+            }),
+            c.set(OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, *flag),
+        ),
+        DecoderOp::SetIgnoreExtensions(flag) => compare_codes(
+            set_or_reject(Extensions::try_from(*flag), |extensions| {
+                rust.set_extensions(extensions);
+            }),
+            c.set(OPUS_SET_IGNORE_EXTENSIONS_REQUEST, *flag),
+        ),
+        #[cfg(feature = "osce")]
+        DecoderOp::SetOsceBwe(flag) => compare_codes(
+            set_or_reject(OsceBwe::try_from(*flag), |bwe| rust.set_osce_bwe(bwe)),
+            c.set(OPUS_SET_OSCE_BWE_REQUEST, *flag),
+        ),
+        DecoderOp::Reset => {
+            rust.reset();
+            compare_codes(OPUS_OK, c.reset())
+        }
+        DecoderOp::Decode { .. } => Ok(()),
+        #[cfg(feature = "dred")]
+        DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => {
+            Ok(())
         }
     }
 }
@@ -1265,7 +1279,7 @@ impl EncoderPair {
             EncoderOp::Set(control) => {
                 let (request, value) = control.request();
                 let c = self.c.set(request, value);
-                compare_codes(self.set_rust(*control), c)?;
+                compare_codes(Self::set_rust(&mut self.rust, &mut self.vbr, *control), c)?;
             }
             EncoderOp::Reset => {
                 self.rust.reset();
@@ -1295,8 +1309,7 @@ impl EncoderPair {
     /// Applies `control` to the opurs encoder and returns its C status.
     ///
     /// A value without an opurs representation counts as `OPUS_BAD_ARG`.
-    fn set_rust(&mut self, control: EncoderControl) -> i32 {
-        let rust = &mut self.rust;
+    fn set_rust(rust: &mut Encoder, vbr: &mut VbrFlags, control: EncoderControl) -> i32 {
         match control {
             EncoderControl::Application(v) => match Application::try_from(v) {
                 Ok(application) => to_status(rust.set_application(application).map(|()| OPUS_OK)),
@@ -1337,10 +1350,10 @@ impl EncoderPair {
                 }
                 Err(code) => i32::from(code),
             },
-            EncoderControl::Vbr(v) => self.vbr.set_vbr(v, |mode| rust.set_rate_control(mode)),
-            EncoderControl::VbrConstraint(v) => self
-                .vbr
-                .set_constraint(v, |mode| rust.set_rate_control(mode)),
+            EncoderControl::Vbr(v) => vbr.set_vbr(v, |mode| rust.set_rate_control(mode)),
+            EncoderControl::VbrConstraint(v) => {
+                vbr.set_constraint(v, |mode| rust.set_rate_control(mode))
+            }
             EncoderControl::ForceChannels(v) if v == OPUS_AUTO => {
                 to_status(rust.set_force_channels(None).map(|()| OPUS_OK))
             }
@@ -1651,6 +1664,7 @@ pub enum RepacketizerOp {
 pub struct RepacketizerPair {
     rust: Repacketizer,
     c: CRepacketizer,
+    last_packet: Vec<u8>,
 }
 
 impl RepacketizerPair {
@@ -1663,7 +1677,14 @@ impl RepacketizerPair {
         Ok(Self {
             rust: Repacketizer::new(),
             c,
+            last_packet: Vec::new(),
         })
+    }
+
+    /// Returns the last packet written, empty before the first and after a failed write.
+    #[must_use]
+    pub fn last_packet(&self) -> &[u8] {
+        &self.last_packet
     }
 
     /// Applies `op` to both repacketizers, compares results and queued frame counts, and returns
@@ -1695,7 +1716,10 @@ impl RepacketizerPair {
                 };
                 let c_ret = self.c.out_range(*begin, *end, &mut c);
                 compare_codes(rust_ret, c_ret)?;
-                compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+                let len = usize::try_from(c_ret).unwrap_or(0);
+                compare_bytes(&rust, &c, len)?;
+                c.truncate(len);
+                self.last_packet = c;
                 c_ret
             }
             RepacketizerOp::Out { max_len } => {
@@ -1704,7 +1728,10 @@ impl RepacketizerPair {
                 let rust_ret = to_status(self.rust.emit(0..self.rust.frame_count(), &mut rust));
                 let c_ret = self.c.out(&mut c);
                 compare_codes(rust_ret, c_ret)?;
-                compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+                let len = usize::try_from(c_ret).unwrap_or(0);
+                compare_bytes(&rust, &c, len)?;
+                c.truncate(len);
+                self.last_packet = c;
                 c_ret
             }
         };

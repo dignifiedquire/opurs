@@ -11,6 +11,7 @@
 
 mod compare;
 pub mod demo;
+pub mod packet_parts;
 pub mod parity;
 
 pub use compare::{CompareError, CompareParams, CompareResult, opus_compare};
