@@ -76,10 +76,9 @@ fn decode_table(table: &[u8], channels: u8, family: u8) -> Option<(u8, u8)> {
 }
 
 /// The comment header.
-///
-/// It can have a size of 120 MB, so the strings stay in the packet.
 #[derive(Debug)]
 pub(crate) struct Tags {
+    // This can have a size of 120 MB, so it is the only copy of the strings.
     packet: Vec<u8>,
 }
 

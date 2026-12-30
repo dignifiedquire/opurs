@@ -4,7 +4,7 @@ use std::{
     fs,
     io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Child, Command, Output, Stdio},
 };
 
 const CONTINUED: u8 = 1;
@@ -18,7 +18,7 @@ const PRE_SKIP: u16 = 312;
 const END: u64 = 18_800 + PRE_SKIP as u64;
 const DURATION: &str = "0:00.392 (18800 samples at 48 kHz)";
 
-/// 20 ms of stereo CELT in fullband. `info` does not look at the audio data.
+/// 20 ms of stereo CELT in fullband.
 const PACKET: [u8; 100] = [0xfc; 100];
 
 /// The position on a page without the end of a packet.
@@ -32,7 +32,6 @@ fn crc(bytes: &[u8]) -> u32 {
     })
 }
 
-/// Makes a page from segments, so that a packet can stay open or start in the middle.
 fn page_of_segments(
     flags: u8,
     granule: u64,
@@ -63,15 +62,13 @@ fn set_checksum(page: &mut [u8]) {
     page[22..26].copy_from_slice(&sum.to_le_bytes());
 }
 
-/// Numbers the pages from 0, after a test has added one.
-fn renumber(pages: &mut [Vec<u8>]) {
-    for (sequence, page) in (0u32..).zip(pages) {
+fn renumber(first: u32, pages: &mut [Vec<u8>]) {
+    for (sequence, page) in (first..=u32::MAX).chain(0..).zip(pages) {
         page[18..22].copy_from_slice(&sequence.to_le_bytes());
         set_checksum(page);
     }
 }
 
-/// Makes a page of whole packets.
 fn page(flags: u8, granule: u64, serial: u32, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
     let mut segments = Vec::new();
     for packet in packets {
@@ -104,7 +101,6 @@ fn tags(comments: &[&[u8]]) -> Vec<u8> {
     tags
 }
 
-/// Makes the pages of a stream with these headers and packets. Page 2 is the first with audio.
 fn stream_with(serial: u32, head: &[u8], tags: &[u8], packet: &[u8]) -> Vec<Vec<u8>> {
     let packets = [packet; 5];
     vec![
@@ -136,7 +132,6 @@ impl Report {
         }
     }
 
-    /// Returns the values of all lines with this label.
     fn values(&self, label: &str) -> Vec<&str> {
         let lines = self
             .text
@@ -149,20 +144,31 @@ impl Report {
     }
 }
 
-fn info(file: &[u8]) -> Report {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_opurs"))
+fn spawn_info() -> Child {
+    Command::new(env!("CARGO_BIN_EXE_opurs"))
         .args(["info", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
+        .unwrap()
+}
+
+fn finish(mut child: Child, file: &[u8]) -> Report {
     // The program closes the pipe early if it refuses the file.
     let _ = child.stdin.take().unwrap().write_all(file);
     Report::new(child.wait_with_output().unwrap())
 }
 
-/// Checks that `info` refuses `file` with an error that contains `message`.
+fn info(file: &[u8]) -> Report {
+    finish(spawn_info(), file)
+}
+
+fn info_of_files(files: &[&Path]) -> Report {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_opurs"));
+    Report::new(command.arg("info").args(files).output().unwrap())
+}
+
 #[track_caller]
 fn assert_refused(file: &[u8], message: &str) {
     let report = info(file);
@@ -170,7 +176,6 @@ fn assert_refused(file: &[u8], message: &str) {
     assert!(report.errors.contains(message), "{}", report.errors);
 }
 
-/// Checks the exit code for a file with problems, the problems and the duration.
 #[track_caller]
 fn assert_problems(file: &[u8], problems: &[&str], duration: &str) {
     let report = info(file);
@@ -184,7 +189,6 @@ fn outside(bytes: usize, file: &[u8]) -> String {
     format!("bytes outside of intact pages ({bytes} of {})", file.len())
 }
 
-/// The numbers have to be those of a player: without the pre-skip and without the cut end.
 #[test]
 fn an_intact_file_has_a_full_report() {
     let report = info(&stream(SERIAL).concat());
@@ -209,7 +213,6 @@ Stream 1
     assert_eq!((report.code, &*report.errors), (0, ""));
 }
 
-/// The page before and after are intact, so only the numbers of the pages show the loss.
 #[test]
 fn a_missing_page_is_a_problem() {
     let mut pages = stream(SERIAL);
@@ -222,7 +225,6 @@ fn a_missing_page_is_a_problem() {
     );
 }
 
-/// Damaged audio must not count, and the pages after it must not be lost.
 #[test]
 fn a_wrong_checksum_drops_only_this_page() {
     let mut pages = stream(SERIAL);
@@ -233,7 +235,6 @@ fn a_wrong_checksum_drops_only_this_page() {
     assert_problems(&file, &problems, "0:00.292 (14000 samples at 48 kHz)");
 }
 
-/// Files with an ID3 tag in front or with zeros behind exist, and all their audio is intact.
 #[test]
 fn garbage_between_pages_costs_no_audio() {
     let mut pages = stream(SERIAL);
@@ -245,7 +246,6 @@ fn garbage_between_pages_costs_no_audio() {
     assert_problems(&file, &[&outside(8 + 70_000 + 1000, &file)], DURATION);
 }
 
-/// Interrupted downloads end anywhere, also exactly between two pages.
 #[test]
 fn a_cut_end_is_a_problem() {
     let pages = stream(SERIAL);
@@ -257,7 +257,6 @@ fn a_cut_end_is_a_problem() {
     assert_problems(&file, &[missing, &outside(10, &file)], duration);
 }
 
-/// A channel count of zero would lead to a division by zero or to empty buffers in a player.
 #[test]
 fn an_invalid_identification_header_is_refused() {
     let invalid = "the identification header is invalid";
@@ -283,7 +282,6 @@ fn an_invalid_identification_header_is_refused() {
     assert_refused(&pages.concat(), invalid);
 }
 
-/// Later versions and unknown families can give every other field another meaning.
 #[test]
 fn an_unknown_format_is_refused() {
     let mut version = head(2, 0, &[]);
@@ -294,7 +292,6 @@ fn an_unknown_format_is_refused() {
     assert_refused(&pages.concat(), "channel mapping family 4 is unknown");
 }
 
-/// `info` decodes no audio, so the headers are enough for channels without a usual order.
 #[test]
 fn every_defined_mapping_family_is_shown() {
     let matrix = [&[1, 1][..], &[0; 4 * 2 * 2]].concat();
@@ -323,12 +320,11 @@ fn every_defined_mapping_family_is_shown() {
     }
 }
 
-/// All packets but the last one have a length of their own in front of the data. A parser for
-/// single streams takes this for an uneven length and reports valid files as damaged.
 #[test]
 fn packets_of_several_streams_are_valid() {
-    // Two frames of 10 ms with 3 bytes each, first with their length, then without.
-    let packet = [0xf5, 3, 1, 1, 1, 2, 2, 2, 0xf5, 3, 3, 3, 4, 4, 4];
+    // The first stream has two frames of 3 bytes, with their length in front. In a single stream,
+    // the 9 bytes after the first one would be two equal frames, so the packet would be invalid.
+    let packet = [0xf5, 3, 1, 1, 1, 2, 2, 2, 0xfc, 9];
     let pages = stream_with(
         SERIAL,
         &head(4, 1, &[2, 2, 0, 1, 2, 3]),
@@ -344,7 +340,6 @@ fn packets_of_several_streams_are_valid() {
     assert_eq!(report.code, 0);
 }
 
-/// The lengths in the header are the usual way to make a reader allocate gigabytes.
 #[test]
 fn an_invalid_comment_header_is_refused() {
     let valid = tags(&[b"TITLE=Test"]);
@@ -360,7 +355,6 @@ fn an_invalid_comment_header_is_refused() {
     }
 }
 
-/// Without this check, audio would be read as tags or lost without a message.
 #[test]
 fn a_missing_comment_header_is_refused() {
     let missing = "the comment header is missing or invalid";
@@ -376,14 +370,20 @@ fn a_missing_comment_header_is_refused() {
         .concat(),
         missing,
     );
-    // An audio packet follows on the same page.
-    pages[1] = page(0, 960, SERIAL, 1, &[&tags(&[]), &PACKET]);
-    assert_refused(&pages.concat(), missing);
+    // An audio packet is on the same page.
+    let tags = tags(&[]);
+    for segments in [
+        [&tags[..], &PACKET],
+        [&PACKET, &tags],
+        [&tags, &[0xfc; 255]],
+    ] {
+        pages[1] = page_of_segments(0, 960, SERIAL, 1, &segments);
+        assert_refused(&pages.concat(), missing);
+    }
     pages.remove(1);
     assert_refused(&pages.concat(), missing);
 }
 
-/// Pictures make the comment header longer than a page, and its end must be on the last page.
 #[test]
 fn a_comment_header_can_have_several_pages() {
     let picture = [b"METADATA_BLOCK_PICTURE=", &[b'A'; 100_000][..]].concat();
@@ -393,7 +393,7 @@ fn a_comment_header_can_have_several_pages() {
     let (first, second) = segments.split_at(255);
     pages[1] = page_of_segments(0, NO_POSITION, SERIAL, 1, first);
     pages.insert(2, page_of_segments(CONTINUED, 0, SERIAL, 2, second));
-    renumber(&mut pages);
+    renumber(0, &mut pages);
     let report = info(&pages.concat());
     assert_eq!(report.values("METADATA_BLOCK_PICTURE"), ["100000 bytes"]);
     assert_eq!(report.values("TITLE"), ["Test"]);
@@ -401,9 +401,9 @@ fn a_comment_header_can_have_several_pages() {
     assert_eq!(report.code, 0);
 }
 
-/// Radio recordings are chained, and a copy of a file behind itself has equal serial numbers.
 #[test]
 fn chained_streams_are_shown_one_by_one() {
+    // A copy of a file behind itself has equal serial numbers.
     for serial in [SERIAL, 5] {
         let report = info(&[stream(SERIAL), stream(serial)].concat().concat());
         assert_eq!(report.values("Duration"), [DURATION; 2]);
@@ -412,7 +412,6 @@ fn chained_streams_are_shown_one_by_one() {
     }
 }
 
-/// The report on the intact part must not get lost with the error of the other one.
 #[test]
 fn a_stream_before_a_broken_one_is_shown() {
     let broken = stream_with(5, &head(0, 0, &[]), &tags(&[]), &PACKET);
@@ -426,14 +425,12 @@ fn a_stream_before_a_broken_one_is_shown() {
     assert_eq!(report.code, 1);
 }
 
-/// Audio without its headers cannot be played, so silence about it would hide a loss.
 #[test]
 fn a_chained_stream_without_a_start_is_a_problem() {
     let file = [&stream(SERIAL)[..], &stream(5)[1..]].concat().concat();
     assert_problems(&file, &["pages of a stream without a start (5)"], DURATION);
 }
 
-/// Video files have an Opus stream between the pages of others, and maybe a second language.
 #[test]
 fn streams_at_the_same_time_do_not_mix() {
     let mut video = stream_with(6, b"\x80theora", b"\x81theora", &PACKET);
@@ -448,7 +445,6 @@ fn streams_at_the_same_time_do_not_mix() {
     assert_eq!(report.code, 0);
 }
 
-/// Other Ogg files and other formats are a common mistake, not a damaged Opus file.
 #[test]
 fn a_file_without_opus_is_refused() {
     let vorbis = stream_with(6, b"\x01vorbis", b"\x03vorbis", &PACKET).concat();
@@ -457,7 +453,6 @@ fn a_file_without_opus_is_refused() {
     }
 }
 
-/// Long packets start on one page and end on another, with pages without data between them.
 #[test]
 fn a_packet_can_have_several_pages() {
     let packet = [0xfc; 1000];
@@ -483,42 +478,70 @@ fn a_packet_can_have_several_pages() {
     assert_problems(&pages.concat(), &problems, "0:00.000 (0 samples at 48 kHz)");
 }
 
-/// A packet without an end would otherwise fill the memory.
 #[test]
-fn a_packet_has_a_length_limit() {
-    let mut pages = stream(SERIAL);
-    pages.truncate(2);
-    let segment = [0xfc; 255];
-    pages.push(page_of_segments(
-        0,
-        NO_POSITION,
-        SERIAL,
-        2,
-        &[&segment[..]; 241],
-    ));
-    pages.push(page(CONTINUED | LAST, 960, SERIAL, 3, &[&[0xfc]]));
-    let problems = ["pages after missing packets (1)"];
-    assert_problems(&pages.concat(), &problems, "0:00.000 (0 samples at 48 kHz)");
-
-    // One segment less stays below the limit. No Opus packet is that long without padding.
-    pages[2] = page_of_segments(0, NO_POSITION, SERIAL, 2, &[&segment[..]; 240]);
-    let report = info(&pages.concat());
-    assert_eq!(
-        report.values("Packets"),
-        ["1 on 2 pages, 61201 to 61201 bytes"]
-    );
-    assert_eq!(report.values("Problem"), ["invalid packets (1)"]);
+fn a_packet_can_fill_its_last_segment() {
+    for len in [254, 255] {
+        let packet = vec![0xfc; len];
+        let pages = stream_with(SERIAL, &head(2, 0, &[]), &tags(&[]), &packet);
+        let report = info(&pages.concat());
+        assert_eq!(
+            report.values("Packets"),
+            [format!("20 on 4 pages, {len} to {len} bytes")]
+        );
+        assert_eq!(report.code, 0);
+    }
 }
 
-/// Decoders reject these packets, so their time is missing in the output.
+#[test]
+fn page_numbers_wrap_around() {
+    let mut pages = stream(SERIAL);
+    renumber(u32::MAX - 2, &mut pages);
+    let report = info(&pages.concat());
+    assert_eq!(report.values("Duration"), [DURATION]);
+    assert_eq!(report.code, 0);
+}
+
+#[test]
+fn a_packet_has_a_length_limit_for_each_stream() {
+    for streams in [1, 2] {
+        let head = head(2, 255, &[streams, 0, 0, 0]);
+        let info_of_len = |len: usize| {
+            let packet = vec![0xfc; len];
+            let segments = packet.chunks(255).collect::<Vec<_>>();
+            let (first, second) = segments.split_at(240);
+            let pages = [
+                page(FIRST, 0, SERIAL, 0, &[&head]),
+                page(0, 0, SERIAL, 1, &[&tags(&[])]),
+                page_of_segments(0, NO_POSITION, SERIAL, 2, first),
+                page_of_segments(CONTINUED | LAST, 960, SERIAL, 3, second),
+            ];
+            info(&pages.concat())
+        };
+        let limit = 61_440 * usize::from(streams);
+        let report = info_of_len(limit);
+        assert_eq!(
+            report.values("Packets"),
+            [format!("1 on 2 pages, {limit} to {limit} bytes")]
+        );
+        let report = info_of_len(limit + 1);
+        assert_eq!(report.values("Packets"), ["0"]);
+        assert_eq!(
+            report.values("Problem"),
+            ["pages after missing packets (1)"]
+        );
+    }
+}
+
 #[test]
 fn invalid_packets_are_problems() {
     for packet in [
         &[][..],
-        // Two equal frames with an uneven length, no frame, and 160 ms in one packet.
+        // Two equal frames with an uneven length, no frame, 160 ms in one packet, and a frame of
+        // more than 1275 bytes.
         &[0xfd, 1],
         &[0xff, 0],
         &[0xff, 8, 1, 2, 3, 4, 5, 6, 7, 8],
+        &[0xfc; 1277],
     ] {
         let mut pages = stream(SERIAL);
         pages[5] = page(LAST, 14_400, SERIAL, 5, &[packet]);
@@ -527,7 +550,15 @@ fn invalid_packets_are_problems() {
     }
 }
 
-/// A player seeks with the positions, and the last one cuts the end.
+#[test]
+fn a_stream_without_valid_packets_has_no_durations_and_modes() {
+    let pages = stream_with(SERIAL, &head(2, 0, &[]), &tags(&[]), &[0xff, 0]);
+    let report = info(&pages.concat());
+    assert_eq!(report.values("Problem"), ["invalid packets (20)"]);
+    assert_eq!(report.values("Durations"), [""; 0]);
+    assert_eq!(report.values("Modes"), [""; 0]);
+}
+
 #[test]
 fn wrong_positions_are_problems() {
     let set_position = |index: usize, granule: u64| {
@@ -554,7 +585,6 @@ fn wrong_positions_are_problems() {
     );
 }
 
-/// Encoders write 0 if they do not know the rate, and 0 Hz makes no sense in a report.
 #[test]
 fn the_original_rate_can_be_unknown() {
     let mut head = head(2, 0, &[]);
@@ -563,7 +593,6 @@ fn the_original_rate_can_be_unknown() {
     assert_eq!(report.values("Original rate"), ["unknown"]);
 }
 
-/// Recordings of live streams start at any position and are intact.
 #[test]
 fn a_stream_can_start_at_a_later_position() {
     let mut pages = stream(SERIAL);
@@ -577,7 +606,6 @@ fn a_stream_can_start_at_a_later_position() {
     assert_eq!(report.code, 0);
 }
 
-/// Control characters could change the terminal or fake lines of the report.
 #[test]
 fn text_of_a_file_has_no_control_characters() {
     let tags = tags(&[b"T\x1b[2J=a\nb\xff", b"no value"]);
@@ -586,20 +614,38 @@ fn text_of_a_file_has_no_control_characters() {
     assert_eq!(report.values("no value"), [""]);
 }
 
-/// A single unreadable file must not hide the reports on the others.
+#[test]
+fn the_path_of_a_file_has_no_control_characters() {
+    let report = info_of_files(&[Path::new("missing\n\x1b[2J")]);
+    assert_eq!(report.text, "missing  [2J\n");
+    assert!(
+        report.errors.starts_with("opurs: missing  [2J: "),
+        "{}",
+        report.errors
+    );
+}
+
+#[test]
+fn a_closed_pipe_changes_only_the_exit_code() {
+    let mut child = spawn_info();
+    drop(child.stdout.take());
+    let report = finish(child, &stream(SERIAL).concat());
+    assert_eq!((report.code, &*report.errors), (1, ""));
+
+    let mut child = spawn_info();
+    drop(child.stderr.take());
+    assert_eq!(finish(child, b"").code, 1);
+}
+
 #[test]
 fn several_files_have_a_common_exit_code() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let (intact, cut) = (folder.join("intact.opus"), folder.join("cut.opus"));
     fs::write(&intact, stream(SERIAL).concat()).unwrap();
     fs::write(&cut, stream(SERIAL)[..5].concat()).unwrap();
-    let run = |files: &[&Path]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_opurs"));
-        Report::new(command.arg("info").args(files).output().unwrap())
-    };
-    assert_eq!(run(&[&intact, &intact]).code, 0);
-    assert_eq!(run(&[&cut, &intact]).code, 2);
-    let report = run(&[&folder.join("missing.opus"), &cut, &intact]);
+    assert_eq!(info_of_files(&[&intact, &intact]).code, 0);
+    assert_eq!(info_of_files(&[&cut, &intact]).code, 2);
+    let report = info_of_files(&[&folder.join("missing.opus"), &cut, &intact]);
     assert_eq!(report.values("Duration").len(), 2);
     assert!(
         report.errors.contains("missing.opus: "),
@@ -608,5 +654,5 @@ fn several_files_have_a_common_exit_code() {
     );
     assert_eq!(report.code, 1);
     // The code 2 belongs to damaged files, so a wrong command line has another one.
-    assert_eq!(run(&[]).code, 1);
+    assert_eq!(info_of_files(&[]).code, 1);
 }

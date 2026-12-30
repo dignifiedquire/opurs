@@ -13,6 +13,7 @@ use opurs::{
 use crate::{
     error::Error,
     reader::{AudioPage, Event, Link, Reader},
+    terminal_text,
 };
 
 /// Values above this length, such as pictures, appear only as their length.
@@ -62,14 +63,14 @@ fn write_rest<R: Read>(reader: &Reader<R>, out: &mut impl Write) -> io::Result<u
             reader.lost_pages()
         )?;
     }
-    if pages.skipped() > 0 {
-        let (skipped, bytes) = (pages.skipped(), pages.bytes());
+    if pages.skipped_bytes() > 0 {
+        let (skipped, total) = (pages.skipped_bytes(), pages.total_bytes());
         writeln!(
             out,
-            "Problem:         bytes outside of intact pages ({skipped} of {bytes})"
+            "Problem:         bytes outside of intact pages ({skipped} of {total})"
         )?;
     }
-    Ok(reader.lost_pages() + u64::from(pages.skipped() > 0))
+    Ok(reader.lost_pages() + u64::from(pages.skipped_bytes() > 0))
 }
 
 /// The packets of a single stream.
@@ -196,16 +197,16 @@ impl Summary {
         writeln!(out, "  Pre-skip:      {} samples", head.pre_skip)?;
         writeln!(out, "  Gain:          {} dB", f64::from(head.gain) / 256.0)?;
         self.write_packets(out)?;
-        writeln!(out, "  Written by:    {}", text(tags.vendor()))?;
+        writeln!(out, "  Written by:    {}", terminal_text(tags.vendor()))?;
         writeln!(out, "  Tags:          {} bytes", tags.packet_len())?;
         for comment in tags.comments() {
             let end = comment.iter().position(|&byte| byte == b'=');
             let (name, value) = comment.split_at(end.unwrap_or(comment.len()));
             let value = value.strip_prefix(b"=").unwrap_or_default();
             if value.len() > MAX_VALUE_LEN {
-                writeln!(out, "    {}: {} bytes", text(name), value.len())?;
+                writeln!(out, "    {}: {} bytes", terminal_text(name), value.len())?;
             } else {
-                writeln!(out, "    {}: {}", text(name), text(value))?;
+                writeln!(out, "    {}: {}", terminal_text(name), terminal_text(value))?;
             }
         }
         let problems = [
@@ -247,6 +248,9 @@ impl Summary {
             out,
             "  Packets:       {packets} on {pages} pages, {min_len} to {max_len} bytes"
         )?;
+        if self.modes.is_empty() {
+            return Ok(());
+        }
         let durations = self.durations.iter();
         let durations =
             durations.map(|(&samples, &count)| (format!("{} ms", samples as f64 / 48.0), count));
@@ -286,9 +290,4 @@ fn bandwidth_text(bandwidth: Bandwidth) -> &'static str {
         Bandwidth::Superwideband => "superwideband",
         Bandwidth::Fullband => "fullband",
     }
-}
-
-/// Converts text of a file for the terminal, without its control characters.
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).replace(char::is_control, " ")
 }

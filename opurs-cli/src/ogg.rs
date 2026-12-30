@@ -91,8 +91,8 @@ pub(crate) struct PageReader<R> {
     /// The part of `buffer` that is used up.
     start: usize,
     is_at_end: bool,
-    bytes: u64,
-    skipped: u64,
+    total_bytes: u64,
+    skipped_bytes: u64,
 }
 
 impl<R: Read> PageReader<R> {
@@ -102,19 +102,19 @@ impl<R: Read> PageReader<R> {
             buffer: Vec::new(),
             start: 0,
             is_at_end: false,
-            bytes: 0,
-            skipped: 0,
+            total_bytes: 0,
+            skipped_bytes: 0,
         }
     }
 
     /// Returns the number of bytes read so far.
-    pub(crate) fn bytes(&self) -> u64 {
-        self.bytes
+    pub(crate) fn total_bytes(&self) -> u64 {
+        self.total_bytes
     }
 
     /// Returns the number of bytes that belong to no intact page.
-    pub(crate) fn skipped(&self) -> u64 {
-        self.skipped
+    pub(crate) fn skipped_bytes(&self) -> u64 {
+        self.skipped_bytes
     }
 
     /// Returns the next intact page, or `None` at the end of the input.
@@ -131,7 +131,7 @@ impl<R: Read> PageReader<R> {
             let next = after.iter().position(|&byte| byte == b'O');
             let len = 1 + next.unwrap_or(after.len());
             self.start += len;
-            self.skipped += len as u64;
+            self.skipped_bytes += len as u64;
         }
     }
 
@@ -143,7 +143,7 @@ impl<R: Read> PageReader<R> {
             let missing = 2 * MAX_PAGE_LEN - self.buffer.len();
             let mut input = self.input.by_ref().take(missing as u64);
             let read = input.read_to_end(&mut self.buffer)?;
-            self.bytes += read as u64;
+            self.total_bytes += read as u64;
             self.is_at_end = read < missing;
         }
         Ok(self.buffer.get(self.start..).unwrap_or_default())

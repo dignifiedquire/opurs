@@ -8,7 +8,7 @@ mod reader;
 
 use std::{
     fs::File,
-    io::{self, Write},
+    io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -62,10 +62,16 @@ fn info_all(files: &[PathBuf]) -> ExitCode {
     let mut out = io::stdout().lock();
     let (mut errors, mut problems) = (0, 0);
     for file in files {
-        match info_file(file, &mut out) {
+        let label = terminal_text(file.as_os_str().as_encoded_bytes());
+        match info_file(file, &label, &mut out) {
             Ok(count) => problems += count,
+            // Programs such as `head` close the pipe when they have enough.
+            Err(Error::Write(error)) if error.kind() == ErrorKind::BrokenPipe => {
+                return ExitCode::FAILURE;
+            }
             Err(error) => {
-                eprintln!("opurs: {}: {error}", file.display());
+                // `eprintln` panics if the terminal is gone.
+                let _ = writeln!(io::stderr(), "opurs: {label}: {error}");
                 errors += 1;
                 if matches!(error, Error::Write(_)) {
                     break;
@@ -80,11 +86,16 @@ fn info_all(files: &[PathBuf]) -> ExitCode {
     }
 }
 
-fn info_file(file: &Path, out: &mut impl Write) -> Result<u64, Error> {
-    writeln!(out, "{}", file.display()).map_err(Error::Write)?;
+fn info_file(file: &Path, label: &str, out: &mut impl Write) -> Result<u64, Error> {
+    writeln!(out, "{label}").map_err(Error::Write)?;
     if file == Path::new("-") {
         info::info(io::stdin().lock(), out)
     } else {
         info::info(File::open(file)?, out)
     }
+}
+
+/// Converts text for the terminal, without its control characters.
+fn terminal_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).replace(char::is_control, " ")
 }
