@@ -426,7 +426,7 @@ fn noise_shape_quantizer_del_dec(
         let last_smple_idx = (*smpl_buf_idx + decision_delay) % DECISION_DELAY;
         let (_, winner) = first_min(states.active_or(best_rd_q10, i32::MAX));
 
-        // States whose delayed sample is another one than that of the winner can not win.
+        // States whose delayed sample is another one than that of the winner cannot win.
         let rand_states = {
             let sample = &states.samples[last_smple_idx];
             let lane = |state: usize| usize::from(states.origins[state][last_smple_idx] & 3);
