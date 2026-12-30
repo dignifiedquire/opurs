@@ -137,7 +137,6 @@ pub(crate) fn normalise_bands(
 ///
 /// `blocks` is the number of short blocks a frame of this size has.
 // Upstream C: celt/bands.c:denormalise_bands
-#[inline]
 pub(crate) fn denormalise_bands(
     m: &CustomMode,
     freq: &mut [f32],
