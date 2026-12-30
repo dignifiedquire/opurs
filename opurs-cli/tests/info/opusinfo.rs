@@ -10,23 +10,44 @@ use std::{
 };
 
 use crate::{
-    files::{FIRST, LAST, NO_POSITION, head, page, renumber, set_position, split_pages, tags},
+    files::{
+        FIRST, LAST, NO_POSITION, head, page, renumber, set_checksum, set_position, split_pages,
+        tags,
+    },
     info_of_files,
 };
 
 const RATE: usize = 48_000;
 const SERIAL: u32 = 77;
 
-/// A PNG with 16x16 pixels, without the image.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x10\0\0\0\x10\x08\x02\0\0\0\0\0\0\0";
+/// A PNG with 16x9 pixels, without the image.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x10\0\0\0\x09\x08\x02\0\0\0\0\0\0\0";
 
 /// Values that differ on purpose.
 struct Known {
     files: &'static [&'static str],
-    /// All values if this is empty.
     labels: &'static [&'static str],
     reason: &'static str,
 }
+
+/// The labels of all values of a stream with audio.
+const ALL: &[&str] = &[
+    "Bitrate",
+    "Bitrate with overhead",
+    "Channels",
+    "Comments",
+    "Constant bitrate",
+    "Gain",
+    "Length",
+    "Overhead",
+    "Packet durations",
+    "Page durations",
+    "Pre-skip",
+    "Rate",
+    "Serial",
+    "Size",
+    "Vendor",
+];
 
 const KNOWN: &[Known] = &[
     Known {
@@ -69,18 +90,25 @@ const KNOWN: &[Known] = &[
     },
     Known {
         files: &["copy behind itself"],
-        labels: &[],
+        labels: ALL,
         reason: "opusinfo leaves the second stream out",
     },
     Known {
         files: &["no audio"],
-        labels: &[],
+        labels: &[
+            "Channels", "Gain", "Length", "Overhead", "Pre-skip", "Rate", "Size",
+        ],
         reason: "opusinfo shows no values of an empty stream",
     },
     Known {
-        files: &["more fields in version 1", "two packets on the first page"],
-        labels: &[],
+        files: &["two packets on the first page"],
+        labels: ALL,
         reason: "opusinfo goes on after an invalid header, and players refuse the file",
+    },
+    Known {
+        files: &["more fields in version 1"],
+        labels: &["Serial"],
+        reason: "players refuse the file, but opusinfo shows the number of the stream",
     },
     Known {
         files: &["other codec without an end"],
@@ -90,7 +118,17 @@ const KNOWN: &[Known] = &[
     Known {
         files: &["frame with 1276 bytes"],
         labels: &["Bitrate", "Bitrate with overhead", "Page durations"],
-        reason: "opusinfo does not know the limit of 1275 bytes for a frame",
+        reason: "opusinfo checks only the first byte and the number of frames, not the lengths",
+    },
+    Known {
+        files: &["two frames with an odd length"],
+        labels: &[
+            "Bitrate",
+            "Bitrate with overhead",
+            "Packet durations",
+            "Page durations",
+        ],
+        reason: "opusinfo checks only the first byte and the number of frames, not the lengths",
     },
     Known {
         files: &["invalid comments"],
@@ -473,12 +511,16 @@ fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
         ("empty packet", &b""[..]),
         ("invalid packet", b"\xff\0"),
         ("frame with 1276 bytes", &long_frame),
+        ("two frames with an odd length", &[0xfd, 1, 2, 3]),
     ] {
         let position = position(&stereo[2]) + 5 * 960;
         let packets = [packet, packet, invalid, packet, packet];
         let new = page(0, position, SERIAL, 3, &packets);
         add(label, &[&stereo[..3], &[new]].concat());
     }
+    let end_of_long_page = position(&stereo[2]) + 60 * 960;
+    let new = page(LAST, end_of_long_page, SERIAL, 3, &[packet; 60]);
+    add("page of 1.2 seconds", &[&stereo[..3], &[new]].concat());
     let vorbis = [
         page(FIRST, 0, 5, 0, &[b"\x01vorbis"]),
         page(0, 0, 5, 1, &[b"\x03vorbis"]),
@@ -505,6 +547,13 @@ fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
     add(
         "repeated start",
         &stereo_with(&|pages| pages.insert(0, stereo[0].clone())),
+    );
+    add(
+        "start flag in the middle",
+        &stereo_with(&|pages| {
+            pages[3][5] |= FIRST;
+            set_checksum(&mut pages[3]);
+        }),
     );
     add("no start", &stereo[1..]);
     add(
@@ -561,23 +610,24 @@ fn the_values_equal_those_of_opusinfo() {
             if is_equal(label, &theirs, &ours) {
                 continue;
             }
-            let is_known = |known: &Known| {
-                known.files.contains(&&*file)
-                    && (known.labels.is_empty() || known.labels.contains(label))
-            };
+            let is_known =
+                |known: &Known| known.files.contains(&&*file) && known.labels.contains(label);
             if KNOWN.iter().any(is_known) {
-                used.insert(file.clone());
+                used.insert((file.clone(), *label));
             } else {
                 let place = place + 1;
                 differences.push(format!("{file} | {place} | {label} | {theirs} | {ours}"));
             }
         }
     }
-    let known = KNOWN.iter();
-    let known = known.flat_map(|known| known.files.iter().map(|file| (file, known.reason)));
-    let unused = known
-        .filter(|(file, _)| !used.contains(**file))
-        .collect::<Vec<_>>();
+    let mut unused = Vec::new();
+    for known in KNOWN {
+        for &file in known.files {
+            let labels = known.labels.iter();
+            let labels = labels.filter(|&&label| !used.contains(&(file.to_owned(), label)));
+            unused.extend(labels.map(|label| format!("{file} | {label} | {}", known.reason)));
+        }
+    }
     println!("{compared} values compared");
     assert!(
         differences.is_empty() && unused.is_empty(),
