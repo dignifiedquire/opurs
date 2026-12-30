@@ -1,8 +1,7 @@
 target
-corpus/*
-!corpus/extensions_fuzzer/
-!corpus/extensions_fuzzer/*
-corpus/extensions_fuzzer/seed-*
+corpus/*/*
+# The seeds in the repository have an underscore, unlike generated files.
+!corpus/*/*_*
 artifacts
 coverage
 Cargo.lock
