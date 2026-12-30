@@ -1111,7 +1111,7 @@ fn forced_channels_and_resets_match_c() {
                     .expect("matches C");
                 let mut t = 0;
                 let mut coded = Vec::new();
-                for forced in [2, 1, 2, 1] {
+                for (forced, reset) in [(2, false), (1, false), (2, false), (1, true), (2, false)] {
                     pair.apply(&EncoderOp::Set(EncoderControl::ForceChannels(forced)))
                         .expect("matches C");
                     for _ in 0..4 {
@@ -1125,11 +1125,12 @@ fn forced_channels_and_resets_match_c() {
                     }
                     let packet = Packet::parse(pair.last_packet()).expect("valid packet");
                     coded.push(packet.channels());
-                    if forced == 1 {
+                    if reset {
                         pair.apply(&EncoderOp::Reset).expect("matches C");
                     }
                 }
-                assert_eq!(coded, [channels, Channels::Mono, channels, Channels::Mono]);
+                let mono = Channels::Mono;
+                assert_eq!(coded, [channels, mono, channels, mono, channels]);
             }
         }
     }
