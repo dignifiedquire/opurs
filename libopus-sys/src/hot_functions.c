@@ -212,11 +212,11 @@ void opurs_hot_nsq_del_dec(void *nsq, void *indices, const short *x16, signed ch
          pitch_lags, lambda_Q10, ltp_scale_Q14, arch);
 }
 
-/* Creates the decoder's resampler from 16 to 48 kHz. It is never freed. */
-void *opurs_hot_resampler_create(void)
+/* Creates a resampler of the encoder or the decoder. It is never freed. */
+void *opurs_hot_resampler_create(int fs_in, int fs_out, int for_enc)
 {
    silk_resampler_state_struct *S = calloc(1, sizeof(*S));
-   silk_resampler_init(S, 16000, 48000, 0);
+   silk_resampler_init(S, fs_in, fs_out, for_enc);
    return S;
 }
 

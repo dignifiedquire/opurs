@@ -1,6 +1,9 @@
 //! The signals the benchmarks run on.
 
-use opurs::internals::hot_functions::{InputClipping, ResamplerState, ResamplerUser, preemphasis};
+use opurs::internals::{
+    hot_functions::{InputClipping, ResamplerState, ResamplerUser, preemphasis},
+    select_arch,
+};
 
 use crate::clip::{mix_down, read_clip};
 
@@ -86,7 +89,7 @@ impl Signal {
             .chunks_exact(FRAME_SIZE)
             .zip(out.chunks_exact_mut(FRAME_SIZE / 3))
         {
-            resampler.resample(out, pcm);
+            resampler.resample(out, pcm, select_arch());
         }
         out
     }

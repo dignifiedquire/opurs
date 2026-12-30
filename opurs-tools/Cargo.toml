@@ -84,6 +84,10 @@ name = "silk_frame_c_parity"
 required-features = ["hot-functions"]
 
 [[test]]
+name = "silk_resampler_c_parity"
+required-features = ["hot-functions"]
+
+[[test]]
 name = "tonality_c_parity"
 required-features = ["hot-functions"]
 

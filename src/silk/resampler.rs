@@ -4,25 +4,28 @@
 #![forbid(unsafe_code)]
 
 mod decimate;
-mod down_fir;
+pub(crate) mod down_fir;
 mod iir_fir;
-mod tables;
+pub(crate) mod tables;
 
 use core::cmp::Ordering;
 
 use bytemuck::Zeroable;
 
 pub(crate) use crate::silk::resampler::decimate::{resampler_down2, resampler_down2_3};
-use crate::silk::{
-    errors::SilkError,
-    fixed_point::smulww,
-    resampler::{
-        down_fir::{DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState},
-        iir_fir::{IirFirBuffer, ResamplerIirFirState, ResamplerUp2HqState},
-        tables::{
-            RESAMPLER_1_2_COEFS, RESAMPLER_1_3_COEFS, RESAMPLER_1_4_COEFS, RESAMPLER_1_6_COEFS,
-            RESAMPLER_2_3_COEFS, RESAMPLER_3_4_COEFS, RESAMPLER_DOWN_ORDER_FIR0,
-            RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
+use crate::{
+    arch::Arch,
+    silk::{
+        errors::SilkError,
+        fixed_point::smulww,
+        resampler::{
+            down_fir::{DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState},
+            iir_fir::{IirFirBuffer, ResamplerIirFirState, ResamplerUp2HqState},
+            tables::{
+                RESAMPLER_1_2_COEFS, RESAMPLER_1_3_COEFS, RESAMPLER_1_4_COEFS, RESAMPLER_1_6_COEFS,
+                RESAMPLER_2_3_COEFS, RESAMPLER_3_4_COEFS, RESAMPLER_DOWN_ORDER_FIR0,
+                RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
+            },
         },
     },
 };
@@ -287,7 +290,7 @@ impl ResamplerState {
     /// `in_0` must hold at least 1 ms of samples.
     // Upstream C: silk/resampler.c:silk_resampler
     #[inline]
-    pub fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
+    pub fn resample(&mut self, out: &mut [i16], in_0: &[i16], arch: Arch) {
         /* Need at least 1 ms of input data */
         debug_assert!(in_0.len() >= self.params.fs_in_khz);
         /* Delay can't exceed the 1 ms of buffering */
@@ -318,8 +321,8 @@ impl ResamplerState {
             }
             ResamplerMode::DownFir(params, state) => {
                 let mut buf: DownFirBuffer = [0; _];
-                state.resample(&self.params, params, &mut buf, delay_out, delay_in);
-                state.resample(&self.params, params, &mut buf, rest_out, rest_in);
+                state.resample(&self.params, params, &mut buf, delay_out, delay_in, arch);
+                state.resample(&self.params, params, &mut buf, rest_out, rest_in, arch);
             }
             ResamplerMode::Copy => {
                 delay_out.copy_from_slice(delay_in);

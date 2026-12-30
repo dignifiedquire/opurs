@@ -427,15 +427,17 @@ impl Decoder {
                         || dec_control.prev_osce_extended_mode == Some(OsceMode::Hybrid)
                     {
                         // Cross-fade with upsampled signal
-                        channel_state[n]
-                            .resampler_state
-                            .resample(&mut resamp_buffer, resample_input);
+                        channel_state[n].resampler_state.resample(
+                            &mut resamp_buffer,
+                            resample_input,
+                            arch,
+                        );
                         cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
                     }
                 } else {
                     channel_state[n]
                         .resampler_state
-                        .resample(resample_out, resample_input);
+                        .resample(resample_out, resample_input, arch);
                     if dec_control.prev_osce_extended_mode == Some(OsceMode::SilkBbwe)
                         && dec_control.internal_sample_rate == 16000
                     {
@@ -457,7 +459,7 @@ impl Decoder {
             {
                 channel_state[n]
                     .resampler_state
-                    .resample(resample_out, resample_input);
+                    .resample(resample_out, resample_input, arch);
             }
 
             // Interleave stereo output, and convert to `f32`.
@@ -484,9 +486,11 @@ impl Decoder {
                 // The resampler of the right channel still holds samples of the stereo frame.
                 let resample_input =
                     &samples_out1_tmp_storage[ch0_off + 1..ch0_off + 1 + n_samples_out_dec];
-                channel_state[1]
-                    .resampler_state
-                    .resample(&mut samples_out2_tmp, resample_input);
+                channel_state[1].resampler_state.resample(
+                    &mut samples_out2_tmp,
+                    resample_input,
+                    arch,
+                );
                 let resampled = &samples_out2_tmp[..n_samples_out];
                 for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
                     frame[1] = f32::from(sample) * (1.0 / 32768.0);

@@ -337,32 +337,61 @@ pub(crate) fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
     }
 }
 
-/// Times `silk_resampler_private_iir_fir` through its only caller.
+/// Times the resampler from 16 to 48 kHz in the decoder, and from 48 kHz in the encoder.
 pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
-    let signal = Signal::read_speech().resample_to_wideband();
-    let inputs: Vec<&[i16]> = signal.chunks_exact(FRAME_SIZE).take(FRAMES).collect();
-    let mut resampler = ResamplerState::default();
-    assert!(resampler.init(16000, 48000, ResamplerUser::Decoder).is_ok());
-    // SAFETY: the function takes no arguments, and returns a new state that is never freed.
-    let c_resampler = unsafe { c::opurs_hot_resampler_create() };
-    compare(
-        c,
-        "silk_resampler",
-        "16k_to_48k",
-        &inputs,
-        vec![0; 3 * FRAME_SIZE],
-        |input, out| {
-            resampler.resample(out, input);
-        },
-        // SAFETY: `c_resampler` is a live state that triples the rate, `input` holds the samples
-        // counted, and `out` has room for 3 times as many.
-        |input, out| unsafe {
-            c::silk_resampler(
-                c_resampler,
-                out.as_mut_ptr(),
-                input.as_ptr(),
-                input.len() as i32,
-            );
-        },
-    );
+    let speech = Signal::read_speech();
+    let wideband = speech.resample_to_wideband();
+    for (label, signal, fs_in, fs_out, user) in [
+        (
+            "16k_to_48k",
+            &wideband,
+            16000,
+            48000,
+            ResamplerUser::Decoder,
+        ),
+        (
+            "48k_to_16k",
+            &speech.pcm,
+            48000,
+            16000,
+            ResamplerUser::Encoder,
+        ),
+        (
+            "48k_to_12k",
+            &speech.pcm,
+            48000,
+            12000,
+            ResamplerUser::Encoder,
+        ),
+    ] {
+        let frame_size = fs_in as usize / 50;
+        let inputs: Vec<&[i16]> = signal.chunks_exact(frame_size).take(FRAMES).collect();
+        let mut resampler = ResamplerState::default();
+        assert!(resampler.init(fs_in, fs_out, user).is_ok());
+        let is_encoder = i32::from(user == ResamplerUser::Encoder);
+        // SAFETY: C supports these rates, and returns a new state that is never freed.
+        let c_resampler =
+            unsafe { c::opurs_hot_resampler_create(fs_in as i32, fs_out as i32, is_encoder) };
+        let arch = black_box(select_arch());
+        compare(
+            c,
+            "silk_resampler",
+            label,
+            &inputs,
+            vec![0; fs_out as usize / 50],
+            |input, out| {
+                resampler.resample(out, input, arch);
+            },
+            // SAFETY: `c_resampler` is a live state for these rates, `input` holds the samples
+            // counted, and `out` has room for as many ms.
+            |input, out| unsafe {
+                c::silk_resampler(
+                    c_resampler,
+                    out.as_mut_ptr(),
+                    input.as_ptr(),
+                    input.len() as i32,
+                );
+            },
+        );
+    }
 }
