@@ -66,6 +66,10 @@ MULTISTREAM_LAYOUTS = [
     (b"\1\5\2", 3),  # family 255
 ]
 PROJECTION_LAYOUTS = [(b"\1\0", 4), (b"\1\3", 6), (b"\1\5", 9)]
+# Mapping families with channel counts that random inputs rarely have. Family 2 has no layout for
+# 226 channels, and family 255 has none for 256.
+LARGE_LAYOUTS = [(2, count) for count in (25, 121, 225, 226, 227)]
+LARGE_LAYOUTS += [(255, count) for count in (7, 64, 201, 255, 256)]
 # Decoder outputs of both for two coupled streams: one channel for each decoded one.
 MULTISTREAM_OUTPUT = b"\2\3\0\1\2\3"
 PROJECTION_OUTPUT = b"\2\3\1" + b"\xff\x3f\1\x20\0\xe0\0\x10" * 4
@@ -269,9 +273,19 @@ def stream_seeds(streams, recordings, kind, layouts, output):
         yield seed
 
 
+def large_layout_seeds():
+    for i, (family, channels) in enumerate(LARGE_LAYOUTS):
+        seed = bytes([0, i % 5, 4, 0, 4, 0, 1])
+        # The counts start at -1.
+        seed += (channels + 1).to_bytes(2, "big") + (family + 1).to_bytes(2, "big") + b"\1\0"
+        # A frame of 5 ms with noise. An input with more than 19 streams ends before it.
+        yield seed + b"\0\1\1" + draw_signal(2, None, 0) + b"\0\1\1\0\0\0"
+
+
 def multistream_seeds(streams, recordings):
     yield from stream_seeds(streams, recordings, 0, MULTISTREAM_LAYOUTS, MULTISTREAM_OUTPUT)
     yield from stream_seeds(streams, recordings, 1, PROJECTION_LAYOUTS, PROJECTION_OUTPUT)
+    yield from large_layout_seeds()
 
 
 def add_extensions(packet, rng):
