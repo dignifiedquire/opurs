@@ -82,6 +82,8 @@ impl<R> PageReader<R> {
 impl<R: Read> PageReader<R> {
     /// Reads the next page, or returns `None` at the end of the input.
     ///
+    /// This does not return while an endless reader delivers bytes without a page.
+    ///
     /// # Errors
     ///
     /// Returns [`ReadPageError::Hole`] if bytes were skipped, also those of an

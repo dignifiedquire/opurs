@@ -26,7 +26,7 @@ moggy aims to match libogg 1.3.6 exactly: the same pages, packets and errors for
 - `tests/framing.rs` has the self tests of libogg for reading, with the pages that libogg expects.
 - `tests/io.rs` reads with `std::io`, with errors, short reads and damaged data.
 
-CI runs them on Linux, macOS and Windows, on x86-64, x86, aarch64 and 32-bit ARM, with and without the feature `std`. On WebAssembly, it runs only the last two.
+CI runs them on Linux, macOS and Windows, on x86-64, x86, aarch64 and 32-bit ARM. All except 32-bit ARM also run them without the feature `std`. On WebAssembly, it runs only the last two.
 
 These cases are not compared:
 
@@ -43,7 +43,7 @@ libogg counts pages in a `long`. It has 32 bits on Windows and on 32-bit systems
 | Pages | moggy, and C with 64 bits | C with 32 bits |
 |---|---|---|
 | Page 0 follows page 4294967295 | Gap | No gap |
-| Page 4294967295 is lost, and page 0 follows | Gap | No gap |
+| Another page than 4294967295 follows page 4294967294 | Gap | No gap, and the start of an unfinished packet is dropped silently |
 
 ### Errors
 

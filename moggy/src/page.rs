@@ -106,7 +106,8 @@ impl<'a> Page<'a> {
     /// example, in audio codecs this position is the pcm sample number and in
     /// video this is the frame number.
     ///
-    /// It is `None` if no packet ends on this page, and libogg returns -1.
+    /// It is `None` if the field is -1, which stands for a page on which no
+    /// packet ends.
     // Upstream C: libogg/src/framing.c:ogg_page_granulepos
     #[doc(alias = "ogg_page_granulepos")]
     #[must_use]
