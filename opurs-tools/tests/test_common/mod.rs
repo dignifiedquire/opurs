@@ -8,6 +8,7 @@
 
 #[cfg(feature = "hot-functions")]
 pub(crate) mod analysis;
+#[cfg(feature = "hot-functions")]
 pub(crate) mod fields;
 #[path = "../../../tests/test_common/mod.rs"]
 mod opurs_common;

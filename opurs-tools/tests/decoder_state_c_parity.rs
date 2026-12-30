@@ -185,7 +185,7 @@ fn read_channels(decoder: &Decoder) -> [Fields; 2] {
     silk_decoder(decoder)
         .channel_state
         .each_ref()
-        .map(|state| Fields::new(state))
+        .map(Fields::new)
 }
 
 /// Returns the state of both SILK channels.
