@@ -10,9 +10,12 @@
     reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
 )]
 
+use core::iter;
+
 use crate::{
     arch::Arch,
     silk::{
+        constants::{MAX_SHAPE_LPC_ORDER, SHAPE_LPC_WIN_MAX},
         ltp::{VqWmatEcParams, VqWmatEcResult},
         nsq::PredictionCoefs,
     },
@@ -97,6 +100,38 @@ pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
 
     let _ = arch;
     super::float::math::inner_product_scalar(data1, data2)
+}
+
+/// Computes the autocorrelations of two or four windows for a warped frequency axis.
+///
+/// `corr` receives the lags 0 to `order`, and `warping` is the warping
+/// coefficient. Only four windows have a kernel, for AVX2.
+// Upstream C: silk/float/main_FLP.h:silk_warped_autocorrelation_FLP
+#[inline]
+pub fn warped_autocorrelation(
+    corr: &mut [[f32; MAX_SHAPE_LPC_ORDER + 1]],
+    windows: &[[f32; SHAPE_LPC_WIN_MAX]],
+    warping: f32,
+    length: usize,
+    order: usize,
+    arch: Arch,
+) {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if arch.has_avx2()
+        && let (Ok(corr), Ok(windows)) = (corr.try_into(), windows.try_into())
+    {
+        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
+        // other crates cannot construct a SIMD tier of `Arch`.
+        unsafe { x86::warped_autocorrelation_avx2(corr, windows, warping, length, order) };
+        return;
+    }
+
+    let _ = arch;
+    for (corr, windows) in iter::zip(corr.as_chunks_mut::<2>().0, windows.as_chunks::<2>().0) {
+        super::float::noise_shaping::warped_autocorrelation_scalar(
+            corr, windows, warping, length, order,
+        );
+    }
 }
 
 /// Computes LPC coefficients with Burg's method, compiled for NEON if the CPU has it.

@@ -6,11 +6,13 @@
 use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
+use core::{iter, ops::Range};
 
 use crate::silk::{
     constants::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
         MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
+        SHAPE_LPC_WIN_MAX,
     },
     fixed_point::{
         RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, fix_const, inverse32_varq, lin2log, rand,
@@ -21,6 +23,9 @@ use crate::silk::{
     nsq::{NsqConfig, NsqState},
     nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
 };
+
+/// The number of samples filtered in each pass over the allpass sections.
+const SAMPLES_PER_PASS: usize = 4;
 
 /// Loads `v[i..i + 8]`.
 #[target_feature(enable = "sse2")]
@@ -266,6 +271,118 @@ pub(crate) fn inner_product_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     }
 
     result
+}
+
+/// What an allpass section passes on from one sample to the next, for four windows.
+#[derive(Clone, Copy, Debug)]
+struct Section {
+    /// The last input plus the warped last output.
+    input: __m256d,
+    /// The autocorrelation up to the last sample.
+    sum: __m256d,
+}
+
+/// A pass of samples over the allpass sections, each sample one section behind the one before it.
+#[derive(Debug)]
+struct Pass {
+    warping: __m256d,
+    /// The output of the last section, for each sample.
+    outputs: [__m256d; SAMPLES_PER_PASS],
+    /// `outputs` times `warping`.
+    warped: [__m256d; SAMPLES_PER_PASS],
+    /// The next section of each sample. The first sample takes it from the last pass.
+    sections: [Section; SAMPLES_PER_PASS],
+}
+
+impl Pass {
+    /// Filters each sample `n` of `range` with section `step - n`.
+    #[target_feature(enable = "avx2")]
+    #[inline]
+    fn step(
+        &mut self,
+        samples: &[__m256d; SAMPLES_PER_PASS],
+        sections: &mut [Section; MAX_SHAPE_LPC_ORDER],
+        step: usize,
+        range: Range<usize>,
+    ) {
+        for n in range.rev() {
+            let section = if n == 0 {
+                sections[step]
+            } else {
+                self.sections[n]
+            };
+            // The result would round differently with `warping` factored out.
+            let output = _mm256_sub_pd(section.input, self.warped[n]);
+            self.warped[n] = _mm256_mul_pd(self.warping, output);
+            let section = Section {
+                input: _mm256_add_pd(self.outputs[n], self.warped[n]),
+                sum: _mm256_add_pd(section.sum, _mm256_mul_pd(samples[n], output)),
+            };
+            self.outputs[n] = output;
+            if n + 1 < SAMPLES_PER_PASS {
+                self.sections[n + 1] = section;
+            } else {
+                sections[step - n] = section;
+            }
+        }
+    }
+}
+
+/// Computes the autocorrelations of four windows for a warped frequency axis.
+// Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
+#[target_feature(enable = "avx2")]
+pub(crate) fn warped_autocorrelation_avx2(
+    corr: &mut [[f32; MAX_SHAPE_LPC_ORDER + 1]; 4],
+    windows: &[[f32; SHAPE_LPC_WIN_MAX]; 4],
+    warping: f32,
+    length: usize,
+    order: usize,
+) {
+    // These limits remove the bounds checks of a step, and more sections than `order` change
+    // nothing.
+    let last_step = order.clamp(SAMPLES_PER_PASS, MAX_SHAPE_LPC_ORDER);
+    let zero = _mm256_setzero_pd();
+    let start = Section {
+        input: zero,
+        sum: zero,
+    };
+
+    let [a, b, c, d] = windows;
+    let warping = _mm256_set1_pd(f64::from(warping));
+    let mut energy = zero;
+    let mut sections = [start; MAX_SHAPE_LPC_ORDER];
+    for first in (0..length).step_by(SAMPLES_PER_PASS) {
+        // Zeros fill up the last pass, and add nothing to the sums.
+        let mut samples = [zero; SAMPLES_PER_PASS];
+        for (n, sample) in (first..length).zip(&mut samples) {
+            *sample = _mm256_cvtps_pd(_mm_setr_ps(a[n], b[n], c[n], d[n]));
+            energy = _mm256_add_pd(energy, _mm256_mul_pd(*sample, *sample));
+        }
+        let mut pass = Pass {
+            warping,
+            outputs: samples,
+            warped: samples.map(|sample| _mm256_mul_pd(warping, sample)),
+            sections: [start; SAMPLES_PER_PASS],
+        };
+        for step in 0..SAMPLES_PER_PASS - 1 {
+            pass.step(&samples, &mut sections, step, 0..step + 1);
+        }
+        for step in SAMPLES_PER_PASS - 1..last_step {
+            pass.step(&samples, &mut sections, step, 0..SAMPLES_PER_PASS);
+        }
+        for n in 1..SAMPLES_PER_PASS {
+            let step = last_step + n - 1;
+            pass.step(&samples, &mut sections, step, n..SAMPLES_PER_PASS);
+        }
+    }
+
+    let sums = sections[..order].iter().map(|section| section.sum);
+    for (i, sum) in iter::once(energy).chain(sums).enumerate() {
+        let sum: [f32; 4] = bytemuck::cast(_mm256_cvtpd_ps(sum));
+        for (corr, sum) in corr.iter_mut().zip(sum) {
+            corr[i] = sum;
+        }
+    }
 }
 
 /// Returns `smulww(v, gain)` per lane, with one gain for all lanes.

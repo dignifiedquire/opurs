@@ -22,6 +22,7 @@ use crate::{
             math::{autocorrelation, exp2, log2, sigmoid, vector_energy},
         },
         indices::{QuantOffsetType, SignalType},
+        simd,
         tuning_parameters::{
             BANDWIDTH_EXPANSION, BG_SNR_DECR_DB, ENERGY_VARIATION_THRESHOLD_QNT_OFFSET,
             FIND_PITCH_WHITE_NOISE_FRACTION, HARM_HP_NOISE_COEF, HARM_SNR_INCR_DB,
@@ -175,7 +176,7 @@ impl EncoderState {
         let mut strength: f32;
         let mut b: f32;
 
-        let mut x_windowed = [[0.0; SHAPE_LPC_WIN_MAX]; 2];
+        let mut x_windowed = [[0.0; SHAPE_LPC_WIN_MAX]; MAX_NB_SUBFR];
         let mut auto_corr = [[0.0; MAX_SHAPE_LPC_ORDER + 1]; MAX_NB_SUBFR];
         let mut rc: [f32; 25] = [0.; 25];
         let mut x_off: usize = 0;
@@ -243,29 +244,34 @@ impl EncoderState {
         let rising = SineSlope::new(Slope::Rising, slope_part);
         let falling = SineSlope::new(Slope::Falling, slope_part);
         let auto_corr = &mut auto_corr[..self.common.nb_subfr];
-        // A frame has two or four subframes.
-        for auto_corr in auto_corr.as_chunks_mut::<2>().0 {
-            for x_windowed in &mut x_windowed {
-                let x = &x[x_off..x_off + length];
-                rising.apply(&mut x_windowed[..slope_part], &x[..slope_part]);
-                x_windowed[slope_part..length - slope_part]
-                    .copy_from_slice(&x[slope_part..length - slope_part]);
-                falling.apply(
-                    &mut x_windowed[length - slope_part..length],
-                    &x[length - slope_part..],
+        let x_windowed = &mut x_windowed[..self.common.nb_subfr];
+        for x_windowed in &mut *x_windowed {
+            let x = &x[x_off..x_off + length];
+            rising.apply(&mut x_windowed[..slope_part], &x[..slope_part]);
+            x_windowed[slope_part..length - slope_part]
+                .copy_from_slice(&x[slope_part..length - slope_part]);
+            falling.apply(
+                &mut x_windowed[length - slope_part..length],
+                &x[length - slope_part..],
+            );
+            x_off += self.common.subfr_length;
+        }
+        if self.common.warping_q16 > 0 {
+            simd::warped_autocorrelation(
+                auto_corr,
+                x_windowed,
+                warping,
+                length,
+                order,
+                self.common.arch,
+            );
+        } else {
+            for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(&*x_windowed) {
+                autocorrelation(
+                    &mut auto_corr[..=order],
+                    &x_windowed[..length],
+                    self.common.arch,
                 );
-                x_off += self.common.subfr_length;
-            }
-            if self.common.warping_q16 > 0 {
-                warped_autocorrelation(auto_corr, &x_windowed, warping, length, order);
-            } else {
-                for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(&x_windowed) {
-                    autocorrelation(
-                        &mut auto_corr[..=order],
-                        &x_windowed[..length],
-                        self.common.arch,
-                    );
-                }
             }
         }
         for (k, auto_corr) in auto_corr.iter_mut().enumerate() {
@@ -453,7 +459,7 @@ impl Pass {
 /// `corr` receives the lags 0 to `order`, and `warping` is the warping
 /// coefficient.
 // Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
-pub fn warped_autocorrelation(
+pub(crate) fn warped_autocorrelation_scalar(
     corr: &mut [[f32; MAX_SHAPE_LPC_ORDER + 1]; 2],
     windows: &[[f32; SHAPE_LPC_WIN_MAX]; 2],
     warping: f32,
@@ -579,6 +585,7 @@ mod tests {
     use core::mem;
 
     use super::*;
+    use crate::arch::{Arch, select_arch};
 
     fn autocorrelate_by_sample(window: &[f32], warping: f32, order: usize) -> Vec<f32> {
         let warping = f64::from(warping);
@@ -614,14 +621,12 @@ mod tests {
             for length in [88, 120, 180, 239, SHAPE_LPC_WIN_MAX] {
                 let expected =
                     windows.map(|window| autocorrelate_by_sample(&window[..length], 0.2438, order));
-                let mut corr = [[0.0; MAX_SHAPE_LPC_ORDER + 1]; 4];
-                for (corr, windows) in
-                    iter::zip(corr.as_chunks_mut::<2>().0, windows.as_chunks::<2>().0)
-                {
-                    warped_autocorrelation(corr, windows, 0.2438, length, order);
-                }
-                for (corr, expected) in corr.iter().zip(&expected) {
-                    assert_eq!(corr[..=order], *expected, "{order}, {length}");
+                for arch in [Arch::Scalar, select_arch()] {
+                    let mut corr = [[0.0; MAX_SHAPE_LPC_ORDER + 1]; 4];
+                    simd::warped_autocorrelation(&mut corr, &windows, 0.2438, length, order, arch);
+                    for (corr, expected) in corr.iter().zip(&expected) {
+                        assert_eq!(corr[..=order], *expected, "{arch:?}, {order}, {length}");
+                    }
                 }
             }
         }
