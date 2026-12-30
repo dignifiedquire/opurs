@@ -116,6 +116,7 @@ pub fn warped_autocorrelation(
     order: usize,
     arch: Arch,
 ) {
+    debug_assert!(corr.len() == windows.len() && corr.len().is_multiple_of(2));
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2()
         && let (Ok(corr), Ok(windows)) = (corr.try_into(), windows.try_into())

@@ -6,8 +6,8 @@
 use core::{
     array,
     f32::consts::PI,
-    iter,
-    ops::{Add, Mul, Range, Sub},
+    iter, mem,
+    ops::{Add, Mul, Sub},
 };
 
 #[cfg(not(feature = "simd"))]
@@ -37,17 +37,7 @@ use crate::{
 };
 
 /// The number of samples filtered in each pass over the allpass sections.
-// More samples make more operations independent of each other, but the values of a step have to fit
-// into the registers. These numbers were the fastest ones. For the last case only wasm32 was timed.
-const SAMPLES_PER_PASS: usize = if cfg!(any(target_arch = "aarch64", target_feature = "simd128")) {
-    5
-} else if cfg!(target_arch = "x86_64") {
-    4
-} else if cfg!(target_arch = "x86") {
-    2
-} else {
-    3
-};
+const SAMPLES_PER_PASS: usize = 4;
 
 /// The longest slope of a window, 6 ms at 16 kHz.
 const MAX_LENGTH: usize = 96;
@@ -393,70 +383,6 @@ impl Mul for Pair {
     }
 }
 
-/// What an allpass section passes on from one sample to the next.
-#[derive(Clone, Copy, Debug, Default)]
-struct Section {
-    /// The last input plus the warped last output.
-    input: Pair,
-    /// The autocorrelation up to the last sample.
-    sum: Pair,
-}
-
-/// A pass of samples over the allpass sections, each sample one section behind the one before it.
-#[derive(Debug)]
-struct Pass {
-    warping: Pair,
-    /// The output of the last section, for each sample.
-    outputs: [Pair; SAMPLES_PER_PASS],
-    /// `outputs` times `warping`.
-    warped: [Pair; SAMPLES_PER_PASS],
-    /// The next section of each sample. The first sample takes it from the last pass.
-    sections: [Section; SAMPLES_PER_PASS],
-}
-
-impl Pass {
-    #[inline]
-    fn new(samples: &[Pair; SAMPLES_PER_PASS], warping: Pair) -> Self {
-        Self {
-            warping,
-            outputs: *samples,
-            warped: samples.map(|sample| warping * sample),
-            sections: Default::default(),
-        }
-    }
-
-    /// Filters each sample `n` of `range` with section `step - n`.
-    #[inline(always)]
-    fn step(
-        &mut self,
-        samples: &[Pair; SAMPLES_PER_PASS],
-        sections: &mut [Section; MAX_SHAPE_LPC_ORDER],
-        step: usize,
-        range: Range<usize>,
-    ) {
-        for n in range.rev() {
-            let section = if n == 0 {
-                sections[step]
-            } else {
-                self.sections[n]
-            };
-            // The result would round differently with `warping` factored out.
-            let output = section.input - self.warped[n];
-            self.warped[n] = self.warping * output;
-            let section = Section {
-                input: self.outputs[n] + self.warped[n],
-                sum: section.sum + samples[n] * output,
-            };
-            self.outputs[n] = output;
-            if n + 1 < SAMPLES_PER_PASS {
-                self.sections[n + 1] = section;
-            } else {
-                sections[step - n] = section;
-            }
-        }
-    }
-}
-
 /// Computes the autocorrelations of two or four windows, in a build without SIMD.
 // Upstream C: silk/float/main_FLP.h:silk_warped_autocorrelation_FLP
 #[cfg(not(feature = "simd"))]
@@ -468,6 +394,7 @@ pub fn warped_autocorrelation(
     order: usize,
     _arch: Arch,
 ) {
+    debug_assert!(corr.len() == windows.len() && corr.len().is_multiple_of(2));
     for (corr, windows) in iter::zip(corr.as_chunks_mut::<2>().0, windows.as_chunks::<2>().0) {
         warped_autocorrelation_scalar(corr, windows, warping, length, order);
     }
@@ -485,9 +412,6 @@ pub(crate) fn warped_autocorrelation_scalar(
     length: usize,
     order: usize,
 ) {
-    // LLVM computes both windows with the same instructions only without bounds checks in the loop.
-    // These limits remove them, and more sections than `order` change nothing.
-    let last_step = order.clamp(SAMPLES_PER_PASS, MAX_SHAPE_LPC_ORDER);
     // Zeros fill up the last pass, and add nothing to the sums.
     let samples: [_; SHAPE_LPC_WIN_MAX] = array::from_fn(|n| {
         Pair(array::from_fn(|k| {
@@ -501,33 +425,38 @@ pub(crate) fn warped_autocorrelation_scalar(
     let (samples, _) = samples.as_chunks::<SAMPLES_PER_PASS>();
 
     let warping = Pair([f64::from(warping); 2]);
+    let mut last_input = Pair::default();
     let mut energy = Pair::default();
-    let mut sections = [Section::default(); MAX_SHAPE_LPC_ORDER];
+    let mut state = [Pair::default(); MAX_SHAPE_LPC_ORDER];
+    let mut sums = [Pair::default(); MAX_SHAPE_LPC_ORDER];
     for samples in &samples[..length.div_ceil(SAMPLES_PER_PASS)] {
         for &sample in samples {
             energy = energy + sample * sample;
         }
-        let mut pass = Pass::new(samples, warping);
-        for step in 0..SAMPLES_PER_PASS - 1 {
-            pass.step(samples, &mut sections, step, 0..step + 1);
-        }
-        for step in SAMPLES_PER_PASS - 1..last_step {
-            pass.step(samples, &mut sections, step, 0..SAMPLES_PER_PASS);
-        }
-        for n in 1..SAMPLES_PER_PASS {
-            pass.step(
-                samples,
-                &mut sections,
-                last_step + n - 1,
-                n..SAMPLES_PER_PASS,
-            );
+        // Each section filters the outputs of the section before it for all samples of the pass.
+        let mut outputs = *samples;
+        let mut warped: [_; SAMPLES_PER_PASS] = array::from_fn(|n| warping * samples[n]);
+        let mut last = mem::replace(&mut last_input, samples[SAMPLES_PER_PASS - 1]);
+        for (state, sum) in state[..order].iter_mut().zip(&mut sums[..order]) {
+            let mut input = last;
+            last = *state;
+            let mut warped_output = warping * last;
+            for ((output, warped), &sample) in outputs.iter_mut().zip(&mut warped).zip(samples) {
+                // The result would round differently with `warping` factored out.
+                let next = input + warped_output - *warped;
+                *sum = *sum + sample * next;
+                input = mem::replace(output, next);
+                warped_output = warping * next;
+                *warped = warped_output;
+            }
+            *state = outputs[SAMPLES_PER_PASS - 1];
         }
     }
 
     for (i, corr) in corr.iter_mut().enumerate() {
         corr[0] = energy.0[i] as f32;
-        for (corr, section) in corr[1..=order].iter_mut().zip(&sections) {
-            *corr = section.sum.0[i] as f32;
+        for (corr, sum) in corr[1..=order].iter_mut().zip(&sums) {
+            *corr = sum.0[i] as f32;
         }
     }
 }
@@ -601,7 +530,6 @@ pub(crate) fn apply_sine_window(px_win: &mut [f32], px: &[f32], slope: Slope, le
 #[cfg(test)]
 mod tests {
     use alloc::{vec, vec::Vec};
-    use core::mem;
 
     use super::*;
     use crate::arch::{Arch, select_arch};
@@ -632,10 +560,11 @@ mod tests {
                 (seed as i32 >> 8) as f32 / 256.0
             })
         });
-        // The energy is halfway between two `f32` values, and the last two samples count only if
-        // they are added first.
+        // The energy is halfway between two `f32` values, and the small samples count only if two
+        // of them are added to each other first.
         windows[1] = [0.0; SHAPE_LPC_WIN_MAX];
         windows[1][..4].copy_from_slice(&[1.0, 2.0f32.powi(-12), 9.4e-9, 9.4e-9]);
+        windows[1][60..62].fill(9.4e-9);
         for order in (12..=MAX_SHAPE_LPC_ORDER).step_by(2) {
             for length in [88, 120, 180, 239, SHAPE_LPC_WIN_MAX] {
                 let expected =

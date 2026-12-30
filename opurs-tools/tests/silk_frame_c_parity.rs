@@ -876,10 +876,11 @@ fn assert_warped_autocorrelations_match_c<const WINDOWS: usize>(
 #[test]
 fn warped_autocorrelations_match_c() {
     let mut rng = TestRng::from_iseed(0x3a9);
-    // The energy is halfway between two `f32` values, and the last two samples count only if they
-    // are added first.
+    // The energy is halfway between two `f32` values, and the small samples count only if two of
+    // them are added to each other first.
     let mut halfway = [0.0; SHAPE_LPC_WIN_MAX];
     halfway[..4].copy_from_slice(&[1.0, 2.0f32.powi(-12), 9.4e-9, 9.4e-9]);
+    halfway[60..62].fill(9.4e-9);
     // The encoder has lengths of 88 to 240.
     for length in (86..=91).chain(177..=180).chain(237..=240) {
         for warping in [0.12, 0.19, 0.25] {
