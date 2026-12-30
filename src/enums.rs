@@ -19,6 +19,7 @@ macro_rules! c_enum {
         $vis:vis enum $name:ident {
             $(
                 $(#[doc = $doc:literal])*
+                $(#[doc(alias = $alias:literal)])?
                 $(#[error($($message:tt)*)])?
                 $(#[cfg($cfg:meta)])?
                 $variant:ident = $c_value:literal,
@@ -30,6 +31,7 @@ macro_rules! c_enum {
         $vis enum $name {
             $(
                 $(#[doc = $doc])*
+                $(#[doc(alias = $alias)])?
                 $(#[error($($message)*)])?
                 $(#[cfg($cfg)])?
                 $variant = $c_value,
@@ -89,26 +91,31 @@ c_enum! {
         ///
         /// The encoder keeps its speech modes up to higher bitrates, and filters
         /// out frequencies below a cutoff of 60 to 100 Hz.
+        #[doc(alias = "OPUS_APPLICATION_VOIP")]
         Voip = 2048,
         /// Best for broadcast/high-fidelity application where the decoded audio should be as
         /// close as possible to the input.
+        #[doc(alias = "OPUS_APPLICATION_AUDIO")]
         Audio = 2049,
         /// Only use when lowest-achievable latency is what matters most.
         ///
         /// Voice-optimized modes cannot be used. The codec adds 2.5 ms to the
         /// duration of a frame, and 6.5 ms with [`Voip`](Self::Voip) and
         /// [`Audio`](Self::Audio).
+        #[doc(alias = "OPUS_APPLICATION_RESTRICTED_LOWDELAY")]
         RestrictedLowDelay = 2051,
         /// Experts only: forces SILK encoding.
         ///
         /// It disables [`Encoder::set_application`](crate::Encoder::set_application).
         /// Frames last at least 10 ms, and the bandwidth is wideband at most.
+        #[doc(alias = "OPUS_APPLICATION_RESTRICTED_SILK")]
         RestrictedSilk = 2052,
         /// Experts only: forces CELT encoding.
         ///
         /// It disables [`Encoder::set_application`](crate::Encoder::set_application).
         /// The encoder codes as with
         /// [`RestrictedLowDelay`](Self::RestrictedLowDelay).
+        #[doc(alias = "OPUS_APPLICATION_RESTRICTED_CELT")]
         RestrictedCelt = 2053,
     }
 }
@@ -169,14 +176,19 @@ c_enum! {
     #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     pub enum Bandwidth {
         /// 4 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_NARROWBAND")]
         Narrowband = 1101,
         /// 6 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_MEDIUMBAND")]
         Mediumband = 1102,
         /// 8 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_WIDEBAND")]
         Wideband = 1103,
         /// 12 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_SUPERWIDEBAND")]
         Superwideband = 1104,
         /// 20 kHz passband.
+        #[doc(alias = "OPUS_BANDWIDTH_FULLBAND")]
         Fullband = 1105,
     }
 }
@@ -206,10 +218,12 @@ c_enum! {
         /// Signal being encoded is voice.
         ///
         /// Bias thresholds towards choosing LPC or Hybrid modes.
+        #[doc(alias = "OPUS_SIGNAL_VOICE")]
         Voice = 3001,
         /// Signal being encoded is music.
         ///
         /// Bias thresholds towards choosing MDCT modes.
+        #[doc(alias = "OPUS_SIGNAL_MUSIC")]
         Music = 3002,
     }
 }
@@ -226,23 +240,58 @@ c_enum! {
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum FrameDuration {
         /// Use 2.5 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_2_5_MS")]
         Ms2_5 = 5001,
         /// Use 5 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_5_MS")]
         Ms5 = 5002,
         /// Use 10 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_10_MS")]
         Ms10 = 5003,
         /// Use 20 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_20_MS")]
         Ms20 = 5004,
         /// Use 40 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_40_MS")]
         Ms40 = 5005,
         /// Use 60 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_60_MS")]
         Ms60 = 5006,
         /// Use 80 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_80_MS")]
         Ms80 = 5007,
         /// Use 100 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_100_MS")]
         Ms100 = 5008,
         /// Use 120 ms frames.
+        #[doc(alias = "OPUS_FRAMESIZE_120_MS")]
         Ms120 = 5009,
+    }
+}
+
+impl FrameDuration {
+    /// Returns the samples per channel in a frame of this duration.
+    ///
+    /// ```
+    /// use opurs::{FrameDuration, SampleRate};
+    ///
+    /// const FRAME_SIZE: usize = FrameDuration::Ms20.samples(SampleRate::Hz48000);
+    /// assert_eq!(FRAME_SIZE, 960);
+    /// ```
+    #[must_use]
+    pub const fn samples(self, rate: SampleRate) -> usize {
+        let duration_in_2_5_ms = match self {
+            Self::Ms2_5 => 1,
+            Self::Ms5 => 2,
+            Self::Ms10 => 4,
+            Self::Ms20 => 8,
+            Self::Ms40 => 16,
+            Self::Ms60 => 24,
+            Self::Ms80 => 32,
+            Self::Ms100 => 40,
+            Self::Ms120 => 48,
+        };
+        duration_in_2_5_ms * (rate as usize / 400)
     }
 }
 
@@ -319,11 +368,13 @@ pub enum Bitrate {
     /// The bitrate is determined based on the number of channels, the input sampling
     /// rate and the frame duration. At 48 kHz with 20 ms frames, it is 51 kb/s for
     /// mono and 99 kb/s for stereo.
+    #[doc(alias = "OPUS_AUTO")]
     Auto,
     /// Maximum bitrate.
     ///
     /// The codec uses as much rate as it can, which is useful for controlling the
     /// rate by adjusting the output buffer size.
+    #[doc(alias = "OPUS_BITRATE_MAX")]
     Max,
     /// Bitrate in bits per second.
     ///
@@ -390,22 +441,58 @@ impl From<Bitrate> for i32 {
 }
 
 /// Defines a `u8` newtype holding a value of the range an upstream setter accepts.
+///
+/// `in` gives the public module of a type the crate root does not export.
 macro_rules! bounded_u8 {
-    ($(#[$doc:meta])* $name:ident, $min:literal..=$max:literal) => {
+    ($(#[$doc:meta])* $name:ident $(in $module:ident)?, $min:literal..=$max:literal) => {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
         pub struct $name(u8);
 
         impl $name {
+            #[doc = concat!("Returns `value`, or `None` outside of the range ", $min, " to ", $max, ".")]
+            ///
+            /// This function also works in constants.
+            ///
+            /// ```
+            #[doc = concat!("use opurs::", $(stringify!($module), "::",)? stringify!($name), ";")]
+            ///
+            #[doc = concat!("const VALUE: ", stringify!($name), " = ", stringify!($name), "::new(", $max, ").unwrap();")]
+            #[doc = concat!("assert_eq!(VALUE.get(), ", $max, ");")]
+            #[doc = concat!("assert_eq!(", stringify!($name), "::new(255), None);")]
+            /// ```
+            #[must_use]
+            pub const fn new(value: u8) -> Option<Self> {
+                if matches!(value, $min..=$max) {
+                    Some(Self(value))
+                } else {
+                    None
+                }
+            }
+
+            #[doc = concat!("Returns `value`, clamped into the range ", $min, " to ", $max, ".")]
+            ///
+            /// ```
+            #[doc = concat!("use opurs::", $(stringify!($module), "::",)? stringify!($name), ";")]
+            ///
+            #[doc = concat!("assert_eq!(", stringify!($name), "::saturating_from(-1).get(), ", $min, ");")]
+            #[doc = concat!("assert_eq!(", stringify!($name), "::saturating_from(1000).get(), ", $max, ");")]
+            /// ```
+            #[must_use]
+            pub const fn saturating_from(value: i32) -> Self {
+                if value < $min {
+                    Self($min)
+                } else if value > $max {
+                    Self($max)
+                } else {
+                    Self(value as u8)
+                }
+            }
+
             /// Returns the value as a number.
             #[must_use]
             pub const fn get(self) -> u8 {
                 self.0
-            }
-
-            /// Returns a value the codec stores as `i32`, clamped into the range.
-            pub(crate) fn saturating_from(value: i32) -> Self {
-                Self(value.clamp($min, $max) as u8)
             }
         }
 
@@ -413,11 +500,7 @@ macro_rules! bounded_u8 {
             type Error = $crate::Error;
 
             fn try_from(value: u8) -> ::core::result::Result<Self, Self::Error> {
-                if ($min..=$max).contains(&value) {
-                    Ok(Self(value))
-                } else {
-                    Err($crate::Error::BadArg)
-                }
+                Self::new(value).ok_or($crate::Error::BadArg)
             }
         }
     };
@@ -675,6 +758,7 @@ mod tests {
     use super::*;
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_FRAMES;
+    use crate::opus::encoder::frame_size_select;
 
     #[test]
     fn application_try_from_valid() {
@@ -818,6 +902,24 @@ mod tests {
     }
 
     #[test]
+    fn frame_duration_samples_are_the_frame_sizes_of_the_encoder() {
+        let durations = (5001..=5009).map(|raw| FrameDuration::try_from(raw).unwrap());
+        for duration in durations {
+            for rate in [8000, 12000, 16000, 24000, 48000, 96000] {
+                let Ok(sample_rate) = SampleRate::try_from(rate) else {
+                    continue;
+                };
+                let longest = rate as usize / 1000 * 120;
+                assert_eq!(
+                    frame_size_select(Application::Audio, longest, Some(duration), rate as u32),
+                    Ok(duration.samples(sample_rate)),
+                    "{duration:?}, {sample_rate:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn bitrate_from_i32() {
         assert_eq!(Bitrate::try_from(OPUS_AUTO), Ok(Bitrate::Auto));
         assert_eq!(Bitrate::try_from(OPUS_BITRATE_MAX), Ok(Bitrate::Max));
@@ -871,6 +973,31 @@ mod tests {
             filter_u8::<DredDuration>(),
             (0..=max as u8).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn newtypes_can_be_constants() {
+        const COMPLEXITY: Option<Complexity> = Complexity::new(5);
+        const LOSS: PacketLoss = PacketLoss::saturating_from(20);
+        assert_eq!(COMPLEXITY.map(Complexity::get), Some(5));
+        assert_eq!(LOSS.get(), 20);
+    }
+
+    #[test]
+    fn newtypes_saturate_values_of_any_i32() {
+        for (value, complexity, loss, depth) in [
+            (i32::MIN, 0, 0, 8),
+            (-1, 0, 0, 8),
+            (0, 0, 0, 8),
+            (10, 10, 10, 10),
+            (100, 10, 100, 24),
+            (256, 10, 100, 24),
+            (i32::MAX, 10, 100, 24),
+        ] {
+            assert_eq!(Complexity::saturating_from(value).get(), complexity);
+            assert_eq!(PacketLoss::saturating_from(value).get(), loss);
+            assert_eq!(LsbDepth::saturating_from(value).get(), depth);
+        }
     }
 
     #[test]

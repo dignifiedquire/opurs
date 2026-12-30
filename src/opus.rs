@@ -10,6 +10,7 @@ pub(crate) mod decoder;
 pub(crate) mod downmix;
 #[cfg(feature = "dred")]
 pub(crate) mod dred;
+pub(crate) mod encode_vec;
 pub(crate) mod encoder;
 pub(crate) mod extensions;
 pub(crate) mod fades;

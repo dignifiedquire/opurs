@@ -24,6 +24,7 @@ pub(crate) enum DredStage {
 ///
 /// It can be freely copied.
 // Upstream C: dnn/dred_decoder.h:OpusDRED
+#[doc(alias = "OpusDRED")]
 #[derive(Clone, derive_more::Debug)]
 pub struct Dred {
     #[debug(skip)]
@@ -39,6 +40,7 @@ pub struct Dred {
 
 impl Dred {
     /// Creates and initializes a DRED state, without redundancy.
+    #[doc(alias = "opus_dred_alloc")]
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -184,6 +186,7 @@ impl Default for Dred {
 /// # Ok::<(), opurs::Error>(())
 /// ```
 // Upstream C: src/opus_decoder.c:OpusDREDDecoder
+#[doc(alias = "OpusDREDDecoder")]
 #[derive(derive_more::Debug)]
 pub struct DredDecoder {
     #[debug(skip)]
@@ -201,6 +204,8 @@ impl DredDecoder {
     ///
     /// Returns [`Error::InternalError`] if the built-in model does not load.
     // Upstream C: src/opus_decoder.c:opus_dred_decoder_create
+    #[doc(alias = "opus_dred_decoder_create")]
+    #[doc(alias = "opus_dred_decoder_init")]
     pub fn new() -> Result<Self> {
         #[cfg(feature = "builtin-weights")]
         let decoder = Self {
@@ -224,6 +229,7 @@ impl DredDecoder {
     /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model
     /// stays.
     // Upstream C: src/opus_decoder.c:dred_decoder_load_model
+    #[doc(alias = "OPUS_SET_DNN_BLOB")]
     pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
         let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
         let model = RdovaeDec::from_weights(&arrays).ok_or(Error::BadArg)?;

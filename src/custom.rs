@@ -146,7 +146,7 @@ bounded_u8!(
     ///
     /// The lower limit comes from the encoder. It analyzes the first 13 bands of every stereo
     /// stream, and it needs at least three bands to distribute the bits of any stream.
-    EndBand,
+    EndBand in custom,
     13..=21
 );
 
@@ -179,6 +179,7 @@ c_enum! {
 /// Every packet holds a single frame. The page of [`custom`](crate::custom) has a
 /// guide, and lists the settings that both sides have to share.
 // Upstream C: celt/celt_encoder.c:OpusCustomEncoder
+#[doc(alias = "OpusCustomEncoder")]
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
@@ -203,6 +204,8 @@ impl Encoder {
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext`
     /// feature.
     // Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
+    #[doc(alias = "opus_custom_encoder_create")]
+    #[doc(alias = "opus_custom_encoder_init")]
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt = celt::Encoder::new(mode_rate(rate)? as u32, channels as usize, select_arch())?;
         Ok(Self {
@@ -227,6 +230,7 @@ impl Encoder {
     /// Returns [`Error::BadArg`] if `pcm` has another length than described, if `out` has
     /// less than 2 bytes, and for an [`EndBand`] below 21 with [`Header::Enabled`].
     // Upstream C: celt/celt_encoder.c:opus_custom_encode
+    #[doc(alias = "opus_custom_encode")]
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
         let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
@@ -248,6 +252,7 @@ impl Encoder {
     /// Returns [`Error::BadArg`] as [`encode`](Self::encode) does, and if `pcm` contains
     /// a NaN.
     // Upstream C: celt/celt_encoder.c:opus_custom_encode_float
+    #[doc(alias = "opus_custom_encode_float")]
     pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         // The encoder asserts that its spectrum holds no NaN.
         if pcm.iter().any(|x| x.is_nan()) {
@@ -261,6 +266,7 @@ impl Encoder {
     /// `pcm` represents (or slightly exceeds) 24-bit values. `pcm`, `out` and the errors
     /// are otherwise as for [`encode`](Self::encode).
     // Upstream C: celt/celt_encoder.c:opus_custom_encode24
+    #[doc(alias = "opus_custom_encode24")]
     pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
         // The encoder rejects a longer frame with the same error.
         let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
@@ -297,6 +303,7 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
+    #[doc(alias = "OPUS_SET_BITRATE")]
     pub fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<()> {
         self.celt.set_bitrate(bitrate)
     }
@@ -307,6 +314,8 @@ impl Encoder {
     /// The configured bitrate may not be met exactly because frames must be an integer
     /// number of bytes in length. [`RateControl::Cbr`] keeps the constraint of the
     /// previous mode, and QEXT reads it in CBR.
+    #[doc(alias = "OPUS_SET_VBR")]
+    #[doc(alias = "OPUS_SET_VBR_CONSTRAINT")]
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
         match rate_control {
             RateControl::Cbr => self.celt.vbr = false,
@@ -325,6 +334,7 @@ impl Encoder {
     ///
     /// The supported range is 0-10 inclusive with 10 representing the highest
     /// complexity.
+    #[doc(alias = "OPUS_SET_COMPLEXITY")]
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.celt.complexity = complexity.get();
     }
@@ -334,6 +344,7 @@ impl Encoder {
     /// Higher values trigger progressively more loss resistant behavior in the
     /// encoder at the expense of quality at a given bitrate in the absence of packet
     /// loss, but greater quality under loss.
+    #[doc(alias = "OPUS_SET_PACKET_LOSS_PERC")]
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         self.celt.loss_rate = loss.get();
     }
@@ -345,11 +356,13 @@ impl Encoder {
     /// signal contains ignorable quantization or other noise. For example, 14 would
     /// be an appropriate setting for G.711 u-law input, and 16 for 16-bit linear PCM
     /// input.
+    #[doc(alias = "OPUS_SET_LSB_DEPTH")]
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         self.celt.lsb_depth = depth.get();
     }
 
     /// Returns the encoder's configured signal depth.
+    #[doc(alias = "OPUS_GET_LSB_DEPTH")]
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(i32::from(self.celt.lsb_depth))
@@ -359,11 +372,13 @@ impl Encoder {
     ///
     /// Disabling it improves the quality of mono downmixes, but slightly reduces
     /// normal stereo quality.
+    #[doc(alias = "OPUS_SET_PHASE_INVERSION_DISABLED")]
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
     /// Returns the encoder's configured phase inversion status.
+    #[doc(alias = "OPUS_GET_PHASE_INVERSION_DISABLED")]
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt.disable_inv {
@@ -377,12 +392,14 @@ impl Encoder {
     ///
     /// **Warning: This will hurt audio quality unless operating at a very high
     /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
+    #[doc(alias = "OPUS_SET_QEXT")]
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
         self.celt.enable_qext = qext == Qext::Enabled;
     }
 
     /// Returns the encoder's configured quality extension (QEXT).
+    #[doc(alias = "OPUS_GET_QEXT")]
     #[cfg(feature = "qext")]
     #[must_use]
     pub fn qext(&self) -> Qext {
@@ -457,6 +474,7 @@ impl Encoder {
     /// This is used for testing purposes. The encoder and decoder state should be
     /// identical after coding a payload (assuming no data corruption or software
     /// bugs).
+    #[doc(alias = "OPUS_GET_FINAL_RANGE")]
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
@@ -467,6 +485,7 @@ impl Encoder {
     /// This should be called when switching streams in order to prevent the back to
     /// back decoding from giving different results from one at a time decoding. The
     /// settings stay.
+    #[doc(alias = "OPUS_RESET_STATE")]
     pub fn reset(&mut self) {
         self.celt.reset();
     }
@@ -477,6 +496,7 @@ impl Encoder {
 /// One decoder state is needed for each stream. It is initialized once at the
 /// beginning of the stream. Do **not** re-initialize the state for every frame.
 // Upstream C: celt/celt_decoder.c:OpusCustomDecoder
+#[doc(alias = "OpusCustomDecoder")]
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
@@ -501,6 +521,8 @@ impl Decoder {
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext`
     /// feature.
     // Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
+    #[doc(alias = "opus_custom_decoder_create")]
+    #[doc(alias = "opus_custom_decoder_init")]
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let mut celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
         // A libopus with custom decoders has no SIMD kernel for stereo.
@@ -528,6 +550,7 @@ impl Decoder {
     /// [`Error::BadArg`] if `pcm` has another length than described or the frame has more
     /// than 1275 bytes.
     // Upstream C: celt/celt_decoder.c:opus_custom_decode
+    #[doc(alias = "opus_custom_decode")]
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
@@ -547,6 +570,7 @@ impl Decoder {
     ///
     /// `input`, `pcm` and the errors are as for [`decode`](Self::decode).
     // Upstream C: celt/celt_decoder.c:opus_custom_decode_float
+    #[doc(alias = "opus_custom_decode_float")]
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         Self::decode_native(&mut self.celt, input, frame_size, pcm)
@@ -558,6 +582,7 @@ impl Decoder {
     /// The samples represent (or slightly exceed) 24-bit values. `input`, `pcm` and the
     /// errors are as for [`decode`](Self::decode).
     // Upstream C: celt/celt_decoder.c:opus_custom_decode24
+    #[doc(alias = "opus_custom_decode24")]
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), self.celt.channels)?;
         // The decoder writes a single frame, whatever length `pcm` has.
@@ -606,11 +631,13 @@ impl Decoder {
     /// stereo quality. Section 10 of
     /// [RFC 8251](https://www.rfc-editor.org/rfc/rfc8251) allows a decoder to disable
     /// it.
+    #[doc(alias = "OPUS_SET_PHASE_INVERSION_DISABLED")]
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
     /// Returns the decoder's configured phase inversion status.
+    #[doc(alias = "OPUS_GET_PHASE_INVERSION_DISABLED")]
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt.disable_inv {
@@ -652,6 +679,7 @@ impl Decoder {
     /// This number of samples can be skipped on from the start of the decoder's output
     /// to provide time aligned input and output. The samples are counted for each
     /// channel, at the sampling rate of the decoder.
+    #[doc(alias = "OPUS_GET_LOOKAHEAD")]
     #[must_use]
     pub fn lookahead(&self) -> usize {
         self.celt.overlap / self.celt.downsample
@@ -664,6 +692,7 @@ impl Decoder {
     /// zero is returned.
     ///
     /// The result is the pitch period at 48 kHz.
+    #[doc(alias = "OPUS_GET_PITCH")]
     #[must_use]
     pub fn pitch(&self) -> usize {
         self.celt.postfilter_period
@@ -674,6 +703,7 @@ impl Decoder {
     /// This is used for testing purposes. The encoder and decoder state should be
     /// identical after coding a payload (assuming no data corruption or software
     /// bugs).
+    #[doc(alias = "OPUS_GET_FINAL_RANGE")]
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
@@ -685,6 +715,7 @@ impl Decoder {
     /// back decoding from giving different results from one at a time decoding. The
     /// settings stay.
     // Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
+    #[doc(alias = "OPUS_RESET_STATE")]
     pub fn reset(&mut self) {
         self.celt.reset();
     }

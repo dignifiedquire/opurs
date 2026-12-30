@@ -18,6 +18,7 @@ use crate::{
 /// It can be freely copied. The page of [`projection`](crate::projection) has a
 /// guide.
 // Upstream C: include/opus_projection.h:OpusProjectionDecoder
+#[doc(alias = "OpusProjectionDecoder")]
 #[derive(Clone, Debug)]
 pub struct Decoder {
     channels: usize,
@@ -44,6 +45,8 @@ impl Decoder {
     /// Returns [`Error::BadArg`] if `layout` has another mapping, or if the size of
     /// `matrix` is not 2 bytes for each output channel and coded channel.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_create
+    #[doc(alias = "opus_projection_decoder_create")]
+    #[doc(alias = "opus_projection_decoder_init")]
     pub fn new(
         sample_rate: SampleRate,
         layout: &Layout,
@@ -96,6 +99,7 @@ impl Decoder {
     /// for FEC, [`Error::InvalidPacket`] if the packet is not valid for the layout,
     /// and [`Error::BadArg`] if `pcm` has another length than described.
     // Upstream C: include/opus_projection.h:opus_projection_decode
+    #[doc(alias = "opus_projection_decode")]
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
@@ -136,6 +140,7 @@ impl Decoder {
     /// `input`, `pcm` and the errors are as for [`decode`](Self::decode). The samples
     /// have a normal range of +/-1.0, and louder ones are not clipped.
     // Upstream C: include/opus_projection.h:opus_projection_decode_float
+    #[doc(alias = "opus_projection_decode_float")]
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
@@ -174,6 +179,7 @@ impl Decoder {
     /// The samples represent (or slightly exceed) 24-bit values. `input`, `pcm` and the
     /// errors are as for [`decode`](Self::decode).
     // Upstream C: include/opus_projection.h:opus_projection_decode24
+    #[doc(alias = "opus_projection_decode24")]
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let output_channels = self.channels;
         let frame_size = frame_size(pcm.len(), output_channels)?;
@@ -213,6 +219,7 @@ impl Decoder {
     ///
     /// The factor is `pow(10, gain / (20.0 * 256))`.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_SET_GAIN")]
     pub fn set_gain(&mut self, gain: i16) {
         self.decoder.set_gain(gain);
     }
@@ -222,6 +229,7 @@ impl Decoder {
     /// The supported range is 0-10 inclusive with 10 representing the highest
     /// complexity. [`crate::Decoder::set_complexity`] lists what each value does.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_SET_COMPLEXITY")]
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.decoder.set_complexity(complexity);
     }
@@ -233,6 +241,7 @@ impl Decoder {
     /// [RFC 8251](https://www.rfc-editor.org/rfc/rfc8251) allows a decoder to disable
     /// it.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_SET_PHASE_INVERSION_DISABLED")]
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.decoder.set_phase_inversion(phase_inversion);
     }
@@ -243,6 +252,7 @@ impl Decoder {
     /// back decoding from giving different results from one at a time decoding. The
     /// settings stay.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_RESET_STATE")]
     pub fn reset(&mut self) {
         self.decoder.reset();
     }
@@ -253,6 +263,7 @@ impl Decoder {
     /// identical after coding a payload (assuming no data corruption or software
     /// bugs).
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_FINAL_RANGE")]
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.decoder.final_range()
@@ -260,6 +271,7 @@ impl Decoder {
 
     /// Returns the configured gain adjustment, in Q8 dB units.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_GAIN")]
     #[must_use]
     pub fn gain(&self) -> i16 {
         self.decoder.gain()
@@ -267,6 +279,7 @@ impl Decoder {
 
     /// Returns the sampling rate the decoder was initialized with.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_SAMPLE_RATE")]
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         self.decoder.sample_rate()
@@ -274,6 +287,7 @@ impl Decoder {
 
     /// Returns the complexity configuration of the first stream.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_COMPLEXITY")]
     #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.decoder.complexity()
@@ -281,6 +295,7 @@ impl Decoder {
 
     /// Returns the last bandpass of the first stream, or `None` before the first packet.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_BANDWIDTH")]
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoder.bandwidth()
@@ -288,6 +303,7 @@ impl Decoder {
 
     /// Returns the configured phase inversion status of the first stream.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_PHASE_INVERSION_DISABLED")]
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoder.phase_inversion()
@@ -297,6 +313,7 @@ impl Decoder {
     ///
     /// The samples are counted for each channel, at the current sampling rate.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_GET_LAST_PACKET_DURATION")]
     #[must_use]
     pub fn last_packet_duration(&self) -> usize {
         self.decoder.last_packet_duration()
@@ -307,6 +324,7 @@ impl Decoder {
     /// `index` is the index of the stream. This must be less than the number of
     /// streams, or the result is `None`.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_MULTISTREAM_GET_DECODER_STATE")]
     #[must_use]
     pub fn stream(&self, index: usize) -> Option<&opus::Decoder> {
         self.decoder.stream(index)
@@ -317,6 +335,7 @@ impl Decoder {
     /// `index` is the index of the stream. This must be less than the number of
     /// streams, or the result is `None`.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
+    #[doc(alias = "OPUS_MULTISTREAM_GET_DECODER_STATE")]
     pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder> {
         self.decoder.stream_mut(index)
     }
