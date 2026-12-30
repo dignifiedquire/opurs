@@ -246,9 +246,10 @@ What the codec adds to a stripped program:
 
 | Program | aarch64 | aarch64, small | x86_64 | x86_64, small |
 |---|---|---|---|---|
-| opurs, encode and decode | 647 kB | 364 kB | 776 kB | 472 kB |
-| libopus, encode and decode | 381 kB | 283 kB | 370 kB | 285 kB |
-| opurs, decode only | 250 kB | 166 kB | 307 kB | 203 kB |
-| libopus, decode only | 166 kB | 133 kB | 154 kB | 122 kB |
+| opurs, encode and decode | 614 kB | 369 kB | 743 kB | 473 kB |
+| libopus, encode and decode | 387 kB | 278 kB | 370 kB | 285 kB |
+| opurs, decode only | 261 kB | 168 kB | 307 kB | 203 kB |
+| libopus, decode only | 171 kB | 129 kB | 154 kB | 122 kB |
 
 The small programs have `opt-level = "s"`, fat LTO, one codegen unit and `panic = "abort"`, and libopus has `-Os`.
+The aarch64 numbers are the sum of the sections, because files on macOS grow in steps of 16 kB, and the x86_64 numbers are file sizes.
