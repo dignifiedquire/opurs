@@ -78,7 +78,6 @@ These differ more:
 | `set_vbr(false)` | `set_rate_control(RateControl::Cbr)` |
 | `set_inband_fec(true)` | `set_inband_fec(InbandFec::Enabled)` |
 | `set_packet_loss_perc(10)` | `set_packet_loss(PacketLoss::try_from(10)?)` |
-| `encode_vec(&pcm, 4000)?` | `encode(&pcm, &mut packet)?`, which returns the length of the packet |
 | `decode(packet, &mut pcm, false)?` | `decode(Input::Packet(packet), &mut pcm)?` |
 | `decode(&[], &mut pcm, false)?`, with `None` in `audiopus` | `decode(Input::Lost, &mut pcm)?` |
 | `decode(next, &mut pcm, true)?` | `decode(Input::Fec(next), &mut pcm)?` |
@@ -94,7 +93,7 @@ opurs, and only `Input::Lost` conceals a loss.
 
 | Feature | Default | Effect |
 |---|---|---|
-| `simd` | yes | SIMD kernels: SSE to AVX2 on x86 and x86_64, NEON and DOTPROD on aarch64 |
+| `simd` | yes | SIMD kernels: SSE to AVX2 on x86 and x86_64, NEON and DOTPROD on aarch64, `simd128` on WebAssembly |
 | `nightly` | no | NEON kernels on 32-bit ARM from ARMv7 on, for nightly compilers. Has no effect on other targets |
 | `std` | yes | Uses std. Without it, opurs needs an allocator and the feature `libm` |
 | `libm` | no | Uses the float functions of the `libm` crate, unless `std` is on |

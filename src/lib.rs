@@ -237,10 +237,10 @@
 //! allocate nothing. The same is true for the decoders of [`multistream`] and
 //! [`projection`].
 //!
-//! Without the neural features, an [`Encoder`] has 7 kB and a [`Decoder`] 10 kB,
+//! Without the neural features, an [`Encoder`] has 1.4 kB and a [`Decoder`] 10 kB,
 //! apart from their heap memory. A [`Box`](alloc::boxed::Box) keeps them small in an
-//! enum or in an async task. The constructors need about 26 kB of stack for an
-//! encoder and 45 kB for a decoder, and 42 kB and 72 kB in a dev build. Encoding
+//! enum or in an async task. The constructors need about 6 kB of stack for an
+//! encoder and 45 kB for a decoder, and 12 kB and 72 kB in a dev build. Encoding
 //! voice needs about 60 kB, and 90 kB in a dev build. [BENCHMARKS.md] lists the
 //! stack of each call.
 //!

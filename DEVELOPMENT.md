@@ -31,7 +31,14 @@ cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --stric
 cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --strict-bitexact --matrix full
 ```
 
-With `--features qext` or `--features dnn`, it also runs the vectors of these features. `dnn` needs the models for C from `cargo make download-dnn-data`.
+With `--features dnn`, it also runs the vectors of the DNN features, which need the models for C from `cargo make download-dnn-data`.
+
+With `--features qext`, the vectors need two runs, because `testvector01` passes only with `--ignore-extensions`, and the QEXT vectors only without it:
+
+```bash
+cargo run --release -p opurs-tools --features qext --bin run_vectors2 -- opus_newvectors --strict-bitexact --suite classic --suite multistream --suite projection --ignore-extensions
+cargo run --release -p opurs-tools --features qext --bin run_vectors2 -- opus_newvectors --strict-bitexact --suite qext --suite qext-fuzz
+```
 
 On aarch64 Linux, set `CC=clang` for all comparisons with C. gcc evaluates an overflowing sum in the SILK quantizer differently.
 

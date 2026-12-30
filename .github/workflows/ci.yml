@@ -808,8 +808,17 @@ jobs:
         run: cargo nextest run -p opurs --cargo-profile=release --features __internals ${{ matrix.cargo-args }}
 
   test-dnn-weights:
-    name: Test DNN weights
+    name: Test DNN weights (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: dnn
+            features: opurs-tools/dnn
+          # OSCE conceals losses without deep PLC here, as a build without DNN features does.
+          - name: osce
+            features: opurs-tools/osce,opurs-tools/builtin-weights
+      fail-fast: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -831,11 +840,9 @@ jobs:
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
       - name: Run weight verification and integration tests
-        run: cargo nextest run --workspace --features opurs-tools/dnn --cargo-profile=release
-      # OSCE conceals losses without deep PLC here, as a build without DNN features does.
-      - name: Run the tests with OSCE alone
-        run: cargo nextest run --workspace --features opurs-tools/osce,opurs-tools/builtin-weights --cargo-profile=release
+        run: cargo nextest run --workspace --features "${{ matrix.features }}" --cargo-profile=release
       - name: Test DNN comparison bench (Rust vs C)
+        if: matrix.name == 'dnn'
         run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison -- --test
 
   parity-harness:
@@ -1244,8 +1251,16 @@ jobs:
         run: cargo nextest run -p opurs --cargo-profile=release --features dnn,builtin-weights,qext
 
   test-no-simd:
-    name: Test no-simd (linux-x86_64)
+    name: Test no-simd (linux-x86_64, ${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: std
+            features: std,__internals
+          - name: deep-plc
+            features: std,__internals,deep-plc
+      fail-fast: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -1260,10 +1275,8 @@ jobs:
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
-      - name: Run tests (no default features)
-        run: cargo nextest run -p opurs --no-default-features --features std,__internals
-      - name: Run DNN tests (scalar-only, no SIMD)
-        run: cargo nextest run -p opurs --no-default-features --features std,__internals,deep-plc
+      - name: Run tests
+        run: cargo nextest run -p opurs --no-default-features --features "${{ matrix.features }}"
 
   wasm:
     name: Test (wasm32)
