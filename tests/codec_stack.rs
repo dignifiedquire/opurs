@@ -7,9 +7,9 @@ use std::{hint::black_box, thread};
 
 use opurs::{Application, Channels, Encoder, SampleRate};
 
-/// Enough for a build without optimizations.
+/// Enough for a build without optimizations, where `dred` builds its models on the stack.
 const ENCODER_STACK: usize = if cfg!(feature = "dred") {
-    160 << 10
+    96 << 10
 } else {
     40 << 10
 };
