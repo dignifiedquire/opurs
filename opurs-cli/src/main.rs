@@ -4,6 +4,7 @@ mod error;
 mod headers;
 mod info;
 mod ogg;
+mod picture;
 mod reader;
 
 use std::{
