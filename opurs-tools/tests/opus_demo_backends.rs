@@ -81,14 +81,12 @@ fn run_demo(backend: &str, args: &[&str], input: &Path, output: &Path) -> Vec<u8
     any(feature = "deep-plc", feature = "osce"),
     not(feature = "builtin-weights")
 ))]
-#[allow(unsafe_code, reason = "calls the C reference library")]
-fn read_c_weights() -> Vec<u8> {
-    // SAFETY: the function takes no arguments.
-    let size = unsafe { libopus_sys::opus_dnn_weights_blob_size() };
-    let mut blob = vec![0; size as usize];
-    // SAFETY: C writes exactly the size it returned above, the length of `blob`.
-    unsafe { libopus_sys::opus_dnn_write_weights_blob(blob.as_mut_ptr()) };
-    blob
+fn join_model_files() -> Vec<u8> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../opurs-weights/data");
+    fs::read_dir(folder)
+        .unwrap()
+        .flat_map(|entry| fs::read(entry.unwrap().path()).unwrap())
+        .collect()
 }
 
 fn assert_backends_agree(workspace: &mut Workspace, args: &[&str], input: &Path) -> Vec<u8> {
@@ -300,7 +298,7 @@ fn weights_file_matches_between_backends() {
     let mut workspace = setup_workspace("weights");
     let input = setup_pcm(&workspace);
     let weights = workspace.dir.join("weights.bin");
-    fs::write(&weights, read_c_weights()).unwrap();
+    fs::write(&weights, join_model_files()).unwrap();
     let weights = weights.to_str().unwrap();
     let base = [
         "enc-dec",
