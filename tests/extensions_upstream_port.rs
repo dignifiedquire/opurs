@@ -276,7 +276,7 @@ fn extensions_parse_fail() {
 // Upstream C: tests/test_opus_extensions.c:test_extensions_repeating
 #[test]
 fn extensions_repeating() {
-    let exts = vec![
+    let exts = [
         ext(3, 0, b"a"),
         ext(3, 1, b"b"),
         ext(3, 2, b"c"),

@@ -410,6 +410,8 @@ fn noise_shape_quantizer_del_dec(
         let is_next_to_zero = i32x4_eq(level, is_negative);
         let step_q10 = i32x4_sub(i32x4_splat(1024), v128_and(is_next_to_zero, adjustment_q10));
         let q2_q10 = i32x4_add(q1_q10, step_q10);
+        // The scalar code multiplies only the low 16 bits of the level and the error. The limits of
+        // `r_q10` keep the level from -32656 to 30880, and the error from -31984 to 30688.
         let cost_q10 = |q_q10| {
             let rate = i32x4_mul(i32x4_abs(q_q10), lambdas_q10);
             let error_q10 = i32x4_sub(r_q10, q_q10);

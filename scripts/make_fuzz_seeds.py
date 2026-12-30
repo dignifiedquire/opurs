@@ -70,6 +70,14 @@ PROJECTION_LAYOUTS = [(b"\1\0", 4), (b"\1\3", 6), (b"\1\5", 9)]
 # 226 channels, and family 255 has none for 256.
 LARGE_LAYOUTS = [(2, count) for count in (25, 121, 225, 226, 227)]
 LARGE_LAYOUTS += [(255, count) for count in (7, 64, 201, 255, 256)]
+# Encoder layouts for operations on a single stream: the codec, the layout, and the numbers of
+# streams and of coupled streams.
+SINGLE_STREAM_LAYOUTS = [
+    (0, b"\1\1\5", 4, 2),  # surround 5.1
+    (1, b"\1\0", 2, 2),  # first order projection
+    (0, b"\1\5\2", 3, 0),  # family 255
+    (1, b"\1\5", 5, 4),  # second order projection
+]
 # Decoder outputs of both for two coupled streams: one channel for each decoded one.
 MULTISTREAM_OUTPUT = b"\2\3\0\1\2\3"
 PROJECTION_OUTPUT = b"\2\3\1" + b"\xff\x3f\1\x20\0\xe0\0\x10" * 4
@@ -282,10 +290,62 @@ def large_layout_seeds():
         yield seed + b"\0\1\1" + draw_signal(2, None, 0) + b"\0\1\1\0\0\0"
 
 
+def single_stream_seeds(recordings):
+    # Decode the packet, conceal it, or decode its FEC first.
+    receptions = [b"\0\0\0", b"\7\1\0", b"\x08\0\0\2\0"]
+    for i in range(32):
+        rng = random.Random(i)
+        kind, layout, streams, coupled = SINGLE_STREAM_LAYOUTS[i % len(SINGLE_STREAM_LAYOUTS)]
+        rate = rng.randrange(6)
+        recording = rng.choice(recordings).read_bytes()
+        pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
+        seed = bytes([kind, rng.randrange(5), rng.randrange(6), 0, rate]) + layout
+        seed += bytes([rng.randrange(5), 0]) + b"\7" + STREAM_RATES[2]
+        for n in range(4):
+            # Encode for all streams first, so the encode of a single stream follows on its state.
+            index, units = rng.choice(DURATIONS[:5])
+            seed += bytes([0, 1, index]) + draw_signal(1 + n % 2, None, 0)
+            seed += b"\0\1\1" + rng.choice(receptions)
+            stream = rng.randrange(streams)
+            seed += bytes([8, stream]) + rng.choice(STREAM_CONTROLS)
+            channels = 2 if stream < coupled else 1
+            size = min(2 * RATES[rate] // 400 * units * channels, STREAM_FRAME_INPUT)
+            seed += bytes([16, stream, 1, 1, index]) + draw_signal(rng.randrange(3), pcm, size)
+            seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
+            if n % 2 == 1:
+                seed += bytes([16, stream, 0])
+        yield seed
+    # Encode DRED on a single stream, and decode it on the same stream.
+    for i in range(12):
+        rng = random.Random(i)
+        kind, layout, streams, _ = SINGLE_STREAM_LAYOUTS[i % len(SINGLE_STREAM_LAYOUTS)]
+        stream = i % streams
+        recording = recordings[i % len(recordings)].read_bytes()
+        pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
+        seed = bytes([kind, i % 5, 4, 0, 4]) + layout + b"\1\0"
+        # A bitrate, 20 percent packet loss and 1 s of DRED.
+        for control in (STREAM_RATES[1], b"\5\x15", b"\x11\x65"):
+            seed += bytes([8, stream]) + control
+        for n in range(16):
+            # Frames of 20 ms, of which the first eight arrive.
+            seed += bytes([16, stream, 1, 1, 3]) + draw_signal(0, pcm, STREAM_FRAME_INPUT)
+            seed += b"\0\1\1"
+            seed += b"\0\0\0" if n < 8 else b"\x09"
+        # Parse up to 1 s at 48 kHz, and process it later or at once. Then conceal three frames, each
+        # from any sample of the first 100 ms.
+        seed += bytes([18, stream, 0, 1]) + (48000).to_bytes(3, "big") + bytes([4, i % 2])
+        seed += bytes([18, stream, 2])
+        for _ in range(3):
+            offset = rng.randrange(4800).to_bytes(3, "big")
+            seed += bytes([18, stream, 3, 1]) + offset + bytes([i % 3, 7])
+        yield seed
+
+
 def multistream_seeds(streams, recordings):
     yield from stream_seeds(streams, recordings, 0, MULTISTREAM_LAYOUTS, MULTISTREAM_OUTPUT)
     yield from stream_seeds(streams, recordings, 1, PROJECTION_LAYOUTS, PROJECTION_OUTPUT)
     yield from large_layout_seeds()
+    yield from single_stream_seeds(recordings)
 
 
 def add_extensions(packet, rng):

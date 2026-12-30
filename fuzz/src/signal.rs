@@ -32,6 +32,12 @@ impl Signal {
         }
     }
 
+    /// Returns this signal with `channels` channels.
+    #[must_use]
+    pub fn with_channels(self, channels: usize) -> Self {
+        Self { channels, ..self }
+    }
+
     /// Returns the samples per channel of `units` times 2.5 ms.
     #[must_use]
     pub fn frame_size(&self, units: usize) -> usize {

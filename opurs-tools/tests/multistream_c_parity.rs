@@ -824,7 +824,65 @@ fn lookahead_with_one_application_changed_matches_c() {
                     .expect("matches C")
                     .expect("valid layout");
             let control = EncoderControl::Application(OPUS_APPLICATION_RESTRICTED_LOWDELAY);
-            pair.set_stream(stream, control).expect("matches C");
+            pair.apply_to_stream(stream, &EncoderOp::Set(control))
+                .expect("matches C");
+        }
+    }
+}
+
+/// A program can use the codec of a single stream directly, also between packets of all streams.
+#[test]
+fn single_streams_between_packets_of_all_streams_match_c() {
+    let layouts = [
+        EncoderLayout::Surround {
+            channels: 6,
+            mapping_family: 1,
+        },
+        EncoderLayout::Projection { channels: 4 },
+    ];
+    for layout in &layouts {
+        let mut encoder =
+            MultistreamEncoderPair::new(SampleRate::Hz48000, layout, Application::Audio)
+                .expect("matches C")
+                .expect("valid layout");
+        let layout = encoder.layout().clone();
+        let mut decoder = MultistreamDecoderPair::new(SampleRate::Hz48000, &layout)
+            .expect("matches C")
+            .expect("valid layout");
+        let mut t = 0;
+        let mut encode = |channels| {
+            let noise = Signal::Noise { amplitude: 9000 };
+            EncoderOp::Encode {
+                pcm: Pcm::I16(render(&noise, 960, channels, 48000, &mut t)),
+                max_bytes: MAX_PACKET,
+            }
+        };
+        let decode = |packet: &[u8]| {
+            assert!(!packet.is_empty());
+            DecoderOp::Decode {
+                packet: packet.to_vec(),
+                part: PacketPart::Audio,
+                format: SampleFormat::I16,
+                frame_size: 960,
+            }
+        };
+        let channels = usize::try_from(layout.channels).expect("positive channels");
+        for stream in 0..u8::try_from(layout.streams).expect("few streams") {
+            for _ in 0..2 {
+                encoder.apply(&encode(channels)).expect("matches C");
+                decoder
+                    .apply(&decode(encoder.last_packet()))
+                    .expect("matches C");
+                encoder
+                    .apply_to_stream(stream, &encode(layout.stream_channels(stream)))
+                    .expect("matches C");
+                decoder
+                    .apply_to_stream(stream, &decode(encoder.last_packet()))
+                    .expect("matches C");
+                encoder
+                    .apply_to_stream(stream, &EncoderOp::Reset)
+                    .expect("matches C");
+            }
         }
     }
 }

@@ -478,7 +478,7 @@ fn the_state_after_creation_and_after_a_reset_matches_c() {
                         assert_eq!(silk.find_difference(&c_silk), None, "{context}");
                     }
                 }
-                // C has no SILK encoder for every application.
+                // C has a SILK encoder only for some applications.
                 let silk = [&new, &encoder].map(|encoder| read_silk(silk_encoder(encoder)));
                 assert_eq!(silk[1].find_difference(&silk[0]), None, "{context}");
 
