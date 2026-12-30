@@ -146,7 +146,7 @@ bounded_u8!(
     ///
     /// The lower limit comes from the encoder. It analyzes the first 13 bands of every stereo
     /// stream, and it needs at least three bands to distribute the bits of any stream.
-    EndBand,
+    EndBand in custom,
     13..=21
 );
 

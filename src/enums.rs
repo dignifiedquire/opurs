@@ -246,6 +246,32 @@ c_enum! {
     }
 }
 
+impl FrameDuration {
+    /// Returns the samples per channel in a frame of this duration.
+    ///
+    /// ```
+    /// use opurs::{FrameDuration, SampleRate};
+    ///
+    /// const FRAME_SIZE: usize = FrameDuration::Ms20.samples(SampleRate::Hz48000);
+    /// assert_eq!(FRAME_SIZE, 960);
+    /// ```
+    #[must_use]
+    pub const fn samples(self, rate: SampleRate) -> usize {
+        let duration_in_2_5_ms = match self {
+            Self::Ms2_5 => 1,
+            Self::Ms5 => 2,
+            Self::Ms10 => 4,
+            Self::Ms20 => 8,
+            Self::Ms40 => 16,
+            Self::Ms60 => 24,
+            Self::Ms80 => 32,
+            Self::Ms100 => 40,
+            Self::Ms120 => 48,
+        };
+        duration_in_2_5_ms * (rate as usize / 400)
+    }
+}
+
 c_enum! {
     /// The sampling rate of the input signal of an encoder, or the one to decode at.
     ///
@@ -390,22 +416,58 @@ impl From<Bitrate> for i32 {
 }
 
 /// Defines a `u8` newtype holding a value of the range an upstream setter accepts.
+///
+/// `in` gives the public module of a type the crate root does not export.
 macro_rules! bounded_u8 {
-    ($(#[$doc:meta])* $name:ident, $min:literal..=$max:literal) => {
+    ($(#[$doc:meta])* $name:ident $(in $module:ident)?, $min:literal..=$max:literal) => {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
         pub struct $name(u8);
 
         impl $name {
+            #[doc = concat!("Returns `value`, or `None` outside of the range ", $min, " to ", $max, ".")]
+            ///
+            /// This function also works in constants.
+            ///
+            /// ```
+            #[doc = concat!("use opurs::", $(stringify!($module), "::",)? stringify!($name), ";")]
+            ///
+            #[doc = concat!("const VALUE: ", stringify!($name), " = ", stringify!($name), "::new(", $max, ").unwrap();")]
+            #[doc = concat!("assert_eq!(VALUE.get(), ", $max, ");")]
+            #[doc = concat!("assert_eq!(", stringify!($name), "::new(255), None);")]
+            /// ```
+            #[must_use]
+            pub const fn new(value: u8) -> Option<Self> {
+                if matches!(value, $min..=$max) {
+                    Some(Self(value))
+                } else {
+                    None
+                }
+            }
+
+            #[doc = concat!("Returns `value`, clamped into the range ", $min, " to ", $max, ".")]
+            ///
+            /// ```
+            #[doc = concat!("use opurs::", $(stringify!($module), "::",)? stringify!($name), ";")]
+            ///
+            #[doc = concat!("assert_eq!(", stringify!($name), "::saturating_from(-1).get(), ", $min, ");")]
+            #[doc = concat!("assert_eq!(", stringify!($name), "::saturating_from(1000).get(), ", $max, ");")]
+            /// ```
+            #[must_use]
+            pub const fn saturating_from(value: i32) -> Self {
+                if value < $min {
+                    Self($min)
+                } else if value > $max {
+                    Self($max)
+                } else {
+                    Self(value as u8)
+                }
+            }
+
             /// Returns the value as a number.
             #[must_use]
             pub const fn get(self) -> u8 {
                 self.0
-            }
-
-            /// Returns a value the codec stores as `i32`, clamped into the range.
-            pub(crate) fn saturating_from(value: i32) -> Self {
-                Self(value.clamp($min, $max) as u8)
             }
         }
 
@@ -413,11 +475,7 @@ macro_rules! bounded_u8 {
             type Error = $crate::Error;
 
             fn try_from(value: u8) -> ::core::result::Result<Self, Self::Error> {
-                if ($min..=$max).contains(&value) {
-                    Ok(Self(value))
-                } else {
-                    Err($crate::Error::BadArg)
-                }
+                Self::new(value).ok_or($crate::Error::BadArg)
             }
         }
     };
@@ -675,6 +733,7 @@ mod tests {
     use super::*;
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_FRAMES;
+    use crate::opus::encoder::frame_size_select;
 
     #[test]
     fn application_try_from_valid() {
@@ -818,6 +877,24 @@ mod tests {
     }
 
     #[test]
+    fn frame_duration_samples_are_the_frame_sizes_of_the_encoder() {
+        let durations = (5001..=5009).map(|raw| FrameDuration::try_from(raw).unwrap());
+        for duration in durations {
+            for rate in [8000, 12000, 16000, 24000, 48000, 96000] {
+                let Ok(sample_rate) = SampleRate::try_from(rate) else {
+                    continue;
+                };
+                let longest = rate as usize / 1000 * 120;
+                assert_eq!(
+                    frame_size_select(Application::Audio, longest, Some(duration), rate as u32),
+                    Ok(duration.samples(sample_rate)),
+                    "{duration:?}, {sample_rate:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn bitrate_from_i32() {
         assert_eq!(Bitrate::try_from(OPUS_AUTO), Ok(Bitrate::Auto));
         assert_eq!(Bitrate::try_from(OPUS_BITRATE_MAX), Ok(Bitrate::Max));
@@ -871,6 +948,31 @@ mod tests {
             filter_u8::<DredDuration>(),
             (0..=max as u8).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn newtypes_can_be_constants() {
+        const COMPLEXITY: Option<Complexity> = Complexity::new(5);
+        const LOSS: PacketLoss = PacketLoss::saturating_from(20);
+        assert_eq!(COMPLEXITY.map(Complexity::get), Some(5));
+        assert_eq!(LOSS.get(), 20);
+    }
+
+    #[test]
+    fn newtypes_saturate_values_of_any_i32() {
+        for (value, complexity, loss, depth) in [
+            (i32::MIN, 0, 0, 8),
+            (-1, 0, 0, 8),
+            (0, 0, 0, 8),
+            (10, 10, 10, 10),
+            (100, 10, 100, 24),
+            (256, 10, 100, 24),
+            (i32::MAX, 10, 100, 24),
+        ] {
+            assert_eq!(Complexity::saturating_from(value).get(), complexity);
+            assert_eq!(PacketLoss::saturating_from(value).get(), loss);
+            assert_eq!(LsbDepth::saturating_from(value).get(), depth);
+        }
     }
 
     #[test]
