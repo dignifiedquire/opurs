@@ -61,7 +61,8 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
         );
     }
     draw_arch_cap(u)?;
-    let &(sample_rate, short_mdct_size) = u.choose(MODES)?;
+    // The seeds have this byte also for a build with a single mode.
+    let (sample_rate, short_mdct_size) = MODES[u.int_in_range(0..=1)? % MODES.len()];
     let rate = i32::from(sample_rate);
     let channels = draw_channels(u)?;
     let decoder_channels = draw_channels(u)?;

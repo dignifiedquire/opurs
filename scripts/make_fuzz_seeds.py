@@ -320,6 +320,15 @@ def custom_seeds(streams, recordings):
             seed += bytes([8, 1, index]) + draw_signal(rng.randrange(3), pcm, size)
             seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
         yield seed
+    # Frames of constant samples around the limit for silence, which is 1 >> depth.
+    for i, depth in enumerate((8, 16, 24, 24)):
+        rate, exponent = i % 2, 15 - depth + (i == 3)
+        seed = bytes([1, i, rate, 0, 0, 1]) + b"\0\5" + bytes([depth - 7, 0])
+        for index in range(4):
+            size = min(2 * (120 << rate << index), CUSTOM_FRAME_INPUT)
+            seed += bytes([8, 1, index, 3]) + size // 2 * b"\1\0"
+            seed += b"\5" + (exponent + 149).to_bytes(2, "big") + b"\1\1\3\0\2"
+        yield seed
     # Decode CELT packets with a header, and conceal two losses after them.
     for i, records in enumerate(streams):
         packets = [r[8:] for r in records if len(r) > 9 and r[8] & 0x83 == 0x80]
