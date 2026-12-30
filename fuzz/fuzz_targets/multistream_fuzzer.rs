@@ -222,15 +222,16 @@ impl Session {
     }
 
     /// Unpads the packet, and decodes it as it arrives: whole, damaged, late or never.
+    ///
+    /// A failed encode leaves no packet, which the decoder takes as a loss.
     fn receive(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
-        if self.packet.is_empty() {
-            return Ok(());
-        }
         let packet = self.packet.clone();
-        check(
-            format_args!("unpad of {packet:?}"),
-            compare_multistream_unpad(&packet, self.streams.into()),
-        );
+        if !packet.is_empty() {
+            check(
+                format_args!("unpad of {packet:?}"),
+                compare_multistream_unpad(&packet, self.streams.into()),
+            );
+        }
         if let Ok(samples) = count_samples(&packet, self.decoder_rate) {
             self.lost_size = u16::try_from(samples).unwrap_or(u16::MAX);
         }

@@ -237,9 +237,6 @@ def stream_seeds(streams, recordings, kind, layouts, output):
         seed += b"\7" + rng.choice(STREAM_RATES)
         for control in rng.sample(STREAM_CONTROLS, 2):
             seed += b"\x08" + bytes([rng.randrange(2)]) + control
-        if i % 6 == 0:
-            # A pause in frames of 20 ms.
-            seed += b"\6\1" + 15 * b"\0\0\0"
         for _ in range(4):
             seed += b"\7" + rng.choice(STREAM_CONTROLS)
             index, units = rng.choice(DURATIONS)
@@ -248,6 +245,9 @@ def stream_seeds(streams, recordings, kind, layouts, output):
             seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
             if rng.randrange(8) == 0:
                 seed += b"\x09"
+        if i % 6 == 0:
+            # A pause in frames of 20 ms. It uses up the work of an input, so it comes last.
+            seed += b"\6\1" + 15 * b"\0\0\0"
         yield seed
     # Decode packets of two streams, with a loss after each fourth one.
     pairs = pair_streams(streams)

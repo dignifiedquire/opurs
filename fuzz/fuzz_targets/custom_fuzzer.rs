@@ -182,10 +182,9 @@ impl Session {
     }
 
     /// Decodes the packet as it arrives: whole, damaged or never.
+    ///
+    /// A failed encode leaves no packet, which the decoder takes as a loss.
     fn receive(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
-        if self.packet.is_empty() {
-            return Ok(());
-        }
         let mut packet = self.packet.clone();
         match u.int_in_range(0..=9)? {
             0 => damage(u, &mut packet)?,
