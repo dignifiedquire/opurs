@@ -5,8 +5,7 @@
 // Upstream C: `silk/decode_parameters.c`
 // Upstream C: `silk/decode_core.c`
 
-#[cfg(feature = "osce")]
-use alloc::boxed::Box;
+use bytemuck::{Zeroable, write_zeroes};
 
 #[cfg(feature = "osce")]
 use crate::dnn::osce::OsceBweState;
@@ -34,19 +33,12 @@ use crate::{
             smulwb, smulww,
         },
         gains::dequantize_gains,
-        indices::{
-            CodingMode, FrameCopy, LTP_SCALES_TABLE_Q14, SideInfoIndices, SignalType,
-            UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF,
-        },
+        indices::{CodingMode, FrameCopy, LTP_SCALES_TABLE_Q14, SideInfoIndices, SignalType},
         lpc::{bwexpander, lpc_analysis_filter},
         ltp::LTP_VQ_PTRS_Q7,
         nlsf::nlsf2a,
-        nlsf_codebook::NlsfCodebook,
-        nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
-        pitch_lags::{
-            PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
-            PITCH_CONTOUR_NB_ICDF, decode_pitch,
-        },
+        nlsf_tables::nlsf_codebook,
+        pitch_lags::decode_pitch,
         plc::{ConcealmentState, Reception},
         pulses::decode_pulses,
         resampler::{ResamplerState, ResamplerUser},
@@ -54,9 +46,9 @@ use crate::{
 };
 
 // Upstream C: silk/structs.h:silk_decoder_state
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 #[repr(C)]
-pub(crate) struct DecoderState {
+pub struct DecoderState {
     pub prev_gain_q16: i32,
     #[debug(skip)]
     pub exc_q14: [i32; MAX_FRAME_LENGTH],
@@ -81,10 +73,6 @@ pub(crate) struct DecoderState {
     pub prev_nlsf_q15: [i16; MAX_LPC_ORDER],
     /// Deactivates NLSF interpolation until a frame has been received.
     pub first_frame_after_reset: bool,
-    #[debug(skip)]
-    pub pitch_lag_low_bits_icdf: &'static [u8],
-    #[debug(skip)]
-    pub pitch_contour_icdf: &'static [u8],
     pub n_frames_decoded: usize,
     pub n_frames_per_packet: usize,
     pub ec_prev_signal_type: SignalType,
@@ -93,58 +81,28 @@ pub(crate) struct DecoderState {
     pub lbrr_flag: bool,
     pub lbrr_flags: [bool; 3],
     pub resampler_state: ResamplerState,
-    pub nlsf_codebook: &'static NlsfCodebook,
     pub indices: SideInfoIndices,
     pub cng: ComfortNoiseState,
     pub loss_cnt: usize,
     pub prev_signal_type: SignalType,
     pub arch: Arch,
     pub plc: ConcealmentState,
-    // The OSCE states are boxed to keep the decoder small enough to build on the stack.
     #[cfg(feature = "osce")]
-    pub osce: Box<OsceState>,
+    pub(crate) osce: OsceState,
     #[cfg(feature = "osce")]
     #[debug(skip)]
-    pub osce_bwe: Box<OsceBweState>,
+    pub(crate) osce_bwe: OsceBweState,
 }
 
 impl DecoderState {
     /// Resets the decoder state.
+    // Upstream C: silk/init_decoder.c:silk_init_decoder
     // Upstream C: silk/init_decoder.c:silk_reset_decoder
     pub(crate) fn reset(&mut self) {
-        // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
+        write_zeroes(self);
         self.prev_gain_q16 = 65536;
-        self.exc_q14 = [0; 320];
-        self.s_lpc_q14_buf = [0; 16];
-        self.out_buf = [0; 480];
-        self.lag_prev = 0;
-        self.last_gain_index = 0;
-        self.fs_khz = 0;
-        self.fs_api_hz = 0;
-        self.nb_subfr = 0;
-        self.frame_length = 0;
-        self.subfr_length = 0;
-        self.ltp_mem_length = 0;
-        self.lpc_order = 0;
-        self.prev_nlsf_q15 = [0; 16];
         self.first_frame_after_reset = true;
-        self.pitch_lag_low_bits_icdf = &[];
-        self.pitch_contour_icdf = &[];
-        self.n_frames_decoded = 0;
-        self.n_frames_per_packet = 0;
-        self.ec_prev_signal_type = SignalType::NoVoiceActivity;
-        self.ec_prev_lag_index = 0;
-        self.vad_flags = [false; 3];
-        self.lbrr_flag = false;
-        self.lbrr_flags = [false; 3];
-        self.resampler_state = ResamplerState::default();
-        self.nlsf_codebook = &NLSF_CB_WB;
-        self.indices = SideInfoIndices::default();
-        self.cng = ComfortNoiseState::default();
-        self.loss_cnt = 0;
-        self.prev_signal_type = SignalType::NoVoiceActivity;
         self.arch = select_arch();
-        self.plc = ConcealmentState::default();
         #[cfg(feature = "osce")]
         {
             self.osce.reset(OsceMethod::DEFAULT);
@@ -153,66 +111,6 @@ impl DecoderState {
 
         self.reset_comfort_noise();
         self.reset_concealment();
-    }
-
-    fn zeroed() -> Self {
-        Self {
-            prev_gain_q16: 0,
-            exc_q14: [0; 320],
-            s_lpc_q14_buf: [0; 16],
-            out_buf: [0; 480],
-            lag_prev: 0,
-            last_gain_index: 0,
-            fs_khz: 0,
-            fs_api_hz: 0,
-            nb_subfr: 0,
-            frame_length: 0,
-            subfr_length: 0,
-            ltp_mem_length: 0,
-            lpc_order: 0,
-            prev_nlsf_q15: [0; 16],
-            first_frame_after_reset: false,
-            pitch_lag_low_bits_icdf: &[],
-            pitch_contour_icdf: &[],
-            n_frames_decoded: 0,
-            n_frames_per_packet: 0,
-            ec_prev_signal_type: SignalType::NoVoiceActivity,
-            ec_prev_lag_index: 0,
-            vad_flags: [false; 3],
-            lbrr_flag: false,
-            lbrr_flags: [false; 3],
-            resampler_state: ResamplerState::default(),
-            nlsf_codebook: &NLSF_CB_WB,
-            indices: SideInfoIndices::default(),
-            cng: ComfortNoiseState::default(),
-            loss_cnt: 0,
-            prev_signal_type: SignalType::NoVoiceActivity,
-            arch: Arch::Scalar,
-            plc: ConcealmentState::default(),
-            #[cfg(feature = "osce")]
-            osce: Box::default(),
-            #[cfg(feature = "osce")]
-            osce_bwe: Box::default(),
-        }
-    }
-
-    /// Initializes the decoder state in place.
-    // Upstream C: silk/init_decoder.c:silk_init_decoder
-    pub(crate) fn reset_all(&mut self) {
-        // The reset sets every other field, so clearing this one in place zeroes the whole state.
-        #[cfg(feature = "osce")]
-        {
-            *self.osce = OsceState::ZERO;
-        }
-        self.reset();
-    }
-
-    /// Returns an initialized decoder state.
-    #[must_use]
-    pub(crate) fn new() -> Self {
-        let mut dec = Self::zeroed();
-        dec.reset_all();
-        dec
     }
 
     // Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
@@ -230,34 +128,12 @@ impl DecoderState {
             self.fs_api_hz = fs_api_hz;
         }
         if self.fs_khz != fs_khz || frame_length != self.frame_length {
-            if fs_khz == 8 {
-                if self.nb_subfr == MAX_NB_SUBFR {
-                    self.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
-                } else {
-                    self.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
-                }
-            } else if self.nb_subfr == MAX_NB_SUBFR {
-                self.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
-            } else {
-                self.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
-            }
             if self.fs_khz != fs_khz {
                 self.ltp_mem_length = 20 * fs_khz;
                 if fs_khz == 8 || fs_khz == 12 {
                     self.lpc_order = MIN_LPC_ORDER;
-                    self.nlsf_codebook = &NLSF_CB_NB_MB;
                 } else {
                     self.lpc_order = MAX_LPC_ORDER;
-                    self.nlsf_codebook = &NLSF_CB_WB;
-                }
-                if fs_khz == 16 {
-                    self.pitch_lag_low_bits_icdf = &UNIFORM8_ICDF;
-                } else if fs_khz == 12 {
-                    self.pitch_lag_low_bits_icdf = &UNIFORM6_ICDF;
-                } else if fs_khz == 8 {
-                    self.pitch_lag_low_bits_icdf = &UNIFORM4_ICDF;
-                } else {
-                    debug_assert!(false, "libopus: assert(0) called");
                 }
                 self.first_frame_after_reset = true;
                 self.lag_prev = 100;
@@ -407,7 +283,8 @@ impl DecoderState {
         let gains_q16 = &mut ps_dec_ctrl.gains_q16[..self.nb_subfr];
         let gains_indices = &self.indices.gains_indices[..self.nb_subfr];
 
-        let nlsf_indices = &self.indices.nlsf_indices[..self.nlsf_codebook.order + 1];
+        let nlsf_codebook = nlsf_codebook(self.fs_khz);
+        let nlsf_indices = &self.indices.nlsf_indices[..nlsf_codebook.order + 1];
 
         let prev_nlsf_q15 = &mut self.prev_nlsf_q15[..self.lpc_order];
 
@@ -428,7 +305,7 @@ impl DecoderState {
         /****************/
         let mut p_nlsf_q15: [i16; 16] = [0; 16];
         let p_nlsf_q15 = &mut p_nlsf_q15[..self.lpc_order];
-        self.nlsf_codebook.decode(p_nlsf_q15, nlsf_indices);
+        nlsf_codebook.decode(p_nlsf_q15, nlsf_indices);
 
         /* Convert NLSF parameters to AR prediction filter coefficients */
         nlsf2a(pred_coef_q12_1, p_nlsf_q15, self.arch);
@@ -780,11 +657,11 @@ mod tests {
     }
 
     #[test]
-    fn init_decoder_in_place_returns_success() {
+    fn reset_clears_the_position_and_the_signal_type() {
         let mut dec = DecoderState::zeroed();
         dec.n_frames_decoded = 7;
         dec.prev_signal_type = SignalType::Voiced;
-        dec.reset_all();
+        dec.reset();
         assert_eq!(dec.n_frames_decoded, 0);
         assert_eq!(dec.prev_signal_type, SignalType::NoVoiceActivity);
         assert_eq!(dec.prev_gain_q16, 65536);

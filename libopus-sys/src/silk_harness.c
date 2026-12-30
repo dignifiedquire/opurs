@@ -10,6 +10,7 @@
 
 #ifndef FIXED_POINT
 
+#include "opus.h"
 #include "celt/entenc.h"
 #include "silk/control.h"
 #include "silk/tuning_parameters.h"
@@ -33,6 +34,18 @@ size_t opurs_silk_indices_size(void)
 size_t opurs_silk_shape_size(void)
 {
    return sizeof(silk_shape_state_FLP);
+}
+
+/* Returns the state of a SILK decoder channel without its enhancement, and sets the size. */
+const void *opurs_silk_decoder_channel(const OpusDecoder *st, int channel, size_t *size)
+{
+   /* The struct starts with the offsets of the CELT and of the SILK decoder. */
+   int offset = ((const int *)st)[1];
+   const silk_decoder_state *state = (const silk_decoder_state *)((const char *)st + offset) + channel;
+   size_t start = offsetof(silk_decoder_state, SILK_DECODER_STATE_RESET_START);
+   start -= start % sizeof(void *);
+   *size = sizeof(*state) - start;
+   return (const char *)state + start;
 }
 
 /* Configures the channel for the next packet, as silk_Encode does. */

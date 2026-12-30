@@ -3,6 +3,8 @@
 
 use core::cmp;
 
+use bytemuck::Zeroable;
+
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
@@ -54,9 +56,9 @@ pub(crate) enum Reception {
 
 /// State of the packet loss concealment, with the parameters of earlier frames.
 // Upstream C: silk/structs.h:silk_PLC_struct
-#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
-pub(crate) struct ConcealmentState {
+pub struct ConcealmentState {
     /// Pitch lag to use for voiced concealment.
     pub pitch_l_q8: i32,
     /// LTP coefficients to use for voiced concealment.

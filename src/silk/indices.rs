@@ -305,19 +305,20 @@ impl DecoderState {
         /**********************/
         /* Decode LSF Indices */
         /**********************/
+        let nlsf_codebook = nlsf_codebook(self.fs_khz);
         self.indices.nlsf_indices[0] = ps_range_dec
-            .decode_icdf(self.nlsf_codebook.stage1_icdf(self.indices.signal_type), 8)
+            .decode_icdf(nlsf_codebook.stage1_icdf(self.indices.signal_type), 8)
             as i8;
 
         let mut ec_ix: [i16; 16] = [0; 16];
-        self.nlsf_codebook.unpack(
+        nlsf_codebook.unpack(
             &mut ec_ix,
             &mut [0; 16],
             self.indices.nlsf_indices[0] as usize,
         );
-        debug_assert_eq!(self.nlsf_codebook.order, self.lpc_order);
-        for (_i, &ec_ix) in ec_ix.iter().enumerate().take(self.nlsf_codebook.order) {
-            let mut ix = ps_range_dec.decode_icdf(&self.nlsf_codebook.ec_icdf[ec_ix as usize..], 8);
+        debug_assert_eq!(nlsf_codebook.order, self.lpc_order);
+        for (_i, &ec_ix) in ec_ix.iter().enumerate().take(nlsf_codebook.order) {
+            let mut ix = ps_range_dec.decode_icdf(&nlsf_codebook.ec_icdf[ec_ix as usize..], 8);
             if ix == 0 {
                 ix -= ps_range_dec.decode_icdf(&NLSF_EXT_ICDF, 8);
             } else if ix == 2 * NLSF_QUANT_MAX_AMPLITUDE {
@@ -359,13 +360,13 @@ impl DecoderState {
                     (i32::from(ps_range_dec.decode_icdf(&PITCH_LAG_ICDF, 8) as i16)
                         * (self.fs_khz as i32 >> 1)) as i16;
                 self.indices.lag_index = (i32::from(self.indices.lag_index)
-                    + i32::from(ps_range_dec.decode_icdf(self.pitch_lag_low_bits_icdf, 8) as i16))
+                    + i32::from(ps_range_dec.decode_icdf(pitch_lag_low_bits_icdf(self.fs_khz), 8) as i16))
                     as i16;
             }
             self.ec_prev_lag_index = self.indices.lag_index;
 
             /* Get contour index */
-            self.indices.contour_index = ps_range_dec.decode_icdf(self.pitch_contour_icdf, 8) as i8;
+            self.indices.contour_index = ps_range_dec.decode_icdf(pitch_contour_icdf(self.fs_khz, self.nb_subfr), 8) as i8;
 
             /********************/
             /* Decode LTP gains */

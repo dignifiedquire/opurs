@@ -68,6 +68,10 @@ name = "celt_analysis_c_parity"
 required-features = ["hot-functions"]
 
 [[test]]
+name = "decoder_state_c_parity"
+required-features = ["hot-functions"]
+
+[[test]]
 name = "encoder_state_c_parity"
 required-features = ["hot-functions"]
 

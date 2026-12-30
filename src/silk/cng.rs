@@ -1,6 +1,8 @@
 //! Comfort noise generation.
 // Upstream C: `silk/CNG.c`
 
+use bytemuck::Zeroable;
+
 use crate::silk::{
     constants::{
         CNG_BUF_MASK_MAX, CNG_GAIN_SMTH_Q16, CNG_GAIN_SMTH_THRESHOLD_Q16, CNG_NLSF_SMTH_Q16,
@@ -15,9 +17,9 @@ use crate::silk::{
 };
 
 // Upstream C: silk/structs.h:silk_CNG_struct
-#[derive(Copy, Clone, derive_more::Debug)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
-pub(crate) struct ComfortNoiseState {
+pub struct ComfortNoiseState {
     #[debug(skip)]
     pub cng_exc_buf_q14: [i32; MAX_FRAME_LENGTH],
     #[debug(skip)]
@@ -27,19 +29,6 @@ pub(crate) struct ComfortNoiseState {
     pub cng_smth_gain_q16: i32,
     pub rand_seed: i32,
     pub fs_khz: usize,
-}
-
-impl Default for ComfortNoiseState {
-    fn default() -> Self {
-        Self {
-            cng_exc_buf_q14: [0; 320],
-            cng_smth_nlsf_q15: [0; 16],
-            cng_synth_state: [0; 16],
-            cng_smth_gain_q16: 0,
-            rand_seed: 0,
-            fs_khz: 0,
-        }
-    }
 }
 
 /// Generates excitation for CNG LPC synthesis, with random samples of `exc_buf_q14`.

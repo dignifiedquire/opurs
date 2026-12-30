@@ -323,9 +323,9 @@ impl StereoEncoderState {
 }
 
 // Upstream C: silk/structs.h:stereo_dec_state
-#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
-pub(crate) struct StereoDecoderState {
+pub struct StereoDecoderState {
     pub pred_prev_q13: [i16; 2],
     #[debug(skip)]
     pub s_mid: [i16; 2],

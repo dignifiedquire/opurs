@@ -12,6 +12,8 @@ pub(crate) mod fields;
 #[path = "../../../tests/test_common/mod.rs"]
 mod opurs_common;
 pub(crate) mod signal;
+#[cfg(feature = "hot-functions")]
+pub(crate) mod silk;
 pub(crate) mod sound;
 
 #[cfg(feature = "qext")]
