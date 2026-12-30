@@ -20,8 +20,8 @@ fn collect_packet(
     max_len: usize,
     encode: impl FnOnce(&mut [u8]) -> Result<usize, Error>,
 ) -> Result<Vec<u8>, Error> {
-    // A program can pass any length. The system provides the zeros, so only the pages that `encode`
-    // writes take memory.
+    // A program can pass any length. The allocator provides the zeros, and a length that it refuses
+    // is an error.
     let mut packet = try_zeroed_vec(max_len).map_err(|()| Error::AllocFail)?;
     let len = encode(&mut packet)?;
     packet.truncate(len);
