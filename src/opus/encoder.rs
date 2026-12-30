@@ -131,6 +131,8 @@ enum DredData {
 /// The large parts of the encoder state.
 ///
 /// The struct lives in a single block on the heap, and [`Encoder::new`] fills it there.
+// `Box<State>::clone` copies from heap to heap because `State` is `Copy`. With only `Clone`, a debug
+// build has the 40 kB on the stack.
 #[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub(crate) struct State {
     pub(crate) silk_enc: silk::Encoder,
@@ -2268,7 +2270,20 @@ mod tests {
     use super::*;
     #[cfg(feature = "qext")]
     use crate::enums::Qext;
-    use crate::{celt::math::lcg_rand, enums::Complexity};
+    use crate::{celt::math::lcg_rand, enums::Complexity, opus::downmix::DOWNMIX_BUF_SIZE};
+
+    #[test]
+    fn the_scratch_of_celt_has_room_for_the_downmix_of_the_analysis() {
+        for fs in [8000, 12000, 16000, 24000, 48000, 96000] {
+            let Ok(sample_rate) = SampleRate::try_from(fs) else {
+                continue;
+            };
+            for channels in [Channels::Mono, Channels::Stereo] {
+                let encoder = Encoder::new(sample_rate, channels, Application::Audio).unwrap();
+                assert!(encoder.celt_enc.scratch.len() >= DOWNMIX_BUF_SIZE);
+            }
+        }
+    }
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {
