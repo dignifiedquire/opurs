@@ -1,6 +1,6 @@
 //! The self tests of libogg for reading. The pages come from the expected headers.
 
-use moggy::{Hole, Packet, Page, PageSync, PushPageError, StreamDecoder};
+use moggy::{Hole, Page, PageSync, PushPageError, StreamDecoder};
 
 const SERIAL: u32 = 0x0403_0201;
 
@@ -339,14 +339,12 @@ fn check_packet(
     granule_position: Option<i64>,
     packet_number: u64,
 ) {
-    let packet = Packet {
-        data: &packet_data(number, PAGE_PACKETS[number]),
-        is_first: number == 0,
-        is_last: number == PAGE_PACKETS.len() - 1,
-        granule_position,
-        packet_number,
-    };
-    assert_eq!(stream.next_packet(), Ok(Some(packet)));
+    let packet = stream.next_packet().unwrap().unwrap();
+    assert_eq!(packet.data, packet_data(number, PAGE_PACKETS[number]));
+    assert_eq!(packet.is_first, number == 0);
+    assert_eq!(packet.is_last, number == PAGE_PACKETS.len() - 1);
+    assert_eq!(packet.granule_position, granule_position);
+    assert_eq!(packet.packet_number, packet_number);
 }
 
 #[test]

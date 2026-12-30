@@ -4,6 +4,7 @@
 // Upstream C: libogg/include/ogg/ogg.h:ogg_packet
 #[derive(Clone, Copy, derive_more::Debug, PartialEq, Eq)]
 #[doc(alias = "ogg_packet")]
+#[non_exhaustive]
 pub struct Packet<'a> {
     /// The packet's data. Packets can be of arbitrary size.
     #[debug("{} bytes", data.len())]
