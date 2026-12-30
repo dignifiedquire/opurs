@@ -1,6 +1,7 @@
 //! Runs `opurs info` on files made here, page by page.
 
 mod files;
+mod opusinfo;
 mod pictures;
 
 use std::{
