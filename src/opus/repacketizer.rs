@@ -203,7 +203,9 @@ impl Repacketizer {
     /// the repacketizer state to more than 120 ms.
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
-        let len = self.queue.push(packet, self.data.len(), Framing::Standard)?;
+        let len = self
+            .queue
+            .push(packet, self.data.len(), Framing::Standard)?;
         self.data.extend_from_slice(&packet[..len]);
         Ok(())
     }
@@ -549,8 +551,8 @@ pub(crate) fn merge_packets(
 /// new length, or 0 if it has that length already.
 ///
 /// `copy` receives the packet, and allocates memory only if it has no room for it.
-// Upstream C: src/repacketizer.c:opus_packet_pad_impl
 // Out of line, so the queue takes no stack while the encoder runs.
+// Upstream C: src/repacketizer.c:opus_packet_pad_impl
 #[inline(never)]
 pub(crate) fn pad_packet<D: AsRef<[u8]> + Clone>(
     data: &mut [u8],
