@@ -73,6 +73,7 @@ pub(crate) enum FramePosition {
     Later,
 }
 
+// `Box::clone` copies from heap to heap only for a `Copy` type.
 // Upstream C: silk/dec_API.c:silk_decoder
 #[derive(Clone, Copy, Debug, Zeroable)]
 #[repr(C)]

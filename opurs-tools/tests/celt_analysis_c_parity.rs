@@ -11,7 +11,8 @@ use opurs::{
         CustomMode,
         encoder_state::surround_state,
         hot_functions::{
-            TONE_PADDING, WeakTransients, surround_analysis, tone_detect, transient_analysis,
+            InputClipping, TONE_PADDING, WeakTransients, preemphasis, surround_analysis,
+            tone_detect, transient_analysis,
         },
         select_arch,
     },
@@ -20,6 +21,7 @@ use opurs::{
 use opurs_tools::parity;
 use proptest::{prelude::*, test_runner::TestCaseError};
 use test_common::{
+    TestRng,
     fields::Fields,
     sound::{Sound, SoundRenderer, sound},
 };
@@ -222,6 +224,45 @@ impl SurroundPair {
         c_fields.push_floats("preemph_mem", &self.c_preemph_mem);
         c_fields.push_floats("band_log_e", &c_bands);
         fields.find_difference(&c_fields)
+    }
+}
+
+#[test]
+fn preemphasis_matches_c_for_every_length() {
+    const COEF: [f32; 4] = [0.850_006_1, 0.0, 1.0, 1.0];
+    let mut rng = TestRng::from_iseed(0x9e37_79b9);
+    for channels in [1, 2] {
+        for len in (0..=70).chain([120, 240, 480, 960]) {
+            for c in 0..channels {
+                let (mut rust_mem, mut c_mem) = (0.0f32, 0.0f32);
+                for frame in 0..3 {
+                    let pcm: Vec<f32> = (0..channels * len).map(|_| rng.next_f32() - 0.5).collect();
+                    let pcm = pcm.get(c..).unwrap_or_default();
+                    let (mut rust, mut c_out) = (vec![7.0f32; len], vec![7.0f32; len]);
+                    let clipping = InputClipping::Pass;
+                    preemphasis(pcm, &mut rust, channels, 1, &COEF, &mut rust_mem, clipping);
+                    // SAFETY: `pcm` starts at channel `c` and holds `len` samples of it, each
+                    // `channels` values after the one before. `c_out` holds `len` values, the
+                    // filter has 4 coefficients, and `c_mem` is a live `f32`.
+                    unsafe {
+                        c::celt_preemphasis(
+                            pcm.as_ptr(),
+                            c_out.as_mut_ptr(),
+                            len as i32,
+                            channels as i32,
+                            1,
+                            COEF.as_ptr(),
+                            &raw mut c_mem,
+                            0,
+                        );
+                    }
+                    let bits = |x: &[f32]| x.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    let case = format!("{channels} channels, channel {c}, frame {frame} of {len}");
+                    assert_eq!(bits(&rust), bits(&c_out), "{case}");
+                    assert_eq!(rust_mem.to_bits(), c_mem.to_bits(), "{case}");
+                }
+            }
+        }
     }
 }
 

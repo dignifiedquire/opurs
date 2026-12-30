@@ -21,7 +21,7 @@ use crate::{
     arch::{Arch, select_arch},
     celt::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
-        band_quantizer::{BAND_SCRATCH_LEN, quant_all_bands},
+        band_quantizer::{decode_scratch_len, quant_all_bands},
         bands::{SPREAD_ICDF, Spread, anti_collapse, denormalise_bands},
         comb_filter::{COMBFILTER_MINPERIOD, CombTaps, TAPSET_ICDF, Tapset, comb_filter_inplace},
         energy_quantizer::{
@@ -293,7 +293,7 @@ impl Decoder {
             old_log_e: [0.0; 2 * 21],
             old_log_e2: [0.0; 2 * 21],
             background_log_e: [0.0; 2 * 21],
-            scratch: vec![0.0; PLC_SCRATCH_SIZE.max(spectrum_len(mode) + BAND_SCRATCH_LEN)],
+            scratch: vec![0.0; PLC_SCRATCH_SIZE.max(spectrum_len(mode) + decode_scratch_len(2))],
             #[cfg(feature = "qext")]
             qext_scale,
             #[cfg(feature = "qext")]

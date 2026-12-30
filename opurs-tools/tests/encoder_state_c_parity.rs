@@ -312,8 +312,8 @@ compare_structs!(
     }
 );
 
-/// Returns the state of the SILK encoder with its first `channels` channels.
-fn read_silk(silk: &SilkEncoder, channels: usize) -> Fields {
+/// Returns the state of the SILK encoder with all its channels.
+fn read_silk(silk: &SilkEncoder) -> Fields {
     let SilkEncoder {
         channel_state,
         stereo,
@@ -336,7 +336,7 @@ fn read_silk(silk: &SilkEncoder, channels: usize) -> Fields {
     time_since_switch_allowed_ms.push("time_since_switch_allowed_ms", &mut fields);
     allow_bandwidth_switch.push("allow_bandwidth_switch", &mut fields);
     prev_decode_only_middle.push("prev_decode_only_middle", &mut fields);
-    for channel in &channel_state[..channels] {
+    for channel in channel_state {
         channel.push("channel_state", &mut fields);
     }
     fields
@@ -474,12 +474,12 @@ fn the_state_after_creation_and_after_a_reset_matches_c() {
                     let analysis = Fields::new(analysis_state(encoder));
                     assert_eq!(analysis.find_difference(&c_analysis), None, "{context}");
                     if let Some(c_silk) = c_silk {
-                        let silk = read_silk(silk_encoder(encoder), channels as usize);
+                        let silk = read_silk(silk_encoder(encoder));
                         assert_eq!(silk.find_difference(&c_silk), None, "{context}");
                     }
                 }
-                // The second channel exists in opurs for mono input as well.
-                let silk = [&new, &encoder].map(|encoder| read_silk(silk_encoder(encoder), 2));
+                // C has no SILK encoder for every application.
+                let silk = [&new, &encoder].map(|encoder| read_silk(silk_encoder(encoder)));
                 assert_eq!(silk[1].find_difference(&silk[0]), None, "{context}");
 
                 // The harness compares the rest of the state after each operation.
@@ -504,19 +504,17 @@ fn the_state_after_creation_and_after_a_reset_matches_c() {
 fn every_part_of_the_encoder_uses_the_selected_arch() {
     let arch = select_arch();
     let get_archs = |encoder: &Encoder| {
-        let [mid, side] = silk_encoder(encoder).channel_state;
-        [
-            analysis_state(encoder).arch,
-            celt_encoder(encoder).arch,
-            mid.common.arch,
-            side.common.arch,
-        ]
+        let channels = &silk_encoder(encoder).channel_state;
+        let archs = channels.iter().map(|channel| channel.common.arch);
+        let archs = archs.chain([analysis_state(encoder).arch, celt_encoder(encoder).arch]);
+        archs.collect::<Vec<_>>()
     };
     for channels in [Channels::Mono, Channels::Stereo] {
         for application in APPLICATIONS {
             let mut encoder = Encoder::new(SampleRate::Hz48000, channels, application).unwrap();
-            assert_eq!(get_archs(&encoder), [arch; 4]);
-            assert_eq!(get_archs(&encoder.clone()), [arch; 4]);
+            let archs = vec![arch; channels as usize + 2];
+            assert_eq!(get_archs(&encoder), archs);
+            assert_eq!(get_archs(&encoder.clone()), archs);
 
             // SILK resets the side channel when stereo starts again.
             for (bitrate, force_channels) in [(16_000, Channels::Mono), (40_000, channels)] {
@@ -526,11 +524,11 @@ fn every_part_of_the_encoder_uses_the_selected_arch() {
                     let frame = frame(SampleRate::Hz48000, channels);
                     encoder.encode_float(&frame, &mut [0; 1500]).unwrap();
                 }
-                assert_eq!(get_archs(&encoder), [arch; 4]);
+                assert_eq!(get_archs(&encoder), archs);
             }
 
             encoder.reset();
-            assert_eq!(get_archs(&encoder), [arch; 4]);
+            assert_eq!(get_archs(&encoder), archs);
         }
     }
 }

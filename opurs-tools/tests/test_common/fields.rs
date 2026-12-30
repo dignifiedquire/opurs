@@ -90,6 +90,7 @@ impl<T: Values, const N: usize> Values for [T; N] {
 /// Implements [`Values`] for a struct of opurs and its counterpart in C.
 ///
 /// The patterns have every field of both structs, so a new one does not compile until it is here.
+/// `private in opurs ..` skips the fields that tests cannot see, and then a new public field too.
 macro_rules! compare_structs {
     ($rust:ty, $c:ty {
         $($field:ident),*

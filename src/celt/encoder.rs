@@ -16,7 +16,7 @@ use crate::{
     arch::Arch,
     celt::{
         allocation::{AllocationChoices, TRIM_ICDF, compute_allocation, init_caps},
-        band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
+        band_quantizer::{StereoCoding, encode_scratch_len, quant_all_bands},
         bands::{
             SPREAD_ICDF, Spread, TapsetChoice, compute_band_energies, hysteresis_decision,
             normalise_bands,
@@ -784,7 +784,8 @@ impl Encoder {
         }
         // The transform of short block `b` takes the slice of `n` values from `b` on, so the buffer
         // has `m_stride - 1` more values than the spectrum.
-        let (freq, band_scratch) = scratch_rest.split_at_mut(coded_channels * n + m_stride - 1);
+        let spectrum_len = coded_channels * n + m_stride - 1;
+        let freq = &mut scratch_rest[..spectrum_len];
         let mut band_e = [0.0f32; 2 * MAX_BANDS];
         let mut band_log_e = [0.0f32; 2 * MAX_BANDS];
         let second_mdct = block_size == BlockSize::Short && self.complexity >= 8;
@@ -962,6 +963,11 @@ impl Encoder {
         // Nothing reads the input after its last transform, so the normalized bands take its place.
         let x = &mut in_0[..channels * n];
         normalise_bands(mode, freq, x, &band_e, eff_end, channels, lm);
+        // Only QEXT reads the spectrum again, so without it the band coding takes its place.
+        #[cfg(feature = "qext")]
+        let (freq, band_scratch) = scratch_rest.split_at_mut(spectrum_len);
+        #[cfg(not(feature = "qext"))]
+        let band_scratch = scratch_rest;
         let enable_tf_analysis = effective_bytes >= 15 * c
             && !hybrid
             && self.complexity >= 2
@@ -1671,7 +1677,13 @@ fn scratch_len(mode: &CustomMode, channels: usize, max_period: usize) -> usize {
     let input = channels * (n + mode.overlap);
     let prefilter = (max_period + n) / 2 + PITCH_SCRATCH_LEN;
     let spectrum = channels * n + (1 << mode.max_lm) - 1;
-    input + prefilter.max(spectrum + BAND_ENCODE_SCRATCH_LEN)
+    let bands = encode_scratch_len(channels);
+    let bands = if cfg!(feature = "qext") {
+        spectrum + bands
+    } else {
+        spectrum.max(bands)
+    };
+    input + prefilter.max(bands)
 }
 
 /// Converts a custom header to an Opus TOC byte, or returns `None` for a bandwidth Opus lacks.
@@ -1749,6 +1761,28 @@ pub enum InputClipping {
     Clip,
 }
 
+/// Applies a pre-emphasis with the single coefficient `coef` to the first of `N` channels.
+fn preemphasize_frames<const N: usize>(
+    pcm: &[[f32; N]],
+    out: &mut [f32],
+    coef: f32,
+    mem: &mut f32,
+) {
+    let scale = |frame: &[f32; N]| frame[0] * SIG_SCALE;
+    let len = pcm.len().min(out.len());
+    let (pcm, out) = (&pcm[..len], &mut out[..len]);
+    let ([first, next @ ..], [first_out, next_out @ ..]) = (pcm, out) else {
+        return;
+    };
+    *first_out = scale(first) - *mem;
+    // Each sample computes the product of the one before it again. A product kept from sample to
+    // sample would prevent the use of vectors.
+    for ((out, x), previous) in next_out.iter_mut().zip(next).zip(pcm) {
+        *out = scale(x) - coef * scale(previous);
+    }
+    *mem = coef * scale(next.last().unwrap_or(first));
+}
+
 /// Applies the pre-emphasis to the first channel of interleaved PCM, and writes a frame to `inp`.
 ///
 /// `inp` has the rate of the mode, with zeros between the samples of upsampled
@@ -1764,30 +1798,19 @@ pub(crate) fn preemphasis(
     clipping: InputClipping,
 ) {
     let coef0: f32 = coef[0];
-    let mut m = *mem;
     if coef[1] == 0 as f32 && upsample == 1 && clipping == InputClipping::Pass {
-        let mut filter = |out: &mut f32, pcm: f32| {
-            let x = pcm * SIG_SCALE;
-            *out = x - m;
-            m = coef0 * x;
-        };
         if channels == 2 {
             // The second channel's slice starts one sample in, so its last frame is a lone sample.
             let (frames, last) = pcmp.as_chunks::<2>();
-            for (out, &[pcm, _]) in inp.iter_mut().zip(frames) {
-                filter(out, pcm);
-            }
-            for (out, &pcm) in inp.iter_mut().skip(frames.len()).zip(last) {
-                filter(out, pcm);
-            }
+            let (inp, inp_last) = inp.split_at_mut(frames.len().min(inp.len()));
+            preemphasize_frames(frames, inp, coef0, mem);
+            preemphasize_frames(last.as_chunks::<1>().0, inp_last, coef0, mem);
         } else {
-            for (out, &pcm) in inp.iter_mut().zip(pcmp) {
-                filter(out, pcm);
-            }
+            preemphasize_frames(pcmp.as_chunks::<1>().0, inp, coef0, mem);
         }
-        *mem = m;
         return;
     }
+    let mut m = *mem;
     if upsample != 1 {
         inp.fill(0.0);
     }
