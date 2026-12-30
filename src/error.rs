@@ -43,7 +43,11 @@ c_enum! {
         /// An encoder or decoder structure is invalid. No call of this crate returns it.
         #[error("invalid state")]
         InvalidState = -6,
-        /// Memory allocation has failed. No call of this crate returns it.
+        /// Memory allocation has failed.
+        ///
+        /// The calls with a vector as their result, such as
+        /// [`Encoder::encode_vec`](crate::Encoder::encode_vec), return it for a length beyond
+        /// the available memory.
         #[error("memory allocation failed")]
         AllocFail = -7,
     }
