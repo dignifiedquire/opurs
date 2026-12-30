@@ -63,11 +63,10 @@ impl Encoder {
         let pre_chan_len = max_period + n;
         // The frame joins its history, so that each channel is contiguous before the filter.
         let stride = prefilter_stride(mode, max_period);
-        for (pre, input) in self
-            .prefilter_mem
+        let (prefilter_mem, in_mem) = self.prefilter_mem.split_at_mut(channels * stride);
+        for (pre, input) in prefilter_mem
             .chunks_exact_mut(stride)
             .zip(in_0.chunks_exact(n + overlap))
-            .take(channels)
         {
             pre[max_period..pre_chan_len].copy_from_slice(&input[overlap..]);
         }
@@ -100,9 +99,9 @@ impl Encoder {
             let pitch_buf_len = pre_chan_len >> 1;
             let (pitch_buf, pitch_scratch) = scratch.split_at_mut(pitch_buf_len);
             {
-                let ch0 = &self.prefilter_mem[..pre_chan_len];
+                let ch0 = &prefilter_mem[..pre_chan_len];
                 if channels == 2 {
-                    let ch1 = &self.prefilter_mem[stride..stride + pre_chan_len];
+                    let ch1 = &prefilter_mem[stride..stride + pre_chan_len];
                     pitch_downsample(&[ch0, ch1], pitch_buf, pitch_buf_len, 2, self.arch);
                 } else {
                     pitch_downsample(&[ch0], pitch_buf, pitch_buf_len, 2, self.arch);
@@ -211,9 +210,9 @@ impl Encoder {
         let offset = mode.short_mdct_size - overlap;
         for c in 0..channels {
             let input = &mut in_0[c * (n + overlap)..][..n + overlap];
-            input[..overlap].copy_from_slice(&self.in_mem[c * overlap..(c + 1) * overlap]);
+            input[..overlap].copy_from_slice(&in_mem[c * overlap..(c + 1) * overlap]);
             let (constant, transition) = input[overlap..].split_at_mut(offset);
-            let pre = &self.prefilter_mem[c * stride..][..pre_chan_len];
+            let pre = &prefilter_mem[c * stride..][..pre_chan_len];
             if offset != 0 {
                 comb_filter(constant, pre, max_period, old, old, &[], self.arch, spacing);
             }
@@ -230,7 +229,7 @@ impl Encoder {
         }
 
         // A filter that does not reduce the magnitudes is reverted.
-        let unfiltered = &self.prefilter_mem[max_period..];
+        let unfiltered = &prefilter_mem[max_period..];
         let filtered = &in_0[overlap..];
         if channels == 2 {
             let (unfiltered1, filtered1) = (&unfiltered[stride..], &filtered[n + overlap..]);
@@ -256,7 +255,7 @@ impl Encoder {
 
         if cancel_pitch {
             for c in 0..channels {
-                let pre = &self.prefilter_mem[c * stride..][..pre_chan_len];
+                let pre = &prefilter_mem[c * stride..][..pre_chan_len];
                 let input = &mut in_0[c * (n + overlap) + overlap..][..n];
                 input.copy_from_slice(&pre[max_period..]);
                 // The filter of the last frame still has to fade out.
@@ -276,12 +275,11 @@ impl Encoder {
         }
 
         for c in 0..channels {
-            self.in_mem[c * overlap..(c + 1) * overlap]
+            in_mem[c * overlap..(c + 1) * overlap]
                 .copy_from_slice(&in_0[c * (n + overlap) + n..][..overlap]);
             // Keep the last samples before the filter as the next frame's history.
             let pre = c * stride;
-            self.prefilter_mem
-                .copy_within(pre + n..pre + pre_chan_len, pre);
+            prefilter_mem.copy_within(pre + n..pre + pre_chan_len, pre);
         }
         Prefilter {
             period: pitch_index,

@@ -28,7 +28,7 @@ use crate::{
         },
         packet::Framing,
         projection::matrix::MappingMatrix,
-        repacketizer::{Fill, Repacketizer},
+        repacketizer::{Fill, merge_packets},
     },
 };
 
@@ -199,9 +199,6 @@ pub struct Encoder {
     /// The packet of a single stream.
     #[debug(skip)]
     tmp_data: Vec<u8>,
-    /// The repacketizer self-delimiting each stream's packet.
-    #[debug(skip)]
-    rp: Repacketizer,
 }
 
 impl Encoder {
@@ -349,7 +346,6 @@ impl Encoder {
             buf: vec![0.0; 2 * max_frame],
             surround_buf: vec![0.0; surround_len],
             tmp_data: vec![0; MS_FRAME_TMP],
-            rp: Repacketizer::with_capacity(MS_FRAME_TMP),
         })
     }
 
@@ -1185,14 +1181,11 @@ impl Encoder {
                 },
                 loud_input,
             )?;
-            // A repacketizer handles packets of several frames, as 60 ms CELT produces.
-            let rp = &mut self.rp;
-            rp.clear();
-            rp.push_framed(&self.tmp_data[..len], Framing::Standard)
-                .map_err(|_| Error::InternalError)?;
+            // The packet of a stream can have several frames, as 60 ms CELT produces.
             // Upstream does not check the result, since the budget above always leaves room.
-            let len = rp.emit_framed(
-                0..rp.frame_count(),
+            let len = merge_packets(
+                &self.tmp_data,
+                &[len],
                 &mut data[tot_size..max_data_bytes],
                 if last {
                     Framing::Standard

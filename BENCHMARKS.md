@@ -222,8 +222,8 @@ The size of a codec on 64-bit systems, without the neural features:
 
 | Codec | opurs | libopus |
 |---|---|---|
-| Encoder, mono | 78.8 kB | 31.7 kB |
-| Encoder, stereo | 95.4 kB | 48.7 kB |
+| Encoder, mono | 74.0 kB | 31.7 kB |
+| Encoder, stereo | 91.0 kB | 48.7 kB |
 | Decoder, mono | 32.8 kB | 18.5 kB |
 | Decoder, stereo | 41.5 kB | 27.2 kB |
 
@@ -233,10 +233,10 @@ The most stack that a call uses:
 
 | Call | opurs, aarch64 | libopus, aarch64 | opurs, x86_64 | libopus, x86_64 |
 |---|---|---|---|---|
-| Create a stereo encoder | 25.9 kB | 0.8 kB | 25.7 kB | 0.6 kB |
+| Create a stereo encoder | 6.0 kB | 0.8 kB | 5.7 kB | 0.6 kB |
 | Create a stereo decoder | 41.7 kB | 0.8 kB | 44.3 kB | 0.5 kB |
-| Encode stereo, 64 kbps | 20.1 kB | 58.6 kB | 18.9 kB | 59.1 kB |
-| Encode voice, 16 kbps | 60.5 kB | 39.7 kB | 50.0 kB | 39.3 kB |
+| Encode stereo, 64 kbps | 20.2 kB | 58.6 kB | 18.9 kB | 59.1 kB |
+| Encode voice, 16 kbps | 60.6 kB | 39.7 kB | 50.0 kB | 39.3 kB |
 | Decode stereo, 64 kbps | 14.5 kB | 25.8 kB | 16.6 kB | 24.7 kB |
 | Decode voice, 16 kbps | 16.8 kB | 18.1 kB | 18.1 kB | 14.0 kB |
 
