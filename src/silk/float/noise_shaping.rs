@@ -10,6 +10,10 @@ use core::{
     ops::{Add, Mul, Range, Sub},
 };
 
+#[cfg(not(feature = "simd"))]
+use crate::arch::Arch;
+#[cfg(feature = "simd")]
+pub use crate::silk::simd::warped_autocorrelation;
 use crate::{
     celt::math::sqrt,
     silk::{
@@ -22,7 +26,6 @@ use crate::{
             math::{autocorrelation, exp2, log2, sigmoid, vector_energy},
         },
         indices::{QuantOffsetType, SignalType},
-        simd,
         tuning_parameters::{
             BANDWIDTH_EXPANSION, BG_SNR_DECR_DB, ENERGY_VARIATION_THRESHOLD_QNT_OFFSET,
             FIND_PITCH_WHITE_NOISE_FRACTION, HARM_HP_NOISE_COEF, HARM_SNR_INCR_DB,
@@ -257,7 +260,7 @@ impl EncoderState {
             x_off += self.common.subfr_length;
         }
         if self.common.warping_q16 > 0 {
-            simd::warped_autocorrelation(
+            warped_autocorrelation(
                 auto_corr,
                 x_windowed,
                 warping,
@@ -454,6 +457,22 @@ impl Pass {
     }
 }
 
+/// Computes the autocorrelations of two or four windows, in a build without SIMD.
+// Upstream C: silk/float/main_FLP.h:silk_warped_autocorrelation_FLP
+#[cfg(not(feature = "simd"))]
+pub fn warped_autocorrelation(
+    corr: &mut [[f32; MAX_SHAPE_LPC_ORDER + 1]],
+    windows: &[[f32; SHAPE_LPC_WIN_MAX]],
+    warping: f32,
+    length: usize,
+    order: usize,
+    _arch: Arch,
+) {
+    for (corr, windows) in iter::zip(corr.as_chunks_mut::<2>().0, windows.as_chunks::<2>().0) {
+        warped_autocorrelation_scalar(corr, windows, warping, length, order);
+    }
+}
+
 /// Computes the autocorrelations of two windows for a warped frequency axis.
 ///
 /// `corr` receives the lags 0 to `order`, and `warping` is the warping
@@ -623,7 +642,7 @@ mod tests {
                     windows.map(|window| autocorrelate_by_sample(&window[..length], 0.2438, order));
                 for arch in [Arch::Scalar, select_arch()] {
                     let mut corr = [[0.0; MAX_SHAPE_LPC_ORDER + 1]; 4];
-                    simd::warped_autocorrelation(&mut corr, &windows, 0.2438, length, order, arch);
+                    warped_autocorrelation(&mut corr, &windows, 0.2438, length, order, arch);
                     for (corr, expected) in corr.iter().zip(&expected) {
                         assert_eq!(corr[..=order], *expected, "{arch:?}, {order}, {length}");
                     }

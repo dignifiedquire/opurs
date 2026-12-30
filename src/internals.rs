@@ -318,11 +318,11 @@ pub mod hot_functions {
         },
         opus::filters::{dc_reject, hp_cutoff},
         silk::{
+            float::noise_shaping::warped_autocorrelation,
             indices::{QuantOffsetType, SideInfoIndices, SignalType},
             lpc::lpc_analysis_filter,
             nsq::{NsqConfig, NsqState},
             resampler::{ResamplerState, ResamplerUser},
-            simd::warped_autocorrelation,
         },
     };
 
