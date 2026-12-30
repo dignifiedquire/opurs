@@ -6,6 +6,8 @@
     reason = "each test is a crate of its own and uses a part of these helpers"
 )]
 
+#[cfg(feature = "hot-functions")]
+pub(crate) mod analysis;
 pub(crate) mod fields;
 #[path = "../../../tests/test_common/mod.rs"]
 mod opurs_common;

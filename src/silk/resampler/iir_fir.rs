@@ -36,7 +36,7 @@ static INTERPOLATION_FILTERS: [[i16; RESAMPLER_ORDER_FIR_12]; 12] = {
     filters
 };
 
-#[derive(Default, Copy, Clone, derive_more::Debug)]
+#[derive(Default, Copy, Clone, derive_more::Debug, PartialEq)]
 pub(super) struct ResamplerIirFirState {
     #[debug(skip)]
     up2_hq: ResamplerUp2HqState,
@@ -125,7 +125,7 @@ fn iir_fir_interpol<'a>(
 pub(super) type IirFirBuffer =
     [i16; 2 * MAX_FS_KHZ * RESAMPLER_MAX_BATCH_SIZE_MS + RESAMPLER_ORDER_FIR_12];
 
-#[derive(Default, Copy, Clone, derive_more::Debug)]
+#[derive(Default, Copy, Clone, derive_more::Debug, PartialEq)]
 pub(super) struct ResamplerUp2HqState {
     #[debug(skip)]
     iir_state: [i32; 6],

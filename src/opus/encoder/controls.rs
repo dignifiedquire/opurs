@@ -674,7 +674,7 @@ impl Encoder {
         if self.silk_mode.use_dtx
             && (self.prev_mode == Some(Mode::SilkOnly) || self.prev_mode == Some(Mode::Hybrid))
         {
-            let silk_enc = &self.silk_enc;
+            let silk_enc = &self.state.silk_enc;
             if silk_enc.channel_state[0].common.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX {
                 return false;
             }

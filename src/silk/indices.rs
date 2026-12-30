@@ -3,6 +3,8 @@
 // Upstream C: `silk/decode_indices.c`
 // Upstream C: `silk/tables_other.c`
 
+use bytemuck::Zeroable;
+
 use crate::{
     celt::range_coder::RangeCoder,
     silk::{
@@ -15,7 +17,10 @@ use crate::{
         fixed_point::smulbb,
         gains::{DELTA_GAIN_ICDF, GAIN_ICDF},
         ltp::{LTP_GAIN_ICDF_PTRS, LTP_PER_INDEX_ICDF},
-        pitch_lags::{PITCH_DELTA_ICDF, PITCH_LAG_ICDF},
+        nlsf_tables::nlsf_codebook,
+        pitch_lags::{
+            PITCH_DELTA_ICDF, PITCH_LAG_ICDF, pitch_contour_icdf, pitch_lag_low_bits_icdf,
+        },
     },
 };
 
@@ -42,7 +47,7 @@ const NLSF_EXT_ICDF: [u8; 7] = [100, 40, 16, 7, 3, 1, 0];
 
 /// Signal type of a frame.
 // Upstream C: silk/define.h:TYPE_VOICED
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Zeroable)]
 #[repr(u8)]
 pub enum SignalType {
     #[default]
@@ -53,7 +58,7 @@ pub enum SignalType {
 
 /// Offset of the quantization levels from zero.
 // Upstream C: silk/define.h:OFFSET_VL_Q10
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Zeroable)]
 #[repr(u8)]
 pub enum QuantOffsetType {
     #[default]
@@ -78,7 +83,7 @@ pub(crate) enum FrameCopy {
 }
 
 // Upstream C: silk/structs.h:SideInfoIndices
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Zeroable)]
 #[repr(C)]
 pub struct SideInfoIndices {
     pub gains_indices: [i8; 4],
@@ -153,22 +158,23 @@ impl CommonEncoderState {
         for _i in 1..self.nb_subfr {
             ps_range_enc.encode_icdf(i32::from(ps_indices.gains_indices[_i]), &DELTA_GAIN_ICDF, 8);
         }
+        let nlsf_codebook = nlsf_codebook(self.fs_khz);
         ps_range_enc.encode_icdf(
             i32::from(ps_indices.nlsf_indices[0_usize]),
-            self.nlsf_codebook.stage1_icdf(ps_indices.signal_type),
+            nlsf_codebook.stage1_icdf(ps_indices.signal_type),
             8,
         );
-        self.nlsf_codebook.unpack(
+        nlsf_codebook.unpack(
             &mut ec_ix,
             &mut pred_q8,
             ps_indices.nlsf_indices[0] as usize,
         );
-        debug_assert!(self.nlsf_codebook.order == self.predict_lpc_order);
-        for _i in 0..self.nlsf_codebook.order {
+        debug_assert!(nlsf_codebook.order == self.predict_lpc_order);
+        for _i in 0..nlsf_codebook.order {
             if i32::from(ps_indices.nlsf_indices[_i + 1]) >= NLSF_QUANT_MAX_AMPLITUDE {
                 ps_range_enc.encode_icdf(
                     2 * NLSF_QUANT_MAX_AMPLITUDE,
-                    &self.nlsf_codebook.ec_icdf[ec_ix[_i] as usize..],
+                    &nlsf_codebook.ec_icdf[ec_ix[_i] as usize..],
                     8,
                 );
                 ps_range_enc.encode_icdf(
@@ -177,7 +183,7 @@ impl CommonEncoderState {
                     8,
                 );
             } else if i32::from(ps_indices.nlsf_indices[_i + 1]) <= -NLSF_QUANT_MAX_AMPLITUDE {
-                ps_range_enc.encode_icdf(0, &self.nlsf_codebook.ec_icdf[ec_ix[_i] as usize..], 8);
+                ps_range_enc.encode_icdf(0, &nlsf_codebook.ec_icdf[ec_ix[_i] as usize..], 8);
                 ps_range_enc.encode_icdf(
                     -i32::from(ps_indices.nlsf_indices[_i + 1]) - NLSF_QUANT_MAX_AMPLITUDE,
                     &NLSF_EXT_ICDF,
@@ -186,7 +192,7 @@ impl CommonEncoderState {
             } else {
                 ps_range_enc.encode_icdf(
                     i32::from(ps_indices.nlsf_indices[_i + 1]) + NLSF_QUANT_MAX_AMPLITUDE,
-                    &self.nlsf_codebook.ec_icdf[ec_ix[_i] as usize..],
+                    &nlsf_codebook.ec_icdf[ec_ix[_i] as usize..],
                     8,
                 );
             }
@@ -219,12 +225,12 @@ impl CommonEncoderState {
                 let pitch_low_bits =
                     i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, half_fs_khz);
                 ps_range_enc.encode_icdf(pitch_high_bits, &PITCH_LAG_ICDF, 8);
-                ps_range_enc.encode_icdf(pitch_low_bits, self.pitch_lag_low_bits_icdf, 8);
+                ps_range_enc.encode_icdf(pitch_low_bits, pitch_lag_low_bits_icdf(self.fs_khz), 8);
             }
             self.ec_prev_lag_index = ps_indices.lag_index;
             ps_range_enc.encode_icdf(
                 i32::from(ps_indices.contour_index),
-                self.pitch_contour_icdf,
+                pitch_contour_icdf(self.fs_khz, self.nb_subfr),
                 8,
             );
             ps_range_enc.encode_icdf(i32::from(ps_indices.per_index), &LTP_PER_INDEX_ICDF, 8);

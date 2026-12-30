@@ -3,10 +3,12 @@
 
 mod controls;
 
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem;
 #[cfg(feature = "dred")]
 use core::slice;
+
+use bytemuck::{Zeroable, zeroed_box};
 
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
@@ -124,6 +126,17 @@ enum ModeSwitch {
 enum DredData {
     Attach,
     Omit,
+}
+
+/// The large parts of the encoder state.
+///
+/// The struct lives in a single block on the heap, and [`Encoder::new`] fills it there.
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
+pub(crate) struct State {
+    pub(crate) silk_enc: silk::Encoder,
+    pub(crate) analysis: TonalityAnalysisState,
+    #[debug(skip)]
+    pub(crate) delay_buffer: [f32; 1920],
 }
 
 #[derive(Clone, derive_more::Debug)]
@@ -272,7 +285,7 @@ enum DredData {
 // Upstream C: include/opus.h:OpusEncoder
 pub struct Encoder {
     #[debug(skip)]
-    pub(crate) silk_enc: silk::Encoder,
+    pub(crate) state: Box<State>,
     #[debug(skip)]
     pub(crate) celt_enc: celt::Encoder,
     #[debug(skip)]
@@ -303,8 +316,6 @@ pub struct Encoder {
     /// General DTX for both SILK and CELT.
     pub(crate) use_dtx: bool,
     pub(crate) fec_config: InbandFec,
-    #[debug(skip)]
-    pub(crate) analysis: TonalityAnalysisState,
     pub(crate) stream_channels: Channels,
     pub(crate) hybrid_stereo_width_q14: i16,
     pub(crate) variable_hp_smth2_q15: i32,
@@ -331,8 +342,6 @@ pub struct Encoder {
     pub(crate) energy_masking_len: usize,
     #[debug(skip)]
     pub(crate) width_mem: StereoWidthState,
-    #[debug(skip)]
-    pub(crate) delay_buffer: [f32; 1920],
     pub(crate) detected_bandwidth: Option<Bandwidth>,
     pub(crate) nb_no_activity_ms_q1: u32,
     pub(crate) peak_signal_energy: f32,
@@ -456,10 +465,10 @@ impl Encoder {
     ) -> Result<Self, Error> {
         let fs = sample_rate as u32;
         let arch = select_arch();
+        let mut state: Box<State> = zeroed_box();
         // Build silk encoder state
-        let mut silk_enc = silk::Encoder::default();
         let mut silk_mode = EncoderControl::default();
-        silk_enc.reset(arch, &mut silk_mode);
+        state.silk_enc.reset(arch, &mut silk_mode);
         silk_mode.n_channels_api = channels as usize;
         silk_mode.n_channels_internal = channels as usize;
         silk_mode.api_sample_rate = fs;
@@ -482,11 +491,10 @@ impl Encoder {
         celt_enc.complexity = silk_mode.complexity;
 
         // Build analysis state
-        let mut analysis = TonalityAnalysisState::default();
-        analysis.init(fs);
+        state.analysis.init(fs);
 
         let st = Self {
-            silk_enc,
+            state,
             celt_enc,
             silk_mode,
             application,
@@ -516,7 +524,6 @@ impl Encoder {
             arch,
             use_dtx: false,
             fec_config: InbandFec::Disabled,
-            analysis,
             stream_channels: channels,
             hybrid_stereo_width_q14: ((1) << 14) as i16,
             variable_hp_smth2_q15: lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8,
@@ -535,7 +542,6 @@ impl Encoder {
             energy_masking: [0.0; 2 * 21],
             energy_masking_len: 0,
             width_mem: StereoWidthState::default(),
-            delay_buffer: [0.0; 1920],
             detected_bandwidth: None,
             nb_no_activity_ms_q1: 0,
             peak_signal_energy: 0.0,
@@ -724,7 +730,7 @@ impl Encoder {
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn reset(&mut self) {
         let mut dummy = EncoderControl::default();
-        self.analysis.reset();
+        self.state.analysis.reset();
         self.hp_mem = [0.0; 4];
         self.prev_mode = None;
         self.prev_channels = None;
@@ -736,7 +742,7 @@ impl Encoder {
         self.energy_masking = [0.0; 2 * 21];
         self.energy_masking_len = 0;
         self.width_mem = StereoWidthState::default();
-        self.delay_buffer = [0.0; 1920];
+        self.state.delay_buffer.fill(0.0);
         self.detected_bandwidth = None;
         self.nb_no_activity_ms_q1 = 0;
         self.peak_signal_energy = 0.0;
@@ -755,7 +761,7 @@ impl Encoder {
 
         self.celt_enc.reset();
         self.sync_celt_controls();
-        self.silk_enc.reset(self.arch, &mut dummy);
+        self.state.silk_enc.reset(self.arch, &mut dummy);
         self.stream_channels = self.channels;
         self.hybrid_stereo_width_q14 = ((1) << 14) as i16;
         self.prev_hb_gain = Q15ONE;
@@ -837,7 +843,8 @@ impl Encoder {
     #[cold]
     #[inline(never)]
     fn init_silk_after_celt(&mut self) {
-        self.silk_enc
+        self.state
+            .silk_enc
             .reset(self.arch, &mut EncoderControl::default());
     }
 
@@ -919,12 +926,21 @@ impl Encoder {
             && self.fs <= 48000
             && self.application != Application::RestrictedSilk
         {
-            analysis_read_bak = Some((self.analysis.read_pos, self.analysis.read_subframe));
-            analysis_info = self
-                .analysis
-                .run(celt_mode, analysis_input, frame_size, lsb_depth);
-        } else if self.analysis.initialized {
-            self.analysis.reset();
+            analysis_read_bak = Some((
+                self.state.analysis.read_pos,
+                self.state.analysis.read_subframe,
+            ));
+            // The scratch belongs to the CELT encoder, which starts no frame before the analysis
+            // ends and reads nothing from before its own call.
+            analysis_info = self.state.analysis.run(
+                celt_mode,
+                analysis_input,
+                frame_size,
+                lsb_depth,
+                &mut self.celt_enc.scratch,
+            );
+        } else if self.state.analysis.initialized {
+            self.state.analysis.reset();
         }
         // A silent frame keeps the ratio of the last frame, unless the analysis has a new one.
         if !is_silence {
@@ -1283,7 +1299,10 @@ impl Encoder {
             let nb_frames = frame_size / enc_frame_size;
             if let Some(bak) = analysis_read_bak {
                 // Rewind the analysis to the first frame, so it is read one frame at a time.
-                (self.analysis.read_pos, self.analysis.read_subframe) = bak;
+                (
+                    self.state.analysis.read_pos,
+                    self.state.analysis.read_subframe,
+                ) = bak;
             }
             // The worst cases are code 2 with different sizes for 2 frames, and code 3 VBR.
             let max_header_bytes = if nb_frames == 2 {
@@ -1355,7 +1374,7 @@ impl Encoder {
                         break 'frames Err(Error::InternalError);
                     }
                     if analysis_read_bak.is_some() {
-                        analysis_info = self.analysis.get_info(enc_frame_size);
+                        analysis_info = self.state.analysis.get_info(enc_frame_size);
                     }
                     let frame_len = enc_frame_size * channels;
                     let frame_pcm = &pcm[i * frame_len..(i + 1) * frame_len];
@@ -1515,12 +1534,15 @@ impl Encoder {
         let pcm_buf = &mut self.pcm_buf[..pcm_buf_len];
         {
             let src_off = (self.encoder_buffer - total_buffer) * channels;
-            pcm_buf[..out_off].copy_from_slice(&self.delay_buffer[src_off..src_off + out_off]);
+            pcm_buf[..out_off]
+                .copy_from_slice(&self.state.delay_buffer[src_off..src_off + out_off]);
         }
         let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly {
             lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8
         } else {
-            self.silk_enc.channel_state[0].common.variable_hp_smth1_q15
+            self.state.silk_enc.channel_state[0]
+                .common
+                .variable_hp_smth1_q15
         };
         self.variable_hp_smth2_q15 = (i64::from(self.variable_hp_smth2_q15)
             + ((i64::from(hp_freq_smth1 - self.variable_hp_smth2_q15)
@@ -1735,18 +1757,19 @@ impl Encoder {
                 // before the redundant CELT frame. Only the CELT prefill below reads `delay_buffer`
                 // again before it is overwritten.
                 gain_fade(
-                    &mut self.delay_buffer[prefill_offset..prefill_offset + fs / 400 * channels],
+                    &mut self.state.delay_buffer
+                        [prefill_offset..prefill_offset + fs / 400 * channels],
                     0 as f32,
                     Q15ONE,
                     channels,
                     celt_mode.window,
                     self.fs,
                 );
-                self.delay_buffer[..prefill_offset].fill(0.0);
+                self.state.delay_buffer[..prefill_offset].fill(0.0);
                 // As in C, an error of the prefill has no effect.
-                let _ = self.silk_enc.encode(
+                let _ = self.state.silk_enc.encode(
                     &mut self.silk_mode,
-                    &self.delay_buffer,
+                    &self.state.delay_buffer,
                     self.encoder_buffer,
                     None,
                     prefill,
@@ -1756,6 +1779,7 @@ impl Encoder {
                 self.silk_mode.opus_can_switch = false;
             }
             let n_bytes = self
+                .state
                 .silk_enc
                 .encode(
                     &mut self.silk_mode,
@@ -1792,7 +1816,7 @@ impl Encoder {
             if n_bytes == 0 {
                 // CELT misses this frame, so the next one restarts it as after a SILK frame.
                 update_delay_buffer(
-                    &mut self.delay_buffer[..self.encoder_buffer * channels],
+                    &mut self.state.delay_buffer[..self.encoder_buffer * channels],
                     &self.pcm_buf[..pcm_buf_len],
                     frame_size * channels,
                 );
@@ -1839,10 +1863,10 @@ impl Encoder {
                 .is_some_and(|prev_mode| prev_mode != self.mode)
         {
             let src_off = (self.encoder_buffer - total_buffer - fs / 400) * channels;
-            tmp_prefill.copy_from_slice(&self.delay_buffer[src_off..src_off + prefill_len]);
+            tmp_prefill.copy_from_slice(&self.state.delay_buffer[src_off..src_off + prefill_len]);
         }
         update_delay_buffer(
-            &mut self.delay_buffer[..self.encoder_buffer * channels],
+            &mut self.state.delay_buffer[..self.encoder_buffer * channels],
             pcm_buf,
             frame_size * channels,
         );
@@ -2394,9 +2418,11 @@ mod tests {
             (SampleRate::Hz48000, Channels::Stereo, 960, 5),
             (SampleRate::Hz48000, Channels::Stereo, 480, 8),
             (SampleRate::Hz48000, Channels::Stereo, 120, 10),
+            (SampleRate::Hz48000, Channels::Stereo, 2880, 10),
             (SampleRate::Hz48000, Channels::Mono, 960, 10),
             (SampleRate::Hz24000, Channels::Stereo, 240, 0),
             (SampleRate::Hz16000, Channels::Mono, 320, 5),
+            (SampleRate::Hz16000, Channels::Mono, 320, 10),
             #[cfg(feature = "qext")]
             (SampleRate::Hz96000, Channels::Stereo, 1920, 10),
         ] {

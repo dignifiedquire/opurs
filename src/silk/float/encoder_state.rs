@@ -1,6 +1,8 @@
 //! Encoder state of a single channel in floating point.
 // Upstream C: `silk/float/encode_frame_FLP.c`
 
+use bytemuck::Zeroable;
+
 use crate::{
     celt::range_coder::{RangeCoder, RangeCoderSnapshot},
     enums::RateControl,
@@ -22,7 +24,7 @@ use crate::{
 };
 
 // Upstream C: silk/float/structs_FLP.h:silk_encoder_state_FLP
-#[derive(Copy, Clone, derive_more::Debug)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
 pub struct EncoderState {
     pub common: CommonEncoderState,
@@ -512,17 +514,12 @@ impl EncoderState {
 
 impl Default for EncoderState {
     fn default() -> Self {
-        Self {
-            common: Default::default(),
-            shape: Default::default(),
-            x_buf: [0.0; 720],
-            ltp_corr: 0.0,
-        }
+        Self::zeroed()
     }
 }
 
 // Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Zeroable)]
 #[repr(C)]
 pub struct ShapeState {
     pub last_gain_index: i8,

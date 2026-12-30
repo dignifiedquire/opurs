@@ -346,6 +346,21 @@ void opurs_read_encoder_internals(const OpusEncoder *st, opurs_encoder_internals
    out->rng = celt->rng;
 }
 
+/* Returns the state of the tonality analysis. */
+const TonalityAnalysisState *opurs_analysis_state(const OpusEncoder *st)
+{
+   return &st->analysis;
+}
+
+/* Returns the SILK encoder and sets its size. An encoder restricted to CELT has none. */
+const void *opurs_silk_encoder(const OpusEncoder *st, int *size)
+{
+   *size = st->celt_enc_offset - st->silk_enc_offset;
+   if (st->application == OPUS_APPLICATION_RESTRICTED_CELT)
+      return NULL;
+   return (const char *)st + st->silk_enc_offset;
+}
+
 /* Returns the number of samples in `window_mem`, and pointers to the state of the surround analysis.
    An encoder without surround mapping has no such state. */
 int opurs_surround_state(OpusMSEncoder *st, const float **window_mem, const float **preemph_mem)

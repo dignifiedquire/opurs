@@ -3,6 +3,8 @@
 // Upstream C: `silk/HP_variable_cutoff.c`
 // Upstream C: `silk/biquad_alt.c`
 
+use bytemuck::Zeroable;
+
 use crate::silk::{
     constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB},
     encoder_state::CommonEncoderState,
@@ -38,7 +40,7 @@ const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
 ];
 
 // Upstream C: silk/structs.h:silk_LP_state
-#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default, Zeroable)]
 #[repr(C)]
 pub struct LowPassState {
     #[debug(skip)]
