@@ -170,7 +170,6 @@ impl<'a> RangeCoder<'a> {
     ///
     /// `input` needs the exact length of the packet, because the raw bits start at its end.
     // Upstream C: celt/entdec.c:ec_dec_init
-    #[inline]
     #[must_use]
     pub fn new_decoder(input: &'a [u8]) -> Self {
         let mut this = Self {
@@ -466,7 +465,6 @@ impl<'a> RangeCoder<'a> {
     /// No call to [`Self::update_decoder`] is necessary after this call. `icdf`
     /// and `ftb` are the same as in [`Self::encode_icdf`].
     // Upstream C: celt/entdec.c:ec_dec_icdf
-    #[inline]
     pub fn decode_icdf(&mut self, icdf: &[u8], ftb: u32) -> i32 {
         let mut s: u32;
         let mut t: u32;
@@ -495,7 +493,6 @@ impl<'a> RangeCoder<'a> {
     /// No call to [`Self::update_decoder`] is necessary after this call. `icdf`
     /// and `ftb` are the same as in [`Self::encode_icdf16`].
     // Upstream C: celt/entdec.c:ec_dec_icdf16
-    #[inline]
     #[cfg(feature = "dred")]
     pub(crate) fn decode_icdf16(&mut self, icdf: &[u16], ftb: u32) -> i32 {
         let s_init = self.rng;
@@ -528,7 +525,6 @@ impl<'a> RangeCoder<'a> {
     ///
     /// If the packet holds a value of `ft` or more, this sets the error and returns `ft - 1`.
     // Upstream C: celt/entdec.c:ec_dec_uint
-    #[inline]
     pub fn decode_uint(&mut self, ft: u32) -> u32 {
         debug_assert!(ft > 1);
         let last = ft.wrapping_sub(1);
@@ -557,7 +553,6 @@ impl<'a> RangeCoder<'a> {
     /// [`Self::update_decoder`] is necessary after this call. `bits` is the
     /// number of bits to extract. This must be between 0 and 25, inclusive.
     // Upstream C: celt/entdec.c:ec_dec_bits
-    #[inline]
     pub fn decode_bits(&mut self, bits: u32) -> u32 {
         let mut window: Window;
         let mut available: i32;
@@ -632,7 +627,6 @@ impl<'a> RangeCoder<'a> {
     /// order to force a carry, but requires similar carry tracking in the
     /// decoder, needlessly slowing it down.
     // Upstream C: celt/entenc.c:ec_enc_carry_out
-    #[inline]
     fn carry_out(&mut self, c: i32) {
         if c as u32 != SYM_MAX {
             let carry: i32 = c >> SYM_BITS;
@@ -764,7 +758,6 @@ impl<'a> RangeCoder<'a> {
     /// `ftb` is the number of bits of precision in the cumulative distribution,
     /// at most 23.
     // Upstream C: celt/entenc.c:ec_enc_icdf
-    #[inline]
     pub fn encode_icdf(&mut self, s: i32, icdf: &[u8], ftb: u32) {
         // Upstream does not know the length of `icdf`, so its dump ends at `s`.
         #[cfg(opurs_ent_dump)]
@@ -791,7 +784,6 @@ impl<'a> RangeCoder<'a> {
     ///
     /// The parameters are those of [`Self::encode_icdf`].
     // Upstream C: celt/entenc.c:ec_enc_icdf16
-    #[inline]
     #[cfg(feature = "dred")]
     pub(crate) fn encode_icdf16(&mut self, s: i32, icdf: &[u16], ftb: u32) {
         let r: u32 = self.rng >> ftb;
@@ -818,7 +810,6 @@ impl<'a> RangeCoder<'a> {
     /// has more than 8 bits, the highest 8 are coded as a symbol and the others
     /// as raw bits.
     // Upstream C: celt/entenc.c:ec_enc_uint
-    #[inline]
     pub fn encode_uint(&mut self, fl: u32, ft: u32) {
         #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_uint({}, {})", fl, ft);
@@ -842,7 +833,6 @@ impl<'a> RangeCoder<'a> {
     /// is the number of bits to encode. This must be between 1 and 25,
     /// inclusive.
     // Upstream C: celt/entenc.c:ec_enc_bits
-    #[inline]
     pub fn encode_bits(&mut self, fl: u32, bits: u32) {
         #[cfg(opurs_ent_dump)]
         eprintln!("ec_enc_bits({}, {})", fl, bits);

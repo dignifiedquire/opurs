@@ -74,7 +74,6 @@ pub(crate) fn pvq_search(
 
 /// Rotates all pairs of values `stride` apart by the angle with the cosine `c` and the sine `s`.
 // Upstream C: celt/vq.c:exp_rotation1
-#[inline]
 fn exp_rotation1(x: &mut [f32], stride: usize, c: f32, s: f32) {
     let ms: f32 = -s;
     if stride == 1 {
