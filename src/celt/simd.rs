@@ -28,6 +28,9 @@ pub(crate) mod aarch64;
 ))]
 pub(crate) mod neon;
 
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm32;
+
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
 // once at encoder/decoder init via `select_arch()`.
@@ -137,6 +140,9 @@ pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, a
     }
 
     let _ = arch;
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    wasm32::pitch_xcorr_simd128(x, y, xcorr, len);
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     super::pitch::pitch_xcorr_scalar(x, y, xcorr, len);
 }
 
@@ -268,7 +274,7 @@ pub(crate) fn deemphasis_stereo(
     super::decoder::deemphasis_stereo_scalar(ch0, ch1, pcm, coef0, mem);
 }
 
-/// Converts samples to 16 bits, with SSE2 on x86, and NEON on ARM.
+/// Converts samples to 16 bits, with SSE2 on x86, NEON on ARM, and `simd128` on WebAssembly.
 // Upstream C: celt/mathops.h:celt_float2int16
 #[inline(always)]
 pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
@@ -296,6 +302,13 @@ pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
     }
 
     let _ = arch;
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    let (input, output) = {
+        let (blocks, tail) = input.as_chunks::<8>();
+        let (out_blocks, out_tail) = output.as_chunks_mut::<8>();
+        wasm32::float2int16_blocks_simd128(blocks, out_blocks);
+        (tail, out_tail)
+    };
     super::float_cast::float2int16_slice_scalar(input, output);
 }
 

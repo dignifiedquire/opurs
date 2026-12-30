@@ -42,6 +42,7 @@ This runs the tests on `wasm32-wasip1` and `wasm32-unknown-unknown`, except thos
 ```bash
 ./scripts/test_wasm.sh
 ./scripts/test_wasm.sh --release --features dnn,builtin-weights,qext
+RUSTFLAGS="-C target-feature=+simd128" ./scripts/test_wasm.sh --release
 ```
 
 `tests/output_digests.rs` holds digests of C's output. If a change of the output is intended, run `cargo nextest run -p opurs-tools --no-default-features --features std --test output_digests_c_parity`, then again with `--features std,qext`, and copy the digests that it prints. It compares the output with C first.

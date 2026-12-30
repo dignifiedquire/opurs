@@ -42,6 +42,7 @@
 //! - Layouts for surround sound and Ambisonics
 //! - SIMD code for x86, x86_64 and aarch64, and with a nightly compiler also
 //!   for [32-bit ARM](#32-bit-arm), selected at run time
+//! - SIMD code for [WebAssembly](#webassembly), selected at compile time
 //! - Optional Cargo features for 96 kHz audio, deep packet loss concealment,
 //!   deep redundancy (DRED) and neural enhancement of speech
 //!
@@ -211,9 +212,9 @@
 //!   be converted before the encoder.
 //! - **No checksums:** the format has none, so a damaged packet can decode into
 //!   noise.
-//! - **Differences between CPUs:** the SIMD code of each architecture rounds in
-//!   its own way, as in libopus. The same input can therefore give other bytes
-//!   on another CPU. Every decoder plays them.
+//! - **Differences between CPUs:** the SIMD code for x86 and the one for ARM
+//!   round in their own ways, as in libopus. The same input can therefore give
+//!   other bytes on another CPU. Every decoder plays them.
 //! - **Floating point only:** there is no fixed-point build for CPUs without
 //!   floating-point instructions.
 //!
@@ -271,6 +272,11 @@
 //! On aarch64 and x86_64, the feature `simd` needs a target with hardware floating point. The DNN
 //! features `deep-plc`, `dred` and `osce` need pointer-width atomics. Their models come from
 //! `set_dnn_blob`, because the feature `builtin-weights` turns on `std`.
+//!
+//! # WebAssembly
+//!
+//! The SIMD kernels need a build with `RUSTFLAGS="-C target-feature=+simd128"`, because a program
+//! cannot detect SIMD at run time. Packets and samples stay the same.
 //!
 //! # 32-bit ARM
 //!
