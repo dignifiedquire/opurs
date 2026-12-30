@@ -202,13 +202,11 @@ pub struct Encoder {
     pub(crate) energy_mask_len: usize,
     /// Slow average of the level of the frames, in the unit of the band energies.
     pub spec_avg: f32,
-    /// The last `overlap` samples of each channel after the prefilter.
-    #[debug(skip)]
-    pub in_mem: [f32; 2 * 240],
-    /// The last samples of each channel before the prefilter, and room for a frame after them.
+    /// The last samples of each channel before and after the prefilter.
     ///
-    /// There are `COMBFILTER_MAXPERIOD` old samples at 48 kHz, and twice as
-    /// many at 96 kHz.
+    /// First, each channel has `COMBFILTER_MAXPERIOD` samples before the prefilter
+    /// at 48 kHz, and twice as many at 96 kHz, and room for a frame after them.
+    /// [`Self::in_mem`] follows.
     #[debug(skip)]
     pub prefilter_mem: Vec<f32>,
     /// Coded band energies of the last frame.
@@ -328,8 +326,10 @@ impl Encoder {
             energy_mask: [0.0; 2 * 21],
             energy_mask_len: 0,
             spec_avg: 0.0,
-            in_mem: [0.0; 2 * 240],
-            prefilter_mem: vec![0.0; channels * prefilter_stride(mode, max_period)],
+            prefilter_mem: vec![
+                0.0;
+                channels * (prefilter_stride(mode, max_period) + mode.overlap)
+            ],
             old_band_e: [0.0; 2 * 21],
             energy_error: [0.0; 2 * 21],
             scratch: vec![0.0; scratch_len(mode, channels, max_period)],
@@ -344,12 +344,18 @@ impl Encoder {
         Ok(st)
     }
 
+    /// Returns the last `overlap` samples of each channel after the prefilter.
+    #[must_use]
+    pub fn in_mem(&self) -> &[f32] {
+        let len = self.channels * self.mode.overlap;
+        &self.prefilter_mem[self.prefilter_mem.len() - len..]
+    }
+
     /// Resets the state to be equivalent to a freshly initialized one, and keeps the settings.
     // Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
         let cc = self.channels;
-        let overlap = self.mode.overlap;
         self.rng = 0;
         self.spread_decision = Spread::Normal;
         self.delayed_intra = 1_f32;
@@ -389,7 +395,6 @@ impl Encoder {
         self.intensity = 0;
         self.energy_mask_len = 0;
         self.spec_avg = 0.0;
-        (&mut self.in_mem)[..cc * overlap].fill(0.0);
         self.prefilter_mem.fill(0.0);
         (&mut self.old_band_e)[..cc * nb_ebands].fill(0.0);
         (&mut self.energy_error)[..cc * nb_ebands].fill(0.0);

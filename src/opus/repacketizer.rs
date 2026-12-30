@@ -2,7 +2,7 @@
 // Upstream C: `src/repacketizer.c`
 
 use alloc::vec::Vec;
-use core::{array, ops::Range};
+use core::ops::Range;
 
 use crate::{
     error::{Error, Result},
@@ -11,6 +11,9 @@ use crate::{
         packet::{Framing, MAX_FRAMES, Toc, count_frames, encode_size, parse_frames},
     },
 };
+
+/// No extensions for the padding of a packet.
+pub(crate) const NO_EXTENSIONS: &[ExtensionData] = &[];
 
 /// The bytes padding adds to a packet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,37 +141,13 @@ pub enum Fill {
 /// Merged packets save the overhead of packet headers, and raise the delay. The
 /// audio is not coded again, so it keeps its quality.
 // Upstream C: include/opus.h:@ref opus_repacketizer
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Default, derive_more::Debug)]
 pub struct Repacketizer {
-    toc: u8,
-    nb_frames: usize,
-    // Each frame is an offset into `data`. `data` holds a copy of every packet queued since the
-    // last `clear`, so output never reads the caller's buffers.
-    frames: [usize; MAX_FRAMES],
+    queue: FrameQueue,
+    // `data` holds a copy of every packet queued since the last `clear`, so output never reads the
+    // caller's buffers.
     #[debug(skip)]
     data: Vec<u8>,
-    len: [u16; MAX_FRAMES],
-    framesize: usize,
-    // Each padding is a range of `data`.
-    paddings: [Option<Range<usize>>; MAX_FRAMES],
-    padding_nb_frames: [u8; MAX_FRAMES],
-}
-
-impl Default for Repacketizer {
-    /// Creates an empty repacketizer, as [`Repacketizer::new`] does.
-    // Upstream C: src/repacketizer.c:opus_repacketizer_init
-    fn default() -> Self {
-        Self {
-            toc: 0,
-            nb_frames: 0,
-            frames: [0; MAX_FRAMES],
-            data: Vec::new(),
-            len: [0; MAX_FRAMES],
-            framesize: 0,
-            paddings: array::from_fn(|_| None),
-            padding_nb_frames: [0; MAX_FRAMES],
-        }
-    }
 }
 
 impl Repacketizer {
@@ -179,21 +158,6 @@ impl Repacketizer {
         Self::default()
     }
 
-    /// Creates an empty repacketizer with room for `bytes` of queued packets.
-    #[must_use]
-    pub(crate) fn with_capacity(bytes: usize) -> Self {
-        Self {
-            data: Vec::with_capacity(bytes),
-            ..Self::default()
-        }
-    }
-
-    /// Makes room for `bytes` of queued packets in total.
-    pub(crate) fn reserve(&mut self, bytes: usize) {
-        self.data
-            .reserve_exact(bytes.saturating_sub(self.data.len()));
-    }
-
     /// Resets the queue of packets waiting to be repacketized.
     ///
     /// This is necessary if the maximum packet duration of 120 ms is reached or if you
@@ -202,10 +166,8 @@ impl Repacketizer {
     /// packet from being added with [`Repacketizer::push`].
     // Upstream C: src/repacketizer.c:opus_repacketizer_init
     pub fn clear(&mut self) {
-        self.nb_frames = 0;
+        self.queue = FrameQueue::default();
         self.data.clear();
-        self.paddings = array::from_fn(|_| None);
-        self.padding_nb_frames = [0; MAX_FRAMES];
     }
 
     /// Adds a packet to the current repacketizer state.
@@ -241,7 +203,9 @@ impl Repacketizer {
     /// the repacketizer state to more than 120 ms.
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
-        self.push_framed(packet, Framing::Standard)
+        let len = self.queue.push(packet, self.data.len(), Framing::Standard)?;
+        self.data.extend_from_slice(&packet[..len]);
+        Ok(())
     }
 
     /// Returns the total number of frames contained in the packet data submitted so far.
@@ -251,7 +215,7 @@ impl Repacketizer {
     // Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
     #[must_use]
     pub fn frame_count(&self) -> usize {
-        self.nb_frames
+        self.queue.nb_frames
     }
 
     /// Constructs a new packet from data previously submitted, and returns its total size.
@@ -279,12 +243,49 @@ impl Repacketizer {
     /// if the padding of a submitted packet holds invalid extensions.
     // Upstream C: src/repacketizer.c:opus_repacketizer_out_range
     pub fn emit(&mut self, frames: Range<usize>, out: &mut [u8]) -> Result<usize> {
-        self.emit_framed(frames, out, Framing::Standard, Fill::Extensions)
+        let (framing, fill) = (Framing::Standard, Fill::Extensions);
+        self.queue
+            .emit(&self.data, frames, out, framing, fill, NO_EXTENSIONS)
     }
+}
 
-    /// Adds a packet as [`Repacketizer::push`] does, with the given framing.
+/// The frames of queued packets.
+///
+/// The packets are in a buffer that every call gets.
+#[derive(Clone, Copy, Debug)]
+struct FrameQueue {
+    toc: u8,
+    nb_frames: usize,
+    /// Offset of each frame in the buffer.
+    frames: [u32; MAX_FRAMES],
+    len: [u16; MAX_FRAMES],
+    framesize: usize,
+    /// Start and end of each padding in the buffer, which are equal without padding.
+    paddings: [[u32; 2]; MAX_FRAMES],
+    padding_nb_frames: [u8; MAX_FRAMES],
+}
+
+impl Default for FrameQueue {
+    // Upstream C: src/repacketizer.c:opus_repacketizer_init
+    fn default() -> Self {
+        Self {
+            toc: 0,
+            nb_frames: 0,
+            frames: [0; MAX_FRAMES],
+            len: [0; MAX_FRAMES],
+            framesize: 0,
+            paddings: [[0; 2]; MAX_FRAMES],
+            padding_nb_frames: [0; MAX_FRAMES],
+        }
+    }
+}
+
+impl FrameQueue {
+    /// Adds the packet at the start of `data`, and returns its length.
+    ///
+    /// `offset` is the place of the packet in the buffer.
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat_impl
-    pub(crate) fn push_framed(&mut self, data: &[u8], framing: Framing) -> Result<()> {
+    fn push(&mut self, data: &[u8], offset: usize, framing: Framing) -> Result<usize> {
         // Validate TOC compatibility with previously queued frames.
         if data.is_empty() {
             return Err(Error::InvalidPacket);
@@ -306,47 +307,38 @@ impl Repacketizer {
         }
 
         let layout = parse_frames(data, framing)?;
-        // The positions in the layout move with the copy of the packet.
-        let offset = self.data.len();
+        // The casts below keep every position up to this one.
+        if u32::try_from(offset + layout.packet_len()).is_err() {
+            return Err(Error::InvalidPacket);
+        }
         let base = self.nb_frames;
         let slots = self.frames[base..].iter_mut().zip(&mut self.len[base..]);
         for ((frame, len), range) in slots.zip(layout.frames()) {
-            *frame = offset + range.start;
+            *frame = (offset + range.start) as u32;
             *len = range.len() as u16;
         }
-        self.data.extend_from_slice(&data[..layout.packet_len()]);
         self.nb_frames += curr_nb_frames;
 
         // The first frame of the packet holds the padding of all its frames.
-        self.paddings[base..self.nb_frames].fill(None);
+        self.paddings[base..self.nb_frames].fill([0; 2]);
         self.padding_nb_frames[base..self.nb_frames].fill(0);
         let padding = layout.padding();
         if !padding.is_empty() {
-            self.paddings[base] = Some(offset + padding.start..offset + padding.end);
+            self.paddings[base] = [padding.start, padding.end].map(|i| (offset + i) as u32);
             self.padding_nb_frames[base] = curr_nb_frames as u8;
         }
 
-        Ok(())
+        Ok(layout.packet_len())
     }
 
-    /// Constructs a new packet as [`Repacketizer::emit`] does, with the given framing and padding.
-    // Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
-    pub(crate) fn emit_framed(
-        &mut self,
-        range: Range<usize>,
-        data: &mut [u8],
-        framing: Framing,
-        fill: Fill,
-    ) -> Result<usize> {
-        self.emit_with_extensions::<Vec<u8>>(range, data, framing, fill, &[])
-    }
-
-    /// Constructs a new packet as `emit_framed` does, with `extensions` in its padding.
+    /// Constructs a new packet from the frames of `range`, with `extensions` in its padding.
     ///
-    /// The packet also keeps the extensions that its frames have already.
+    /// `packets` is the buffer with the queued packets. The new packet also keeps
+    /// the extensions that its frames have already.
     // Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
-    pub(crate) fn emit_with_extensions<D: AsRef<[u8]> + Clone>(
-        &mut self,
+    fn emit<D: AsRef<[u8]> + Clone>(
+        &self,
+        packets: &[u8],
         range: Range<usize>,
         data: &mut [u8],
         framing: Framing,
@@ -366,11 +358,11 @@ impl Repacketizer {
         let mut ext_ranges = (0..range.end)
             .filter_map(|slot| {
                 let nb_frames = usize::from(self.padding_nb_frames[slot]);
-                let padding = self.paddings[slot].clone()?;
-                if slot + nb_frames <= range.start {
+                let [start, end] = self.paddings[slot].map(|i| i as usize);
+                if start == end || slot + nb_frames <= range.start {
                     return None;
                 }
-                let mut iter = ExtensionIterator::new(&self.data[padding], nb_frames);
+                let mut iter = ExtensionIterator::new(&packets[start..end], nb_frames);
                 iter.set_frame_max(range.end - slot);
                 Some(ExtensionRange {
                     iter,
@@ -491,8 +483,8 @@ impl Repacketizer {
 
         // Copy payload frames.
         for (&len, &frame) in len.iter().zip(frames) {
-            let len = usize::from(len);
-            data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
+            let (len, frame) = (usize::from(len), frame as usize);
+            data[ptr..ptr + len].copy_from_slice(&packets[frame..frame + len]);
             ptr += len;
         }
         // Fill 0x01 padding bytes between header and extensions
@@ -505,42 +497,89 @@ impl Repacketizer {
         Ok(tot_size)
     }
 
-    /// Pads the packet in `data[..len]` to at most `new_len` bytes with `extensions`, and returns
-    /// its new length, or 0 if it has that length already.
-    ///
-    /// This repacketizer drops its queued frames, and then holds the packet.
-    // Upstream C: src/repacketizer.c:opus_packet_pad_impl
-    pub(crate) fn pad_packet<D: AsRef<[u8]> + Clone>(
-        &mut self,
-        data: &mut [u8],
-        len: usize,
-        new_len: usize,
-        fill: Fill,
-        extensions: &[ExtensionData<D>],
-    ) -> Result<usize> {
-        if len == 0 {
-            return Err(Error::BadArg);
-        }
-        if len == new_len {
-            return Ok(0);
-        } else if len > new_len {
-            return Err(Error::BadArg);
-        }
-        if new_len > data.len() {
-            return Err(Error::BadArg);
-        }
-
-        self.clear();
-        self.push_framed(&data[..len], Framing::Standard)?;
-
-        self.emit_with_extensions(
-            0..self.nb_frames,
-            &mut data[..new_len],
-            Framing::Standard,
-            fill,
-            extensions,
-        )
+    /// Writes `packet`, the only one in the queue, to `out` without its padding.
+    // Upstream C: src/repacketizer.c:opus_packet_unpad
+    fn unpad(&mut self, packet: &[u8], out: &mut [u8], framing: Framing) -> Result<usize> {
+        self.paddings = [[0; 2]; MAX_FRAMES];
+        let range = 0..self.nb_frames;
+        let len = self.emit(packet, range, out, framing, Fill::Extensions, NO_EXTENSIONS)?;
+        debug_assert!(len > 0 && len <= packet.len());
+        Ok(len)
     }
+}
+
+/// Merges the packets that follow each other in `packets`, and returns the size of the new packet.
+///
+/// `lens` holds the length of each packet, and `framing` is the one of the new
+/// packet.
+///
+/// # Errors
+///
+/// Returns [`Error::InternalError`] if [`Repacketizer::push`] would reject a packet,
+/// and otherwise the errors of [`Repacketizer::emit`].
+// Out of line, so the queue takes no stack while the encoder runs.
+#[inline(never)]
+pub(crate) fn merge_packets(
+    packets: &[u8],
+    lens: &[usize],
+    out: &mut [u8],
+    framing: Framing,
+    fill: Fill,
+) -> Result<usize> {
+    let mut queue = FrameQueue::default();
+    let mut offset = 0;
+    for &len in lens {
+        let packet = &packets[offset..offset + len];
+        queue
+            .push(packet, offset, Framing::Standard)
+            .map_err(|_| Error::InternalError)?;
+        offset += len;
+    }
+    queue.emit(
+        packets,
+        0..queue.nb_frames,
+        out,
+        framing,
+        fill,
+        NO_EXTENSIONS,
+    )
+}
+
+/// Pads the packet in `data[..len]` to at most `new_len` bytes with `extensions`, and returns its
+/// new length, or 0 if it has that length already.
+///
+/// `copy` receives the packet, and allocates memory only if it has no room for it.
+// Upstream C: src/repacketizer.c:opus_packet_pad_impl
+// Out of line, so the queue takes no stack while the encoder runs.
+#[inline(never)]
+pub(crate) fn pad_packet<D: AsRef<[u8]> + Clone>(
+    data: &mut [u8],
+    len: usize,
+    new_len: usize,
+    fill: Fill,
+    extensions: &[ExtensionData<D>],
+    copy: &mut Vec<u8>,
+) -> Result<usize> {
+    if len == 0 {
+        return Err(Error::BadArg);
+    }
+    if len == new_len {
+        return Ok(0);
+    } else if len > new_len {
+        return Err(Error::BadArg);
+    }
+    if new_len > data.len() {
+        return Err(Error::BadArg);
+    }
+
+    let mut queue = FrameQueue::default();
+    let packet_len = queue.push(&data[..len], 0, Framing::Standard)?;
+    copy.clear();
+    copy.extend_from_slice(&data[..packet_len]);
+
+    let range = 0..queue.nb_frames;
+    let data = &mut data[..new_len];
+    queue.emit(copy, range, data, Framing::Standard, fill, extensions)
 }
 
 /// Pads the packet in `data[..len]` to at most `new_len` bytes with `extensions`, and returns its
@@ -553,7 +592,7 @@ pub fn pad_with_extensions(
     fill: Fill,
     extensions: &[ExtensionData],
 ) -> Result<usize> {
-    Repacketizer::default().pad_packet(data, len, new_len, fill, extensions)
+    pad_packet(data, len, new_len, fill, extensions, &mut Vec::new())
 }
 
 /// Pads a given Opus packet to a larger size (possibly changing the TOC sequence).
@@ -592,12 +631,10 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
     if buf.is_empty() {
         return Err(Error::BadArg);
     }
-    let mut rp = Repacketizer::default();
-    rp.push_framed(buf, Framing::Standard)?;
-    rp.paddings[..rp.nb_frames].fill(None);
-    let len = rp.emit_framed(0..rp.nb_frames, buf, Framing::Standard, Fill::Extensions)?;
-    debug_assert!(len > 0 && len <= buf.len());
-    Ok(len)
+    let mut queue = FrameQueue::default();
+    let packet_len = queue.push(buf, 0, Framing::Standard)?;
+    let packet = buf[..packet_len].to_vec();
+    queue.unpad(&packet, buf, Framing::Standard)
 }
 
 /// Pads a given Opus multistream packet to a larger size (possibly changing the TOC sequence).
@@ -662,19 +699,13 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
         } else {
             Framing::SelfDelimited
         };
-        let packet_len = parse_frames(&buf[src_offset..], framing)?.packet_len();
-
-        let mut rp = Repacketizer::default();
-        rp.push_framed(&buf[src_offset..src_offset + packet_len], framing)?;
-        rp.paddings[..rp.nb_frames].fill(None);
+        let mut queue = FrameQueue::default();
+        let packet_len = queue.push(&buf[src_offset..], 0, framing)?;
+        let packet = buf[src_offset..src_offset + packet_len].to_vec();
 
         let remaining = buf.len() - src_offset;
-        dst_offset += rp.emit_framed(
-            0..rp.nb_frames,
-            &mut buf[dst_offset..dst_offset + remaining],
-            framing,
-            Fill::Extensions,
-        )?;
+        let out = &mut buf[dst_offset..dst_offset + remaining];
+        dst_offset += queue.unpad(&packet, out, framing)?;
         src_offset += packet_len;
     }
 

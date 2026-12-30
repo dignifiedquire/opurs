@@ -192,14 +192,13 @@ fn compare_celt_state(rust: &CeltEncoder, c: &CEncoderInternals) -> Result<(), D
         c.prefilter_tapset,
     )?;
     // opurs keeps room for a frame after the samples of each channel.
-    let prefilter_mem = rust
-        .prefilter_mem
-        .chunks(rust.prefilter_mem.len() / channels);
+    let prefilter_mem = &rust.prefilter_mem[..rust.prefilter_mem.len() - rust.in_mem().len()];
+    let prefilter_mem = prefilter_mem.chunks(prefilter_mem.len() / channels);
     let c_prefilter_mem = c_prefilter_mem.chunks(c_prefilter_mem.len() / channels);
     for (rust, c) in prefilter_mem.zip(c_prefilter_mem) {
         compare_floats("prefilter_mem", &rust[..c.len()], c)?;
     }
-    compare_floats("in_mem", &rust.in_mem[..c_in_mem.len()], c_in_mem)?;
+    compare_floats("in_mem", rust.in_mem(), c_in_mem)?;
     compare_int(
         "consec_transient",
         rust.consec_transient,

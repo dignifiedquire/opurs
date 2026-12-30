@@ -16,6 +16,8 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 use crate::dnn::dred::config::DRED_MAX_FRAMES;
 #[cfg(feature = "dred")]
 use crate::dnn::dred::encoder::DredEncoder;
+#[cfg(feature = "dred")]
+use crate::opus::extensions::ExtensionData;
 use crate::{
     arch::{Arch, select_arch},
     celt,
@@ -36,14 +38,13 @@ use crate::{
         activity::{PSEUDO_SNR_THRESHOLD, compute_frame_energy, is_digital_silence},
         analysis::TonalityAnalysisState,
         downmix::{AnalysisInput, DownmixInput, MixedChannels},
-        extensions::ExtensionData,
         fades::{gain_fade, stereo_fade},
         filters::{dc_reject, hp_cutoff},
         packet::{Framing, Toc},
         redundancy::{
             MAX_REDUNDANCY_BYTES, encode_celt_to_silk_redundancy, encode_silk_to_celt_redundancy,
         },
-        repacketizer::{Fill, Repacketizer},
+        repacketizer::{Fill, NO_EXTENSIONS, merge_packets, pad_packet},
         stereo_width::StereoWidthState,
     },
     silk,
@@ -66,8 +67,8 @@ const MAX_FRAME_PACKET: usize = 1276;
 #[cfg(feature = "qext")]
 const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
-/// The extensions of a packet padded without any.
-const NO_EXTENSIONS: &[ExtensionData] = &[];
+/// The most frames a call codes on their own, for 120 ms in frames of 20 ms.
+const MAX_CODED_FRAMES: usize = 6;
 
 /// Transition table for mono voice, in equivalent bitrates.
 ///
@@ -381,12 +382,9 @@ pub struct Encoder {
     /// The frames of a packet coded as several frames.
     #[debug(skip)]
     tmp_data: Vec<u8>,
-    /// The repacketizer merging those frames.
+    /// A copy of the packet that gets padding.
     #[debug(skip)]
-    rp: Repacketizer,
-    /// The repacketizer padding the packet of a single frame, with room for the largest one.
-    #[debug(skip)]
-    pad_rp: Repacketizer,
+    pad_data: Vec<u8>,
 }
 
 /// Grows `buf` to exactly `len` elements if it is shorter.
@@ -571,8 +569,7 @@ impl Encoder {
             pcm_buf: Vec::new(),
             tmp_prefill: vec![0.0; fs as usize / 400 * channels as usize],
             tmp_data: Vec::new(),
-            rp: Repacketizer::default(),
-            pad_rp: Repacketizer::default(),
+            pad_data: Vec::new(),
         };
         #[cfg(feature = "dred")]
         let st = {
@@ -826,15 +823,15 @@ impl Encoder {
             data[1] = num_multiframes;
         }
         if !self.use_vbr {
-            self.pad_rp
-                .pad_packet(
-                    &mut data[..max_data_bytes],
-                    ret,
-                    max_data_bytes,
-                    Fill::Length,
-                    NO_EXTENSIONS,
-                )
-                .map_err(|_| Error::InternalError)?;
+            pad_packet(
+                &mut data[..max_data_bytes],
+                ret,
+                max_data_bytes,
+                Fill::Length,
+                NO_EXTENSIONS,
+                &mut self.pad_data,
+            )
+            .map_err(|_| Error::InternalError)?;
             ret = max_data_bytes;
         }
         Ok(ret)
@@ -868,14 +865,14 @@ impl Encoder {
         if frame_size > fs / 50 {
             let budget = out_data_bytes.min(6 * MAX_FRAME_PACKET);
             grow(&mut self.tmp_data, budget);
-            self.rp.reserve(budget);
         }
         #[cfg(feature = "dred")]
         let pads_dred = self.dred_duration > 0;
         #[cfg(not(feature = "dred"))]
         let pads_dred = false;
         if !self.use_vbr || pads_dred {
-            self.pad_rp.reserve(MAX_FRAME_PACKET);
+            self.pad_data
+                .reserve_exact(MAX_FRAME_PACKET.saturating_sub(self.pad_data.len()));
         }
     }
 
@@ -1326,7 +1323,6 @@ impl Encoder {
             let mut scratch = mem::take(&mut self.tmp_data);
             let tmp_data_len = max_len_sum.min(scratch.len());
             let tmp_data = &mut scratch[..tmp_data_len];
-            self.rp.clear();
             let bak_to_mono = self.silk_mode.to_mono;
             // C never restores force_channels after a multiframe packet.
             if bak_to_mono {
@@ -1336,6 +1332,7 @@ impl Encoder {
             }
             let mut tot_size = 0;
             let mut dtx_count = 0;
+            let mut frame_lens = [0; MAX_CODED_FRAMES];
             // The scratch returns to the encoder on every exit from the loop.
             let frames = 'frames: {
                 for i in 0..nb_frames {
@@ -1400,18 +1397,16 @@ impl Encoder {
                     if tmp_len == 1 {
                         dtx_count += 1;
                     }
-                    let frame = &tmp_data[tot_size..tot_size + tmp_len];
-                    if self.rp.push_framed(frame, Framing::Standard).is_err() {
-                        break 'frames Err(Error::InternalError);
-                    }
+                    frame_lens[i] = tmp_len;
                     tot_size += tmp_len;
                 }
                 Ok(())
             };
             self.tmp_data = scratch;
             frames?;
-            let ret = self.rp.emit_framed(
-                0..nb_frames,
+            let ret = merge_packets(
+                &self.tmp_data,
+                &frame_lens[..nb_frames],
                 &mut data[..max_data_bytes],
                 Framing::Standard,
                 if !self.use_vbr && dtx_count != nb_frames {
@@ -2185,25 +2180,30 @@ impl Encoder {
                         } else {
                             Fill::Length
                         };
-                        ret = self
-                            .pad_rp
-                            .pad_packet(
-                                data,
-                                ret,
-                                orig_max_data_bytes,
-                                fill,
-                                slice::from_ref(&extension),
-                            )
-                            .map_err(|_| Error::InternalError)?;
+                        ret = pad_packet(
+                            data,
+                            ret,
+                            orig_max_data_bytes,
+                            fill,
+                            slice::from_ref(&extension),
+                            &mut self.pad_data,
+                        )
+                        .map_err(|_| Error::InternalError)?;
                         apply_padding = false;
                     }
                 }
             }
         }
         if apply_padding {
-            self.pad_rp
-                .pad_packet(data, ret, orig_max_data_bytes, Fill::Length, NO_EXTENSIONS)
-                .map_err(|_| Error::InternalError)?;
+            pad_packet(
+                data,
+                ret,
+                orig_max_data_bytes,
+                Fill::Length,
+                NO_EXTENSIONS,
+                &mut self.pad_data,
+            )
+            .map_err(|_| Error::InternalError)?;
             ret = orig_max_data_bytes;
         }
         Ok(ret)
