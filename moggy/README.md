@@ -4,19 +4,22 @@ A Rust port of [libogg](https://xiph.org/ogg/) 1.3.6, the reference library for 
 
 It has no `unsafe` code and needs no C compiler. It is not on crates.io yet.
 
-```rust
-use std::fs::File;
+```rust,no_run
+use std::{error::Error, fs::File};
 
 use moggy::{PageReader, StreamDecoder};
 
-let mut pages = PageReader::new(File::open("speech.opus")?);
-let mut stream = None;
-while let Some(page) = pages.next_page()? {
-    let stream = stream.get_or_insert_with(|| StreamDecoder::new(page.serial()));
-    stream.push_page(&page)?;
-    while let Some(packet) = stream.next_packet()? {
-        println!("{} bytes", packet.data.len());
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut pages = PageReader::new(File::open("speech.opus")?);
+    let mut stream = None;
+    while let Some(page) = pages.next_page()? {
+        let stream = stream.get_or_insert_with(|| StreamDecoder::new(page.serial()));
+        stream.push_page(&page)?;
+        while let Some(packet) = stream.next_packet()? {
+            println!("{} bytes", packet.data.len());
+        }
     }
+    Ok(())
 }
 ```
 

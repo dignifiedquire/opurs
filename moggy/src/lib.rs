@@ -36,6 +36,10 @@
 #![deny(clippy::host_endian_bytes)]
 #![warn(missing_docs)]
 
+#[cfg(all(doctest, feature = "std"))]
+#[doc = include_str!("../README.md")]
+mod readme {}
+
 extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
