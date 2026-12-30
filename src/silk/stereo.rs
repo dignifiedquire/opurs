@@ -8,6 +8,8 @@
 
 use core::iter;
 
+use bytemuck::Zeroable;
+
 use crate::{
     celt::range_coder::RangeCoder,
     enums::Channels,
@@ -38,9 +40,9 @@ const UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
 const UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
 
 // Upstream C: silk/structs.h:stereo_enc_state
-#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default, Zeroable)]
 #[repr(C)]
-pub(crate) struct StereoEncoderState {
+pub struct StereoEncoderState {
     pub pred_prev_q13: [i16; 2],
     #[debug(skip)]
     pub s_mid: [i16; 2],

@@ -16,6 +16,8 @@ use core::sync::atomic::{AtomicI32, Ordering};
 ))]
 use std::fs;
 
+use bytemuck::Zeroable;
+
 /// The highest C arch level [`select_arch`] returns, or -1 for no cap.
 #[cfg(feature = "__internals")]
 static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
@@ -53,7 +55,8 @@ cpufeatures::new!(cpuid_dotprod, "dotprod");
 ///
 /// - x86: 0 non-sse, 1 sse, 2 sse2, 3 sse4.1, 4 avx2 with fma
 /// - ARM: 0 ARMv4, 1 ARMv5E, 2 ARMv6, 3 NEON, 4 NEON+DOTPROD
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Zeroable)]
+#[repr(u8)]
 #[cfg_attr(
     not(feature = "simd"),
     allow(dead_code, reason = "only the `simd` feature selects a SIMD tier")

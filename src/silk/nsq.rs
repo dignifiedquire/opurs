@@ -1,6 +1,8 @@
 //! Noise shaping quantizer.
 // Upstream C: `silk/NSQ.c`
 
+use bytemuck::Zeroable;
+
 use crate::{
     arch::Arch,
     silk::{
@@ -31,7 +33,7 @@ pub struct NsqConfig {
 }
 
 // Upstream C: silk/structs.h:silk_nsq_state
-#[derive(Copy, Clone, derive_more::Debug)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
 pub struct NsqState {
     /// Buffer for quantized output signal, after the last `ltp_mem_length` samples before it.

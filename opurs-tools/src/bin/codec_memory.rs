@@ -348,42 +348,57 @@ fn print_state_sizes() -> Result<(), Error> {
     Ok(())
 }
 
-fn print_constructors() -> Result<(), Error> {
+fn print_state_operations() -> Result<(), Error> {
     let empty = measure(|| ()).stack;
-    println!("| Constructor | Rust stack | C stack |");
+    println!("| Operation | Rust stack | C stack |");
     println!("|---|---|---|");
     let config = &CONFIGS[0];
+    let new_encoder = || Encoder::new(SampleRate::Hz48000, config.channels, config.application);
     let mut created = Ok(());
-    let rust = measure(|| {
-        created = Encoder::new(SampleRate::Hz48000, config.channels, config.application)
-            .map(|encoder| drop(black_box(encoder)));
-    });
+    let rust = measure(|| created = new_encoder().map(|encoder| drop(black_box(encoder))));
     created?;
-    let mut encoder = ptr::null_mut();
-    let c = measure(|| encoder = create_c_encoder(config));
-    // SAFETY: `encoder` came from `opus_encoder_create` and is not used again.
-    unsafe { c::opus_encoder_destroy(encoder) };
-    print_constructor("Encoder", &rust, &c, empty);
+    let mut c_encoder = ptr::null_mut();
+    let c = measure(|| c_encoder = create_c_encoder(config));
+    print_state_operation("Create an encoder", &rust, Some(&c), empty);
+    let mut encoder = new_encoder()?;
+    let rust = measure(|| drop(black_box(encoder.clone())));
+    print_state_operation("Clone an encoder", &rust, None, empty);
+    let rust = measure(|| encoder.reset());
+    // SAFETY: `c_encoder` is a live C encoder, and the request takes no argument.
+    let c = measure(|| unsafe {
+        c::opus_encoder_ctl(c_encoder, c::OPUS_RESET_STATE);
+    });
+    print_state_operation("Reset an encoder", &rust, Some(&c), empty);
+    // SAFETY: `c_encoder` came from `opus_encoder_create` and is not used again.
+    unsafe { c::opus_encoder_destroy(c_encoder) };
 
+    let new_decoder = || Decoder::new(SampleRate::Hz48000, config.channels);
     let mut created = Ok(());
-    let rust = measure(|| {
-        created = Decoder::new(SampleRate::Hz48000, config.channels)
-            .map(|decoder| drop(black_box(decoder)));
-    });
+    let rust = measure(|| created = new_decoder().map(|decoder| drop(black_box(decoder))));
     created?;
-    let mut decoder = ptr::null_mut();
-    let c = measure(|| decoder = create_c_decoder(config.channels));
-    // SAFETY: `decoder` came from `opus_decoder_create` and is not used again.
-    unsafe { c::opus_decoder_destroy(decoder) };
-    print_constructor("Decoder", &rust, &c, empty);
+    let mut c_decoder = ptr::null_mut();
+    let c = measure(|| c_decoder = create_c_decoder(config.channels));
+    print_state_operation("Create a decoder", &rust, Some(&c), empty);
+    let mut decoder = new_decoder()?;
+    let rust = measure(|| drop(black_box(decoder.clone())));
+    print_state_operation("Clone a decoder", &rust, None, empty);
+    let rust = measure(|| decoder.reset());
+    // SAFETY: `c_decoder` is a live C decoder, and the request takes no argument.
+    let c = measure(|| unsafe {
+        c::opus_decoder_ctl(c_decoder, c::OPUS_RESET_STATE);
+    });
+    print_state_operation("Reset a decoder", &rust, Some(&c), empty);
+    // SAFETY: `c_decoder` came from `opus_decoder_create` and is not used again.
+    unsafe { c::opus_decoder_destroy(c_decoder) };
     Ok(())
 }
 
-fn print_constructor(codec: &str, rust: &Usage, c: &Usage, empty: Option<usize>) {
+/// Prints a table row. C has no function to clone a codec.
+fn print_state_operation(operation: &str, rust: &Usage, c: Option<&Usage>, empty: Option<usize>) {
     println!(
-        "| {codec} | {} | {} |",
+        "| {operation} | {} | {} |",
         format_stack(rust.stack, empty),
-        format_stack(c.stack, empty)
+        c.map_or_else(|| "none".to_string(), |c| format_stack(c.stack, empty))
     );
 }
 
@@ -508,7 +523,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Error> {
     print_state_sizes()?;
     println!();
-    print_constructors()?;
+    print_state_operations()?;
     println!();
     println!("Per call, over {FRAMES} frames of 20 ms:");
     println!();

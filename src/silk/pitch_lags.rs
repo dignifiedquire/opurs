@@ -3,7 +3,13 @@
 // Upstream C: `silk/tables_pitch_lag.c`
 // Upstream C: `silk/pitch_est_tables.c`
 
-use crate::silk::fixed_point::limit;
+use bytemuck::Zeroable;
+
+use crate::silk::{
+    constants::MAX_NB_SUBFR,
+    fixed_point::limit,
+    indices::{UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
+};
 
 pub(crate) const PITCH_LAG_ICDF: [u8; 32] = [
     253, 250, 244, 233, 212, 182, 150, 131, 120, 110, 98, 85, 72, 60, 49, 40, 32, 25, 19, 15, 13,
@@ -89,7 +95,7 @@ pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PitchComplexity::COUNT] = [
 
 /// Complexity setting of the pitch search, where `Max` is the highest.
 // Upstream C: silk/pitch_est_defines.h:SILK_PE_MIN_COMPLEX
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Zeroable)]
 #[repr(u8)]
 pub enum PitchComplexity {
     #[default]
@@ -100,6 +106,29 @@ pub enum PitchComplexity {
 
 impl PitchComplexity {
     const COUNT: usize = Self::Max as usize + 1;
+}
+
+/// Returns the distribution of the contour of the pitch lags in a frame of `nb_subfr` subframes.
+// Upstream C: silk/control_codec.c:silk_setup_fs
+#[must_use]
+pub(crate) fn pitch_contour_icdf(fs_khz: usize, nb_subfr: usize) -> &'static [u8] {
+    match (fs_khz == 8, nb_subfr == MAX_NB_SUBFR) {
+        (true, true) => &PITCH_CONTOUR_NB_ICDF,
+        (true, false) => &PITCH_CONTOUR_10_MS_NB_ICDF,
+        (false, true) => &PITCH_CONTOUR_ICDF,
+        (false, false) => &PITCH_CONTOUR_10_MS_ICDF,
+    }
+}
+
+/// Returns the distribution of the low bits of a pitch lag.
+// Upstream C: silk/control_codec.c:silk_setup_fs
+#[must_use]
+pub(crate) fn pitch_lag_low_bits_icdf(fs_khz: usize) -> &'static [u8] {
+    match fs_khz {
+        16 => &UNIFORM8_ICDF,
+        12 => &UNIFORM6_ICDF,
+        _ => &UNIFORM4_ICDF,
+    }
 }
 
 /// Restores the pitch lag of each subframe in samples, limited to between 2 ms and 18 ms.

@@ -2,6 +2,8 @@
 // Upstream C: `silk/enc_API.c`
 // Upstream C: `silk/check_control_input.c`
 
+use bytemuck::{Zeroable, write_zeroes};
+
 use crate::{
     arch::Arch,
     celt::{float_cast::float2int16, range_coder::RangeCoder},
@@ -12,7 +14,6 @@ use crate::{
         fixed_point::{fix_const, smlawb},
         float::encoder_state::{EncoderState, ShapeState},
         indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
-        nsq::NsqState,
         pulses::encode_pulses,
         stereo::{StereoEncoderState, encode_pred},
         tuning_parameters::{
@@ -37,9 +38,9 @@ pub(crate) enum Prefill {
 }
 
 // Upstream C: silk/float/structs_FLP.h:silk_encoder
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Zeroable)]
 #[repr(C)]
-pub(crate) struct Encoder {
+pub struct Encoder {
     pub channel_state: [EncoderState; 2],
     pub stereo: StereoEncoderState,
     pub n_bits_used_lbrr: i32,
@@ -56,7 +57,7 @@ impl Encoder {
     // Upstream C: silk/enc_API.c:silk_InitEncoder
     pub(crate) fn reset(&mut self, arch: Arch, enc_status: &mut EncoderControl) {
         // Zero-init the encoder state
-        *self = Self::default();
+        write_zeroes(self);
         for n in 0..ENCODER_NUM_CHANNELS {
             self.channel_state[n].reset(arch);
         }
@@ -464,7 +465,7 @@ impl Encoder {
                 if !self.stereo.mid_only_flags[self.channel_state[0].common.n_frames_encoded] {
                     if self.prev_decode_only_middle {
                         self.channel_state[1].shape = ShapeState::default();
-                        self.channel_state[1].common.nsq = NsqState::default();
+                        write_zeroes(&mut self.channel_state[1].common.nsq);
                         self.channel_state[1].common.prev_nlsfq_q15 = [0; 16];
                         self.channel_state[1].common.low_pass.in_lp_state = [0; 2];
                         self.channel_state[1].common.prev_lag = 100;

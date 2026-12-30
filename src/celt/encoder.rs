@@ -4,6 +4,8 @@
 use alloc::{vec, vec::Vec};
 use core::mem;
 
+use bytemuck::Zeroable;
+
 #[cfg(feature = "qext")]
 use crate::celt::allocation::{DepthAnalysis, compute_extra_allocation};
 #[cfg(feature = "qext")]
@@ -67,7 +69,7 @@ pub(crate) const LEAK_BANDS: usize = 19;
 
 /// Results of the signal analysis for a frame.
 // Upstream C: celt/celt.h:AnalysisInfo
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Zeroable)]
 pub struct AnalysisInfo {
     /// The other fields hold results.
     pub valid: bool,
@@ -152,7 +154,7 @@ pub struct Encoder {
     pub(crate) lsb_depth: u8,
     pub(crate) lfe: bool,
     pub(crate) disable_inv: bool,
-    pub(crate) arch: Arch,
+    pub arch: Arch,
     /// Final state of the entropy coder in the last frame, and seed of the noise in the next one.
     ///
     /// The encoder and decoder state should be identical after coding a

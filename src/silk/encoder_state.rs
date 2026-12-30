@@ -4,6 +4,8 @@
 // Upstream C: `silk/control_SNR.c`
 // Upstream C: `silk/init_encoder.c`
 
+use bytemuck::{Zeroable, write_zeroes};
+
 use crate::{
     arch::Arch,
     silk::{
@@ -18,14 +20,9 @@ use crate::{
             encoder_state::EncoderState,
             math::{float2short_array, short2float_array},
         },
-        indices::{SideInfoIndices, SignalType, UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
-        nlsf_codebook::NlsfCodebook,
-        nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
+        indices::{SideInfoIndices, SignalType},
         nsq::{NsqConfig, NsqState},
-        pitch_lags::{
-            PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
-            PITCH_CONTOUR_NB_ICDF, PitchComplexity,
-        },
+        pitch_lags::PitchComplexity,
         resampler::{ResamplerState, ResamplerUser},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, WARPING_MULTIPLIER},
         vad::VadState,
@@ -75,7 +72,7 @@ const TARGET_RATE_WB_21: [u8; 191] = [
 ///
 /// Lengths, lags and lookaheads are in samples at the internal rate `fs_khz`.
 // Upstream C: silk/structs.h:silk_encoder_state
-#[derive(Copy, Clone, derive_more::Debug)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
 pub struct CommonEncoderState {
     #[debug(skip)]
@@ -132,11 +129,6 @@ pub struct CommonEncoderState {
     pub warping_q16: i32,
     pub use_cbr: bool,
     pub prefill_flag: bool,
-    #[debug(skip)]
-    pub pitch_lag_low_bits_icdf: &'static [u8],
-    #[debug(skip)]
-    pub pitch_contour_icdf: &'static [u8],
-    pub nlsf_codebook: &'static NlsfCodebook,
     pub input_quality_bands_q15: [i32; 4],
     pub input_tilt_q15: i32,
     pub snr_db_q7: i32,
@@ -392,88 +384,6 @@ impl CommonEncoderState {
     }
 }
 
-impl Default for CommonEncoderState {
-    fn default() -> Self {
-        Self {
-            in_hp_state: [0; 2],
-            variable_hp_smth1_q15: 0,
-            variable_hp_smth2_q15: 0,
-            low_pass: Default::default(),
-            vad: Default::default(),
-            nsq: Default::default(),
-            prev_nlsfq_q15: [0; 16],
-            speech_activity_q8: 0,
-            allow_bandwidth_switch: false,
-            lbrr_prev_last_gain_index: 0,
-            prev_signal_type: SignalType::NoVoiceActivity,
-            prev_lag: 0,
-            pitch_lpc_win_length: 0,
-            api_fs_hz: 0,
-            prev_api_fs_hz: 0,
-            max_internal_fs_hz: 0,
-            min_internal_fs_hz: 0,
-            desired_internal_fs_hz: 0,
-            fs_khz: 0,
-            nb_subfr: 0,
-            frame_length: 0,
-            subfr_length: 0,
-            ltp_mem_length: 0,
-            la_pitch: 0,
-            la_shape: 0,
-            shape_win_length: 0,
-            target_rate_bps: 0,
-            packet_size_ms: 0,
-            packet_loss_perc: 0,
-            frame_counter: 0,
-            complexity: 0,
-            n_states_delayed_decision: 0,
-            use_interpolated_nlsfs: false,
-            shaping_lpc_order: 0,
-            predict_lpc_order: 0,
-            pitch_estimation_complexity: PitchComplexity::Min,
-            pitch_estimation_lpc_order: 0,
-            pitch_estimation_threshold_q16: 0,
-            sum_log_gain_q7: 0,
-            nlsf_msvq_survivors: 0,
-            first_frame_after_reset: false,
-            controlled_since_last_payload: false,
-            warping_q16: 0,
-            use_cbr: false,
-            prefill_flag: false,
-            pitch_lag_low_bits_icdf: &[],
-            pitch_contour_icdf: &[],
-            nlsf_codebook: &NLSF_CB_NB_MB,
-            input_quality_bands_q15: [0; 4],
-            input_tilt_q15: 0,
-            snr_db_q7: 0,
-            vad_flags: [false; 3],
-            lbrr_flag: false,
-            lbrr_flags: [false; 3],
-            indices: Default::default(),
-            pulses: [0; 320],
-            arch: Arch::default(),
-            input_buf: [0; 322],
-            input_buf_ix: 0,
-            n_frames_per_packet: 0,
-            n_frames_encoded: 0,
-            n_channels_api: 0,
-            n_channels_internal: 0,
-            channel_nb: 0,
-            ec_prev_signal_type: SignalType::NoVoiceActivity,
-            ec_prev_lag_index: 0,
-            resampler_state: Default::default(),
-            use_dtx: false,
-            in_dtx: false,
-            no_speech_counter: 0,
-            use_in_band_fec: false,
-            lbrr_enabled: false,
-            lbrr_gain_increases: 0,
-            indices_lbrr: [Default::default(); 3],
-            pulses_lbrr: [[0; 320]; 3],
-        }
-    }
-}
-
 impl EncoderState {
     // Upstream C: silk/control_codec.c:silk_control_encoder
     pub fn apply_control(
@@ -592,21 +502,11 @@ impl EncoderState {
                 self.common.nb_subfr = if packet_size_ms == 10 { 2 } else { 1 };
                 self.common.frame_length = packet_size_ms as usize * fs_khz;
                 self.common.pitch_lpc_win_length = (10 + (2 << 1)) * fs_khz;
-                if self.common.fs_khz == 8 {
-                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
-                } else {
-                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
-                }
             } else {
                 self.common.n_frames_per_packet = packet_size_ms as usize / (5 * 4);
                 self.common.nb_subfr = MAX_NB_SUBFR;
                 self.common.frame_length = 20 * fs_khz;
                 self.common.pitch_lpc_win_length = (20 + (2 << 1)) * fs_khz;
-                if self.common.fs_khz == 8 {
-                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
-                } else {
-                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
-                }
             }
             self.common.packet_size_ms = packet_size_ms;
             self.common.target_rate_bps = 0;
@@ -615,7 +515,7 @@ impl EncoderState {
         debug_assert!(self.common.nb_subfr == 2 || self.common.nb_subfr == 4);
         if self.common.fs_khz != fs_khz {
             self.shape = Default::default();
-            self.common.nsq = Default::default();
+            write_zeroes(&mut self.common.nsq);
             self.common.prev_nlsfq_q15.fill(0);
             self.common.low_pass.in_lp_state.fill(0);
             self.common.input_buf_ix = 0;
@@ -628,23 +528,10 @@ impl EncoderState {
             self.common.nsq.prev_gain_q16 = 65536;
             self.common.prev_signal_type = SignalType::NoVoiceActivity;
             self.common.fs_khz = fs_khz;
-            if self.common.fs_khz == 8 {
-                if self.common.nb_subfr == MAX_NB_SUBFR {
-                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
-                } else {
-                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
-                }
-            } else if self.common.nb_subfr == MAX_NB_SUBFR {
-                self.common.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
-            } else {
-                self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
-            }
             if self.common.fs_khz == 8 || self.common.fs_khz == 12 {
                 self.common.predict_lpc_order = MIN_LPC_ORDER;
-                self.common.nlsf_codebook = &NLSF_CB_NB_MB;
             } else {
                 self.common.predict_lpc_order = MAX_LPC_ORDER;
-                self.common.nlsf_codebook = &NLSF_CB_WB;
             }
             self.common.subfr_length = SUB_FRAME_LENGTH_MS * fs_khz;
             self.common.frame_length = self.common.subfr_length * self.common.nb_subfr;
@@ -655,13 +542,6 @@ impl EncoderState {
             } else {
                 self.common.pitch_lpc_win_length = (10 + (2 << 1)) * fs_khz;
             }
-            if self.common.fs_khz == 16 {
-                self.common.pitch_lag_low_bits_icdf = &UNIFORM8_ICDF;
-            } else if self.common.fs_khz == 12 {
-                self.common.pitch_lag_low_bits_icdf = &UNIFORM6_ICDF;
-            } else {
-                self.common.pitch_lag_low_bits_icdf = &UNIFORM4_ICDF;
-            }
         }
         debug_assert!(self.common.subfr_length * self.common.nb_subfr == self.common.frame_length);
         result
@@ -669,7 +549,7 @@ impl EncoderState {
 
     // Upstream C: silk/init_encoder.c:silk_init_encoder
     pub fn reset(&mut self, arch: Arch) {
-        *self = Default::default();
+        write_zeroes(self);
         self.common.arch = arch;
         self.common.variable_hp_smth1_q15 =
             (lin2log(fix_const!(f64::from(VARIABLE_HP_MIN_CUTOFF_HZ), 16)) - (16 << 7)) << 8;

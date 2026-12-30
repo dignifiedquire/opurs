@@ -5,11 +5,11 @@ mod mlp;
 mod mlp_weights;
 mod tables;
 
-use alloc::{vec, vec::Vec};
 use core::{cmp::Ordering, f64::consts::PI};
 #[cfg(opurs_ent_dump)]
 use std::eprintln;
 
+use bytemuck::{Zeroable, write_zeroes};
 use num_complex::Complex32;
 
 use crate::{
@@ -59,7 +59,7 @@ const LEAKAGE_OFFSET: f32 = 2.5f32;
 const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 // Upstream C: src/analysis.h:TonalityAnalysisState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Copy, Clone, derive_more::Debug, Zeroable)]
 #[repr(C)]
 pub struct TonalityAnalysisState {
     pub arch: Arch,
@@ -110,47 +110,11 @@ pub struct TonalityAnalysisState {
     pub downmix_state: [f32; 3],
     #[debug(skip)]
     pub info: [AnalysisInfo; 100],
-    /// Scratch for the downmixed input of one call, before it is resampled.
-    #[debug(skip)]
-    pub downmix_buf: Vec<f32>,
 }
 
 impl Default for TonalityAnalysisState {
     fn default() -> Self {
-        Self {
-            arch: Arch::default(),
-            fs: 0,
-            angle: [0.0; 240],
-            d_angle: [0.0; 240],
-            d2_angle: [0.0; 240],
-            inmem: [0.0; 720],
-            mem_fill: 0,
-            prev_band_tonality: [0.0; 18],
-            prev_tonality: 0.0,
-            prev_bandwidth: 0,
-            e: [[0.0; 18]; 8],
-            log_e: [[0.0; 18]; 8],
-            low_e: [0.0; 18],
-            high_e: [0.0; 18],
-            mean_e: [0.0; 19],
-            mem: [0.0; 32],
-            cmean: [0.0; 8],
-            std: [0.0; 9],
-            e_tracker: 0.0,
-            low_e_count: 0.0,
-            e_count: 0,
-            count: 0,
-            analysis_offset: 0,
-            write_pos: 0,
-            read_pos: 0,
-            read_subframe: 0,
-            hp_ener_accum: 0.0,
-            initialized: false,
-            rnn_state: [0.0; 24],
-            downmix_state: [0.0; 3],
-            info: [AnalysisInfo::default(); 100],
-            downmix_buf: vec![0.0; DOWNMIX_BUF_SIZE],
-        }
+        Self::zeroed()
     }
 }
 
@@ -172,35 +136,9 @@ impl TonalityAnalysisState {
     /// Call this when there's a discontinuity in the data. It keeps `arch` and `fs`.
     // Upstream C: src/analysis.c:tonality_analysis_reset
     pub fn reset(&mut self) {
-        self.angle = [0.0; 240];
-        self.d_angle = [0.0; 240];
-        self.d2_angle = [0.0; 240];
-        self.inmem = [0.0; 720];
-        self.mem_fill = 0;
-        self.prev_band_tonality = [0.0; 18];
-        self.prev_tonality = 0.0;
-        self.prev_bandwidth = 0;
-        self.e = [[0.0; 18]; 8];
-        self.log_e = [[0.0; 18]; 8];
-        self.low_e = [0.0; 18];
-        self.high_e = [0.0; 18];
-        self.mean_e = [0.0; 19];
-        self.mem = [0.0; 32];
-        self.cmean = [0.0; 8];
-        self.std = [0.0; 9];
-        self.e_tracker = 0.0;
-        self.low_e_count = 0.0;
-        self.e_count = 0;
-        self.count = 0;
-        self.analysis_offset = 0;
-        self.write_pos = 0;
-        self.read_pos = 0;
-        self.read_subframe = 0;
-        self.hp_ener_accum = 0.0;
-        self.initialized = false;
-        self.rnn_state = [0.0; 24];
-        self.downmix_state = [0.0; 3];
-        self.info = [AnalysisInfo::default(); 100];
+        let (arch, fs) = (self.arch, self.fs);
+        write_zeroes(self);
+        (self.arch, self.fs) = (arch, fs);
     }
 
     // Upstream C: src/analysis.c:tonality_get_info
@@ -399,6 +337,7 @@ impl TonalityAnalysisState {
         mut len: usize,
         mut offset: usize,
         lsb_depth: u8,
+        scratch: &mut [f32],
     ) {
         let mut i: usize;
         let mut b: usize;
@@ -457,7 +396,7 @@ impl TonalityAnalysisState {
         self.hp_ener_accum += input.downmix_and_resample(
             &mut self.inmem[self.mem_fill..self.mem_fill + sub],
             &mut self.downmix_state,
-            &mut self.downmix_buf,
+            scratch,
             offset,
             self.fs,
         );
@@ -491,7 +430,7 @@ impl TonalityAnalysisState {
         self.hp_ener_accum = input.downmix_and_resample(
             &mut self.inmem[240..240 + remaining],
             &mut self.downmix_state,
-            &mut self.downmix_buf,
+            scratch,
             offset + ANALYSIS_BUF_SIZE - self.mem_fill,
             self.fs,
         );
@@ -1011,6 +950,9 @@ impl TonalityAnalysisState {
         );
     }
 
+    /// Analyzes `input`, and returns the results for the next `frame_size` samples.
+    ///
+    /// `scratch` holds at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not matter.
     // Upstream C: src/analysis.c:run_analysis
     pub fn run(
         &mut self,
@@ -1018,7 +960,9 @@ impl TonalityAnalysisState {
         input: &AnalysisInput<'_>,
         frame_size: usize,
         lsb_depth: u8,
+        scratch: &mut [f32],
     ) -> AnalysisInfo {
+        debug_assert!(scratch.len() >= DOWNMIX_BUF_SIZE);
         let fs = self.fs as usize;
         let analysis_frame_size = input.frame_size() & !1;
         // More input would overwrite results in `info` before they are read.
@@ -1026,7 +970,8 @@ impl TonalityAnalysisState {
         let mut offset = self.analysis_offset;
         let mut pcm_len = analysis_frame_size.saturating_sub(self.analysis_offset);
         while pcm_len > 0 {
-            self.analyze(celt_mode, input, pcm_len.min(fs / 50), offset, lsb_depth);
+            let len = pcm_len.min(fs / 50);
+            self.analyze(celt_mode, input, len, offset, lsb_depth, scratch);
             offset += fs / 50;
             pcm_len = pcm_len.saturating_sub(fs / 50);
         }
