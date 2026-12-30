@@ -46,6 +46,9 @@ jobs:
       fail-fast: false
     env:
       FUZZ_TARGET: ${{ matrix.target }}
+      # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
+      # Without a trace of each comparison, they run about twice as many inputs.
+      FUZZ_OPTIONS: --features dnn --no-trace-compares --target x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -90,15 +93,14 @@ jobs:
               break
             fi
           done
-      # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
       - name: Build the fuzzer
         working-directory: fuzz
-        run: cargo fuzz build --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET"
+        run: cargo fuzz build $FUZZ_OPTIONS "$FUZZ_TARGET"
       - name: Fuzz from the seeds
         if: github.event_name != 'schedule'
         working-directory: fuzz
         run: |
-          cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" -- \
+          cargo fuzz run $FUZZ_OPTIONS "$FUZZ_TARGET" -- \
             -max_total_time=60
       # New inputs go to the first folder. `cmin` keeps the smallest set that covers the same code.
       - name: Fuzz from the seeds and the corpus
@@ -107,9 +109,9 @@ jobs:
         run: |
           mkdir -p "corpus/$FUZZ_TARGET"
           echo "The corpus has $(ls nightly-corpus | wc -l) inputs besides the seeds."
-          cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" \
+          cargo fuzz run $FUZZ_OPTIONS "$FUZZ_TARGET" \
             nightly-corpus "corpus/$FUZZ_TARGET" -- -max_total_time=600
-          cargo fuzz cmin --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" nightly-corpus
+          cargo fuzz cmin $FUZZ_OPTIONS "$FUZZ_TARGET" nightly-corpus
       - name: Save the corpus
         if: github.event_name == 'schedule'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
