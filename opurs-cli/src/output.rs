@@ -16,9 +16,6 @@ use crate::{
 /// The sample rate of the decoder.
 pub(crate) const DECODER_RATE: u32 = 48_000;
 
-/// The data of a WAV file with a known length is shorter.
-const MAX_DATA_LEN: u32 = 0x7fff_ffff;
-
 /// The properties of the output that stay the same in all links.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Settings {
@@ -28,6 +25,8 @@ pub(crate) struct Settings {
     pub(crate) format: Format,
     pub(crate) has_dither: bool,
     pub(crate) has_header: bool,
+    /// The output is a file, or shows with an error that it is none.
+    pub(crate) can_seek: bool,
 }
 
 /// Whether the output has everything that it needs.
@@ -82,7 +81,8 @@ impl Output {
             channel_order: order,
             clip: SoftClip::new(channels),
             dither: has_dither.then(|| Dither::new(rate, channels)),
-            resampler: None,
+            resampler: (rate != DECODER_RATE)
+                .then(|| Resampler::new(settings.channels, DECODER_RATE, rate)),
             link_in: 0,
             link_out: 0,
         })
@@ -90,11 +90,6 @@ impl Output {
 
     /// Writes the samples of a single packet, in the channel order of Opus.
     pub(crate) fn write(&mut self, pcm: &[f32]) -> io::Result<()> {
-        let rate = self.settings.rate;
-        if rate != DECODER_RATE && self.resampler.is_none() {
-            let channels = self.settings.channels.into();
-            self.resampler = Some(Resampler::new(channels, DECODER_RATE, rate));
-        }
         self.link_in += (pcm.len() / usize::from(self.settings.channels)) as u64;
         let Some(order) = self.channel_order else {
             return self.write_link(pcm);
@@ -113,7 +108,9 @@ impl Output {
                 self.write_link(zeros)?;
             }
         }
-        self.resampler = None;
+        if let Some(resampler) = &mut self.resampler {
+            resampler.reset();
+        }
         self.link_in = 0;
         self.link_out = 0;
         Ok(())
@@ -165,10 +162,10 @@ impl Output {
             return Ok(Finish::Complete);
         }
         let data_len = u32::try_from(self.data_len).ok();
-        let Some(data_len) = data_len.filter(|&len| len < MAX_DATA_LEN) else {
+        let Some(data_len) = data_len.filter(|&len| len < wav::UNKNOWN_LEN) else {
             return Ok(Finish::NoLengths);
         };
-        if self.file.seek(SeekFrom::Start(4)).is_err() {
+        if !self.settings.can_seek || self.file.seek(SeekFrom::Start(4)).is_err() {
             return Ok(Finish::NoLengths);
         }
         self.file

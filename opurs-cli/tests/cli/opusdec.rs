@@ -25,9 +25,10 @@ const KNOWN: &[(&str, &str)] = &[
 ];
 
 /// The end of the output file, and options with the same meaning in both programs.
-const ARGS: [(&str, &[&str]); 6] = [
+const ARGS: [(&str, &[&str]); 7] = [
     ("wav", &["--rate", "48000"]),
-    ("raw", &["--rate", "48000", "--no-dither", "--force-stereo"]),
+    ("raw", &["--rate", "48000", "--no-dither", "--gain", "20"]),
+    ("raw", &["--rate", "48000", "--float", "--force-stereo"]),
     ("wav", &["--rate", "48000", "--float", "--gain", "-3.3"]),
     ("wav", &[]),
     ("raw", &["--rate", "44100", "--gain", "20"]),
@@ -50,7 +51,7 @@ impl Tools {
 fn the_output_equals_that_of_opusdec() {
     let tools = setup_tools("opusdec");
     // Only the SSE code of opusdec adds the products of the resampler in the same order as ours.
-    let variants = if cfg!(target_arch = "x86_64") { 6 } else { 3 };
+    let variants = if cfg!(target_arch = "x86_64") { 7 } else { 4 };
     let (mut compared, mut differences, mut used) = (0, Vec::new(), BTreeSet::new());
     for (file, content) in setup_files(&tools) {
         fs::write(tools.files.join("file.opus"), content).unwrap();

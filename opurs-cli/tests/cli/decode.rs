@@ -163,6 +163,7 @@ fn a_pipe_cannot_have_the_lengths_of_a_wav_file() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the program does not seek in the standard output")]
 fn a_redirected_output_has_the_lengths_of_a_wav_file() {
     let path = setup_path("output");
     let input = setup_path("input.opus");
@@ -300,11 +301,15 @@ fn files_that_players_refuse_have_no_output() {
     set_position(&mut pages[2], NO_POSITION);
     assert_refused(&pages, "the first position is missing or too small");
     assert_refused(&stream(SERIAL)[..2], "no audio found");
-    let head = head(2, 255, &[1, 1, 0, 1]);
+    let empty_packet = page(LAST, 960, SERIAL, 2, &[b""]);
     assert_refused(
-        &stream_with_head(SERIAL, &head),
-        "channel mapping family 255",
+        &[&stream(SERIAL)[..2], &[empty_packet]].concat(),
+        "no audio found",
     );
+    for family in [2, 255] {
+        let pages = stream_with_head(SERIAL, &head(1, family, &[1, 1, 0]));
+        assert_refused(&pages, &format!("channel mapping family {family}"));
+    }
     assert_refused(&[b"RIFF".to_vec()], "no audio found");
 }
 
@@ -408,6 +413,43 @@ fn the_samples_have_16_bits_with_dither() {
     };
     assert!(distance(&[&args[..], &["--no-dither"]].concat()) <= 0.5);
     assert!((0.6..40.0).contains(&distance(&args)));
+}
+
+#[test]
+fn loud_samples_are_clipped_softly() {
+    let args = ["--rate", "48000", "--gain", "20"];
+    let float = decode(&stream(SERIAL), &[&args[..], &["--float"]].concat()).samples();
+    let data = decode(&stream(SERIAL), &[&args[..], &["--no-dither"]].concat()).data;
+    let data = data.unwrap();
+    let samples = data.as_chunks().0.iter().copied().map(i16::from_le_bytes);
+    // Without a soft clip, only samples above full scale change.
+    let mut pairs = samples.zip(float).filter(|(_, float)| float.abs() < 1.0);
+    assert!(pairs.any(|(sample, float)| (f32::from(sample) - float * 32_768.0).abs() > 1.0));
+}
+
+#[test]
+fn a_resampled_link_does_not_depend_on_the_one_before() {
+    let (first, second) = (stream(1), stream(2)[..5].to_vec());
+    let args = ["--float", "--rate", "44100"];
+    let expected = [&second, &first, &second].map(|link| decode(link, &args).samples());
+    let decoded = decode(&[&second[..], &first, &second].concat(), &args);
+    assert!(decoded.samples() == expected.concat());
+}
+
+#[test]
+fn only_a_wav_file_has_the_channel_order_of_wav() {
+    // Only the front speakers have audio, and they are not neighbors in the order of Vorbis.
+    let head = head(6, 1, &[1, 1, 0, 255, 1, 255, 255, 255]);
+    let channels = |output: &str| {
+        let decoded = decode_to(output, &stream_with_head(SERIAL, &head), &EXACT);
+        let samples = decoded.samples();
+        let header = samples.len() - 6 * 18_800;
+        let frames = samples[header..].as_chunks::<6>().0;
+        let has_audio = |channel: &usize| frames.iter().any(|frame| frame[*channel] != 0.0);
+        (0..6).filter(has_audio).collect::<Vec<_>>()
+    };
+    assert_eq!(channels("output.raw"), [0, 2]);
+    assert_eq!(channels("output.wav"), [0, 1]);
 }
 
 #[test]

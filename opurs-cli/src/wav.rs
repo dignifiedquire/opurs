@@ -16,8 +16,8 @@ impl Format {
     }
 }
 
-/// The length if it is not known, as in a pipe.
-const UNKNOWN_LEN: u32 = 0x7fff_ffff;
+/// The length if it is not known, as in a pipe. Known lengths are smaller.
+pub(crate) const UNKNOWN_LEN: u32 = 0x7fff_ffff;
 
 /// The speakers for one to eight channels.
 const SPEAKERS: [u32; 8] = [0x4, 0x3, 0x7, 0x33, 0x37, 0x3f, 0x70f, 0x63f];

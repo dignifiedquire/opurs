@@ -34,7 +34,7 @@ pub(crate) struct Resampler {
 
 impl Resampler {
     // Upstream C: opus-tools/src/resample.c:update_filter, opus-tools/src/resample.c:speex_resampler_skip_zeros
-    pub(crate) fn new(channels: usize, from: u32, to: u32) -> Self {
+    pub(crate) fn new(channels: u8, from: u32, to: u32) -> Self {
         let factor = common_factor(from, to);
         let (num, den) = (from / factor, to / factor);
         let (from, to) = (num as usize, den as usize);
@@ -52,16 +52,28 @@ impl Resampler {
             let shift = position as f32 / den as f32;
             (0..filter_len).map(move |i| sinc(cutoff, first + i as f32 - shift, filter_len))
         });
-        Self {
+        let mut resampler = Self {
             from,
             to,
             filter_len,
             filters: filters.collect(),
-            inputs: vec![vec![0.0; filter_len - 1]; channels],
-            // The first output sample belongs to the first input sample.
-            next: filter_len / 2,
+            inputs: vec![Vec::new(); channels.into()],
+            next: 0,
             position: 0,
+        };
+        resampler.reset();
+        resampler
+    }
+
+    /// Forgets all samples. Only the filters stay, because they take long to compute.
+    pub(crate) fn reset(&mut self) {
+        for input in &mut self.inputs {
+            input.clear();
+            input.resize(self.filter_len - 1, 0.0);
         }
+        // The first output sample belongs to the first input sample.
+        self.next = self.filter_len / 2;
+        self.position = 0;
     }
 
     /// Returns how many samples after the last one are necessary for the end of the output.
