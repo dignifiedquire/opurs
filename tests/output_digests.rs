@@ -4,7 +4,8 @@
 //! `opurs-tools/tests/output_digests_c_parity.rs` checks. On targets without a build of C, such as
 //! WebAssembly, this test alone compares the output with that of C.
 
-// These features also change the concealment that runs without a model.
+// Also without a model, `deep-plc` changes the concealment, and `osce` raises SILK samples of -32768
+// to -32767.
 #![cfg(not(any(feature = "deep-plc", feature = "osce")))]
 
 #[path = "test_common/streams.rs"]

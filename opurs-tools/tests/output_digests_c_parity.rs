@@ -145,7 +145,7 @@ fn check(group: &Group) {
             digest(&calls)
         })
         .collect();
-    // These features change the concealment, and the digests are those without them.
+    // These features change some samples also without a model.
     if !cfg!(any(feature = "deep-plc", feature = "osce")) {
         assert_eq!(digests, group.digests);
     }
