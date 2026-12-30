@@ -27,8 +27,7 @@ const PITCH_CONTOUR_ICDF: [u8; 34] = [
 
 const PITCH_CONTOUR_NB_ICDF: [u8; 11] = [188, 176, 155, 138, 119, 97, 67, 43, 26, 10, 0];
 
-const PITCH_CONTOUR_10_MS_ICDF: [u8; 12] =
-    [165, 119, 80, 61, 47, 35, 27, 20, 14, 9, 4, 0];
+const PITCH_CONTOUR_10_MS_ICDF: [u8; 12] = [165, 119, 80, 61, 47, 35, 27, 20, 14, 9, 4, 0];
 
 const PITCH_CONTOUR_10_MS_NB_ICDF: [u8; 3] = [113, 63, 0];
 

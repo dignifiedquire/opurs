@@ -131,17 +131,46 @@ compare_structs!(
     }
 );
 #[cfg(not(feature = "osce"))]
-compare_structs!(ConcealmentState, CConcealment {
-    pitch_l_q8, ltp_coef_q14, prev_lpc_q12, last_frame_lost, rand_seed, rand_scale_q14, conc_energy,
-    conc_energy_shift, prev_ltp_scale_q14, prev_gain_q16, fs_khz, nb_subfr, subfr_length,
-    enable_deep_plc
-});
+compare_structs!(
+    ConcealmentState,
+    CConcealment {
+        pitch_l_q8,
+        ltp_coef_q14,
+        prev_lpc_q12,
+        last_frame_lost,
+        rand_seed,
+        rand_scale_q14,
+        conc_energy,
+        conc_energy_shift,
+        prev_ltp_scale_q14,
+        prev_gain_q16,
+        fs_khz,
+        nb_subfr,
+        subfr_length,
+        enable_deep_plc
+    }
+);
 #[cfg(feature = "osce")]
-compare_structs!(ConcealmentState, CConcealment {
-    pitch_l_q8, ltp_coef_q14, prev_lpc_q12, last_frame_lost, rand_seed, rand_scale_q14, conc_energy,
-    conc_energy_shift, prev_ltp_scale_q14, prev_gain_q16, fs_khz, nb_subfr, subfr_length,
-    enable_deep_plc, prev_osce_out
-});
+compare_structs!(
+    ConcealmentState,
+    CConcealment {
+        pitch_l_q8,
+        ltp_coef_q14,
+        prev_lpc_q12,
+        last_frame_lost,
+        rand_seed,
+        rand_scale_q14,
+        conc_energy,
+        conc_energy_shift,
+        prev_ltp_scale_q14,
+        prev_gain_q16,
+        fs_khz,
+        nb_subfr,
+        subfr_length,
+        enable_deep_plc,
+        prev_osce_out
+    }
+);
 compare_structs!(DecoderState, CDecoder {
     prev_gain_q16, exc_q14, s_lpc_q14_buf, out_buf, lag_prev, last_gain_index, fs_khz, fs_api_hz,
     nb_subfr, frame_length, subfr_length, ltp_mem_length, lpc_order, prev_nlsf_q15,
@@ -153,9 +182,10 @@ compare_structs!(DecoderState, CDecoder {
 });
 
 fn read_channels(decoder: &Decoder) -> [Fields; 2] {
-    silk_decoder(decoder).channel_state.each_ref().map(|state| {
-        Fields::new(state)
-    })
+    silk_decoder(decoder)
+        .channel_state
+        .each_ref()
+        .map(|state| Fields::new(state))
 }
 
 /// Returns the state of both SILK channels.
@@ -168,8 +198,7 @@ unsafe fn read_c_channels(decoder: NonNull<c::OpusDecoder>) -> [Fields; 2] {
         let mut size = 0;
         // SAFETY: the caller guarantees an initialized decoder. A decoder has two SILK channels,
         // and `size` is a live `usize`.
-        let state =
-            unsafe { opurs_silk_decoder_channel(decoder.as_ptr(), channel, &raw mut size) };
+        let state = unsafe { opurs_silk_decoder_channel(decoder.as_ptr(), channel, &raw mut size) };
         assert_eq!(size, size_of::<CDecoder>());
         // SAFETY: C returned a pointer to the state of the channel, which has the size and layout
         // of `CDecoder`, and nothing changes it while the reference lives.
@@ -185,9 +214,8 @@ fn read_c_states(
 ) -> [[Fields; 2]; 2] {
     let mut error = 0;
     // SAFETY: `error` is a live `i32` that the call writes its status into.
-    let decoder = unsafe {
-        c::opus_decoder_create(sample_rate as i32, channels as i32, &raw mut error)
-    };
+    let decoder =
+        unsafe { c::opus_decoder_create(sample_rate as i32, channels as i32, &raw mut error) };
     let decoder = NonNull::new(decoder).expect("a decoder of C");
     // SAFETY: `opus_decoder_create` returned the decoder.
     let new = unsafe { read_c_channels(decoder) };

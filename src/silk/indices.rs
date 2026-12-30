@@ -306,9 +306,8 @@ impl DecoderState {
         /* Decode LSF Indices */
         /**********************/
         let nlsf_codebook = nlsf_codebook(self.fs_khz);
-        self.indices.nlsf_indices[0] = ps_range_dec
-            .decode_icdf(nlsf_codebook.stage1_icdf(self.indices.signal_type), 8)
-            as i8;
+        self.indices.nlsf_indices[0] =
+            ps_range_dec.decode_icdf(nlsf_codebook.stage1_icdf(self.indices.signal_type), 8) as i8;
 
         let mut ec_ix: [i16; 16] = [0; 16];
         nlsf_codebook.unpack(
@@ -360,13 +359,15 @@ impl DecoderState {
                     (i32::from(ps_range_dec.decode_icdf(&PITCH_LAG_ICDF, 8) as i16)
                         * (self.fs_khz as i32 >> 1)) as i16;
                 self.indices.lag_index = (i32::from(self.indices.lag_index)
-                    + i32::from(ps_range_dec.decode_icdf(pitch_lag_low_bits_icdf(self.fs_khz), 8) as i16))
-                    as i16;
+                    + i32::from(
+                        ps_range_dec.decode_icdf(pitch_lag_low_bits_icdf(self.fs_khz), 8) as i16,
+                    )) as i16;
             }
             self.ec_prev_lag_index = self.indices.lag_index;
 
             /* Get contour index */
-            self.indices.contour_index = ps_range_dec.decode_icdf(pitch_contour_icdf(self.fs_khz, self.nb_subfr), 8) as i8;
+            self.indices.contour_index =
+                ps_range_dec.decode_icdf(pitch_contour_icdf(self.fs_khz, self.nb_subfr), 8) as i8;
 
             /********************/
             /* Decode LTP gains */

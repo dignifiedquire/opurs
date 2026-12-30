@@ -1770,10 +1770,7 @@ mod tests {
                 assert_eq!(actual, expected, "packet {i} at complexity {complexity}");
             }
             assert!(!stale.osce.scratch.is_empty());
-            assert_eq!(
-                stale.osce.bwe_scratch.is_empty(),
-                bwe == OsceBwe::Disabled
-            );
+            assert_eq!(stale.osce.bwe_scratch.is_empty(), bwe == OsceBwe::Disabled);
         }
     }
 

@@ -61,10 +61,23 @@ pub(crate) struct CState {
     pub(crate) info: [CInfo; 100],
 }
 
-compare_structs!(AnalysisInfo, CInfo {
-    valid, tonality, tonality_slope, noisiness, activity, music_prob, music_prob_min,
-    music_prob_max, bandwidth, activity_probability, max_pitch_ratio, leak_boost
-});
+compare_structs!(
+    AnalysisInfo,
+    CInfo {
+        valid,
+        tonality,
+        tonality_slope,
+        noisiness,
+        activity,
+        music_prob,
+        music_prob_min,
+        music_prob_max,
+        bandwidth,
+        activity_probability,
+        max_pitch_ratio,
+        leak_boost
+    }
+);
 // The fields are in the order their values are computed, so that the first difference is the cause.
 compare_structs!(TonalityAnalysisState, CState {
     arch, fs, initialized, mem_fill, downmix_state, inmem, hp_ener_accum, angle, d_angle, d2_angle,
