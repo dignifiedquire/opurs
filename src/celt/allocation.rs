@@ -104,7 +104,6 @@ pub fn get_pulses(i: usize) -> i32 {
 ///
 /// `lm` is -1 for half the bins of a band in a frame of 2.5 ms.
 // Upstream C: celt/rate.h:bits2pulses
-#[inline]
 #[must_use]
 pub fn bits2pulses(m: &CustomMode, band: usize, lm: i32, bits: i32) -> usize {
     let offset = m.cache.index[(lm + 1) as usize * m.nb_ebands + band] as usize;

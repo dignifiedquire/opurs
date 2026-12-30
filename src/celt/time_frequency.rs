@@ -266,7 +266,6 @@ pub(crate) enum BlockOrder {
 
 /// Groups the bins of `stride` interleaved blocks by block, with `n0` bins for each.
 // Upstream C: celt/bands.c:deinterleave_hadamard
-#[inline]
 pub(crate) fn deinterleave_hadamard(
     x: &mut [f32],
     n0: usize,
@@ -299,7 +298,6 @@ pub(crate) fn deinterleave_hadamard(
 
 /// Interleaves the bins of the blocks again after [`deinterleave_hadamard`].
 // Upstream C: celt/bands.c:interleave_hadamard
-#[inline]
 pub(crate) fn interleave_hadamard(
     x: &mut [f32],
     n0: usize,
@@ -331,7 +329,6 @@ pub(crate) fn interleave_hadamard(
 
 /// Replaces each pair of bins `stride` apart by their sum and difference, over the root of 2.
 // Upstream C: celt/bands.c:haar1
-#[inline]
 pub(crate) fn haar1(x: &mut [f32], stride: usize) {
     match stride {
         1 => haar1_stride::<1>(x),

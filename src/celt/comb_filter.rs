@@ -161,7 +161,6 @@ pub fn comb_filter_const_scalar(
 /// from the first sample on. `x` holds at least the longer period plus 2
 /// samples before `x_start`.
 // Upstream C: celt/celt.c:comb_filter
-#[inline]
 pub fn comb_filter(
     y: &mut [f32],
     x: &[f32],
@@ -301,7 +300,6 @@ pub(crate) fn comb_filter_const_inplace_scalar(
 /// The fade has the length of `window`. `buf` holds at least the longer period
 /// plus 2 samples before `start`.
 // Upstream C: celt/celt.c:comb_filter
-#[inline]
 pub(crate) fn comb_filter_inplace(
     buf: &mut [f32],
     start: usize,
