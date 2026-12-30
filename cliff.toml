@@ -53,6 +53,8 @@ postprocessors = [
 tag_pattern = "^v[0-9]"
 # regex for parsing and grouping commits
 commit_parsers = [
+  # The program has releases of its own.
+  { message = "^[a-z]+\\(cli\\)", skip = true },
   { message = "^feat", group = "<!-- 0 -->Features" },
   { message = "^fix", group = "<!-- 1 -->Bug Fixes" },
   { message = "^doc", group = "<!-- 3 -->Documentation" },
