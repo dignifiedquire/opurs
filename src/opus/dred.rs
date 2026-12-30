@@ -207,6 +207,7 @@ impl DredDecoder {
     /// if `packet` is malformed, and [`Error::BadArg`] if `max_samples` is above
     /// `i32::MAX`.
     // Upstream C: src/opus_decoder.c:opus_dred_parse
+    #[doc(alias = "opus_dred_parse")]
     pub fn parse(
         &self,
         packet: &[u8],
@@ -264,6 +265,7 @@ impl DredDecoder {
     /// Returns [`Error::BadArg`] if `dred` holds no DRED data, and
     /// [`Error::Unimplemented`] if no model is loaded.
     // Upstream C: src/opus_decoder.c:opus_dred_process
+    #[doc(alias = "opus_dred_process")]
     pub fn process(&self, dred: &mut Dred) -> Result<(), Error> {
         if dred.process_stage == DredStage::Empty {
             return Err(Error::BadArg);

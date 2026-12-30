@@ -87,6 +87,10 @@
 //! audio data. Input at 48 kHz and frames of 20 ms suit most uses. The page of
 //! [`Encoder`] has a guide from the first call to the last.
 //!
+//! An output of [`MAX_PACKET_LEN`] bytes has room for every packet, except with
+//! the quality extension. [`Encoder::encode_vec`] returns the packet in a new
+//! vector instead.
+//!
 //! # Choosing settings
 //!
 //! It is possible to change some of the encoder's settings. All these settings
@@ -130,7 +134,7 @@
 //! A decoder converts every packet to its own sampling rate and channel count,
 //! whatever the encoder used. The duration of the packets can change at any
 //! time, and output for 120 ms has room for all of them. That is 5760 samples
-//! per channel at 48 kHz.
+//! per channel at 48 kHz, the constant [`MAX_FRAME_SIZE`].
 //!
 //! # Lost packets
 //!
@@ -341,6 +345,7 @@ pub mod dred;
 #[cfg(feature = "__internals")]
 #[doc(hidden)]
 pub mod internals;
+mod limits;
 pub mod multistream;
 mod opus;
 pub mod packet;
@@ -368,11 +373,12 @@ pub use enums::{
     Signal,
 };
 pub use error::{Error, Result};
+pub use limits::{MAX_FRAME_SIZE, MAX_PACKET_LEN};
 
 pub use crate::{
     opus::{
         decoder::{Decoder, Input},
         encoder::Encoder,
     },
-    version::opus_get_version_string as version,
+    version::version,
 };

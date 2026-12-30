@@ -3,7 +3,8 @@
 
 /// Returns the opurs version string, such as `opurs 0.1.0`.
 // Upstream C: celt/celt.c:opus_get_version_string
+#[doc(alias = "opus_get_version_string")]
 #[must_use]
-pub fn opus_get_version_string() -> &'static str {
+pub fn version() -> &'static str {
     concat!("opurs ", env!("CARGO_PKG_VERSION"))
 }

@@ -228,6 +228,7 @@ impl<'a> Packet<'a> {
     /// Returns [`Error::InvalidPacket`] if `data` is corrupted or of an unsupported
     /// type.
     // Upstream C: include/opus.h:opus_packet_parse
+    #[doc(alias = "opus_packet_parse")]
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let layout = parse_frames(data, Framing::Standard)?;
         let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
@@ -246,6 +247,7 @@ impl<'a> Packet<'a> {
     ///
     /// The encoder can change it from packet to packet.
     // Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    #[doc(alias = "opus_packet_get_bandwidth")]
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.toc.bandwidth()
@@ -256,6 +258,7 @@ impl<'a> Packet<'a> {
     /// A stereo encoder can code single packets in mono, and a decoder converts
     /// both to its own channel count.
     // Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    #[doc(alias = "opus_packet_get_nb_channels")]
     #[must_use]
     pub fn channels(&self) -> Channels {
         self.toc.channels()
@@ -273,6 +276,7 @@ impl<'a> Packet<'a> {
     /// Their number is the number of frames in the packet, from 1 to 48. All frames
     /// have the same duration. A frame of at most 1 byte holds no audio, and a decoder
     /// conceals it.
+    #[doc(alias = "opus_packet_get_nb_frames")]
     pub fn frames(&self) -> impl ExactSizeIterator<Item = &'a [u8]> {
         self.frames.iter().take(self.count).copied()
     }
@@ -281,6 +285,7 @@ impl<'a> Packet<'a> {
     ///
     /// The samples are counted for each channel, at the sampling rate `rate`.
     // Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    #[doc(alias = "opus_packet_get_samples_per_frame")]
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
         self.toc.samples_per_frame(rate as u32)
@@ -292,6 +297,7 @@ impl<'a> Packet<'a> {
     /// usually the rate of the decoder, because packets do not carry the rate of their
     /// encoder. The duration is at most 120 ms.
     // Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+    #[doc(alias = "opus_packet_get_nb_samples")]
     #[must_use]
     pub fn samples(&self, rate: SampleRate) -> usize {
         self.count * self.samples_per_frame(rate)
@@ -310,6 +316,7 @@ impl<'a> Packet<'a> {
     /// [`Input::Fec`](crate::Input::Fec) then recovers the end of the packet before
     /// this one. Without the data, it only conceals the loss.
     // Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
+    #[doc(alias = "opus_packet_has_lbrr")]
     #[must_use]
     pub fn has_lbrr(&self) -> bool {
         if self.mode() == Mode::CeltOnly {
@@ -358,6 +365,8 @@ pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
 /// Returns [`Error::BadArg`] if `packet` is empty, and [`Error::InvalidPacket`] if
 /// the frame count is missing or the duration exceeds 120 ms.
 // Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+#[doc(alias = "opus_packet_get_nb_samples")]
+#[doc(alias = "opus_decoder_get_nb_samples")]
 pub fn count_samples(packet: &[u8], rate: SampleRate) -> Result<usize> {
     let count = count_frames(packet)?;
     let rate = rate as u32;

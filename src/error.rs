@@ -14,23 +14,28 @@ c_enum! {
     ///
     /// A decoder can conceal a packet it rejects as a lost one, and go on with the
     /// next packet.
+    #[doc(alias = "opus_strerror")]
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
     #[non_exhaustive]
     pub enum Error {
         /// One or more invalid/out of range arguments.
         ///
         /// An encode or decode call returns it for PCM without a valid frame size.
+        #[doc(alias = "OPUS_BAD_ARG")]
         #[error("invalid argument")]
         BadArg = -1,
         /// Not enough bytes allocated in the buffer.
         ///
         /// PCM for 120 ms, the longest packet, always suffices for a decode call.
+        #[doc(alias = "OPUS_BUFFER_TOO_SMALL")]
         #[error("buffer too small")]
         BufferTooSmall = -2,
         /// The compressed data passed is corrupted.
+        #[doc(alias = "OPUS_INVALID_PACKET")]
         #[error("corrupted stream")]
         InvalidPacket = -4,
         /// An internal error was detected.
+        #[doc(alias = "OPUS_INTERNAL_ERROR")]
         #[error("internal error")]
         InternalError = -3,
         /// The operation is not supported.
@@ -38,12 +43,19 @@ c_enum! {
         /// Surround encoders return it for a channel count without a layout, projection
         /// encoders for an Ambisonics order without a matrix, and DRED decoders until a
         /// model is loaded.
+        #[doc(alias = "OPUS_UNIMPLEMENTED")]
         #[error("request not implemented")]
         Unimplemented = -5,
         /// An encoder or decoder structure is invalid. No call of this crate returns it.
+        #[doc(alias = "OPUS_INVALID_STATE")]
         #[error("invalid state")]
         InvalidState = -6,
-        /// Memory allocation has failed. No call of this crate returns it.
+        /// Memory allocation has failed.
+        ///
+        /// The calls with a vector as their result, such as
+        /// [`Encoder::encode_vec`](crate::Encoder::encode_vec), return it if the system has no
+        /// memory for their output.
+        #[doc(alias = "OPUS_ALLOC_FAIL")]
         #[error("memory allocation failed")]
         AllocFail = -7,
     }
