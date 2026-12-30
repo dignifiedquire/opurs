@@ -159,9 +159,11 @@ impl Summary {
     }
 
     /// Moves to the end of `page` and returns how many of its `samples` a player keeps.
+    // Upstream C: opusfile/src/opusfile.c:op_fetch_and_process_page
     fn advance(&mut self, page: &AudioPage, samples: u64, is_complete: bool) -> u64 {
         let Some(end) = page.granule else {
             self.wrong_positions += 1;
+            self.granule = self.granule.map(|start| start.saturating_add(samples));
             return samples;
         };
         // A stream can start later than 0, for example the recording of a live stream.

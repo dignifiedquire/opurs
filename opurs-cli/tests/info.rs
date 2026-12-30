@@ -571,7 +571,6 @@ fn wrong_positions_are_problems() {
     // Both neighbors of a wrong position disagree with it.
     let two = ["pages with a wrong position (2)"];
     assert_problems(&set_position(3, 1 << 62), &two, DURATION);
-    assert_problems(&set_position(3, NO_POSITION), &two, DURATION);
     assert_problems(&set_position(2, 100), &two, DURATION);
     assert_problems(
         &set_position(5, NO_POSITION - 1),
@@ -583,6 +582,17 @@ fn wrong_positions_are_problems() {
         &one,
         "0:00.294 (14088 samples at 48 kHz)",
     );
+}
+
+#[test]
+fn the_end_is_right_after_a_page_without_a_position() {
+    for index in [3, 4] {
+        let mut pages = stream(SERIAL);
+        pages[index][6..14].fill(0xff);
+        set_checksum(&mut pages[index]);
+        let problems = ["pages with a wrong position (1)"];
+        assert_problems(&pages.concat(), &problems, DURATION);
+    }
 }
 
 #[test]
