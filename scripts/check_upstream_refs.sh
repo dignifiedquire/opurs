@@ -3,6 +3,9 @@ set -euo pipefail
 
 VENDORED_ROOT="libopus-sys/opus"
 UPSTREAM_ROOT="${1:-$VENDORED_ROOT}"
+# The files of moggy refer to the vendored libogg as `libogg/src/...`.
+OGG_ROOT="moggy/tools"
+SOURCES=(src tests opurs-tools opurs-weights moggy/src moggy/tests moggy/tools/src moggy/tools/tests)
 
 if [ ! -d "$UPSTREAM_ROOT" ]; then
   echo "error: upstream root not found: $UPSTREAM_ROOT" >&2
@@ -23,7 +26,7 @@ is_generated_dnn_artifact() {
   return 1
 }
 
-rg -n "Upstream C:" src tests opurs-tools opurs-weights > "$tmp_refs"
+rg -n "Upstream C:" "${SOURCES[@]}" > "$tmp_refs"
 
 fail=0
 
@@ -31,7 +34,7 @@ fail=0
 while IFS=: read -r file line text; do
   echo "WRONG_PREFIX $file:$line -> $text"
   fail=1
-done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' src tests opurs-tools opurs-weights | rg -v 'Upstream C:')
+done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' "${SOURCES[@]}" | rg -v 'Upstream C:')
 
 while IFS=: read -r file line text; do
   ref="$(printf "%s" "$text" | sed -E 's/^.*Upstream C:[[:space:]]*//; s/[`“”"]//g; s/[[:space:]]+$//; s/[.]$//')"
@@ -50,7 +53,10 @@ while IFS=: read -r file line text; do
       sym="$(printf "%s" "$p" | sed -E 's/^.*:([A-Za-z_][A-Za-z0-9_]*).*$/\1/')"
     fi
 
-    full="$UPSTREAM_ROOT/$path"
+    case "$file" in
+      moggy/*) full="$OGG_ROOT/$path" ;;
+      *) full="$UPSTREAM_ROOT/$path" ;;
+    esac
     if [ ! -f "$full" ]; then
       # Some DNN model/data artifacts are generated and are not guaranteed to
       # exist in a shallow upstream checkout or in vendored sources.
@@ -83,18 +89,22 @@ done < "$tmp_refs"
 while IFS=: read -r file line text; do
   echo "REF_IN_DOC $file:$line -> $text"
   fail=1
-done < <(rg -n '//[/!]\s*Upstream C:' src tests opurs-tools opurs-weights)
+done < <(rg -n '//[/!]\s*Upstream C:' "${SOURCES[@]}")
 
 # A `doc(alias)` leads a search for a C identifier to the Rust item, so the public headers need it.
 # An attribute can hold several aliases, as `alias = "a", alias = "b"` or `alias("a", "b")`.
 while IFS=: read -r file line text; do
+  case "$file" in
+    moggy/*) include="$OGG_ROOT/libogg/include" ;;
+    *) include="$UPSTREAM_ROOT/include" ;;
+  esac
   while IFS= read -r alias; do
-    if ! rg -q -w -F -- "$alias" "$UPSTREAM_ROOT/include"; then
+    if ! rg -q -w -F -- "$alias" "$include"; then
       echo "MISSING_ALIAS $file:$line -> $alias"
       fail=1
     fi
   done < <(printf "%s" "$text" | rg -o -r '$1' '"([^"]*)"')
-done < <(rg -U -n -o 'doc\([^\]]*\balias[^\]]*\]' src)
+done < <(rg -U -n -o 'doc\([^\]]*\balias[^\]]*\]' src moggy/src)
 
 # Enforce style: `Upstream C:` must be the last non-empty line in its
 # contiguous comment block.
@@ -145,7 +155,7 @@ END {
   ' "$file"; then
     fail=1
   fi
-done < <(rg -l "Upstream C:" src tests)
+done < <(rg -l "Upstream C:" src tests moggy/src moggy/tests)
 
 if [ "$fail" -ne 0 ]; then
   exit 1

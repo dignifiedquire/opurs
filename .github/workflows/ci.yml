@@ -147,6 +147,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p opurs --lib
       - run: cargo check -p opurs-cli
+      - run: cargo check -p moggy
 
   fmt:
     name: Format
@@ -159,6 +160,8 @@ jobs:
         run: ./scripts/check_unsafe_count.sh
       - name: Compare the vendored libopus with upstream
         run: ./scripts/check_vendored_opus.sh
+      - name: Compare the vendored libogg with its release
+        run: ./scripts/check_vendored_ogg.sh
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -412,6 +415,9 @@ jobs:
           --exclude-features default,nightly,dnn
           --at-least-one-of std,libm
           --partition ${{ matrix.partition }}/4
+      - name: Check moggy with every combination
+        if: matrix.partition == 1
+        run: cargo hack check -p moggy --lib --feature-powerset
 
   no-std:
     name: Check without std
@@ -441,6 +447,8 @@ jobs:
           check aarch64-unknown-none libm,simd,dnn,qext
           check riscv32imac-unknown-none-elf libm,dnn,qext
           check x86_64-unknown-linux-gnu libm,simd,dnn,qext
+      - name: Check moggy for bare metal
+        run: cargo check -p moggy --no-default-features --target thumbv7em-none-eabihf --target riscv32imac-unknown-none-elf
       - name: Check that libm_sweep covers the float functions of std
         run: ./scripts/check_float_symbols.sh
 
@@ -691,6 +699,11 @@ jobs:
         run: cargo nextest run -p opurs --features __internals --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
       - name: Run the tests of the program
         run: cargo nextest run -p opurs-cli --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
+      - name: Compare moggy with libogg
+        shell: bash
+        run: |
+          cargo nextest run -p moggy -p moggy-tools --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
+          cargo nextest run -p moggy -p moggy-tools --no-default-features --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
 
   test-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
@@ -970,6 +983,8 @@ jobs:
           echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
       - name: Fetch DNN weight data
         run: ./scripts/fetch_test_files.sh dnn
+      - name: Compare moggy with libogg
+        run: cargo nextest run -p moggy -p moggy-tools --cargo-profile=release
       - name: Check that opurs and C detect NEON
         run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext --test arm_detection --test simd_tier_cap
       - name: Run the C parity harnesses with NEON on both sides
@@ -1300,6 +1315,8 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+simd128
         run: ./scripts/test_wasm.sh --release --lib --test output_digests
+      - name: Run the tests of moggy
+        run: ./scripts/test_wasm.sh --release -p moggy
 
   wasm-nightly:
     name: Test (wasm32, ${{ matrix.name }})
@@ -1402,7 +1419,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Documentation with the default features
-        run: cargo doc --no-deps -p opurs
+        run: cargo doc --no-deps -p opurs -p moggy
       - name: Documentation with every codec feature
         run: cargo doc --no-deps -p opurs -p opurs-weights --features dnn,qext,builtin-weights
       # The install action has no checksum for lychee, and would take its latest version.
@@ -1426,7 +1443,9 @@ jobs:
           rustup toolchain install nightly --profile minimal
           cargo +nightly doc --no-deps -p opurs --features dnn,builtin-weights,qext
       - name: Doctests
-        run: cargo test --doc -p opurs --features dnn,builtin-weights
+        run: |
+          cargo test --doc -p opurs --features dnn,builtin-weights
+          cargo test --doc -p moggy
 
   unsafe-audit:
     name: Unsafe audit
