@@ -88,6 +88,9 @@ CUSTOM_CONTROLS = [
     b"\x0a\1",  # mono
     b"\x0b\2",  # QEXT
 ]
+# The most sample bytes that a frame of multistream_fuzzer and custom_fuzzer takes.
+STREAM_FRAME_INPUT = 512
+CUSTOM_FRAME_INPUT = 1024
 # Sample formats of encode_fuzzer.
 FORMATS = [
     b"\0",  # 16-bit integers
@@ -213,7 +216,7 @@ def pair_streams(streams):
 def draw_signal(kind, pcm, size):
     """Returns the input for a frame of recorded samples, a sine in each channel, or noise."""
     if kind == 0:
-        return b"\3" + pcm.read(min(size, 256))
+        return b"\3" + pcm.read(size)
     if kind == 1:
         return b"\1" + (5000).to_bytes(2, "big") + b"\0\x40"
     return b"\2\0\x20\1\2\3\4"
@@ -240,7 +243,7 @@ def stream_seeds(streams, recordings, kind, layouts, output):
         for _ in range(4):
             seed += b"\7" + rng.choice(STREAM_CONTROLS)
             index, units = rng.choice(DURATIONS)
-            size = 2 * RATES[rate] // 400 * units * channels
+            size = min(2 * RATES[rate] // 400 * units * channels, STREAM_FRAME_INPUT)
             seed += bytes([0, 1, index]) + draw_signal(rng.randrange(3), pcm, size)
             seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
             if rng.randrange(8) == 0:
@@ -313,7 +316,7 @@ def custom_seeds(streams, recordings):
         for _ in range(6):
             seed += b"\0" + rng.choice(CUSTOM_CONTROLS) + b"\0"
             index = rng.randrange(4)
-            size = 2 * (120 << rate << index) * (1 + stereo)
+            size = min(2 * (120 << rate << index) * (1 + stereo), CUSTOM_FRAME_INPUT)
             seed += bytes([8, 1, index]) + draw_signal(rng.randrange(3), pcm, size)
             seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
         yield seed
