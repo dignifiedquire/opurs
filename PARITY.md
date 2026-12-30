@@ -244,14 +244,29 @@ The `libm_sweep` tool compares the rounded results for every `f32` argument, and
 
 On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the tool covers both. On macOS, the run without FMA is the one under Rosetta. No other system was swept, for example 32-bit x86 and ARM, Android, iOS and other versions of glibc.
 
-CI repeats the sweep every night on Linux with glibc on aarch64, which finds changes in the `libm` crate and in opurs. The other systems were run by hand. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
+CI repeats the sweep every night on Linux with glibc on aarch64, which finds changes in the `libm` crate and in the glibc of the runner. The other systems were run by hand. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
+
+## WebAssembly
+
+No C reference is built for WebAssembly, so the comparison has two steps. Both use the fixed streams in `tests/test_common/streams.rs`, 47 of them and 49 with `qext`:
+
+1. `opurs-tools/tests/output_digests_c_parity.rs` codes the streams natively with opurs and C at level 0. It compares every packet and sample, and checks a digest of them for each stream.
+2. `tests/output_digests.rs` checks the same digests on WebAssembly.
+
+For these streams, opurs on WebAssembly therefore returns the output of C at level 0. They cover every mode at every complexity, changes of the mode, every application, all sample rates and sample formats, mono, stereo, surround and Ambisonics, losses, FEC and DTX, and with `qext` also 96 kHz, there only with `f32` samples. The digests are those of builds without DNN features. Also without a model, `deep-plc` changes the concealment, and `osce` raises SILK samples of -32768 to -32767. With DNN features, the first step still compares the streams with C, and the second does not run. No test compares the output of the DNN models on WebAssembly.
+
+Only the math library differs between the platforms. On `wasm32-unknown-unknown`, std has the `libm` of Rust's `compiler-builtins`, and on `wasm32-wasip1` the one of wasi-libc. The last digits of its `f64` results for `acos`, `cos`, `exp`, `log`, `log10`, `pow` and `sin` can differ from those of the C reference. The comparison of `libm_sweep` was run by hand for both targets, and finds no difference from the `libm` crate after the rounding to `f32`.
+
+- Every encoder calls these functions, so a difference could reach the packets of all streams.
+- The decoder calls `exp` and `cos` for hybrid and CELT frames, and none for SILK frames.
+- Only LACE calls `sin`, so it cannot reach these streams.
 
 ## Where the comparisons run
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the lockstep harnesses also with NEON visible. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The seven fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
-| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the lockstep harnesses also with NEON visible. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The seven fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64. The digests of the fixed streams on WebAssembly |
+| CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each. Only nightly, the digests on WebAssembly also run unoptimized and with `qext` |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
