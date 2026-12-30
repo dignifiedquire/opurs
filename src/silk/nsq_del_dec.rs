@@ -149,7 +149,8 @@ pub(crate) type NsqSamplePair = [NsqSample; 2];
 
 /// Returns `val` shifted right by `shift` with rounding, saturated to an `i16`.
 #[inline]
-fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
+#[must_use]
+pub(crate) fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
     let rounded = if shift == 1 {
         (val >> 1) + (val & 1)
     } else {
@@ -922,7 +923,7 @@ fn noise_shape_quantizer_del_dec_scalar(
 // Upstream C: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-fn nsq_del_dec_scale_states_scalar(
+pub(crate) fn nsq_del_dec_scale_states_scalar(
     ps_enc_c: &NsqConfig,
     nsq: &mut NsqState,
     ps_del_dec: &mut [NsqDelDecState],
