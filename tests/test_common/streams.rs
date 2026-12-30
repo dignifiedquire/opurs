@@ -1,7 +1,8 @@
-//! Fixed streams, and digests of the packets and samples that C returns for them at arch level 0.
+//! Fixed streams, and digests of the packets and samples that C returns for them.
 //!
-//! `tests/output_digests.rs` codes them with opurs, and
-//! `opurs-tools/tests/output_digests_c_parity.rs` also with C.
+//! `tests/output_digests.rs` codes them with opurs at arch level 0, and `tests/simd_digests.rs` with
+//! the SIMD kernels. `opurs-tools/tests/output_digests_c_parity.rs` codes them also with C. Each test
+//! has the function `force_mode`, because only `opurs::internals` can force a mode.
 
 #![allow(
     dead_code,
@@ -12,10 +13,12 @@
 use opurs::Qext;
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec, Input,
-    Mode, PacketLoss, RateControl, SampleRate, internals,
+    Mode, PacketLoss, RateControl, SampleRate,
     multistream::{self, MappingFamily},
     projection,
 };
+
+use super::force_mode;
 
 /// Room for the largest packet of the streams.
 pub(crate) const MAX_PACKET: u16 = 7000;
@@ -46,6 +49,17 @@ const SOUNDS: [Sound; 16] = {
 pub(crate) struct Group {
     pub(crate) streams: Vec<Stream>,
     pub(crate) digests: &'static [u32],
+}
+
+/// A set of SIMD kernels with its own output.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Kernels {
+    /// The kernels for SSE2. Those for SSE4.1 have the same output.
+    Sse2,
+    /// The kernels for AVX2 and FMA.
+    Avx2,
+    /// The kernels for NEON. Those for DOTPROD have the same output.
+    Neon,
 }
 
 /// A sample format of the API.
@@ -406,7 +420,7 @@ impl AnyEncoder {
                 on_each!(self, Self, encoder => encoder.set_max_bandwidth(bandwidth));
             }
             Setting::Mode(mode) => match self {
-                Self::Single(encoder) => internals::set_force_mode(encoder, Some(mode)),
+                Self::Single(encoder) => force_mode(encoder, mode),
                 _ => panic!("only a single stream can have a forced mode"),
             },
             #[cfg(feature = "qext")]
@@ -584,6 +598,43 @@ fn application_streams() -> Vec<Stream> {
         .collect()
 }
 
+/// Returns a stream in each mode for each complexity, without forcing the mode.
+fn complexity_streams() -> Vec<Stream> {
+    // The restricted applications have a single mode, and most speech at 36 kb/s is hybrid.
+    let modes = [
+        (
+            Application::RestrictedSilk,
+            [8, 4, 16],
+            [12_000, 24_000, 40_000],
+        ),
+        (Application::Voip, [8, 4, 16], [36_000; 3]),
+        (
+            Application::RestrictedCelt,
+            [8, 1, 4],
+            [48_000, 96_000, 160_000],
+        ),
+    ];
+    modes
+        .into_iter()
+        .flat_map(|(application, frame_units, bitrates)| {
+            (0..=10).map(move |complexity| {
+                let index = usize::from(complexity);
+                let channels = [Channels::Stereo, Channels::Mono][index % 2];
+                let mut stream = Stream::new(application, Coding::Single(channels), index);
+                stream.input_rate = SampleRate::Hz48000;
+                stream.frame_units = frame_units[index % 3];
+                stream.set(Setting::Complexity(complexity));
+                stream.set(Setting::Bitrate(bitrates[index / 3 % 3]));
+                if index.is_multiple_of(2) {
+                    stream.set(Setting::InbandFec(InbandFec::Enabled));
+                    stream.set(Setting::PacketLoss(20));
+                }
+                stream
+            })
+        })
+        .collect()
+}
+
 /// Returns multistream and projection streams.
 fn multichannel_streams() -> Vec<Stream> {
     let layouts = [
@@ -703,6 +754,45 @@ pub(crate) fn multichannel() -> Group {
             &[86425223, 920583377, 3738748425, 442427633, 3227539782]
         } else {
             &[1074278111, 465030417, 295296100, 3265051593, 1482331380]
+        },
+    }
+}
+
+/// Returns the streams that need only the public API, for builds without `qext`.
+pub(crate) fn simd(kernels: Kernels) -> Group {
+    let mut streams = application_streams();
+    streams.extend(multichannel_streams());
+    streams.extend(complexity_streams());
+    Group {
+        streams,
+        digests: match kernels {
+            Kernels::Sse2 => &[
+                3161118777, 2629066006, 943877382, 3412297670, 202472892, 3793410210, 880497801,
+                3001515176, 2211183361, 4015471608, 1957474832, 2448413696, 960846035, 2082508476,
+                2367931558, 1799336176, 3675482567, 4076777448, 2185904229, 2479936651, 653365348,
+                2055774471, 4218643996, 1619769498, 1156324573, 1616365172, 2773482068, 2591975029,
+                2436938020, 1252881531, 3316284997, 2280224331, 239565529, 1434928116, 1793209819,
+                1343921375, 4100476278, 3960084287, 549487029, 1255517380, 4237189676, 2406634881,
+                3544289680,
+            ],
+            Kernels::Avx2 => &[
+                1335617550, 4085538025, 3617082069, 3412297670, 2203969950, 2383955176, 149965846,
+                1863365541, 3600992506, 2901471962, 1957474832, 2448413696, 960846035, 2082508476,
+                2367931558, 1799336176, 3675482567, 4076777448, 2185904229, 2479936651, 653365348,
+                2055774471, 4218643996, 1619769498, 1156324573, 1616365172, 2773482068, 2591975029,
+                182309032, 1252881531, 2790895361, 2280224331, 2637209262, 1316779600, 1439882641,
+                1175609583, 1201691925, 734110991, 1793285974, 906131138, 4284573164, 551740949,
+                4114229230,
+            ],
+            Kernels::Neon => &[
+                2492645789, 3504059874, 1903405740, 3412297670, 2040465081, 1894637897, 1564415222,
+                2557300353, 2398174658, 679869697, 1957474832, 2448413696, 960846035, 2082508476,
+                2367931558, 1799336176, 3675482567, 4076777448, 2185904229, 2479936651, 653365348,
+                2789996490, 3797755799, 1619769498, 3568839344, 1616365172, 3373954735, 2591975029,
+                2491602679, 2863191837, 4059726791, 1199312084, 1055369585, 127496864, 543404225,
+                3896222706, 1805988446, 2506493009, 1708195176, 3222941900, 2007005355, 353009593,
+                3857606160,
+            ],
         },
     }
 }

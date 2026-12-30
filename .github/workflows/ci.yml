@@ -691,6 +691,10 @@ jobs:
         run: cargo nextest run -p opurs --features __internals --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
       - name: Run the tests of the program
         run: cargo nextest run -p opurs-cli --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
+      # `test-public-api` does this on x86_64.
+      - name: Compare the output without `__internals` with the digests
+        if: matrix.name == 'macos-arm64'
+        run: cargo nextest run -p opurs --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }} --test simd_digests
 
   test-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
@@ -905,9 +909,9 @@ jobs:
       - name: Run the C parity harnesses with DNN and QEXT
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
       # On aarch64, stereo has a NEON de-emphasis only without QEXT.
-      - name: Run the C parity harnesses of the decoders without QEXT
+      - name: Run the C parity harnesses of the decoders and the digests without QEXT
         if: matrix.name == 'macos-arm64'
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --test celt_neon_c_parity --test decoder_c_parity --test multistream_c_parity
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --test celt_neon_c_parity --test decoder_c_parity --test multistream_c_parity --test output_digests_c_parity
       # opurs takes its float functions from the libm crate here, and C from the platform. Neither
       # side has a model before a weights file is loaded, because built-in weights need std.
       - name: Run the C parity harnesses and the demo without std and built-in weights
@@ -1253,6 +1257,10 @@ jobs:
         run: cargo nextest run -p opurs --cargo-profile=release --no-default-features --features libm
       - name: Run tests with every codec feature
         run: cargo nextest run -p opurs --cargo-profile=release --features dnn,builtin-weights,qext
+      - name: Compare the output of a build for AVX2 with the digests
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+        run: cargo nextest run -p opurs --cargo-profile=release --test simd_digests
 
   test-no-simd:
     name: Test no-simd (linux-x86_64, ${{ matrix.name }})

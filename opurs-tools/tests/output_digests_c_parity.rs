@@ -1,19 +1,23 @@
-//! Compares the streams of `tests/output_digests.rs` with C at arch level 0.
+//! Compares the streams of `tests/output_digests.rs` and `tests/simd_digests.rs` with C.
 //!
-//! The digests in that test then hold for C, also where it runs without C.
+//! The digests in those tests then hold for C, also where they run without C.
 
-// C has no scalar build for aarch64 with SIMD.
-#![cfg(not(all(feature = "simd", target_arch = "aarch64")))]
+// C has no scalar build for aarch64 with SIMD, and the digests for SIMD are for builds without QEXT.
+#![cfg(not(all(feature = "simd", feature = "qext", target_arch = "aarch64")))]
 
 #[path = "../../tests/test_common/streams.rs"]
 mod streams;
 
-use opurs::{RateControl, multistream::MappingFamily};
+use opurs::{Encoder, Mode, RateControl, internals, multistream::MappingFamily};
 use opurs_tools::parity::{
     self, CMultistreamEncoder, DecoderOp, DecoderPair, EncoderControl, EncoderLayout, EncoderOp,
     EncoderPair, MultistreamDecoderPair, PacketPart, SampleFormat, set_arch_cap,
 };
 use streams::{Call, Coding, Format, Group, MAX_PACKET, Part, Pcm, Setting, Stream, digest};
+
+fn force_mode(encoder: &mut Encoder, mode: Mode) {
+    internals::set_force_mode(encoder, Some(mode));
+}
 
 fn controls(setting: Setting) -> Vec<EncoderControl> {
     match setting {
@@ -134,8 +138,9 @@ fn compare(stream: &Stream, calls: &[Call]) {
     }
 }
 
-fn check(group: &Group) {
-    set_arch_cap(0);
+/// Compares the streams with C at an arch level.
+fn check(group: &Group, level: i32) {
+    set_arch_cap(level);
     let digests: Vec<_> = group
         .streams
         .iter()
@@ -151,38 +156,69 @@ fn check(group: &Group) {
     }
 }
 
-#[test]
-fn silk_streams_match_c() {
-    check(&streams::silk());
+#[cfg(not(all(feature = "simd", target_arch = "aarch64")))]
+mod scalar {
+    use super::{check, streams};
+
+    #[test]
+    fn silk_streams_match_c() {
+        check(&streams::silk(), 0);
+    }
+
+    #[test]
+    fn hybrid_streams_match_c() {
+        check(&streams::hybrid(), 0);
+    }
+
+    #[test]
+    fn celt_streams_match_c() {
+        check(&streams::celt(), 0);
+    }
+
+    #[test]
+    fn mode_changes_match_c() {
+        check(&streams::mode_changes(), 0);
+    }
+
+    #[test]
+    fn applications_match_c() {
+        check(&streams::applications(), 0);
+    }
+
+    #[test]
+    fn multichannel_streams_match_c() {
+        check(&streams::multichannel(), 0);
+    }
+
+    #[cfg(feature = "qext")]
+    #[test]
+    fn qext_streams_match_c() {
+        check(&streams::qext(), 0);
+    }
 }
 
-#[test]
-fn hybrid_streams_match_c() {
-    check(&streams::hybrid());
-}
+#[cfg(all(
+    feature = "simd",
+    not(feature = "qext"),
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod simd {
+    use opurs_tools::parity::arch_levels;
 
-#[test]
-fn celt_streams_match_c() {
-    check(&streams::celt());
-}
+    use super::{
+        check,
+        streams::{self, Kernels},
+    };
 
-#[test]
-fn mode_changes_match_c() {
-    check(&streams::mode_changes());
-}
-
-#[test]
-fn applications_match_c() {
-    check(&streams::applications());
-}
-
-#[test]
-fn multichannel_streams_match_c() {
-    check(&streams::multichannel());
-}
-
-#[cfg(feature = "qext")]
-#[test]
-fn qext_streams_match_c() {
-    check(&streams::qext());
+    #[test]
+    fn simd_streams_match_c() {
+        for level in arch_levels().into_iter().filter(|level| *level >= 2) {
+            let kernels = match level {
+                _ if cfg!(target_arch = "aarch64") => Kernels::Neon,
+                4 => Kernels::Avx2,
+                _ => Kernels::Sse2,
+            };
+            check(&streams::simd(kernels), level);
+        }
+    }
 }

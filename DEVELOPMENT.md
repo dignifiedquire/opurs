@@ -55,6 +55,8 @@ RUSTFLAGS="-C target-feature=+simd128" ./scripts/test_wasm.sh --release
 
 `tests/output_digests.rs` holds digests of C's output. If a change of the output is intended, run `cargo nextest run -p opurs-tools --no-default-features --features std --test output_digests_c_parity`, then again with `--features std,qext`, and copy the digests that it prints. It compares the output with C first.
 
+`tests/simd_digests.rs` does the same for the SIMD kernels, in a build without `__internals`. Its digests come from `cargo nextest run -p opurs-tools --test output_digests_c_parity`, on aarch64 and on x86_64 with AVX2.
+
 ## Finding a difference from C
 
 With this feature, the tests also compare intermediate values of the encoders:
