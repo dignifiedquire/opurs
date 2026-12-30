@@ -1098,6 +1098,43 @@ fn stereo_that_turns_mono_at_a_lower_rate_matches_c() {
     }
 }
 
+/// SILK switches between one and two channels only for stereo input, before and after a reset.
+#[test]
+fn forced_channels_and_resets_match_c() {
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for mode in [MODE_SILK_ONLY, MODE_HYBRID] {
+            for channels in [Channels::Mono, Channels::Stereo] {
+                let mut pair = EncoderPair::new(SampleRate::Hz48000, channels, Application::Voip)
+                    .expect("valid encoder");
+                pair.apply(&EncoderOp::Set(EncoderControl::ForceMode(mode)))
+                    .expect("matches C");
+                let mut t = 0;
+                let mut coded = Vec::new();
+                for forced in [2, 1, 2, 1] {
+                    pair.apply(&EncoderOp::Set(EncoderControl::ForceChannels(forced)))
+                        .expect("matches C");
+                    for _ in 0..4 {
+                        let signal = Signal::Noise { amplitude: 6000 };
+                        let pcm = render(&signal, 960, channels as usize, 48000, &mut t);
+                        pair.apply(&EncoderOp::Encode {
+                            pcm: Pcm::I16(pcm),
+                            max_bytes: MAX_PACKET,
+                        })
+                        .expect("matches C");
+                    }
+                    let packet = Packet::parse(pair.last_packet()).expect("valid packet");
+                    coded.push(packet.channels());
+                    if forced == 1 {
+                        pair.apply(&EncoderOp::Reset).expect("matches C");
+                    }
+                }
+                assert_eq!(coded, [channels, Channels::Mono, channels, Channels::Mono]);
+            }
+        }
+    }
+}
+
 /// The encoder codes silence for a frame far above full scale or with a NaN, and recovers.
 #[test]
 fn unusable_float_input_matches_c() {
