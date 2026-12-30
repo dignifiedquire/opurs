@@ -119,9 +119,12 @@ cpufeatures = { version = "0.3.2", optional = true }
 workspace = true
 
 [dev-dependencies]
-criterion = { version = "0.5", features = ["html_reports"] }
 ogg = "0.9.2"
 rand_core = "0.10.1"
+
+# Criterion does not build for WebAssembly.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
 
 [[bench]]
 name = "pitch"
@@ -203,6 +206,10 @@ required-features = ["__internals"]
 
 [[test]]
 name = "opus_projection_upstream_port"
+required-features = ["__internals"]
+
+[[test]]
+name = "output_digests"
 required-features = ["__internals"]
 
 [[test]]
