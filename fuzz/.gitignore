@@ -2,6 +2,7 @@ target
 corpus/*/*
 # The seeds in the repository have an underscore, unlike generated files.
 !corpus/*/*_*
+nightly-corpus
 artifacts
 coverage
 Cargo.lock
