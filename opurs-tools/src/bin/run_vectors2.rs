@@ -281,6 +281,7 @@ enum TestKind {
         channels: Channels,
         sample_rate: SampleRate,
         complexity: Complexity,
+        osce_bwe: bool,
         ignore_extensions: bool,
     },
     /// Multistream encode+decode differential parity.
@@ -496,6 +497,7 @@ fn kind_label(kind: TestKind) -> String {
             channels,
             sample_rate,
             complexity,
+            osce_bwe,
             ignore_extensions,
         } => {
             let channels = match channels {
@@ -503,16 +505,17 @@ fn kind_label(kind: TestKind) -> String {
                 Channels::Stereo => "S",
             };
             let sample_rate = format!("{:02}k", usize::from(sample_rate) / 1000);
+            let bwe = if osce_bwe { " bwe" } else { "" };
             if ignore_extensions {
                 format!(
-                    "DNN DEC {} {} c={} (ignore-ext)",
+                    "DNN DEC {} {} c={}{bwe} (ignore-ext)",
                     channels,
                     sample_rate,
                     i32::from(complexity)
                 )
             } else {
                 format!(
-                    "DNN DEC {} {} c={}",
+                    "DNN DEC {} {} c={}{bwe}",
                     channels,
                     sample_rate,
                     i32::from(complexity)
@@ -1592,6 +1595,7 @@ fn build_dnn_kinds(ignore_extensions: bool, matrix: MatrixMode) -> Vec<TestKind>
                 sample_rate,
                 channels,
                 complexity,
+                osce_bwe: false,
                 ignore_extensions,
             },
         ),
@@ -1634,11 +1638,21 @@ fn build_standard_kinds_dred_opus(
     _unused: &[TestKind],
 ) -> Vec<TestKind> {
     if run_standard && matches!(args.mode, RunMode::Parity | RunMode::Both) {
-        vec![TestKind::ParityDecode {
+        let mut kinds = vec![TestKind::ParityDecode {
             sample_rate: SampleRate::R16000,
             channels: Channels::Mono,
             ignore_extensions: args.ignore_extensions,
-        }]
+        }];
+        if cfg!(feature = "osce") {
+            kinds.push(TestKind::ParityDecodeDnn {
+                sample_rate: SampleRate::R48000,
+                channels: Channels::Mono,
+                complexity: Complexity::C10,
+                osce_bwe: true,
+                ignore_extensions: args.ignore_extensions,
+            });
+        }
+        kinds
     } else {
         Vec::new()
     }
@@ -2127,6 +2141,7 @@ fn run_test(
             sample_rate,
             channels,
             complexity,
+            osce_bwe,
             ignore_extensions,
         } => {
             let decode_args = DecodeArgs {
@@ -2134,6 +2149,7 @@ fn run_test(
                 channels,
                 options: CommonOptions {
                     ignore_extensions,
+                    osce_bwe,
                     ..Default::default()
                 },
                 complexity: Some(complexity),
@@ -2172,11 +2188,21 @@ fn run_test(
                 )?;
             }
 
-            if upstream_decoded == rust_decoded {
-                Ok(TestResult::pass("exact decoded audio"))
-            } else {
-                Ok(TestResult::fail("different decoded audio"))
+            if upstream_decoded != rust_decoded {
+                return Ok(TestResult::fail("different decoded audio"));
             }
+            if osce_bwe {
+                let mut without_bwe = decode_args;
+                without_bwe.options.osce_bwe = false;
+                let decoded =
+                    opus_demo_decode(OpusBackend::Rust, &test_vector.encoded, without_bwe, &dnn)?;
+                if decoded == rust_decoded {
+                    return Ok(TestResult::fail(
+                        "the bandwidth extension changes no sample, so it is not compared",
+                    ));
+                }
+            }
+            Ok(TestResult::pass("exact decoded audio"))
         }
         TestKind::ParityMultistream {
             ignore_extensions,

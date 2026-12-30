@@ -306,6 +306,9 @@ fn decode_stream<B: OpusBackendTrait>(
     if let Some(c) = complexity {
         B::dec_set_complexity(dec, i32::from(c));
     }
+    if options.osce_bwe {
+        B::dec_set_osce_bwe(dec, 1);
+    }
     if let Some(blob) = dnn_blob {
         B::dec_set_dnn_blob(dec, blob).map_err(Error::Weights)?;
     }
