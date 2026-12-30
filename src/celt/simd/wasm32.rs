@@ -5,7 +5,7 @@
 
 use core::arch::wasm32::*;
 
-use crate::celt::pitch::pitch_xcorr_scalar;
+use crate::celt::{float_cast::SIG_SCALE, pitch::pitch_xcorr_scalar};
 
 #[inline]
 fn from_lanes(x: &[f32; 4]) -> v128 {
@@ -44,11 +44,38 @@ pub(crate) fn pitch_xcorr_simd128(x: &[f32], y: &[f32], xcorr: &mut [f32], len: 
     }
 }
 
+/// Converts samples to 16 bits, rounds ties to even, and saturates. NaN becomes -32768.
+// Upstream C: celt/mathops.c:celt_float2int16_c
+pub(crate) fn float2int16_blocks_simd128(input: &[[f32; 8]], output: &mut [[i16; 8]]) {
+    for (y, x) in output.iter_mut().zip(input) {
+        let [low, high] = [[x[0], x[1], x[2], x[3]], [x[4], x[5], x[6], x[7]]].map(|x| {
+            let x = f32x4_mul(from_lanes(&x), f32x4_splat(SIG_SCALE));
+            // These return the first argument if the second one is NaN.
+            let x = f32x4_pmax(f32x4_splat(-32768.0), x);
+            let x = f32x4_pmin(f32x4_splat(32767.0), x);
+            // The low 16 bits of the sum are the sample, as in `float2int16`.
+            f32x4_add(x, f32x4_splat(12_582_912.0))
+        });
+        let samples = i16x8_shuffle::<0, 2, 4, 6, 8, 10, 12, 14>(low, high);
+        *y = [
+            i16x8_extract_lane::<0>(samples),
+            i16x8_extract_lane::<1>(samples),
+            i16x8_extract_lane::<2>(samples),
+            i16x8_extract_lane::<3>(samples),
+            i16x8_extract_lane::<4>(samples),
+            i16x8_extract_lane::<5>(samples),
+            i16x8_extract_lane::<6>(samples),
+            i16x8_extract_lane::<7>(samples),
+        ];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::celt::float_cast::float2int16;
 
     const EDGES: [f32; 14] = [
         0.0,
@@ -129,6 +156,32 @@ mod tests {
                     assert_eq!(bits(&simd), bits(&scalar));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn samples_convert_as_in_the_scalar_code() {
+        let mut random = Random(5);
+        let mut input = Vec::new();
+        for limit in [
+            0.0f32, 0.5, 1.5, 32766.5, 32767.0, 32767.5, 32768.0, 65536.0,
+        ] {
+            for x in [limit, -limit] {
+                let x = x / SIG_SCALE;
+                input.extend([x.next_down().next_down(), x.next_down(), x]);
+                input.extend([x.next_up(), x.next_up().next_up()]);
+            }
+        }
+        input.extend(EDGES);
+        input.push(f32::from_bits(0xffc0_0001));
+        for values in ALL_VALUES {
+            input.extend(random.values(values, 4000));
+        }
+        let (blocks, _) = input.as_chunks::<8>();
+        let mut output = [[0; 8]; 3000];
+        float2int16_blocks_simd128(blocks, &mut output[..blocks.len()]);
+        for (x, y) in blocks.iter().zip(output) {
+            assert_eq!(y, x.map(float2int16), "{x:?}");
         }
     }
 }
