@@ -58,7 +58,8 @@ use crate::celt::range_coder::RangeCoder;
 /// band from a standard Opus mode: 176, 144, 96, 88, 72, 64, 48, 44, 36, 32,
 /// 24, 22, 18, 16, 8, 4, 2. Some extra bands of the quality extension also need
 /// [`pvq_u_fallback`].
-const PVQ_U_DATA2: [&[u32]; 15] = [
+// Every codegen unit that uses a `const` table gets a copy of it, so this is a `static`.
+static PVQ_U_DATA2: [&[u32]; 15] = [
     // n = 0, k = 0..=176
     &[
         1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
