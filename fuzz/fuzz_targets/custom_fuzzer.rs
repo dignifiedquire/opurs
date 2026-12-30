@@ -130,7 +130,8 @@ impl Session {
                 // The TOC byte of a CELT packet with a single frame, for a decoder with header.
                 let config = draw_config(u)? | FIRST_CELT_CONFIG;
                 // The shortest frames run out of bits inside their header.
-                let len = u.int_in_range(0..=if u.arbitrary()? { 8 } else { 300 })?;
+                let max_len = if u.arbitrary()? { 8 } else { 300 };
+                let len = u.int_in_range(0..=max_len)?;
                 self.packet = vec![config << 2];
                 self.packet.extend(draw_bytes(u, len)?);
                 self.frame_size = self.unit << (config >> 1 & 3);
