@@ -1,8 +1,11 @@
 //! Fixed streams, and digests of the packets and samples that C returns for them.
 //!
-//! `tests/output_digests.rs` codes them with opurs at arch level 0, and `tests/simd_digests.rs` with
-//! the SIMD kernels. `opurs-tools/tests/output_digests_c_parity.rs` codes them also with C. Each test
-//! has the function `force_mode`, because only `opurs::internals` can force a mode.
+//! `tests/output_digests.rs` codes them with opurs, and
+//! `opurs-tools/tests/output_digests_c_parity.rs` also with C, both at arch level 0.
+//! `opurs-tools/tests/shipped_c_parity.rs` compares streams at the highest level.
+//!
+//! The including module has the library as `codec`, and the function `force_mode`, because the public
+//! API cannot force a mode.
 
 #![allow(
     dead_code,
@@ -10,15 +13,16 @@
 )]
 
 #[cfg(feature = "qext")]
-use opurs::Qext;
-use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec, Input,
-    Mode, PacketLoss, RateControl, SampleRate,
-    multistream::{self, MappingFamily},
-    projection,
+use super::codec::Qext;
+use super::{
+    codec::{
+        Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec,
+        Input, Mode, PacketLoss, RateControl, SampleRate, custom,
+        multistream::{self, MappingFamily},
+        projection,
+    },
+    force_mode,
 };
-
-use super::force_mode;
 
 /// Room for the largest packet of the streams.
 pub(crate) const MAX_PACKET: u16 = 7000;
@@ -49,17 +53,6 @@ const SOUNDS: [Sound; 16] = {
 pub(crate) struct Group {
     pub(crate) streams: Vec<Stream>,
     pub(crate) digests: &'static [u32],
-}
-
-/// A set of SIMD kernels with its own output.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Kernels {
-    /// The kernels for SSE2. Those for SSE4.1 have the same output.
-    Sse2,
-    /// The kernels for AVX2 and FMA.
-    Avx2,
-    /// The kernels for NEON. Those for DOTPROD have the same output.
-    Neon,
 }
 
 /// A sample format of the API.
@@ -758,43 +751,43 @@ pub(crate) fn multichannel() -> Group {
     }
 }
 
-/// Returns the streams that need only the public API, for builds without `qext`.
-pub(crate) fn simd(kernels: Kernels) -> Group {
+/// Codes the audio of the first stream with the encoder and decoder of the custom modes.
+pub(crate) fn run_custom() -> Vec<Call> {
+    let mut encoder = custom::Encoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+    let mut decoder = custom::Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+    let mut calls = Vec::new();
+    for pcm in public_api()[0].render() {
+        let Pcm::I16(input) = &pcm else {
+            unreachable!("the first stream has 16-bit samples");
+        };
+        let mut packet = vec![0; 160];
+        let len = encoder.encode(input, &mut packet).unwrap();
+        packet.truncate(len);
+        let mut output = vec![0.0; input.len()];
+        let frame_len = decoder
+            .decode_float(Input::Packet(&packet), &mut output)
+            .unwrap();
+        calls.push(Call::Encode {
+            pcm,
+            packet: packet.clone(),
+        });
+        calls.push(Call::Decode {
+            packet,
+            part: Part::Audio,
+            format: Format::F32,
+            frame_len,
+            pcm: Pcm::F32(output),
+        });
+    }
+    calls
+}
+
+/// Returns the streams that need only the public API.
+pub(crate) fn public_api() -> Vec<Stream> {
     let mut streams = application_streams();
     streams.extend(multichannel_streams());
     streams.extend(complexity_streams());
-    Group {
-        streams,
-        digests: match kernels {
-            Kernels::Sse2 => &[
-                3161118777, 2629066006, 943877382, 3412297670, 202472892, 3793410210, 880497801,
-                3001515176, 2211183361, 4015471608, 1957474832, 2448413696, 960846035, 2082508476,
-                2367931558, 1799336176, 3675482567, 4076777448, 2185904229, 2479936651, 653365348,
-                2055774471, 4218643996, 1619769498, 1156324573, 1616365172, 2773482068, 2591975029,
-                2436938020, 1252881531, 3316284997, 2280224331, 239565529, 1434928116, 1793209819,
-                1343921375, 4100476278, 3960084287, 549487029, 1255517380, 4237189676, 2406634881,
-                3544289680,
-            ],
-            Kernels::Avx2 => &[
-                1335617550, 4085538025, 3617082069, 3412297670, 2203969950, 2383955176, 149965846,
-                1863365541, 3600992506, 2901471962, 1957474832, 2448413696, 960846035, 2082508476,
-                2367931558, 1799336176, 3675482567, 4076777448, 2185904229, 2479936651, 653365348,
-                2055774471, 4218643996, 1619769498, 1156324573, 1616365172, 2773482068, 2591975029,
-                182309032, 1252881531, 2790895361, 2280224331, 2637209262, 1316779600, 1439882641,
-                1175609583, 1201691925, 734110991, 1793285974, 906131138, 4284573164, 551740949,
-                4114229230,
-            ],
-            Kernels::Neon => &[
-                2492645789, 3504059874, 1903405740, 3412297670, 2040465081, 1894637897, 1564415222,
-                2557300353, 2398174658, 679869697, 1957474832, 2448413696, 960846035, 2082508476,
-                2367931558, 1799336176, 3675482567, 4076777448, 2185904229, 2479936651, 653365348,
-                2789996490, 3797755799, 1619769498, 3568839344, 1616365172, 3373954735, 2591975029,
-                2491602679, 2863191837, 4059726791, 1199312084, 1055369585, 127496864, 543404225,
-                3896222706, 1805988446, 2506493009, 1708195176, 3222941900, 2007005355, 353009593,
-                3857606160,
-            ],
-        },
-    }
+    streams
 }
 
 #[cfg(feature = "qext")]

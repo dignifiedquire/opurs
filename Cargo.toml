@@ -38,6 +38,7 @@ members = [
     "libopus-sys",
     "opurs-cli",
     "opurs-tools",
+    "opurs-tools/shipped",
     "opurs-weights",
 ]
 

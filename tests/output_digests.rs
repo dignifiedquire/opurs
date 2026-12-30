@@ -12,7 +12,7 @@
 mod streams;
 
 use opurs::{
-    Dtx, Encoder, InbandFec, Mode,
+    self as codec, Dtx, Encoder, InbandFec, Mode,
     internals::{self, set_arch_cap},
     packet::Packet,
 };

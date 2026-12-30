@@ -30,6 +30,10 @@ libc = "0.2"
 proptest = "1.12"
 criterion = { version = "0.5", features = ["html_reports"] }
 
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
+# the library as users get it, for shipped_c_parity
+opurs-shipped = { path = "shipped", version = "0.1.0" }
+
 [lints]
 workspace = true
 
