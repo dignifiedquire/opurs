@@ -252,6 +252,7 @@ pub struct CustomEncoderPair {
     c: CCustomEncoder,
     vbr: VbrFlags,
     header: Header,
+    bitrate: Bitrate,
 }
 
 impl CustomEncoderPair {
@@ -268,6 +269,7 @@ impl CustomEncoderPair {
                 c,
                 vbr: VbrFlags::new(0),
                 header: Header::Enabled,
+                bitrate: Bitrate::Max,
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(|code| code, |_| OPUS_OK),
@@ -276,11 +278,20 @@ impl CustomEncoderPair {
         }
     }
 
+    /// Returns whether C now writes past an output of `max_bytes` bytes.
+    ///
+    /// This is the case for two bytes in CBR with a header and a bitrate.
+    #[must_use]
+    pub fn is_overflow(&self, max_bytes: u16) -> bool {
+        let is_cbr = self.vbr.vbr == 0 && self.bitrate != Bitrate::Max;
+        max_bytes == 2 && self.header == Header::Enabled && is_cbr
+    }
+
     /// Applies `op` to both encoders and compares results and state.
     pub fn apply(&mut self, op: &CustomEncoderOp) -> Result<(), Divergence> {
         match op {
             CustomEncoderOp::Encode { pcm, max_bytes } => {
-                self.encode(pcm, *max_bytes)?;
+                return self.encode(pcm, *max_bytes).map(drop);
             }
             CustomEncoderOp::Set(control) => {
                 let (request, value) = control.request();
@@ -292,6 +303,11 @@ impl CustomEncoderPair {
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
         }
+        self.compare_state()
+    }
+
+    /// Compares the state as the getters report it.
+    fn compare_state(&mut self) -> Result<(), Divergence> {
         let rust = CustomEncoderState {
             lsb_depth: i32::from(self.rust.lsb_depth().get()),
             phase_inversion_disabled: i32::from(self.rust.phase_inversion()),
@@ -307,10 +323,11 @@ impl CustomEncoderPair {
         }
     }
 
-    /// Encodes `pcm` on both sides into at most `max_bytes` bytes, and returns the packet, which is
-    /// empty after an error.
+    /// Encodes `pcm` on both sides into at most `max_bytes` bytes, compares results and state, and
+    /// returns the packet, which is empty after an error.
     ///
-    /// opurs rejects a header with fewer than 21 bands, and C then encodes nothing.
+    /// opurs rejects a header with fewer than 21 bands and a NaN, which C aborts on. C then encodes
+    /// nothing.
     pub fn encode(&mut self, pcm: &Pcm, max_bytes: u16) -> Result<Vec<u8>, Divergence> {
         let mut rust = vec![0u8; usize::from(max_bytes)];
         let mut c = vec![0u8; usize::from(max_bytes)];
@@ -319,7 +336,9 @@ impl CustomEncoderPair {
             Pcm::I24(samples) => to_status(self.rust.encode24(samples, &mut rust)),
             Pcm::F32(samples) => to_status(self.rust.encode_float(samples, &mut rust)),
         };
-        let c_ret = if self.header == Header::Enabled && self.rust.end_band().get() < 21 {
+        let has_nan = matches!(pcm, Pcm::F32(samples) if samples.iter().any(|s| s.is_nan()));
+        let is_rejected = self.header == Header::Enabled && self.rust.end_band().get() < 21;
+        let c_ret = if has_nan || is_rejected {
             OPUS_BAD_ARG
         } else {
             self.c.encode_into(pcm, &mut c)
@@ -328,6 +347,7 @@ impl CustomEncoderPair {
         let len = usize::try_from(c_ret).unwrap_or(0);
         compare_bytes(&rust, &c, len)?;
         c.truncate(len);
+        self.compare_state()?;
         Ok(c)
     }
 }
@@ -344,11 +364,14 @@ impl CustomEncoderPair {
                     rust.set_complexity(complexity);
                 })
             }
-            CustomEncoderControl::Bitrate(v) => to_status(
-                Bitrate::try_from(v)
-                    .and_then(|bitrate| rust.set_bitrate(bitrate))
-                    .map(|()| OPUS_OK),
-            ),
+            CustomEncoderControl::Bitrate(v) => {
+                let bitrate = Bitrate::try_from(v)
+                    .and_then(|bitrate| rust.set_bitrate(bitrate).map(|()| bitrate));
+                if let Ok(bitrate) = bitrate {
+                    self.bitrate = bitrate;
+                }
+                to_status(bitrate.map(|_| OPUS_OK))
+            }
             CustomEncoderControl::Vbr(v) => self
                 .vbr
                 .set_vbr(flag(v), |mode| rust.set_rate_control(mode)),

@@ -266,7 +266,7 @@ Only the math library differs between the platforms. On `wasm32-unknown-unknown`
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the lockstep harnesses also with NEON visible. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64. The digests of the fixed streams on WebAssembly |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions, and on Linux and Windows x86_64 also without std. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. On 32-bit ARM Linux with NEON hidden, the lockstep harnesses with 256 cases each and the quick vectors. With a nightly compiler, the lockstep harnesses also with NEON visible. On a runner that needs QEMU, the harnesses run 32 cases each and the vectors do not run. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The seven fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64. The digests of the fixed streams on WebAssembly |
 | CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors), macOS arm64 without std and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each, except on 32-bit ARM, and the fuzzers 10 min each. Only nightly, the digests on WebAssembly also run unoptimized and with `qext` |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
@@ -285,6 +285,8 @@ Only the math library differs between the platforms. On `wasm32-unknown-unknown`
   without built-in weights, and the built-in one with them. The second case shows
   only in C's inner functions, because `OPUS_SET_DNN_BLOB` does not exist in a C
   build with built-in weights.
+- Encoding, decoding and DRED on a single stream of a multistream or projection
+  codec, and the reset of a single encoder.
 - 32-bit x86 and 32-bit ARM without std. CI compares only builds with std there.
 
 ## Upstream behavior kept for exactness

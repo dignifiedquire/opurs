@@ -204,10 +204,9 @@ fn encoder_step() -> impl Strategy<Value = EncoderStep> {
             1 => (1..=2_100u16).prop_map(FrameLength::Samples),
         ],
         format(),
-        // C writes past a 2-byte buffer under a CBR bitrate with signalling.
         prop_oneof![
             4 => Just(1275u16),
-            2 => prop_oneof![0..=1u16, 3..=200u16],
+            2 => 0..=200u16,
             1 => 200..=2_000u16,
         ],
     )
@@ -394,6 +393,9 @@ fn run_encoder(scenario: &EncoderScenario) -> Result<(), TestCaseError> {
             max_bytes: step.max_bytes,
         };
         for op in step.before.iter().chain([&encode]) {
+            if matches!(op, CustomEncoderOp::Encode { .. }) && pair.is_overflow(step.max_bytes) {
+                continue;
+            }
             pair.apply(op).map_err(|d| {
                 TestCaseError::fail(format!("op {index} {}: {d:?}", format_encoder_op(op)))
             })?;

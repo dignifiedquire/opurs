@@ -425,6 +425,13 @@ mod tests {
     }
 
     #[test]
+    fn decoder_returns_the_layout_it_was_created_with() {
+        let layout = Layout::new(2, 1, &[2, 255, 0, 1]).unwrap();
+        let dec = Decoder::new(SampleRate::Hz48000, &layout).unwrap();
+        assert_eq!(dec.layout(), &layout);
+    }
+
+    #[test]
     fn mapping_selects_the_output_channels() {
         let rate = SampleRate::Hz48000;
         let cases: [(u8, &[u8], &[u8]); 10] = [

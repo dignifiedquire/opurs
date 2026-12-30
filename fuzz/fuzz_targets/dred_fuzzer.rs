@@ -14,21 +14,12 @@ use libfuzzer_sys::{
     fuzz_target,
 };
 use opurs::{
-    Channels, SampleRate,
     dred::Processing,
     internals::{ExtensionData, Fill, pad_with_extensions},
 };
-use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+use opurs_fuzz::{SAMPLE_RATES, check, draw_arch_cap, draw_channels, draw_sample_format};
+use opurs_tools::parity::{DecoderOp, DecoderPair, PacketPart};
 
-const SAMPLE_RATES: [SampleRate; 6] = [
-    SampleRate::Hz8000,
-    SampleRate::Hz12000,
-    SampleRate::Hz16000,
-    SampleRate::Hz24000,
-    SampleRate::Hz48000,
-    SampleRate::Hz96000,
-];
-const FORMATS: [SampleFormat; 3] = [SampleFormat::I16, SampleFormat::I24, SampleFormat::F32];
 const MAX_OPS: usize = 16;
 const MAX_FRAME_BYTES: usize = 120;
 const MAX_DRED_BYTES: usize = 600;
@@ -44,16 +35,10 @@ fuzz_target!(|data: &[u8]| {
 });
 
 fn run(u: &mut Unstructured<'_>) -> Result<()> {
-    let levels = parity::arch_levels();
-    parity::set_arch_cap(*u.choose(&levels)?);
-    let sample_rate = *u.choose(&SAMPLE_RATES)?;
-    let channels = if u.arbitrary()? {
-        Channels::Stereo
-    } else {
-        Channels::Mono
-    };
-    let mut pair = DecoderPair::new(sample_rate, channels)
-        .unwrap_or_else(|divergence| panic!("decoder creation diverged: {divergence:?}"));
+    draw_arch_cap(u)?;
+    let sample_rate = *u.choose(SAMPLE_RATES)?;
+    let channels = draw_channels(u)?;
+    let mut pair = check("decoder creation", DecoderPair::new(sample_rate, channels));
     let Some(packet) = build_carrier(u)? else {
         return Ok(());
     };
@@ -66,13 +51,13 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
             0 => DecoderOp::Decode {
                 packet: packet.clone(),
                 part: PacketPart::Audio,
-                format: *u.choose(&FORMATS)?,
+                format: draw_sample_format(u)?,
                 frame_size: clamp_to_u16(48 * unit),
             },
             1 => DecoderOp::Decode {
                 packet: Vec::new(),
                 part: PacketPart::Audio,
-                format: *u.choose(&FORMATS)?,
+                format: draw_sample_format(u)?,
                 frame_size: clamp_to_u16(u.int_in_range(1..=48)? * unit),
             },
             2 => DecoderOp::SetComplexity(u.int_in_range(0..=10)?),
@@ -83,7 +68,7 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
                 } else {
                     u.int_in_range(0..=200_000)?
                 },
-                sampling_rate: *u.choose(&SAMPLE_RATES)?,
+                sampling_rate: *u.choose(SAMPLE_RATES)?,
                 processing: if u.arbitrary()? {
                     Processing::Deferred
                 } else {
@@ -97,13 +82,11 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
                 } else {
                     u.int_in_range(0..=200_000)?
                 },
-                format: *u.choose(&FORMATS)?,
+                format: draw_sample_format(u)?,
                 frame_size: clamp_to_u16(u.int_in_range(1..=48)? * unit),
             },
         };
-        if let Err(divergence) = pair.apply(&op) {
-            panic!("{op:?} diverged: {divergence:?}");
-        }
+        check(format_args!("{op:?}"), pair.apply(&op));
     }
     Ok(())
 }

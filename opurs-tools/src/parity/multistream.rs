@@ -2,6 +2,7 @@
 
 use std::{
     ffi::c_void,
+    mem::ManuallyDrop,
     ptr::{self, NonNull},
 };
 
@@ -9,7 +10,7 @@ use libopus_sys as c;
 #[cfg(feature = "osce")]
 use libopus_sys::OPUS_SET_OSCE_BWE_REQUEST;
 use libopus_sys::{
-    OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
+    OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
     OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
     OPUS_GET_DTX_REQUEST, OPUS_GET_EXPERT_FRAME_DURATION_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
     OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_INBAND_FEC_REQUEST,
@@ -17,12 +18,12 @@ use libopus_sys::{
     OPUS_GET_MAX_BANDWIDTH_REQUEST, OPUS_GET_PACKET_LOSS_PERC_REQUEST,
     OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST,
     OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST,
-    OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK,
+    OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
+    OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
-    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST,
-    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
-    OPUS_UNIMPLEMENTED,
+    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED,
 };
 #[cfg(feature = "qext")]
 use opurs::Qext;
@@ -36,9 +37,10 @@ use opurs::{
 };
 
 use super::{
-    DecoderOp, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp, PacketPart, Pcm, Query,
-    SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, compare_query, narrow,
-    saturate, set_or_reject, to_option, to_status,
+    DecoderOp, DecoderState, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp,
+    EncoderPair, EncoderState, PacketPart, Pcm, Query, SampleFormat, VbrFlags, compare_bytes,
+    compare_codes, compare_output, compare_query, control_decoder, narrow, saturate, set_or_reject,
+    to_option, to_status,
 };
 
 /// The mapping family of an ambisonics projection.
@@ -187,6 +189,7 @@ pub struct MultistreamEncoderPair {
     channels: usize,
     layout: StreamLayout,
     vbr: VbrFlags,
+    last_packet: Vec<u8>,
 }
 
 impl MultistreamEncoderPair {
@@ -253,6 +256,7 @@ impl MultistreamEncoderPair {
                     channels: usize::try_from(c_layout.channels).unwrap_or(0),
                     layout: c_layout,
                     vbr: VbrFlags::new(1),
+                    last_packet: Vec::new(),
                 };
                 pair.compare_state()?;
                 Ok(Some(pair))
@@ -269,6 +273,12 @@ impl MultistreamEncoderPair {
     #[must_use]
     pub fn layout(&self) -> &StreamLayout {
         &self.layout
+    }
+
+    /// Returns the last packet, empty before the first and after a failed encode.
+    #[must_use]
+    pub fn last_packet(&self) -> &[u8] {
+        &self.last_packet
     }
 
     /// Applies `op` to both encoders and compares results and state.
@@ -288,30 +298,50 @@ impl MultistreamEncoderPair {
         self.compare_state()
     }
 
-    /// Sets the application of one stream on both sides, and compares results and state.
-    pub fn set_stream_application(
-        &mut self,
-        stream: u8,
-        application: Application,
-    ) -> Result<(), Divergence> {
+    /// Applies `control` to one stream on both sides, and compares results and state.
+    ///
+    /// Does nothing for the two VBR flags. C sets one flag of all streams and opurs both, so the
+    /// streams must keep the same flags.
+    pub fn set_stream(&mut self, stream: u8, control: EncoderControl) -> Result<(), Divergence> {
+        if matches!(
+            control,
+            EncoderControl::Vbr(_) | EncoderControl::VbrConstraint(_)
+        ) {
+            return Ok(());
+        }
         let rust = match self.rust.stream_mut(stream.into()) {
-            Some(encoder) => to_status(encoder.set_application(application).map(|()| OPUS_OK)),
+            Some(encoder) => EncoderPair::set_rust(encoder, &mut self.vbr, control),
             None => OPUS_BAD_ARG,
         };
-        compare_codes(rust, self.c.set_stream_application(stream, application))?;
+        let c = match self.c.stream(stream.into()) {
+            Some(mut encoder) => {
+                let (request, value) = control.request();
+                encoder.set(request, value)
+            }
+            None => OPUS_BAD_ARG,
+        };
+        compare_codes(rust, c)?;
         self.compare_state()
     }
 
-    /// Compares the state as the getters report it, and the private state of every stream if it is
-    /// accessible.
+    /// Compares the state that the getters report, also of every stream, and any accessible private
+    /// state.
     fn compare_state(&mut self) -> Result<(), Divergence> {
-        #[cfg(feature = "hot-functions")]
         for stream in 0..self.layout.streams {
             let index = usize::try_from(stream).unwrap_or(usize::MAX);
-            if let (Some(rust), Some(c)) = (self.rust.stream(index), self.c.stream(stream)) {
+            if let (Some(rust), Some(mut c)) = (self.rust.stream(index), self.c.stream(stream)) {
+                #[cfg(feature = "hot-functions")]
                 // SAFETY: `c` is a stream's encoder in `self.c`, which lives until drop, and
                 // nothing changes it during the call.
-                unsafe { super::encoder_state::compare(rust, c) }?;
+                unsafe { super::encoder_state::compare(rust, c.encoder) }?;
+                let rust = EncoderState::from_rust(rust, self.vbr);
+                let c = EncoderState::from_c(&mut c);
+                if rust != c {
+                    return Err(Divergence::EncoderState {
+                        rust: Box::new(rust),
+                        c: Box::new(c),
+                    });
+                }
             }
         }
         #[cfg(feature = "hot-functions")]
@@ -339,7 +369,11 @@ impl MultistreamEncoderPair {
         let rust_ret = self.rust.encode(pcm, &mut rust);
         let c_ret = self.c.encode(pcm, frame_size, &mut c);
         compare_codes(rust_ret, c_ret)?;
-        compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+        let len = usize::try_from(c_ret).unwrap_or(0);
+        compare_bytes(&rust, &c, len)?;
+        c.truncate(len);
+        self.last_packet = c;
+        Ok(())
     }
 }
 
@@ -350,6 +384,7 @@ pub struct MultistreamDecoderPair {
     c: CDecoder,
     sample_rate: SampleRate,
     channels: usize,
+    streams: u8,
 }
 
 impl MultistreamDecoderPair {
@@ -387,6 +422,7 @@ impl MultistreamDecoderPair {
                 c,
                 sample_rate,
                 channels: usize::try_from(layout.channels).unwrap_or(0),
+                streams: u8::try_from(layout.streams).unwrap_or(0),
             })),
             (Err(rust), Err(c)) if i32::from(rust) == c => Ok(None),
             (rust, c) => Err(Divergence::Creation {
@@ -442,6 +478,43 @@ impl MultistreamDecoderPair {
             // Multistream and projection decoders have no DRED API.
             #[cfg(feature = "dred")]
             DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => {
+            }
+        }
+        self.compare_state()
+    }
+
+    /// Applies the control or reset `op` to one stream on both sides, and compares results and
+    /// state.
+    pub fn apply_to_stream(&mut self, stream: u8, op: &DecoderOp) -> Result<(), Divergence> {
+        match (
+            self.rust.stream_mut(stream.into()),
+            self.c.stream(stream.into()),
+        ) {
+            (Some(rust), Some(mut c)) => control_decoder(rust, &mut c, op)?,
+            (rust, c) => compare_codes(
+                if rust.is_some() {
+                    OPUS_OK
+                } else {
+                    OPUS_BAD_ARG
+                },
+                if c.is_some() { OPUS_OK } else { OPUS_BAD_ARG },
+            )?,
+        }
+        self.compare_state()
+    }
+
+    /// Compares the state as the getters report it, also of every stream.
+    fn compare_state(&self) -> Result<(), Divergence> {
+        for stream in 0..self.streams {
+            if let (Some(rust), Some(mut c)) = (
+                self.rust.stream(stream.into()),
+                self.c.stream(stream.into()),
+            ) {
+                let rust = DecoderState::from_rust(rust);
+                let c = DecoderState::from_c(&mut c);
+                if rust != c {
+                    return Err(Divergence::DecoderState { rust, c });
+                }
             }
         }
         let rust = self.rust.state();
@@ -692,7 +765,6 @@ impl RustEncoder {
         }
     }
 
-    #[cfg(feature = "hot-functions")]
     fn stream(&self, stream: usize) -> Option<&opurs::Encoder> {
         match self {
             Self::Multistream(encoder) => encoder.stream(stream),
@@ -937,7 +1009,10 @@ impl CEncoder {
             complexity: self.get(OPUS_GET_COMPLEXITY_REQUEST),
             signal: self.get(OPUS_GET_SIGNAL_REQUEST),
             bandwidth: self.get(OPUS_GET_BANDWIDTH_REQUEST),
-            max_bandwidth: self.max_bandwidth(),
+            // C has no multistream request for it, so this asks the encoder of the first stream.
+            max_bandwidth: self.stream(0).map_or(i32::MIN, |mut encoder| {
+                encoder.get(OPUS_GET_MAX_BANDWIDTH_REQUEST)
+            }),
             vbr: self.get(OPUS_GET_VBR_REQUEST),
             vbr_constraint: self.get(OPUS_GET_VBR_CONSTRAINT_REQUEST),
             force_channels: self.get(OPUS_GET_FORCE_CHANNELS_REQUEST),
@@ -953,42 +1028,10 @@ impl CEncoder {
         }
     }
 
-    /// Returns the maximum bandwidth of the first stream, or `i32::MIN` if a control fails.
-    ///
-    /// C has no multistream request for it, so this asks the encoder of the stream.
-    fn max_bandwidth(&self) -> i32 {
-        let mut value = i32::MIN;
-        if let Some(stream) = self.stream(0) {
-            // SAFETY: `stream` is an encoder inside this one, which lives until drop, and this
-            // request's handler writes one `opus_int32` through the pointer to `value`.
-            unsafe {
-                c::opus_encoder_ctl(
-                    stream.as_ptr(),
-                    OPUS_GET_MAX_BANDWIDTH_REQUEST,
-                    &raw mut value,
-                )
-            };
-        }
-        value
-    }
-
-    fn set_stream_application(&mut self, stream: u8, application: Application) -> i32 {
-        let Some(encoder) = self.stream(stream.into()) else {
-            return OPUS_BAD_ARG;
-        };
-        // SAFETY: `encoder` is an encoder inside this one, which lives until drop, and this
-        // request's handler reads one `opus_int32`.
-        unsafe {
-            c::opus_encoder_ctl(
-                encoder.as_ptr(),
-                OPUS_SET_APPLICATION_REQUEST,
-                i32::from(application),
-            )
-        }
-    }
-
     /// Returns the encoder of `stream`, or `None` if the control fails.
-    fn stream(&self, stream: i32) -> Option<NonNull<c::OpusEncoder>> {
+    ///
+    /// It belongs to this encoder, so it must not be destroyed or outlive it.
+    fn stream(&self, stream: i32) -> Option<ManuallyDrop<super::CEncoder>> {
         let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
         let mut encoder = ptr::null_mut::<c::OpusEncoder>();
         match self {
@@ -1003,7 +1046,10 @@ impl CEncoder {
                 c::opus_projection_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
             },
         };
-        NonNull::new(encoder)
+        let encoder = NonNull::new(encoder)?;
+        // Only the encode functions read the channel count, and nothing encodes with this one.
+        let channels = 0;
+        Some(ManuallyDrop::new(super::CEncoder { encoder, channels }))
     }
 
     /// Encodes `pcm` into `output` and returns the C return value.
@@ -1188,6 +1234,14 @@ impl RustDecoder {
         on_decoder!(self, decoder => to_status(decoder.decode_float(input, pcm)))
     }
 
+    fn stream(&self, stream: usize) -> Option<&opurs::Decoder> {
+        on_decoder!(self, decoder => decoder.stream(stream))
+    }
+
+    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Decoder> {
+        on_decoder!(self, decoder => decoder.stream_mut(stream))
+    }
+
     fn state(&self) -> MultistreamDecoderState {
         on_decoder!(self, decoder => MultistreamDecoderState {
             final_range: decoder.final_range(),
@@ -1247,6 +1301,13 @@ impl CDecoder {
                         &raw mut error,
                     )
                 };
+                // C has no size for some counts and then reports a failed allocation, where opurs
+                // reports a bad argument.
+                let error = if error == OPUS_ALLOC_FAIL {
+                    OPUS_BAD_ARG
+                } else {
+                    error
+                };
                 NonNull::new(decoder).map(Self::Projection).ok_or(error)
             }
         }
@@ -1301,6 +1362,27 @@ impl CDecoder {
                 c::opus_projection_decoder_ctl(state.as_ptr(), OPUS_RESET_STATE)
             },
         }
+    }
+
+    /// Returns the decoder of `stream`, or `None` if the control fails.
+    ///
+    /// It belongs to this decoder, so it must not be destroyed or outlive it.
+    fn stream(&self, stream: i32) -> Option<ManuallyDrop<super::CDecoder>> {
+        let request = OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST;
+        let mut decoder = ptr::null_mut::<c::OpusDecoder>();
+        match self {
+            // SAFETY: the decoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `decoder`.
+            Self::Multistream(state) => unsafe {
+                c::opus_multistream_decoder_ctl(state.as_ptr(), request, stream, &raw mut decoder)
+            },
+            // SAFETY: the decoder lives until drop, and this request's handler reads a stream index
+            // and writes one pointer through the pointer to `decoder`.
+            Self::Projection(state) => unsafe {
+                c::opus_projection_decoder_ctl(state.as_ptr(), request, stream, &raw mut decoder)
+            },
+        };
+        NonNull::new(decoder).map(|decoder| ManuallyDrop::new(super::CDecoder(decoder)))
     }
 
     fn state(&self) -> MultistreamDecoderState {

@@ -6,36 +6,16 @@ use opurs::{
     internals::ExtensionData,
     packet::{Packet, SoftClip},
 };
-use opurs_tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair};
+use opurs_tools::{
+    packet_parts::{Delimiter, FrameCode, PacketParts, encode_lacing_length},
+    parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair},
+};
 use proptest::{
     collection::vec,
     prelude::*,
     sample::{Index, select},
     test_runner::{TestCaseError, TestRunner},
 };
-
-/// The end of a generated packet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Delimiter {
-    BufferEnd,
-    /// A size field for the last frame, as every stream but the last of a multistream packet has.
-    LastFrameSize,
-}
-
-/// The frame count code of a generated packet.
-#[derive(Clone, Copy, Debug)]
-enum Code {
-    /// Code 0, one frame.
-    Single,
-    /// Code 1, two frames of equal size.
-    EqualPair,
-    /// Code 2, two frames of any sizes.
-    Pair,
-    /// Code 3 with frames of equal size.
-    Equal,
-    /// Code 3 with frames of any sizes.
-    Varied,
-}
 
 #[derive(Clone, Copy, Debug)]
 enum Damage {
@@ -220,93 +200,26 @@ enum Padding {
 struct PacketSpec {
     /// The configuration and stereo bits of the TOC byte.
     config: u8,
-    code: Code,
+    code: FrameCode,
     frames: Vec<Vec<u8>>,
     /// The padding of a code 3 packet.
     padding: Padding,
     damage: Damage,
 }
 
-/// Appends a frame size as RFC 6716 section 3.2.1 encodes it.
-fn encode_size(size: usize, packet: &mut Vec<u8>) {
-    if size < 252 {
-        packet.push(size as u8);
-    } else {
-        let first = 252 + (size & 3);
-        packet.push(first as u8);
-        packet.push(((size - first) >> 2) as u8);
-    }
-}
-
-/// Appends a length as runs of 255, each worth `run`, and a smaller final byte.
-fn encode_lacing_length(mut len: usize, run: usize, packet: &mut Vec<u8>) {
-    while len >= run {
-        packet.push(255);
-        len -= run;
-    }
-    packet.push(len as u8);
-}
-
 fn build(spec: &PacketSpec, delimiter: Delimiter) -> Vec<u8> {
-    let count = match spec.code {
-        Code::Single => 1,
-        Code::EqualPair | Code::Pair => 2,
-        Code::Equal | Code::Varied => spec.frames.len(),
+    let mut parts = PacketParts {
+        config: spec.config,
+        code: spec.code,
+        frames: spec.frames.clone(),
+        padding: None,
     };
-    let mut frames = spec.frames.clone();
-    frames.resize(count, Vec::new());
-    if matches!(spec.code, Code::EqualPair | Code::Equal) {
-        let len = frames[0].len();
-        for frame in &mut frames {
-            frame.resize(len, 0);
-        }
-    }
-    let code_bits = match spec.code {
-        Code::Single => 0,
-        Code::EqualPair => 1,
-        Code::Pair => 2,
-        Code::Equal | Code::Varied => 3,
-    };
-    let mut packet = vec![spec.config << 2 | code_bits];
-    let bytes = match &spec.padding {
+    parts.padding = match &spec.padding {
         Padding::None => None,
         Padding::Bytes(bytes) => Some(bytes.clone()),
-        Padding::Extensions(list) => Some(list.encode(count)),
+        Padding::Extensions(list) => Some(list.encode(parts.frame_count())),
     };
-    let mut padding = None;
-    match spec.code {
-        Code::Single | Code::EqualPair => {}
-        Code::Pair => encode_size(frames[0].len(), &mut packet),
-        Code::Equal | Code::Varied => {
-            let varied = matches!(spec.code, Code::Varied);
-            let mut count_byte = count as u8;
-            if varied {
-                count_byte |= 0x80;
-            }
-            if bytes.is_some() {
-                count_byte |= 0x40;
-            }
-            packet.push(count_byte);
-            if let Some(bytes) = &bytes {
-                encode_lacing_length(bytes.len(), 254, &mut packet);
-                padding = Some(bytes);
-            }
-            if varied {
-                for frame in &frames[..count - 1] {
-                    encode_size(frame.len(), &mut packet);
-                }
-            }
-        }
-    }
-    if delimiter == Delimiter::LastFrameSize {
-        encode_size(frames[count - 1].len(), &mut packet);
-    }
-    for frame in &frames {
-        packet.extend_from_slice(frame);
-    }
-    if let Some(bytes) = padding {
-        packet.extend_from_slice(bytes);
-    }
+    let mut packet = parts.encode(delimiter);
     spec.damage.apply(&mut packet);
     packet
 }
@@ -400,13 +313,13 @@ fn padding() -> impl Strategy<Value = Padding> {
     ]
 }
 
-fn code() -> impl Strategy<Value = Code> {
+fn code() -> impl Strategy<Value = FrameCode> {
     prop_oneof![
-        Just(Code::Single),
-        Just(Code::EqualPair),
-        Just(Code::Pair),
-        Just(Code::Equal),
-        Just(Code::Varied),
+        Just(FrameCode::Single),
+        Just(FrameCode::EqualPair),
+        Just(FrameCode::Pair),
+        Just(FrameCode::Equal),
+        Just(FrameCode::Varied),
     ]
 }
 
@@ -523,7 +436,7 @@ fn merge_scenario() -> impl Strategy<Value = (Vec<PacketSpec>, Vec<MergeStep>)> 
         1 => vec(any::<u8>(), 250..=254),
     ];
     let frames = prop_oneof![6 => vec(frame.clone(), 1..=3), 1 => vec(frame, 4..=48)];
-    let code = prop_oneof![Just(Code::Equal), Just(Code::Varied)];
+    let code = prop_oneof![Just(FrameCode::Equal), Just(FrameCode::Varied)];
     let packet = (code, frames, extension_list());
     let step = prop_oneof![
         1 => Just(MergeStep::Clear),

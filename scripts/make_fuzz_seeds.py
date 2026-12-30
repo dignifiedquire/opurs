@@ -7,6 +7,7 @@ function follows the input format in the fuzz target of the same kind.
 
 import io
 import pathlib
+import random
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VECTORS = ROOT / "opus_newvectors"
@@ -34,6 +35,66 @@ CONTROLS = [
     b"\0\2\1",  # CBR
     b"\0\1\1",  # complexity 0
 ]
+# Bitrates of multistream_fuzzer for all streams together.
+STREAM_RATES = [b"\0\3" + (rate - 500).to_bytes(3, "big") for rate in (48_000, 96_000, 256_000)]
+# Controls of multistream_fuzzer for one stream or all of them.
+STREAM_CONTROLS = [
+    b"\1\2",  # complexity 1
+    b"\1\x0b",  # complexity 10
+    b"\2\1",  # CBR
+    b"\4\2",  # in-band FEC
+    b"\5\x15",  # 20 percent packet loss
+    b"\7\1",  # application Audio
+    b"\x08\1",  # voice
+    b"\x09\0\3",  # wideband
+    b"\x0a\4",  # at most superwideband
+    b"\x0b\0\2",  # mono
+    b"\x0c\x09",  # samples of 16 bits
+    b"\x0d\4",  # frames of 10 ms
+    b"\x0e\2",  # no prediction
+    b"\x0f\2",  # no phase inversion
+    b"\x10\1",  # SILK
+    b"\x11\x65",  # 1 s of DRED
+    b"\x12\2",  # QEXT
+]
+# Encoder layouts of the two codecs of multistream_fuzzer with their channel counts.
+MULTISTREAM_LAYOUTS = [
+    (b"\1\1\5", 6),  # surround 5.1
+    (b"\1\0\1", 2),  # family 0
+    (b"\1\4\2", 4),  # first order ambisonics
+    (b"\1\6\1\1\1\0\1", 4),  # two streams, one coupled, and an input for two channels
+    (b"\1\5\2", 3),  # family 255
+]
+PROJECTION_LAYOUTS = [(b"\1\0", 4), (b"\1\3", 6), (b"\1\5", 9)]
+# Mapping families with channel counts that random inputs rarely have. Family 2 has no layout for
+# 226 channels, and family 255 has none for 256.
+LARGE_LAYOUTS = [(2, count) for count in (25, 121, 225, 226, 227)]
+LARGE_LAYOUTS += [(255, count) for count in (7, 64, 201, 255, 256)]
+# Decoder outputs of both for two coupled streams: one channel for each decoded one.
+MULTISTREAM_OUTPUT = b"\2\3\0\1\2\3"
+PROJECTION_OUTPUT = b"\2\3\1" + b"\xff\x3f\1\x20\0\xe0\0\x10" * 4
+# Controls of custom_fuzzer.
+CUSTOM_CONTROLS = [
+    b"\0\1",  # complexity 0
+    b"\0\x0b",  # complexity 10
+    b"\1\3\0\xfa\0",  # bitrate 64500
+    b"\1\3\5\0\0",  # bitrate 328180
+    b"\2\2",  # VBR
+    b"\3\1",  # no constraint for VBR
+    b"\4\x15",  # 20 percent packet loss
+    b"\5\x09",  # samples of 16 bits
+    b"\6\1",  # no header
+    b"\6\2",  # header
+    b"\7\2",  # no phase inversion
+    b"\x08\0\x0f",  # 15 bands
+    b"\x08\1",  # all bands
+    b"\x09\1",  # no prediction
+    b"\x0a\1",  # mono
+    b"\x0b\2",  # QEXT
+]
+# The most sample bytes that a frame of multistream_fuzzer and custom_fuzzer takes.
+STREAM_FRAME_INPUT = 512
+CUSTOM_FRAME_INPUT = 1024
 # Sample formats of encode_fuzzer.
 FORMATS = [
     b"\0",  # 16-bit integers
@@ -132,6 +193,183 @@ def extensions_seeds(streams):
             yield first + split_padding(packet)[1]
 
 
+def raw_packet(packet):
+    """Returns the input that the targets read `packet` from."""
+    return (len(packet) - 1).to_bytes(2, "big") + packet
+
+
+def delimit(packet):
+    """Returns a code 0 or 1 packet with a size field for its last frame."""
+    size = (len(packet) - 1) >> (packet[0] & 3)
+    first = size if size < 252 else 252 + (size & 3)
+    field = [first] if size < 252 else [first, (size - first) >> 2]
+    return packet[:1] + bytes(field) + packet[1:]
+
+
+def pair_streams(streams):
+    """Returns packets of two streams, made of consecutive packets with the same duration."""
+    pairs = []
+    for records in streams:
+        packets = [r[8:] for r in records if 9 < len(r) < 700]
+        for a, b in zip(packets, packets[1:]):
+            if a[0] & 3 < 2 and a[0] & 0xFB == b[0] & 0xFB:
+                pairs.append(delimit(a) + b)
+    return pairs
+
+
+def draw_signal(kind, pcm, size):
+    """Returns the input for a frame of recorded samples, a sine in each channel, or noise."""
+    if kind == 0:
+        return b"\3" + pcm.read(size)
+    if kind == 1:
+        return b"\1" + (5000).to_bytes(2, "big") + b"\0\x40"
+    return b"\2\0\x20\1\2\3\4"
+
+
+def stream_seeds(streams, recordings, kind, layouts, output):
+    # Decode the packet, conceal it and one more, conceal it, or decode its FEC first.
+    receptions = [b"\0\0\0", b"\0\1\0", b"\7\2\0\x0c\1\0", b"\7\1\0", b"\x08\0\0\2\0"]
+    for i in range(90):
+        rng = random.Random(i)
+        rate = rng.randrange(6)
+        layout, channels = layouts[i % len(layouts)]
+        recording = rng.choice(recordings).read_bytes()
+        pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
+        seed = bytes([kind, rng.randrange(5), rng.randrange(6), 0, rate]) + layout
+        seed += bytes([rng.randrange(5), 0])
+        # Surround has masks only with a bitrate.
+        seed += b"\7" + rng.choice(STREAM_RATES)
+        for control in rng.sample(STREAM_CONTROLS, 2):
+            seed += b"\x08" + bytes([rng.randrange(2)]) + control
+        for _ in range(4):
+            seed += b"\7" + rng.choice(STREAM_CONTROLS)
+            index, units = rng.choice(DURATIONS)
+            size = min(2 * RATES[rate] // 400 * units * channels, STREAM_FRAME_INPUT)
+            seed += bytes([0, 1, index]) + draw_signal(rng.randrange(3), pcm, size)
+            seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
+            if rng.randrange(8) == 0:
+                seed += b"\x09"
+        if i % 6 == 0:
+            # A pause in frames of 20 ms. It uses up the work of an input, so it comes last.
+            seed += b"\6\1" + 15 * b"\0\0\0"
+        yield seed
+    # Fill small buffers. The length of a stream in its packet takes two bytes from 252 bytes on.
+    for i, (layout, _) in enumerate(layouts):
+        seed = bytes([kind, i % 5, 4, 0, 4]) + layout + b"\1\0" + b"\7\0\1"
+        for size in range(250, 264):
+            # Frames of 5 ms with noise.
+            seed += b"\0\1\1" + draw_signal(2, None, 0) + b"\0\1\0" + size.to_bytes(2, "big")
+            seed += b"\0\0\0"
+        yield seed
+    # Decode packets of two streams, with a loss after each fourth one.
+    pairs = pair_streams(streams)
+    starts = range(0, len(pairs) - 8, max(1, len(pairs) // 30))
+    for i, start in enumerate(starts):
+        seed = bytes([kind, i % 5, i % 6, 2, 1, 1]) + output
+        for n, packet in enumerate(pairs[start : start + 8]):
+            seed += b"\x0d" + raw_packet(packet) + bytes([0, n % 3, 0])
+            if n % 4 == 3:
+                seed += bytes([12, n % 3, 0])
+        yield seed
+
+
+def large_layout_seeds():
+    for i, (family, channels) in enumerate(LARGE_LAYOUTS):
+        seed = bytes([0, i % 5, 4, 0, 4, 0, 1])
+        # The counts start at -1.
+        seed += (channels + 1).to_bytes(2, "big") + (family + 1).to_bytes(2, "big") + b"\1\0"
+        # A frame of 5 ms with noise. An input with more than 19 streams ends before it.
+        yield seed + b"\0\1\1" + draw_signal(2, None, 0) + b"\0\1\1\0\0\0"
+
+
+def multistream_seeds(streams, recordings):
+    yield from stream_seeds(streams, recordings, 0, MULTISTREAM_LAYOUTS, MULTISTREAM_OUTPUT)
+    yield from stream_seeds(streams, recordings, 1, PROJECTION_LAYOUTS, PROJECTION_OUTPUT)
+    yield from large_layout_seeds()
+
+
+def add_extensions(packet, rng):
+    """Returns a code 0 packet as a code 3 packet with a short and a long extension.
+
+    Any other packet comes back whole.
+    """
+    if packet[0] & 3:
+        return packet
+    size = rng.choice([0, 3, 254, 255])
+    # A length byte of 255 means that another one follows.
+    lengths = b"\xff\0" if size == 255 else bytes([size])
+    padding = b"\x07a" + b"\x51" + lengths + bytes(size)
+    count = b"\xff" * ((len(padding) - 1) // 254) + bytes([(len(padding) - 1) % 254 + 1])
+    return bytes([packet[0] | 3, 0x41]) + count + packet[1:] + padding
+
+
+def repacketizer_seeds(streams):
+    for i, records in enumerate(streams):
+        packets = [r[8:] for r in records if 9 < len(r) < 600]
+        for start in (len(packets) // 4, len(packets) // 2):
+            rng = random.Random(2 * i + (start > len(packets) // 4))
+            same = [p for p in packets[start:] if p[0] & 0xFC == packets[start][0] & 0xFC][:4]
+            seed = bytes([same[0][0] >> 2])
+            for packet in same:
+                if rng.randrange(2):
+                    packet = add_extensions(packet, rng)
+                # Queue the packet and parse it.
+                seed += b"\1\0" + raw_packet(packet) + b"\0\0\x0b"
+            # Write all frames, then ranges of them into buffers of about the needed size.
+            seed += b"\0\7" + bytes([rng.randrange(3)])
+            for begin in range(3):
+                seed += b"\0\x09\1" + bytes([begin, rng.randrange(3), rng.randrange(1, 3)])
+            # Pad that packet with and without extensions, and unpad it.
+            seed += b"\0\x0c\3" + bytes([rng.randrange(256)])
+            seed += b"\0\x0d\3\x40" + bytes([i % 2]) + b"\2\1\1\3\5\0abc\1\1\1\x40\0d"
+            seed += b"\0\x0e"
+            yield seed
+
+
+def custom_seeds(streams, recordings):
+    # Decode the packet, or lose it and one more before the next one.
+    receptions = [b"\3\0\2", b"\3\2\2", b"\1\1\2\5\2\2\5\0\2"]
+    for i in range(96):
+        rng = random.Random(i)
+        stereo, rate = rng.randrange(2), i % 2
+        recording = rng.choice(recordings).read_bytes()
+        pcm = io.BytesIO(recording[len(recording) // 4 & ~3 :])
+        seed = bytes([1, rng.randrange(5), rate, stereo, rng.randrange(2), rng.randrange(2)])
+        for _ in range(6):
+            seed += b"\0" + rng.choice(CUSTOM_CONTROLS) + b"\0"
+            index = rng.randrange(4)
+            size = min(2 * (120 << rate << index) * (1 + stereo), CUSTOM_FRAME_INPUT)
+            seed += bytes([8, 1, index]) + draw_signal(rng.randrange(3), pcm, size)
+            seed += rng.choice(FORMATS) + b"\1\1" + rng.choice(receptions)
+        yield seed
+    # Frames of constant samples around the limit for silence, which is 1 >> depth.
+    for i, depth in enumerate((8, 16, 24, 24)):
+        rate, exponent = i % 2, 15 - depth + (i == 3)
+        seed = bytes([1, i, rate, 0, 0, 1]) + b"\0\5" + bytes([depth - 7, 0])
+        for index in range(4):
+            size = min(2 * (120 << rate << index), CUSTOM_FRAME_INPUT)
+            seed += bytes([8, 1, index, 3]) + size // 2 * b"\1\0"
+            seed += b"\5" + (exponent + 149).to_bytes(2, "big") + b"\1\1\3\0\2"
+        yield seed
+    # Decode CELT packets with a header, and conceal two losses after them.
+    for i, records in enumerate(streams):
+        packets = [r[8:] for r in records if len(r) > 9 and r[8] & 0x83 == 0x80]
+        for start in range(0, len(packets), max(1, len(packets) // 2))[:2]:
+            seed = bytes([1, i % 5, 0, 1, 1, 1])
+            for n, packet in enumerate(packets[start : start + 8]):
+                # The size of the output is the duration of the packet.
+                size = bytes([0, packet[0] >> 3 & 3])
+                seed += b"\7" + raw_packet(packet) + bytes([3, n % 3]) + size
+            yield seed + b"\5\0\2\5\2\2"
+        # Frames that run out of bits inside their header.
+        seed = bytes([1, i % 5, 0, 1, 1, 1])
+        for n, packet in enumerate(spread(packets, 20)):
+            size = bytes([0, packet[0] >> 3 & 3])
+            seed += b"\7" + raw_packet(packet[: 3 + n % 4]) + bytes([3, n % 3]) + size
+        if packets:
+            yield seed
+
+
 def main():
     streams = [read_records(path) for path in sorted(VECTORS.glob("*.bit"))]
     recordings = sorted(VECTORS.glob("*.sw")) + sorted(VECTORS.glob("testvector??.dec"))
@@ -142,6 +380,9 @@ def main():
         "encode": encode_seeds(recordings),
         "dred": dred_seeds(streams),
         "extensions": extensions_seeds(streams),
+        "multistream": multistream_seeds(streams, recordings),
+        "repacketizer": repacketizer_seeds(streams),
+        "custom": custom_seeds(streams, recordings),
     }
     for target, seeds in targets.items():
         folder = ROOT / "fuzz" / "corpus" / f"{target}_fuzzer"
