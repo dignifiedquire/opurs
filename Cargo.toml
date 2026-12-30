@@ -209,6 +209,10 @@ name = "opus_projection_upstream_port"
 required-features = ["__internals"]
 
 [[test]]
+name = "output_digests"
+required-features = ["__internals"]
+
+[[test]]
 name = "per_call_allocations"
 required-features = ["__internals"]
 

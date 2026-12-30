@@ -246,6 +246,20 @@ On x86_64, glibc, Windows and macOS run other code on a CPU without FMA, and the
 
 The sweep was run by hand, and CI does not repeat it. The lockstep harnesses compare a build without std with C in CI, but a difference in the last digit can pass them.
 
+## WebAssembly
+
+No C reference is built for WebAssembly, so the comparison has two steps. Both use the fixed streams in `tests/test_common/streams.rs`, 47 of them and 49 with `qext`:
+
+1. `opurs-tools/tests/output_digests_c_parity.rs` codes the streams natively with opurs and C at level 0. It compares every packet and sample, and checks a digest of them for each stream.
+2. `tests/output_digests.rs` checks the same digests on WebAssembly.
+
+For these streams, opurs on WebAssembly therefore returns the output of C at level 0. They cover every mode at every complexity, changes of the mode, every application, all sample rates and sample formats, mono, stereo, surround and Ambisonics, losses, FEC and DTX, and with `qext` also 96 kHz. The digests are those of builds without DNN features, because the features change the concealment also without a model. No test compares DNN output on WebAssembly.
+
+Only the math library differs between the platforms. On `wasm32-unknown-unknown`, std has the `libm` of Rust's `compiler-builtins`, and on `wasm32-wasip1` the one of wasi-libc. The last digits of its `f64` results for `acos`, `cos`, `exp`, `log`, `log10` and `pow` can differ from those of the C reference, and rounding to `f32` hides this as in a build without std. A sweep over every `f32` argument, as with `libm_sweep`, finds no difference between both targets and the `libm` crate after the rounding.
+
+- Every encoder calls these functions, so a difference could reach the packets of all streams.
+- The decoder calls `exp` and `cos` for hybrid and CELT frames, and none for SILK frames.
+
 ## Where the comparisons run
 
 | Where | What |
