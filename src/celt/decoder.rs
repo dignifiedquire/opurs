@@ -1239,7 +1239,6 @@ pub(crate) fn deemphasis_stereo_scalar(
 /// Channel `c` of the input starts at `c * chan_stride` in `decode_mem`, and it has `downsample`
 /// samples for each one of the output. `scratch` holds at least as many values.
 // Upstream C: celt/celt_decoder.c:deemphasis
-#[inline]
 pub fn deemphasis(
     decode_mem: &[f32],
     chan_stride: usize,

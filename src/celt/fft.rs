@@ -101,7 +101,6 @@ impl FftState<'_> {
 
     /// Transforms inputs in the order of [`Self::bitrev`], without scaling.
     // Upstream C: celt/kiss_fft.c:opus_fft_impl
-    #[inline]
     pub fn transform_in_place(&self, fout: &mut [Complex32]) {
         debug_assert_eq!(self.nfft, fout.len());
         let shift = self.shift.max(0);
