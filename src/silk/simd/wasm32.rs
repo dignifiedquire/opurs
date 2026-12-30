@@ -682,6 +682,16 @@ pub(crate) fn nsq_del_dec_simd128(
         .copy_within(frame_len..frame_len + ltp_mem_len, 0);
 }
 
+/// Returns the sum of the products of `x` and `y`.
+#[inline]
+#[must_use]
+pub(crate) fn inner_product_simd128(x: &[i16; 8], y: &[i16; 8]) -> i32 {
+    let x = i16x8(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]);
+    let y = i16x8(y[0], y[1], y[2], y[3], y[4], y[5], y[6], y[7]);
+    let [a, b, c, d] = to_lanes(i32x4_dot_i16x8(x, y));
+    a + b + c + d
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -764,6 +774,21 @@ mod tests {
                 to_lanes(sub_sat(a_lanes, b_lanes)),
                 expect(i32::saturating_sub, b)
             );
+        }
+    }
+
+    #[test]
+    fn inner_product_is_the_sum_of_all_products() {
+        let mut random = Random(5);
+        for _ in 0..1000 {
+            let x = [0; 8].map(|_| random.signed(32_767) as i16);
+            let y = [0; 8].map(|_| random.signed(8000) as i16);
+            let sum = x
+                .iter()
+                .zip(y)
+                .map(|(&x, y)| i32::from(x) * i32::from(y))
+                .sum::<i32>();
+            assert_eq!(inner_product_simd128(&x, &y), sum);
         }
     }
 
