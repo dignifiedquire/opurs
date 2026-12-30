@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
+# Checks the references to the C sources.
+# Usage: check_upstream_refs.sh [ROOT [FOLDER...]]
+# ROOT has the C sources, by default those of libopus. The files of moggy always refer to the
+# vendored libogg, as `libogg/src/...`.
 set -euo pipefail
 
 VENDORED_ROOT="libopus-sys/opus"
 UPSTREAM_ROOT="${1:-$VENDORED_ROOT}"
-# The files of moggy refer to the vendored libogg as `libogg/src/...`.
 OGG_ROOT="moggy/tools"
-SOURCES=(src tests opurs-tools opurs-weights moggy/src moggy/tests moggy/tools/src moggy/tools/tests)
+if [ $# -gt 1 ]; then
+  folders=("${@:2}")
+  style_folders=("${folders[@]}")
+else
+  folders=(src tests opurs-tools opurs-weights moggy/src moggy/tests moggy/tools/src moggy/tools/tests)
+  # The sources for opurs-cli are not in this repository, so only the style is checked here.
+  style_folders=("${folders[@]}" opurs-cli)
+fi
 
 if [ ! -d "$UPSTREAM_ROOT" ]; then
   echo "error: upstream root not found: $UPSTREAM_ROOT" >&2
@@ -26,7 +36,7 @@ is_generated_dnn_artifact() {
   return 1
 }
 
-rg -n "Upstream C:" "${SOURCES[@]}" > "$tmp_refs"
+rg -n "Upstream C:" "${folders[@]}" > "$tmp_refs"
 
 fail=0
 
@@ -34,7 +44,7 @@ fail=0
 while IFS=: read -r file line text; do
   echo "WRONG_PREFIX $file:$line -> $text"
   fail=1
-done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' "${SOURCES[@]}" | rg -v 'Upstream C:')
+done < <(rg -n -i '//[/!]?\s*upstream[\s_-]*c?\s*(\([^)]*\))?\s*:' "${style_folders[@]}" | rg -v 'Upstream C:')
 
 while IFS=: read -r file line text; do
   ref="$(printf "%s" "$text" | sed -E 's/^.*Upstream C:[[:space:]]*//; s/[`“”"]//g; s/[[:space:]]+$//; s/[.]$//')"
@@ -89,7 +99,7 @@ done < "$tmp_refs"
 while IFS=: read -r file line text; do
   echo "REF_IN_DOC $file:$line -> $text"
   fail=1
-done < <(rg -n '//[/!]\s*Upstream C:' "${SOURCES[@]}")
+done < <(rg -n '//[/!]\s*Upstream C:' "${style_folders[@]}")
 
 # A `doc(alias)` leads a search for a C identifier to the Rust item, so the public headers need it.
 # An attribute can hold several aliases, as `alias = "a", alias = "b"` or `alias("a", "b")`.
@@ -104,7 +114,7 @@ while IFS=: read -r file line text; do
       fail=1
     fi
   done < <(printf "%s" "$text" | rg -o -r '$1' '"([^"]*)"')
-done < <(rg -U -n -o 'doc\([^\]]*\balias[^\]]*\]' src moggy/src)
+done < <([ $# -gt 1 ] || rg -U -n -o 'doc\([^\]]*\balias[^\]]*\]' src moggy/src)
 
 # Enforce style: `Upstream C:` must be the last non-empty line in its
 # contiguous comment block.
@@ -155,7 +165,7 @@ END {
   ' "$file"; then
     fail=1
   fi
-done < <(rg -l "Upstream C:" src tests moggy/src moggy/tests)
+done < <(rg -l "Upstream C:" "${style_folders[@]}")
 
 if [ "$fail" -ne 0 ]; then
   exit 1

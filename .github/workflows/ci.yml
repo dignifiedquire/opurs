@@ -1318,6 +1318,37 @@ jobs:
       - name: Run the tests of moggy
         run: ./scripts/test_wasm.sh --release -p moggy
 
+  opus-tools:
+    name: Compare with opus-tools
+    # The tools come from another server, and their versions are fixed.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-nextest
+      - name: Install ripgrep
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+      # No cache and no artifact may contain this folder, because opusinfo has the GPL.
+      - name: Build opus-tools
+        run: |
+          cargo build -p libopus-sys --target-dir "$RUNNER_TEMP/libopus"
+          libopus=$(find "$RUNNER_TEMP/libopus" -name libopus.a)
+          ./scripts/build_opus_tools.sh "$RUNNER_TEMP/opus-tools" "$libopus"
+      - name: Check the references of opurs-cli to the C sources
+        run: ./scripts/check_upstream_refs.sh "$RUNNER_TEMP/opus-tools/src" opurs-cli
+      - name: Compare the values of opurs info with opusinfo
+        run: OPUS_TOOLS="$RUNNER_TEMP/opus-tools/bin" cargo nextest run -p opurs-cli --run-ignored only
+
   wasm-nightly:
     name: Test (wasm32, ${{ matrix.name }})
     if: github.event_name == 'schedule'

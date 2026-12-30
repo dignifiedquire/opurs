@@ -527,7 +527,6 @@ impl BandCtx<'_, '_> {
     ///
     /// The other parameters and the result are those of [`Self::quant_band`].
     // Upstream C: celt/bands.c:quant_partition
-    #[inline]
     fn quant_partition(
         &mut self,
         x: &mut [f32],
@@ -915,7 +914,6 @@ impl BandCtx<'_, '_> {
     /// The norm of the band becomes `gain`. `lowband_out` receives a copy to
     /// fold from, scaled to an RMS of `gain`.
     // Upstream C: celt/bands.c:quant_band
-    #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band(
         &mut self,

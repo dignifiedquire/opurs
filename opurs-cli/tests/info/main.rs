@@ -1,5 +1,9 @@
 //! Runs `opurs info` on files made here, page by page.
 
+mod files;
+mod opusinfo;
+mod pictures;
+
 use std::{
     fs,
     io::Write,
@@ -7,115 +11,10 @@ use std::{
     process::{Child, Command, Output, Stdio},
 };
 
-const CONTINUED: u8 = 1;
-const FIRST: u8 = 2;
-const LAST: u8 = 4;
-
-const SERIAL: u32 = 0x1234;
-const PRE_SKIP: u16 = 312;
-
-/// The position at the end of a stream with 18,800 samples. The last page has 88 more.
-const END: u64 = 18_800 + PRE_SKIP as u64;
-const DURATION: &str = "0:00.392 (18800 samples at 48 kHz)";
-
-/// 20 ms of stereo CELT in fullband.
-const PACKET: [u8; 100] = [0xfc; 100];
-
-/// The position on a page without the end of a packet.
-const NO_POSITION: u64 = u64::MAX;
-
-fn crc(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(0, |sum, &byte| {
-        (0..8).fold(sum ^ u32::from(byte) << 24, |sum, _| {
-            sum << 1 ^ if sum >> 31 == 1 { 0x04c1_1db7 } else { 0 }
-        })
-    })
-}
-
-fn page_of_segments(
-    flags: u8,
-    granule: u64,
-    serial: u32,
-    sequence: u32,
-    segments: &[&[u8]],
-) -> Vec<u8> {
-    let mut page = b"OggS\0".to_vec();
-    page.push(flags);
-    page.extend(granule.to_le_bytes());
-    page.extend(serial.to_le_bytes());
-    page.extend(sequence.to_le_bytes());
-    page.extend([0; 4]);
-    page.push(segments.len().try_into().unwrap());
-    page.extend(
-        segments
-            .iter()
-            .map(|segment| u8::try_from(segment.len()).unwrap()),
-    );
-    page.extend(segments.concat());
-    set_checksum(&mut page);
-    page
-}
-
-fn set_checksum(page: &mut [u8]) {
-    page[22..26].fill(0);
-    let sum = crc(page);
-    page[22..26].copy_from_slice(&sum.to_le_bytes());
-}
-
-fn renumber(first: u32, pages: &mut [Vec<u8>]) {
-    for (sequence, page) in (first..=u32::MAX).chain(0..).zip(pages) {
-        page[18..22].copy_from_slice(&sequence.to_le_bytes());
-        set_checksum(page);
-    }
-}
-
-fn page(flags: u8, granule: u64, serial: u32, sequence: u32, packets: &[&[u8]]) -> Vec<u8> {
-    let mut segments = Vec::new();
-    for packet in packets {
-        let chunks = packet.chunks_exact(255);
-        let end = chunks.remainder();
-        segments.extend(chunks);
-        segments.push(end);
-    }
-    page_of_segments(flags, granule, serial, sequence, &segments)
-}
-
-fn head(channels: u8, family: u8, table: &[u8]) -> Vec<u8> {
-    let mut head = b"OpusHead\x01".to_vec();
-    head.push(channels);
-    head.extend(PRE_SKIP.to_le_bytes());
-    head.extend(44_100u32.to_le_bytes());
-    head.extend((-640i16).to_le_bytes());
-    head.push(family);
-    head.extend(table);
-    head
-}
-
-fn tags(comments: &[&[u8]]) -> Vec<u8> {
-    let mut tags = b"OpusTags\x04\0\0\0test".to_vec();
-    tags.extend(u32::try_from(comments.len()).unwrap().to_le_bytes());
-    for comment in comments {
-        tags.extend(u32::try_from(comment.len()).unwrap().to_le_bytes());
-        tags.extend(*comment);
-    }
-    tags
-}
-
-fn stream_with(serial: u32, head: &[u8], tags: &[u8], packet: &[u8]) -> Vec<Vec<u8>> {
-    let packets = [packet; 5];
-    vec![
-        page(FIRST, 0, serial, 0, &[head]),
-        page(0, 0, serial, 1, &[tags]),
-        page(0, 4800, serial, 2, &packets),
-        page(0, 9600, serial, 3, &packets),
-        page(0, 14_400, serial, 4, &packets),
-        page(LAST, END, serial, 5, &packets),
-    ]
-}
-
-fn stream(serial: u32) -> Vec<Vec<u8>> {
-    stream_with(serial, &head(2, 0, &[]), &tags(&[b"TITLE=Test"]), &PACKET)
-}
+use files::{
+    CONTINUED, DURATION, END, FIRST, LAST, NO_POSITION, PACKET, PRE_SKIP, SERIAL, head, page,
+    page_of_segments, renumber, set_checksum, set_position, stream, stream_with, tags,
+};
 
 struct Report {
     code: i32,
@@ -201,8 +100,10 @@ Stream 1
   Pre-skip:      312 samples
   Gain:          -2.5 dB
   Duration:      0:00.392 (18800 samples at 48 kHz)
-  Bitrate:       40.9 kb/s
+  Size:          2237 bytes, 10.59% overhead
+  Bitrate:       40.9 kb/s constant, 45.7 kb/s with overhead
   Packets:       20 on 4 pages, 100 to 100 bytes
+  Page duration: 100 to 100 ms, 100.0 ms on average
   Durations:     20 ms 100.0%
   Modes:         CELT fullband 100.0%
   Written by:    test
@@ -217,11 +118,25 @@ Stream 1
 fn a_missing_page_is_a_problem() {
     let mut pages = stream(SERIAL);
     pages.remove(3);
+    let file = pages.concat();
     let duration = "0:00.292 (14000 samples at 48 kHz)";
-    assert_problems(
-        &pages.concat(),
-        &["pages after missing packets (1)"],
-        duration,
+    assert_problems(&file, &["pages after missing packets (1)"], duration);
+    let missing = info(&file).values("Missing").concat();
+    assert_eq!(missing, "0:00.100 (4800 samples at 48 kHz)");
+}
+
+#[test]
+fn the_audio_and_the_missing_time_add_up_to_the_end() {
+    let mut pages = stream(SERIAL);
+    pages.remove(4);
+    let report = info(&pages.concat());
+    assert_eq!(
+        report.values("Duration"),
+        ["0:00.294 (14088 samples at 48 kHz)"]
+    );
+    assert_eq!(
+        report.values("Missing"),
+        ["0:00.098 (4712 samples at 48 kHz)"]
     );
 }
 
@@ -283,6 +198,38 @@ fn an_invalid_identification_header_is_refused() {
 }
 
 #[test]
+fn only_a_later_version_can_have_more_fields() {
+    for (channels, family, table) in [
+        (2, 0, &[9][..]),
+        (2, 1, &[1, 1, 0, 1, 9]),
+        (1, 2, &[1, 0, 0, 9]),
+        (2, 255, &[2, 0, 0, 1, 9]),
+        (1, 3, &[1, 0, 0, 0, 9]),
+    ] {
+        for version in 0..=2 {
+            let mut head = head(channels, family, table);
+            head[8] = version;
+            let pages = stream_with(SERIAL, &head, &tags(&[]), &PACKET).concat();
+            if version < 2 {
+                assert_refused(&pages, "the identification header is invalid");
+            } else {
+                assert_eq!(info(&pages).values("Duration"), [DURATION]);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_page_has_only_the_identification_header() {
+    let head = head(2, 0, &[]);
+    for segments in [&[&head[..], b"x"][..], &[&head, b""]] {
+        let mut pages = stream(SERIAL);
+        pages[0] = page_of_segments(FIRST, 0, SERIAL, 0, segments);
+        assert_refused(&pages.concat(), "the identification header is invalid");
+    }
+}
+
+#[test]
 fn an_unknown_format_is_refused() {
     let mut version = head(2, 0, &[]);
     version[8] = 16;
@@ -295,26 +242,35 @@ fn an_unknown_format_is_refused() {
 #[test]
 fn every_defined_mapping_family_is_shown() {
     let matrix = [&[1, 1][..], &[0; 4 * 2 * 2]].concat();
-    for (channels, family, table, expected) in [
-        (1, 0, &[][..], "1 (family 0, streams 1, coupled 0)"),
-        (3, 1, &[2, 1, 0, 2, 1], "3 (family 1, streams 2, coupled 1)"),
+    for (channels, family, table, expected, map) in [
+        (1, 0, &[][..], "1 (family 0, streams 1, coupled 0)", ""),
+        (
+            3,
+            1,
+            &[2, 1, 0, 2, 1],
+            "3 (family 1, streams 2, coupled 1)",
+            "0, 2, 1",
+        ),
         (
             6,
             2,
             &[5, 1, 0, 1, 2, 3, 4, 255],
             "6 (family 2, streams 5, coupled 1)",
+            "0, 1, 2, 3, 4, 255",
         ),
-        (4, 3, &matrix, "4 (family 3, streams 1, coupled 1)"),
+        (4, 3, &matrix, "4 (family 3, streams 1, coupled 1)", ""),
         (
             2,
             255,
             &[2, 0, 0, 1],
             "2 (family 255, streams 2, coupled 0)",
+            "0, 1",
         ),
     ] {
         let pages = stream_with(SERIAL, &head(channels, family, table), &tags(&[]), &PACKET);
         let report = info(&pages.concat());
         assert_eq!(report.values("Channels"), [expected]);
+        assert_eq!(report.values("Channel map").concat(), map);
         assert_eq!(report.values("Duration"), [DURATION]);
         assert_eq!(report.code, 0);
     }
@@ -386,8 +342,8 @@ fn a_missing_comment_header_is_refused() {
 
 #[test]
 fn a_comment_header_can_have_several_pages() {
-    let picture = [b"METADATA_BLOCK_PICTURE=", &[b'A'; 100_000][..]].concat();
-    let tags = tags(&[&picture, b"TITLE=Test"]);
+    let lyrics = [b"LYRICS=", &[b'A'; 100_000][..]].concat();
+    let tags = tags(&[&lyrics, b"TITLE=Test"]);
     let mut pages = stream(SERIAL);
     let segments = tags.chunks(255).collect::<Vec<_>>();
     let (first, second) = segments.split_at(255);
@@ -395,21 +351,76 @@ fn a_comment_header_can_have_several_pages() {
     pages.insert(2, page_of_segments(CONTINUED, 0, SERIAL, 2, second));
     renumber(0, &mut pages);
     let report = info(&pages.concat());
-    assert_eq!(report.values("METADATA_BLOCK_PICTURE"), ["100000 bytes"]);
+    assert_eq!(report.values("LYRICS"), ["100000 bytes"]);
     assert_eq!(report.values("TITLE"), ["Test"]);
     assert_eq!(report.values("Duration"), [DURATION]);
     assert_eq!(report.code, 0);
 }
 
 #[test]
+fn a_long_vendor_text_is_shown_as_its_length() {
+    let tags = [b"OpusTags\xe9\x03\0\0", &[b'A'; 1001][..], &[0; 4]].concat();
+    let pages = stream_with(SERIAL, &head(2, 0, &[]), &tags, &PACKET);
+    assert_eq!(info(&pages.concat()).values("Written by"), ["1001 bytes"]);
+}
+
+#[test]
 fn chained_streams_are_shown_one_by_one() {
-    // A copy of a file behind itself has equal serial numbers.
-    for serial in [SERIAL, 5] {
-        let report = info(&[stream(SERIAL), stream(serial)].concat().concat());
-        assert_eq!(report.values("Duration"), [DURATION; 2]);
-        assert!(report.text.contains("\nStream 2\n"), "{}", report.text);
-        assert_eq!(report.code, 0);
+    let report = info(&[stream(SERIAL), stream(5)].concat().concat());
+    assert_eq!(report.values("Serial number"), ["0x00001234", "0x00000005"]);
+    assert_eq!(report.values("Duration"), [DURATION; 2]);
+    assert!(report.text.contains("\nStream 2\n"), "{}", report.text);
+    assert_eq!(report.code, 0);
+}
+
+#[test]
+fn a_copy_of_a_stream_behind_itself_is_a_problem() {
+    let report = info(&[stream(SERIAL), stream(SERIAL)].concat().concat());
+    assert_eq!(report.values("Duration"), [DURATION; 2]);
+    let problems = ["streams with the serial number of an earlier one (1)"];
+    assert_eq!(report.values("Problem"), problems);
+    assert_eq!(report.code, 2);
+}
+
+#[test]
+fn a_repeated_start_is_a_problem() {
+    let mut pages = stream(SERIAL);
+    pages.insert(0, pages[0].clone());
+    assert_problems(
+        &pages.concat(),
+        &["repeated starts of a stream (1)"],
+        DURATION,
+    );
+}
+
+#[test]
+fn a_start_flag_in_the_middle_does_not_end_the_stream() {
+    for index in [1, 3] {
+        let mut pages = stream(SERIAL);
+        pages[index][5] |= FIRST;
+        set_checksum(&mut pages[index]);
+        assert_problems(
+            &pages.concat(),
+            &["repeated starts of a stream (1)"],
+            DURATION,
+        );
     }
+}
+
+#[test]
+fn a_new_start_follows_a_stream_without_an_end() {
+    let file = [&stream(SERIAL)[..3], &stream(SERIAL)].concat().concat();
+    let report = info(&file);
+    let first = "0:00.094 (4488 samples at 48 kHz)";
+    assert_eq!(report.values("Duration"), [first, DURATION]);
+}
+
+#[test]
+fn another_codec_can_take_the_serial_number_after_the_end() {
+    let vorbis = page(FIRST, 0, SERIAL, 0, &[b"\x01vorbis"]);
+    let report = info(&[stream(SERIAL).concat(), vorbis].concat());
+    assert_eq!(report.values("Duration"), [DURATION]);
+    assert_eq!(report.values("Other streams"), ["Vorbis (1)"]);
 }
 
 #[test]
@@ -436,12 +447,56 @@ fn streams_at_the_same_time_do_not_mix() {
     let mut video = stream_with(6, b"\x80theora", b"\x81theora", &PACKET);
     video[2][300] ^= 1;
     set_checksum(&mut video[2]);
-    let (first, second) = (stream(SERIAL), stream(7));
+    let first = stream(SERIAL);
+    let second = stream_with(7, &head(1, 0, &[]), &tags(&[]), &PACKET[..50]);
     let pages = (0..first.len()).flat_map(|i| [&video[i][..], &first[i], &second[i]]);
     let report = info(&pages.collect::<Vec<_>>().concat());
-    assert_eq!(report.values("Serial number"), ["0x00001234"]);
-    assert_eq!(report.values("Duration"), [DURATION]);
-    assert_eq!(report.values("Other streams"), ["2"]);
+    assert_eq!(report.values("Serial number"), ["0x00001234", "0x00000007"]);
+    assert_eq!(report.values("Duration"), [DURATION; 2]);
+    assert_eq!(
+        report.values("Packets"),
+        [
+            "20 on 4 pages, 100 to 100 bytes",
+            "20 on 4 pages, 50 to 50 bytes"
+        ]
+    );
+    assert_eq!(report.values("Other streams"), ["Theora (1)"]);
+    assert_eq!(report.code, 0);
+}
+
+#[test]
+fn a_broken_stream_next_to_a_valid_one_is_a_problem() {
+    let first = stream(SERIAL);
+    let invalid_head = stream_with(7, &head(0, 0, &[]), &tags(&[]), &PACKET);
+    let invalid_tags = stream_with(7, &head(2, 0, &[]), b"", &PACKET);
+    let mut unfinished = stream(7);
+    unfinished[1..].fill(Vec::new());
+    for second in [invalid_head, invalid_tags, unfinished] {
+        let pages = (0..first.len()).flat_map(|i| [&first[i][..], &second[i]]);
+        let file = pages.collect::<Vec<_>>().concat();
+        let problems = ["Opus streams with invalid headers (1)"];
+        assert_problems(&file, &problems, DURATION);
+    }
+}
+
+#[test]
+fn other_codecs_are_counted() {
+    let starts = [
+        &b"\x01vorbis"[..],
+        b"\x7fFLAC",
+        b"fishead\0",
+        b"Speex   ",
+        b"\x01vorbis",
+        b"x",
+    ];
+    let others = (1..).zip(starts);
+    let mut pages = others
+        .map(|(serial, start)| page(FIRST | LAST, 0, serial, 0, &[start]))
+        .collect::<Vec<_>>();
+    pages.extend(stream(SERIAL));
+    let report = info(&pages.concat());
+    let codecs = "FLAC (1), Skeleton (1), Speex (1), Vorbis (2), unknown (1)";
+    assert_eq!(report.values("Other streams"), [codecs]);
     assert_eq!(report.code, 0);
 }
 
@@ -472,10 +527,15 @@ fn a_packet_can_have_several_pages() {
     );
     assert_eq!(report.code, 0);
 
+    let duration = "0:00.000 (0 samples at 48 kHz)";
+    set_position(&mut pages[2], end);
+    let problems = ["pages with a position but no end of a packet (1)"];
+    assert_problems(&pages.concat(), &problems, duration);
+
     // Without the first part, the rest is no packet.
     pages.remove(2);
-    let problems = ["pages after missing packets (2)"];
-    assert_problems(&pages.concat(), &problems, "0:00.000 (0 samples at 48 kHz)");
+    let problems = ["pages after missing packets (2)", "no audio packets (1)"];
+    assert_problems(&pages.concat(), &problems, duration);
 }
 
 #[test]
@@ -527,9 +587,42 @@ fn a_packet_has_a_length_limit_for_each_stream() {
         assert_eq!(report.values("Packets"), ["0"]);
         assert_eq!(
             report.values("Problem"),
-            ["pages after missing packets (1)"]
+            ["pages after missing packets (1)", "no audio packets (1)"]
         );
     }
+}
+
+#[test]
+fn the_streams_of_a_link_have_a_common_limit() {
+    // Each stream takes 4096 bytes and its packets.
+    const MAX_STREAMS: u32 = 34_546;
+    let link = |streams: u32, others: &[Vec<u8>]| {
+        let starts = (0..streams).map(|serial| page(FIRST, 0, serial, 0, &[&head(2, 0, &[])]));
+        [starts.collect::<Vec<_>>().concat(), others.concat()].concat()
+    };
+    let tags_page = |serial: u32, len: usize| {
+        let mut tags = tags(&[]);
+        tags.resize(len, 0);
+        page(0, 0, serial, 1, &[&tags])
+    };
+    let assert_tags = |file: &[u8], expected: &[&str]| {
+        assert_eq!(info(file).values("Tags"), expected);
+    };
+    let largest = link(MAX_STREAMS - 4, &[tags_page(0, 4 * 4096)]);
+    assert_tags(&largest.repeat(2), &["16384 bytes"; 2]);
+    let error = "the comment header is missing or invalid";
+    let file = link(MAX_STREAMS - 4, &[tags_page(0, 4 * 4096 + 1)]);
+    assert_refused(&file, error);
+    assert_refused(&link(MAX_STREAMS + 1, &[tags_page(0, 20)]), error);
+
+    let next = tags_page(1, 20);
+    assert_tags(&[&largest[..], &next].concat(), &["16384 bytes"]);
+    let open = page_of_segments(0, NO_POSITION, 1, 1, &[&[0; 255][..]; 64]);
+    let file = link(MAX_STREAMS - 4, &[open, tags_page(0, 100)]);
+    assert_refused(&file, error);
+    let invalid = page(0, 0, 1, 1, &[b""]);
+    let file = link(MAX_STREAMS - 4, &[invalid, tags_page(0, 5 * 4096)]);
+    assert_tags(&file, &["20480 bytes"]);
 }
 
 #[test]
@@ -563,15 +656,13 @@ fn a_stream_without_valid_packets_has_no_durations_and_modes() {
 fn wrong_positions_are_problems() {
     let set_position = |index: usize, granule: u64| {
         let mut pages = stream(SERIAL);
-        pages[index][6..14].copy_from_slice(&granule.to_le_bytes());
-        set_checksum(&mut pages[index]);
+        set_position(&mut pages[index], granule);
         pages.concat()
     };
     let one = ["pages with a wrong position (1)"];
     // Both neighbors of a wrong position disagree with it.
     let two = ["pages with a wrong position (2)"];
     assert_problems(&set_position(3, 1 << 62), &two, DURATION);
-    assert_problems(&set_position(3, NO_POSITION), &two, DURATION);
     assert_problems(&set_position(2, 100), &two, DURATION);
     assert_problems(
         &set_position(5, NO_POSITION - 1),
@@ -583,6 +674,125 @@ fn wrong_positions_are_problems() {
         &one,
         "0:00.294 (14088 samples at 48 kHz)",
     );
+}
+
+#[test]
+fn the_end_is_right_after_a_page_without_a_position() {
+    for index in [3, 4] {
+        let mut pages = stream(SERIAL);
+        set_position(&mut pages[index], NO_POSITION);
+        let problems = ["pages with a wrong position (1)"];
+        assert_problems(&pages.concat(), &problems, DURATION);
+    }
+}
+
+#[test]
+fn a_position_without_the_end_of_a_packet_is_a_problem() {
+    let problems = ["pages with a position but no end of a packet (1)"];
+    let mut pages = stream(SERIAL);
+    pages.insert(4, page(0, 9600, SERIAL, 0, &[]));
+    renumber(0, &mut pages);
+    assert_problems(&pages.concat(), &problems, DURATION);
+    set_position(&mut pages[4], NO_POSITION);
+    let report = info(&pages.concat());
+    assert_eq!(
+        report.values("Page duration"),
+        ["0 to 100 ms, 80.0 ms on average"]
+    );
+    assert_eq!(report.code, 0);
+}
+
+#[test]
+fn only_the_last_packet_can_be_cut_off() {
+    let mut pages = stream(SERIAL);
+    set_position(&mut pages[5], 14_400 + 4 * 960);
+    let report = info(&pages.concat());
+    assert_eq!(report.code, 0);
+    set_position(&mut pages[5], 14_400 + 4 * 960 - 1);
+    let problems = ["more than one packet cut off at the end (1)"];
+    let duration = "0:00.373 (17927 samples at 48 kHz)";
+    assert_problems(&pages.concat(), &problems, duration);
+}
+
+#[test]
+fn pages_after_the_end_are_a_problem() {
+    let mut pages = stream(SERIAL);
+    pages.push(page(0, END + 960, SERIAL, 6, &[&PACKET]));
+    let problems = ["pages after the end of the stream (1)"];
+    let duration = "0:00.412 (19760 samples at 48 kHz)";
+    assert_problems(&pages.concat(), &problems, duration);
+}
+
+#[test]
+fn a_missing_page_between_the_headers_is_a_problem() {
+    let mut pages = stream(SERIAL);
+    renumber(2, &mut pages[1..]);
+    let problems = ["missing pages between the headers (1)"];
+    assert_problems(&pages.concat(), &problems, DURATION);
+}
+
+#[test]
+fn a_stream_without_packets_is_a_problem() {
+    let report = info(&stream(SERIAL)[..2].concat());
+    let problems = ["end of the stream is missing (1)", "no audio packets (1)"];
+    assert_eq!(report.values("Problem"), problems);
+    assert_eq!(report.code, 2);
+}
+
+#[test]
+fn the_bitrate_is_constant_if_all_packets_are_equal() {
+    let constant = "40.9 kb/s constant, 45.7 kb/s with overhead";
+    let packets = |last: &[u8]| {
+        let mut pages = stream(SERIAL);
+        pages[5] = page(
+            LAST,
+            END,
+            SERIAL,
+            5,
+            &[&PACKET, &PACKET, &PACKET, &PACKET, last],
+        );
+        info(&pages.concat()).values("Bitrate").concat()
+    };
+    assert_eq!(packets(&PACKET), constant);
+    assert!(!packets(&PACKET[1..]).contains("constant"));
+    // This one has 10 ms.
+    let mut short = PACKET;
+    short[0] = 0xf4;
+    assert!(!packets(&short).contains("constant"));
+}
+
+#[test]
+fn invalid_comments_are_shown_as_problems() {
+    let comments = [
+        &b"no value"[..],
+        b"T\xff=a",
+        b"T~=b",
+        b"TITLE=\xff",
+        b"=empty",
+        b" }=c",
+        b"d=",
+    ];
+    let pages = stream_with(SERIAL, &head(2, 0, &[]), &tags(&comments), &PACKET);
+    let report = info(&pages.concat());
+    let expected = "
+    no value
+    T\u{fffd}: a
+    T~: b
+    TITLE: \u{fffd}
+    : empty
+     }: c
+    d: 
+";
+    assert!(report.text.contains(expected), "{}", report.text);
+    assert_eq!(
+        report.values("Problem"),
+        [
+            "comments without a value (1)",
+            "comments with an invalid field name (2)",
+            "comments with invalid UTF-8 (1)"
+        ]
+    );
+    assert_eq!(report.code, 2);
 }
 
 #[test]
@@ -611,7 +821,7 @@ fn text_of_a_file_has_no_control_characters() {
     let tags = tags(&[b"T\x1b[2J=a\nb\xff", b"no value"]);
     let report = info(&stream_with(SERIAL, &head(2, 0, &[]), &tags, &PACKET).concat());
     assert_eq!(report.values("T [2J"), ["a b\u{fffd}"]);
-    assert_eq!(report.values("no value"), [""]);
+    assert!(report.text.contains("\n    no value\n"), "{}", report.text);
 }
 
 #[test]

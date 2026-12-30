@@ -37,7 +37,6 @@ impl Mdct<'_> {
     /// `window` applies to the first `overlap` samples, and in reverse to the
     /// last ones.
     // Upstream C: celt/mdct.c:clt_mdct_forward_c
-    #[inline]
     pub fn forward(
         &self,
         input: &[f32],
@@ -176,7 +175,6 @@ impl Mdct<'_> {
     /// entry, `out` starts with the last `overlap / 2` samples written for the
     /// previous block. The last `overlap / 2` samples of `out` stay unchanged.
     // Upstream C: celt/mdct.c:clt_mdct_backward_c
-    #[inline]
     pub fn backward(
         &self,
         input: &[f32],
