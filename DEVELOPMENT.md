@@ -6,6 +6,7 @@
 |---|---|
 | `src` | The library `opurs` |
 | `opurs-weights` | The DNN models of the feature `builtin-weights` |
+| `opurs-cli` | The program `opurs` for `.opus` files |
 | `opurs-tools` | Tools, benchmarks and the tests that compare opurs with C |
 | `libopus-sys` | libopus as the C reference |
 | `fuzz` | Fuzz targets, in a workspace of its own |

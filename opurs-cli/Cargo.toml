@@ -1,0 +1,24 @@
+[package]
+name = "opurs-cli"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[package.metadata.release]
+release = false
+
+[dependencies]
+# The default features would also be on for the other crates of a workspace build without them.
+opurs = { path = "..", version = "0.1.0", default-features = false, features = ["std"] }
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "opurs"
+path = "src/main.rs"
+# The documentation of the library has the same path.
+doc = false

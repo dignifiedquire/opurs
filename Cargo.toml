@@ -36,6 +36,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [workspace]
 members = [
     "libopus-sys",
+    "opurs-cli",
     "opurs-tools",
     "opurs-weights",
 ]

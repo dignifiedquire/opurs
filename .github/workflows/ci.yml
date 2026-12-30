@@ -146,6 +146,7 @@ jobs:
           key: msrv-1-89
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p opurs --lib
+      - run: cargo check -p opurs-cli
 
   fmt:
     name: Format
@@ -688,6 +689,8 @@ jobs:
           sudo apt-get install -y ${{ matrix.packages }}
       - name: Run tests
         run: cargo nextest run -p opurs --features __internals --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
+      - name: Run the tests of the program
+        run: cargo nextest run -p opurs-cli --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
 
   test-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
