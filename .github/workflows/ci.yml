@@ -47,7 +47,8 @@ jobs:
     env:
       FUZZ_TARGET: ${{ matrix.target }}
       # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
-      # With `--no-trace-compares` they run about twice as many inputs in the same time.
+      # With `--no-trace-compares` they run 1.5 to 2.4 times as many inputs in the same time.
+      # libFuzzer then no longer sees the operands of comparisons.
       FUZZ_OPTIONS: --features dnn --no-trace-compares --target x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
