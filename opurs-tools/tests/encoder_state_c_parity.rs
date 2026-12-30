@@ -24,9 +24,9 @@ use opurs_tools::parity::{EncoderControl, EncoderOp, EncoderPair, Pcm};
 use rand_core::Rng;
 use test_common::{
     TestRng,
-    analysis::{CState, read_c_state, read_state},
-    fields::Fields,
-    silk::{CIndices, CResampler, Values, compare_structs},
+    analysis::CState,
+    fields::{Fields, Values, compare_structs},
+    silk::{CIndices, CResampler},
 };
 
 const SAMPLE_RATES: &[SampleRate] = &[
@@ -401,7 +401,7 @@ fn read_c_states(
         // SAFETY: `opus_encoder_create` returned the encoder for `channels` channels, and the
         // state of the analysis in it has the layout of `CState`.
         unsafe {
-            let analysis = read_c_state(&*opurs_analysis_state(encoder.as_ptr()));
+            let analysis = Fields::new(&*opurs_analysis_state(encoder.as_ptr()));
             let silk = match channels {
                 Channels::Mono => read_c_encoder::<1>(encoder),
                 Channels::Stereo => read_c_encoder::<2>(encoder),
@@ -471,7 +471,7 @@ fn the_state_after_creation_and_after_a_reset_matches_c() {
                 encoder.reset();
 
                 for (encoder, (c_analysis, c_silk)) in [&new, &encoder].into_iter().zip(c_states) {
-                    let analysis = read_state(analysis_state(encoder));
+                    let analysis = Fields::new(analysis_state(encoder));
                     assert_eq!(analysis.find_difference(&c_analysis), None, "{context}");
                     if let Some(c_silk) = c_silk {
                         let silk = read_silk(silk_encoder(encoder), channels as usize);

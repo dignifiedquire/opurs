@@ -18,8 +18,8 @@ use opurs::{
 use rand_core::Rng;
 use test_common::{
     TestRng,
-    fields::Fields,
-    silk::{CIndices, CResampler, Values, compare_structs},
+    fields::{Fields, Values, compare_structs},
+    silk::{CIndices, CResampler},
 };
 
 const SAMPLE_RATES: &[SampleRate] = &[
@@ -154,9 +154,7 @@ compare_structs!(DecoderState, CDecoder {
 
 fn read_channels(decoder: &Decoder) -> [Fields; 2] {
     silk_decoder(decoder).channel_state.each_ref().map(|state| {
-        let mut fields = Fields::default();
-        state.push("channel_state", &mut fields);
-        fields
+        Fields::new(state)
     })
 }
 
@@ -173,11 +171,9 @@ unsafe fn read_c_channels(decoder: NonNull<c::OpusDecoder>) -> [Fields; 2] {
         let state =
             unsafe { opurs_silk_decoder_channel(decoder.as_ptr(), channel, &raw mut size) };
         assert_eq!(size, size_of::<CDecoder>());
-        let mut fields = Fields::default();
         // SAFETY: C returned a pointer to the state of the channel, which has the size and layout
         // of `CDecoder`, and nothing changes it while the reference lives.
-        unsafe { &*state.cast::<CDecoder>() }.push("channel_state", &mut fields);
-        fields
+        Fields::new(unsafe { &*state.cast::<CDecoder>() })
     })
 }
 

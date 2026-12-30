@@ -1,11 +1,8 @@
 //! The parts of the SILK state that the encoder and the decoder have.
 
-use opurs::internals::{
-    Arch,
-    frame_analysis::{ResamplerState, SideInfoIndices},
-};
+use opurs::internals::frame_analysis::{ResamplerState, SideInfoIndices};
 
-use super::fields::Fields;
+use super::fields::{Fields, Values, compare_structs};
 
 // Upstream C: silk/structs.h:SideInfoIndices
 #[repr(C)]
@@ -38,29 +35,6 @@ pub(crate) struct CResampler {
     fs_out_khz: i32,
     input_delay: i32,
     coefs: *const i16,
-}
-
-/// A field with one or more numbers.
-pub(crate) trait Values {
-    fn push(&self, field: &'static str, fields: &mut Fields);
-}
-
-macro_rules! impl_values {
-    ($($integer:ty)*) => {$(
-        impl Values for $integer {
-            fn push(&self, field: &'static str, fields: &mut Fields) {
-                fields.push_ints(field, &[i32::try_from(*self).expect("a small number")]);
-            }
-        }
-    )*};
-}
-
-impl_values! { bool i8 i16 i32 u8 u32 usize }
-
-impl Values for Arch {
-    fn push(&self, field: &'static str, fields: &mut Fields) {
-        self.level().push(field, fields);
-    }
 }
 
 impl Values for ResamplerState {
@@ -103,50 +77,6 @@ impl Values for CResampler {
         is_new.push(field, fields);
     }
 }
-
-impl Values for f32 {
-    fn push(&self, field: &'static str, fields: &mut Fields) {
-        fields.push_floats(field, &[*self]);
-    }
-}
-
-impl<T: Values, const N: usize> Values for [T; N] {
-    fn push(&self, field: &'static str, fields: &mut Fields) {
-        for value in self {
-            value.push(field, fields);
-        }
-    }
-}
-
-/// Implements [`Values`] for a struct of opurs and its counterpart in C.
-///
-/// The patterns have every field of both structs, so a new one does not compile until it is here.
-macro_rules! compare_structs {
-    ($rust:ty, $c:ty {
-        $($field:ident),*
-        $(; enums $($enumeration:ident),*)?
-        $(; only in C $($c_only:ident),*)?
-        $(; private in opurs $rest:tt)?
-    }) => {
-        impl Values for $rust {
-            fn push(&self, _: &'static str, fields: &mut Fields) {
-                let Self { $($field,)* $($($enumeration,)*)? $($rest)? } = self;
-                $($field.push(stringify!($field), fields);)*
-                $($((*$enumeration as i32).push(stringify!($enumeration), fields);)*)?
-            }
-        }
-
-        impl Values for $c {
-            fn push(&self, _: &'static str, fields: &mut Fields) {
-                let Self { $($field,)* $($($enumeration,)*)? $($($c_only: _),*)? } = self;
-                $($field.push(stringify!($field), fields);)*
-                $($(i32::from(*$enumeration).push(stringify!($enumeration), fields);)*)?
-            }
-        }
-    };
-}
-
-pub(crate) use compare_structs;
 
 compare_structs!(SideInfoIndices, CIndices {
     gains_indices, ltp_index, nlsf_indices, lag_index, contour_index, nlsf_interp_coef_q2,
