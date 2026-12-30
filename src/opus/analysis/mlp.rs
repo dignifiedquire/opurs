@@ -11,12 +11,26 @@ pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 /// `weights` holds the element of row `i` and column `j` at `i + j * col_stride`. The products are
 /// added to `out` one by one, because the order of the additions decides the rounding.
 // Upstream C: src/mlp.c:gemm_accum
+#[inline(never)] // Inlined, the network would contain 8 copies.
 fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: usize, x: &[f32]) {
     debug_assert_eq!(out.len(), n);
     debug_assert_eq!(x.len(), m);
-    for i in 0..n {
-        for j in 0..m {
-            out[i] += f32::from(weights[i + j * col_stride]) * x[j];
+    // C computes row after row. Several rows at once give the same sums, and the compiler uses SIMD.
+    let (blocks, tail) = out.as_chunks_mut::<8>();
+    let mut rows = weights;
+    for block in blocks {
+        let mut sums = *block;
+        for (column, &x) in rows.windows(8).step_by(col_stride).zip(x) {
+            for (sum, &weight) in sums.iter_mut().zip(column) {
+                *sum += f32::from(weight) * x;
+            }
+        }
+        *block = sums;
+        rows = &rows[8..];
+    }
+    for (i, out) in tail.iter_mut().enumerate() {
+        for (&weight, &x) in rows[i..].iter().step_by(col_stride).zip(x) {
+            *out += f32::from(weight) * x;
         }
     }
 }
