@@ -152,7 +152,7 @@ impl Session {
                 let control = draw_encoder_control(u)?;
                 check(
                     format_args!("{control:?} of stream {stream}"),
-                    encoder.set_stream(stream, control),
+                    encoder.apply_to_stream(stream, &EncoderOp::Set(control)),
                 );
                 Ok(())
             }
