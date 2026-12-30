@@ -327,6 +327,13 @@ def custom_seeds(streams, recordings):
                 size = bytes([0, packet[0] >> 3 & 3])
                 seed += b"\7" + raw_packet(packet) + bytes([3, n % 3]) + size
             yield seed + b"\5\0\2\5\2\2"
+        # Frames that run out of bits inside their header.
+        seed = bytes([1, i % 5, 0, 1, 1, 1])
+        for n, packet in enumerate(spread(packets, 20)):
+            size = bytes([0, packet[0] >> 3 & 3])
+            seed += b"\7" + raw_packet(packet[: 3 + n % 4]) + bytes([3, n % 3]) + size
+        if packets:
+            yield seed
 
 
 def main():
