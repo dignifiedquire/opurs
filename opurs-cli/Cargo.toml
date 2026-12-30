@@ -18,6 +18,9 @@ opurs = { path = "..", version = "0.1.0", default-features = false, features = [
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
+
 [lints]
 workspace = true
 

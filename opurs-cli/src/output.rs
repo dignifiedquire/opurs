@@ -6,6 +6,8 @@ use std::{
 };
 
 use opurs::packet::SoftClip;
+#[cfg(windows)]
+use winapi_util::file;
 
 use crate::{
     dither::Dither,
@@ -177,9 +179,17 @@ impl Output {
     }
 }
 
-/// Returns whether seeking works. In a pipe it can succeed without any effect.
+/// Returns whether seeking works.
+#[cfg(unix)]
 pub(crate) fn is_regular_file(file: &File) -> bool {
     file.metadata().is_ok_and(|metadata| metadata.is_file())
+}
+
+/// Returns whether seeking works. In a pipe it succeeds without any effect, and
+/// [`File::metadata`] shows a pipe as a regular file.
+#[cfg(windows)]
+pub(crate) fn is_regular_file(file: &File) -> bool {
+    file::typ(file).is_ok_and(|kind| kind.is_disk())
 }
 
 fn to_16_bits(sample: f32) -> i16 {
