@@ -50,7 +50,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ env.NIGHTLY }}
-      # GitHub deletes the oldest caches above 10 GB, so pull requests must not add their own.
+      # Above 10 GB, GitHub deletes the caches that were unused for the longest time, so pull requests
+      # must not add their own.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
@@ -563,6 +564,11 @@ jobs:
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
       - name: Run projection strict full-matrix vector parity
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
+      # The digests do not hold with `deep-plc` or `osce`, and every other test with C enables one.
+      - name: Check that the digests for WebAssembly hold for C
+        run: |
+          cargo test --release -p opurs-tools --test output_digests_c_parity
+          cargo test --release -p opurs-tools --test output_digests_c_parity --features qext
 
   test-projection-parity:
     name: Projection parity (${{ matrix.name }})
@@ -1242,6 +1248,50 @@ jobs:
         run: cargo nextest run -p opurs --no-default-features --features std,__internals
       - name: Run DNN tests (scalar-only, no SIMD)
         run: cargo nextest run -p opurs --no-default-features --features std,__internals,deep-plc
+
+  wasm:
+    name: Test (wasm32)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-wasip1, wasm32-unknown-unknown
+      - name: Run the tests in Node
+        run: ./scripts/test_wasm.sh --release
+
+  wasm-nightly:
+    name: Test (wasm32, ${{ matrix.name }})
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      matrix:
+        include:
+          - name: debug
+            args: ""
+          - name: qext
+            args: --release --features qext
+          - name: dnn
+            args: --release --features dnn,builtin-weights,qext
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-wasip1, wasm32-unknown-unknown
+      - name: Fetch DNN weight data
+        if: matrix.name == 'dnn'
+        run: ./scripts/fetch_test_files.sh dnn
+      - name: Run the tests in Node
+        run: ./scripts/test_wasm.sh ${{ matrix.args }}
 
   cross-compile:
     name: Cross (${{ matrix.name }})

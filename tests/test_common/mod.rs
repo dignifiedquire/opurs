@@ -30,6 +30,9 @@ pub(crate) fn get_test_seed() -> u32 {
         let seed: u32 = val.parse().expect("TEST_SEED must be a valid u32");
         eprintln!("Using TEST_SEED={seed}");
         seed
+    } else if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+        // This target has no clock.
+        1
     } else {
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
