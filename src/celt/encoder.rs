@@ -206,7 +206,7 @@ pub struct Encoder {
     ///
     /// First, each channel has `COMBFILTER_MAXPERIOD` samples before the prefilter
     /// at 48 kHz, and twice as many at 96 kHz, and room for a frame after them.
-    /// [`Self::in_mem`] follows.
+    /// The last `overlap` samples of each channel after the prefilter follow.
     #[debug(skip)]
     pub prefilter_mem: Vec<f32>,
     /// Coded band energies of the last frame.
@@ -342,13 +342,6 @@ impl Encoder {
         };
         st.reset();
         Ok(st)
-    }
-
-    /// Returns the last `overlap` samples of each channel after the prefilter.
-    #[must_use]
-    pub fn in_mem(&self) -> &[f32] {
-        let len = self.channels * self.mode.overlap;
-        &self.prefilter_mem[self.prefilter_mem.len() - len..]
     }
 
     /// Resets the state to be equivalent to a freshly initialized one, and keeps the settings.
