@@ -1,7 +1,7 @@
 //! Safe wrappers for the vendored libogg.
 
 use std::{
-    ffi::{c_char, c_int, c_long, c_uchar},
+    ffi::{c_char, c_int, c_long, c_uchar, c_void},
     mem, ptr, slice,
 };
 
@@ -34,6 +34,12 @@ struct RawStream {
     pageno: c_long,
     packetno: i64,
     granulepos: i64,
+}
+
+#[repr(C)]
+struct RawIovec {
+    base: *mut c_void,
+    len: usize,
 }
 
 #[repr(C)]
@@ -75,6 +81,18 @@ unsafe extern "C" {
     fn ogg_stream_pagein(os: *mut RawStream, og: *mut RawPage) -> c_int;
     fn ogg_stream_packetout(os: *mut RawStream, op: *mut RawPacket) -> c_int;
     fn ogg_stream_packetpeek(os: *mut RawStream, op: *mut RawPacket) -> c_int;
+    fn ogg_stream_packetin(os: *mut RawStream, op: *mut RawPacket) -> c_int;
+    fn ogg_stream_iovecin(
+        os: *mut RawStream,
+        iov: *mut RawIovec,
+        count: c_int,
+        e_o_s: c_long,
+        granulepos: i64,
+    ) -> c_int;
+    fn ogg_stream_pageout(os: *mut RawStream, og: *mut RawPage) -> c_int;
+    fn ogg_stream_pageout_fill(os: *mut RawStream, og: *mut RawPage, nfill: c_int) -> c_int;
+    fn ogg_stream_flush(os: *mut RawStream, og: *mut RawPage) -> c_int;
+    fn ogg_stream_flush_fill(os: *mut RawStream, og: *mut RawPage, nfill: c_int) -> c_int;
 
     fn ogg_page_checksum_set(og: *mut RawPage);
     fn ogg_page_version(og: *const RawPage) -> c_int;
@@ -86,6 +104,9 @@ unsafe extern "C" {
     fn ogg_page_pageno(og: *const RawPage) -> c_long;
     fn ogg_page_packets(og: *const RawPage) -> c_int;
 }
+
+/// C casts the length of a packet to an `int`.
+const MAX_PACKET_LEN: usize = c_int::MAX as usize;
 
 /// What the functions of libogg return for a page.
 #[derive(Clone, derive_more::Debug, PartialEq, Eq)]
@@ -333,5 +354,107 @@ impl Drop for Stream {
     fn drop(&mut self) {
         // SAFETY: `new` initialized the state, and nothing uses it after the drop.
         unsafe { ogg_stream_clear(&raw mut self.0) };
+    }
+}
+
+/// An `ogg_stream_state` that encodes. C writes outside of its memory if the same state also decodes.
+#[derive(Debug)]
+pub struct EncodeStream(Stream);
+
+impl EncodeStream {
+    #[must_use]
+    pub fn new(serialno: u32) -> Self {
+        Self(Stream::new(serialno))
+    }
+
+    pub fn reset(&mut self) -> c_int {
+        self.0.reset()
+    }
+
+    pub fn reset_serialno(&mut self, serialno: u32) -> c_int {
+        self.0.reset_serialno(serialno)
+    }
+
+    pub fn eos(&mut self) -> c_int {
+        self.0.eos()
+    }
+
+    pub fn packetin(&mut self, data: &[u8], granulepos: i64, e_o_s: c_long) -> c_int {
+        assert!(data.len() <= MAX_PACKET_LEN);
+        let mut packet = RawPacket {
+            packet: data.as_ptr().cast_mut(),
+            bytes: data.len().try_into().unwrap(),
+            b_o_s: 0,
+            e_o_s,
+            granulepos,
+            packetno: 0,
+        };
+        // SAFETY: `new` initialized the state, and only functions that encode use it. C only reads the
+        // packet, whose pointer and length come from a slice. The length fits into the `int` to which
+        // C casts it, as just checked.
+        unsafe { ogg_stream_packetin(&raw mut self.0.0, &raw mut packet) }
+    }
+
+    pub fn iovecin(&mut self, parts: &[&[u8]], granulepos: i64, e_o_s: c_long) -> c_int {
+        assert!(parts.iter().map(|part| part.len()).sum::<usize>() <= MAX_PACKET_LEN);
+        let iov = parts.iter().map(|part| RawIovec {
+            base: part.as_ptr().cast_mut().cast(),
+            len: part.len(),
+        });
+        let mut iov = iov.collect::<Vec<_>>();
+        let count = iov.len().try_into().unwrap();
+        // SAFETY: `new` initialized the state, and only functions that encode use it. `iov` has `count`
+        // elements. C only reads the parts, whose pointers and lengths come from slices. Their sum
+        // fits into the `int` to which C casts each length, as just checked.
+        unsafe {
+            ogg_stream_iovecin(
+                &raw mut self.0.0,
+                iov.as_mut_ptr(),
+                count,
+                e_o_s,
+                granulepos,
+            )
+        }
+    }
+
+    pub fn pageout(&mut self) -> Option<PageFacts> {
+        self.page(ogg_stream_pageout)
+    }
+
+    pub fn pageout_fill(&mut self, nfill: c_int) -> Option<PageFacts> {
+        self.page_fill(ogg_stream_pageout_fill, nfill)
+    }
+
+    pub fn flush(&mut self) -> Option<PageFacts> {
+        self.page(ogg_stream_flush)
+    }
+
+    pub fn flush_fill(&mut self, nfill: c_int) -> Option<PageFacts> {
+        self.page_fill(ogg_stream_flush_fill, nfill)
+    }
+
+    fn page(
+        &mut self,
+        next: unsafe extern "C" fn(*mut RawStream, *mut RawPage) -> c_int,
+    ) -> Option<PageFacts> {
+        let mut page = NO_PAGE;
+        // SAFETY: `next` is `ogg_stream_pageout` or `ogg_stream_flush`. `new` initialized the state,
+        // only functions that encode use it, and `page` is writable.
+        let ret = unsafe { next(&raw mut self.0.0, &raw mut page) };
+        // SAFETY: Another value than 0 means that C just filled in the page.
+        (ret != 0).then(|| unsafe { page_facts(&page) })
+    }
+
+    fn page_fill(
+        &mut self,
+        next: unsafe extern "C" fn(*mut RawStream, *mut RawPage, c_int) -> c_int,
+        nfill: c_int,
+    ) -> Option<PageFacts> {
+        let mut page = NO_PAGE;
+        // SAFETY: `next` is `ogg_stream_pageout_fill` or `ogg_stream_flush_fill`. `new` initialized the
+        // state, only functions that encode use it, and `page` is writable.
+        let ret = unsafe { next(&raw mut self.0.0, &raw mut page, nfill) };
+        // SAFETY: Another value than 0 means that C just filled in the page.
+        (ret != 0).then(|| unsafe { page_facts(&page) })
     }
 }

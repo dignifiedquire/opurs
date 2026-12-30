@@ -199,6 +199,21 @@ fn the_reader_can_be_taken_back() {
 }
 
 #[test]
+fn a_written_page() {
+    let expected = page(1);
+    let (header, body) = expected.split_at(28);
+    let page = Page::new(header, body).unwrap();
+    let mut file = Vec::new();
+    page.write_to(&mut file).unwrap();
+    assert_eq!(file, expected);
+
+    let mut full = [0; 100];
+    let error = page.write_to(&mut full[..]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WriteZero);
+    assert_eq!(full, expected[..100]);
+}
+
+#[test]
 fn conversions_into_io_errors() {
     fn original<E: Error + 'static>(error: &io::Error) -> Option<&E> {
         error.get_ref()?.downcast_ref()

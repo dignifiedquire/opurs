@@ -1,10 +1,15 @@
-//! Reads the pages and packets of the Ogg container, with the same results as
-//! libogg.
+//! Reads and writes the pages and packets of the Ogg container, with the same
+//! results as libogg.
 //!
 //! Decoding is based around the Ogg synchronization layer. [`PageSync`]
 //! coordinates between incoming data and the decoder. We read data into the
 //! synchronization layer, submit the pages to a [`StreamDecoder`], and output
 //! raw packets to the codec. [`PageReader`] reads the pages of a file.
+//!
+//! When encoding, the encoding engine will output raw packets which must be
+//! placed into an Ogg bitstream. Raw packets are inserted into a
+//! [`StreamEncoder`], and a [`Page`] is output when enough packets have been
+//! written to create a full page.
 //!
 //! # Example
 //!
@@ -46,6 +51,7 @@ extern crate std;
 
 mod crc;
 mod decoder;
+mod encoder;
 mod error;
 #[cfg(feature = "std")]
 mod io;
@@ -55,6 +61,7 @@ mod segment;
 mod sync;
 
 pub use decoder::StreamDecoder;
+pub use encoder::{EndOfStream, StreamEncoder};
 pub use error::{BufferFull, Hole, InvalidPage, OutOfMemory, PushPageError};
 #[cfg(feature = "std")]
 pub use io::{PageReader, ReadPageError};

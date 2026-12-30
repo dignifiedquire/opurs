@@ -2,7 +2,10 @@
 
 use std::ffi::{c_int, c_long};
 
-use moggy::{BufferFull, Hole, Packet, Page, PageSeek, PageSync, PushPageError, StreamDecoder};
+use moggy::{
+    BufferFull, EndOfStream, Hole, Packet, Page, PageSeek, PageSync, PushPageError, StreamDecoder,
+    StreamEncoder,
+};
 
 use crate::libogg::{self, PacketFacts, PageFacts};
 
@@ -27,6 +30,29 @@ pub enum Call {
     Reset,
     ResetWithSerial(u32),
     SetNextPageNumber(u32),
+}
+
+/// A call of a stream that encodes.
+#[derive(Clone, derive_more::Debug)]
+pub enum EncodeCall {
+    PushPacket {
+        #[debug("{} bytes", data.len())]
+        data: Vec<u8>,
+        granule_position: Option<i64>,
+        end: EndOfStream,
+    },
+    PushPacketParts {
+        #[debug("{:?} bytes", parts.iter().map(Vec::len).collect::<Vec<_>>())]
+        parts: Vec<Vec<u8>>,
+        granule_position: Option<i64>,
+        end: EndOfStream,
+    },
+    NextPage,
+    NextPageWithFill(usize),
+    FlushPage,
+    FlushPageWithFill(usize),
+    Reset,
+    ResetWithSerial(u32),
 }
 
 /// How often the results of a run occurred.
@@ -170,6 +196,88 @@ impl Coverage {
         self.pages += 1;
         self.refused += usize::from(result.is_err());
     }
+}
+
+/// Runs the calls and returns the bytes of each page.
+#[must_use]
+pub fn encode(serial: u32, calls: &[EncodeCall]) -> Vec<Vec<u8>> {
+    let mut stream = StreamEncoder::new(serial);
+    let mut c_stream = libogg::EncodeStream::new(serial);
+    let mut pages = Vec::new();
+    for call in calls {
+        if let Some(page) = encode_call(&mut stream, &mut c_stream, call) {
+            pages.push([page.header, page.body].concat());
+        }
+        let eos = c_int::from(stream.has_last_packet());
+        assert_eq!(eos, c_stream.eos(), "eos after {call:?}");
+    }
+    pages
+}
+
+fn encode_call(
+    stream: &mut StreamEncoder,
+    c_stream: &mut libogg::EncodeStream,
+    call: &EncodeCall,
+) -> Option<PageFacts> {
+    let (ours, theirs) = match call {
+        &EncodeCall::PushPacket {
+            ref data,
+            granule_position,
+            end,
+        } => {
+            assert_eq!(stream.push_packet(data, granule_position, end), Ok(()));
+            let ret = c_stream.packetin(data, granule_position.unwrap_or(-1), e_o_s(end));
+            assert_eq!(ret, 0, "{call:?}");
+            return None;
+        }
+        &EncodeCall::PushPacketParts {
+            ref parts,
+            granule_position,
+            end,
+        } => {
+            let parts = parts.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let ours = stream.push_packet_parts(&parts, granule_position, end);
+            assert_eq!(ours, Ok(()));
+            let ret = c_stream.iovecin(&parts, granule_position.unwrap_or(-1), e_o_s(end));
+            assert_eq!(ret, 0, "{call:?}");
+            return None;
+        }
+        EncodeCall::NextPage => (stream.next_page(), c_stream.pageout()),
+        &EncodeCall::NextPageWithFill(fill) => (
+            stream.next_page_with_fill(fill),
+            c_stream.pageout_fill(int(fill)),
+        ),
+        EncodeCall::FlushPage => (stream.flush_page(), c_stream.flush()),
+        &EncodeCall::FlushPageWithFill(fill) => (
+            stream.flush_page_with_fill(fill),
+            c_stream.flush_fill(int(fill)),
+        ),
+        EncodeCall::Reset => {
+            stream.reset();
+            assert_eq!(c_stream.reset(), 0, "{call:?}");
+            return None;
+        }
+        &EncodeCall::ResetWithSerial(serial) => {
+            stream.reset_with_serial(serial);
+            assert_eq!(c_stream.reset_serialno(serial), 0, "{call:?}");
+            return None;
+        }
+    };
+    let ours = ours.as_ref().map(page_facts);
+    assert_eq!(ours, theirs, "{call:?}");
+    ours
+}
+
+fn e_o_s(end: EndOfStream) -> c_long {
+    match end {
+        EndOfStream::No => 0,
+        EndOfStream::Yes => 1,
+    }
+}
+
+/// No page has more bytes than an `int` can count, so the largest one stands for all above.
+fn int(fill: usize) -> c_int {
+    fill.try_into().unwrap_or(c_int::MAX)
 }
 
 fn long(value: usize) -> c_long {
