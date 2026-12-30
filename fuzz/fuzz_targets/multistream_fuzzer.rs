@@ -3,7 +3,8 @@
 //!
 //! The input feeds an `arbitrary::Unstructured`: the codec, the arch level, the decoder rate and
 //! the encoder or the stream counts come first, then up to `MAX_OPS` controls, resets, encodes and
-//! decodes. A third of the inputs has no encoder and decodes only packets from the input.
+//! decodes, for all streams or a single one. A third of the inputs has no encoder and decodes only
+//! packets from the input.
 //!
 //! `scripts/make_fuzz_seeds.py` writes seeds in this format.
 #![no_main]
@@ -14,10 +15,12 @@ use libfuzzer_sys::{
 };
 use libopus_sys::{OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG};
 use opurs::{SampleRate, packet::count_samples};
+#[cfg(feature = "dnn")]
+use opurs_fuzz::draw_dred_op;
 use opurs_fuzz::{
     APPLICATIONS, FRAME_UNITS, SAMPLE_RATES, Signal, check, damage, describe, draw_arch_cap,
-    draw_buffer_size, draw_bytes, draw_decoder_control, draw_encoder_control,
-    draw_multistream_packet, draw_raw_packet, draw_sample_format,
+    draw_buffer_size, draw_bytes, draw_config, draw_decoder_control, draw_encoder_control,
+    draw_multistream_packet, draw_packet, draw_raw_packet, draw_sample_format,
 };
 use opurs_tools::parity::{
     ChannelMap, DecoderOp, EncoderControl, EncoderLayout, EncoderOp, MultistreamDecoderPair,
@@ -25,6 +28,8 @@ use opurs_tools::parity::{
 };
 
 const MAX_OPS: usize = 32;
+/// The highest kind of an operation, one more with DRED.
+const LAST_KIND: u8 = 17 + cfg!(feature = "dnn") as u8;
 /// Bytes of the largest output buffer.
 const MAX_PACKET: u16 = 20_000;
 /// The most streams that code audio. More of them only test the creation.
@@ -129,7 +134,11 @@ struct Session {
 
 impl Session {
     fn step(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
-        let kind = u.int_in_range(0..=15)?;
+        // The values above the last kind repeat the first 16 kinds, which keeps old corpora useful.
+        let kind = match u.int_in_range(0..=31)? {
+            kind @ 0..=LAST_KIND => kind,
+            kind => kind % 16,
+        };
         let Some((encoder, signal)) = &mut self.encoder else {
             return self.step_decoder(u, kind);
         };
@@ -138,7 +147,7 @@ impl Session {
                 let pcm = signal.next_frame(u, &FRAME_UNITS)?;
                 let max_bytes = draw_buffer_size(u, 600, MAX_PACKET)?;
                 self.encode(pcm, max_bytes);
-                self.receive(u)
+                self.receive(u, None)
             }
             6 => self.pause(u),
             7 => {
@@ -160,6 +169,28 @@ impl Session {
                 check("encoder reset", encoder.apply(&EncoderOp::Reset));
                 Ok(())
             }
+            16 => {
+                let stream = u.int_in_range(0..=self.streams)?;
+                if u.ratio(1, 8)? {
+                    let reset = encoder.apply_to_stream(stream, &EncoderOp::Reset);
+                    check(format_args!("reset of stream {stream}"), reset);
+                    return Ok(());
+                }
+                let channels = encoder.layout().stream_channels(stream);
+                let mut signal = signal.with_channels(channels);
+                let pcm = signal.next_frame(u, &FRAME_UNITS)?;
+                self.work += pcm.len() / (signal.frame_size(1) * channels).max(1);
+                let encode = EncoderOp::Encode {
+                    pcm,
+                    max_bytes: draw_buffer_size(u, 600, MAX_PACKET)?,
+                };
+                check(
+                    format_args!("{} of stream {stream}", describe(&encode)),
+                    encoder.apply_to_stream(stream, &encode),
+                );
+                self.packet = encoder.last_packet().to_vec();
+                self.receive(u, Some(stream))
+            }
             _ => self.step_decoder(u, kind),
         }
     }
@@ -180,14 +211,39 @@ impl Session {
                 );
                 Ok(())
             }
-            12 => self.decode(u, Vec::new(), PacketPart::Audio),
+            12 => self.decode(u, None, Vec::new(), PacketPart::Audio),
             13 => {
                 self.packet = draw_raw_packet(u)?;
-                self.receive(u)
+                self.receive(u, None)
+            }
+            16 | 17 => {
+                let stream = u.int_in_range(0..=self.streams)?;
+                self.packet = if u.arbitrary()? {
+                    let config = draw_config(u)?;
+                    draw_packet(u, config)?
+                } else {
+                    draw_raw_packet(u)?
+                };
+                self.receive(u, Some(stream))
+            }
+            #[cfg(feature = "dnn")]
+            18 => {
+                let stream = u.int_in_range(0..=self.streams)?;
+                let kind = u.int_in_range(0..=4)?;
+                let unit = self.decoder_unit();
+                let op = draw_dred_op(u, kind, &self.packet, unit)?;
+                if let DecoderOp::DredDecode { frame_size, .. } = &op {
+                    self.work += usize::from(frame_size / unit.max(1));
+                }
+                check(
+                    format_args!("{op:?} of stream {stream}"),
+                    self.decoder.apply_to_stream(stream, &op),
+                );
+                Ok(())
             }
             _ => {
                 self.packet = draw_multistream_packet(u, self.streams.into())?;
-                self.receive(u)
+                self.receive(u, None)
             }
         }
     }
@@ -204,7 +260,7 @@ impl Session {
         let samples = signal.frame_size(units) * channels;
         for _ in 0..PAUSE_UNITS.div_ceil(units) {
             self.encode(Pcm::I16(vec![0; samples]), MAX_PACKET);
-            self.receive(u)?;
+            self.receive(u, None)?;
         }
         Ok(())
     }
@@ -221,31 +277,33 @@ impl Session {
         self.packet = encoder.last_packet().to_vec();
     }
 
-    /// Unpads the packet, and decodes it as it arrives: whole, damaged, late or never.
+    /// Unpads the packet of all streams or of `stream`, and decodes it as it arrives: whole,
+    /// damaged, late or never.
     ///
     /// A failed encode leaves no packet, which the decoder takes as a loss.
-    fn receive(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
+    fn receive(&mut self, u: &mut Unstructured<'_>, stream: Option<u8>) -> Result<()> {
         let packet = self.packet.clone();
         if !packet.is_empty() {
+            let streams = stream.map_or(self.streams, |_| 1);
             check(
                 format_args!("unpad of {packet:?}"),
-                compare_multistream_unpad(&packet, self.streams.into()),
+                compare_multistream_unpad(&packet, streams.into()),
             );
         }
         if let Ok(samples) = count_samples(&packet, self.decoder_rate) {
             self.lost_size = u16::try_from(samples).unwrap_or(u16::MAX);
         }
         match u.int_in_range(0..=9)? {
-            0..=5 => self.decode(u, packet, PacketPart::Audio),
+            0..=5 => self.decode(u, stream, packet, PacketPart::Audio),
             6 => {
                 let mut packet = packet;
                 damage(u, &mut packet)?;
-                self.decode(u, packet, PacketPart::Audio)
+                self.decode(u, stream, packet, PacketPart::Audio)
             }
-            7 => self.decode(u, Vec::new(), PacketPart::Audio),
+            7 => self.decode(u, stream, Vec::new(), PacketPart::Audio),
             8 => {
-                self.decode(u, packet.clone(), PacketPart::Fec)?;
-                self.decode(u, packet, PacketPart::Audio)
+                self.decode(u, stream, packet.clone(), PacketPart::Fec)?;
+                self.decode(u, stream, packet, PacketPart::Audio)
             }
             _ => Ok(()),
         }
@@ -254,26 +312,39 @@ impl Session {
     fn decode(
         &mut self,
         u: &mut Unstructured<'_>,
+        stream: Option<u8>,
         packet: Vec<u8>,
         part: PacketPart,
     ) -> Result<()> {
         let format = draw_sample_format(u)?;
-        let unit = u16::try_from(i32::from(self.decoder_rate) / 400).unwrap_or(0);
+        let unit = self.decoder_unit();
         let frame_size = match u.int_in_range(0..=9)? {
             0..=6 => self.lost_size,
             7 => 48 * unit,
             8 => u.int_in_range(1..=49)? * unit,
             _ => u.int_in_range(0..=6_000)?,
         };
-        self.work += usize::from(frame_size / unit.max(1)) * usize::from(self.streams);
+        let streams = stream.map_or(self.streams, |_| 1);
+        self.work += usize::from(frame_size / unit.max(1)) * usize::from(streams);
         let op = DecoderOp::Decode {
             packet,
             part,
             format,
             frame_size,
         };
-        check(format_args!("{op:?}"), self.decoder.apply(&op));
+        match stream {
+            Some(stream) => check(
+                format_args!("{op:?} of stream {stream}"),
+                self.decoder.apply_to_stream(stream, &op),
+            ),
+            None => check(format_args!("{op:?}"), self.decoder.apply(&op)),
+        }
         Ok(())
+    }
+
+    /// Returns the samples per channel of 2.5 ms of decoded audio.
+    fn decoder_unit(&self) -> u16 {
+        u16::try_from(i32::from(self.decoder_rate) / 400).unwrap_or(0)
     }
 }
 
