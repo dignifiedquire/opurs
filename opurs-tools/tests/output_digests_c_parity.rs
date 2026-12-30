@@ -2,12 +2,8 @@
 //!
 //! The digests in that test then hold for C, also where it runs without C.
 
-// C has no scalar build for aarch64 with SIMD, and the digests are those without DNN features.
-#![cfg(not(any(
-    all(feature = "simd", target_arch = "aarch64"),
-    feature = "deep-plc",
-    feature = "osce"
-)))]
+// C has no scalar build for aarch64 with SIMD.
+#![cfg(not(all(feature = "simd", target_arch = "aarch64")))]
 
 #[path = "../../tests/test_common/streams.rs"]
 mod streams;
@@ -149,41 +145,44 @@ fn check(group: &Group) {
             digest(&calls)
         })
         .collect();
-    assert_eq!(digests, group.digests);
+    // These features change the concealment, and the digests are those without them.
+    if !cfg!(any(feature = "deep-plc", feature = "osce")) {
+        assert_eq!(digests, group.digests);
+    }
 }
 
 #[test]
-fn silk_digests_hold_for_c() {
+fn silk_streams_match_c() {
     check(&streams::silk());
 }
 
 #[test]
-fn hybrid_digests_hold_for_c() {
+fn hybrid_streams_match_c() {
     check(&streams::hybrid());
 }
 
 #[test]
-fn celt_digests_hold_for_c() {
+fn celt_streams_match_c() {
     check(&streams::celt());
 }
 
 #[test]
-fn mode_change_digests_hold_for_c() {
+fn mode_changes_match_c() {
     check(&streams::mode_changes());
 }
 
 #[test]
-fn application_digests_hold_for_c() {
+fn applications_match_c() {
     check(&streams::applications());
 }
 
 #[test]
-fn multichannel_digests_hold_for_c() {
+fn multichannel_streams_match_c() {
     check(&streams::multichannel());
 }
 
 #[cfg(feature = "qext")]
 #[test]
-fn qext_digests_hold_for_c() {
+fn qext_streams_match_c() {
     check(&streams::qext());
 }

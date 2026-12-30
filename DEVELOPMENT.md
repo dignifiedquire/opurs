@@ -44,7 +44,7 @@ This runs the tests on `wasm32-wasip1` and `wasm32-unknown-unknown`. It needs No
 ./scripts/test_wasm.sh --release --features dnn,builtin-weights,qext
 ```
 
-`tests/output_digests.rs` holds digests of C's output. If a change of the output is intended, run `cargo nextest run -p opurs-tools digests_hold_for_c` with and without `--features qext`, and copy the digests that it prints. It compares the output with C first.
+`tests/output_digests.rs` holds digests of C's output. If a change of the output is intended, run `cargo nextest run -p opurs-tools --test output_digests_c_parity` with and without `--features qext`, and copy the digests that it prints. It compares the output with C first.
 
 ## Finding a difference from C
 
