@@ -8,6 +8,9 @@ edition = "2024"
 cargo-fuzz = true
 
 [features]
+default = ["qext"]
+# Adds QEXT and 96 kHz on both sides.
+qext = ["opurs-tools/qext"]
 # Adds the DNN models on both sides, for deep PLC, OSCE, DRED and the DRED fuzzer.
 dnn = ["opurs-tools/dnn"]
 
@@ -20,7 +23,6 @@ opurs = { path = ".." }
 # encoder decisions, so it must stay off.
 [dependencies.opurs-tools]
 path = "../opurs-tools"
-features = ["qext"]
 
 [workspace]
 members = ["."]
@@ -50,6 +52,34 @@ bench = false
 [[bin]]
 name = "extensions_fuzzer"
 path = "fuzz_targets/extensions_fuzzer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multistream_fuzzer"
+path = "fuzz_targets/multistream_fuzzer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "projection_fuzzer"
+path = "fuzz_targets/projection_fuzzer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "repacketizer_fuzzer"
+path = "fuzz_targets/repacketizer_fuzzer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "custom_fuzzer"
+path = "fuzz_targets/custom_fuzzer.rs"
 test = false
 doc = false
 bench = false

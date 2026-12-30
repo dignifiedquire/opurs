@@ -16,21 +16,13 @@
 
 use libfuzzer_sys::fuzz_target;
 use opurs::{Bandwidth, Channels, SampleRate, packet::Packet};
+use opurs_fuzz::{SAMPLE_RATES, check};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const MAX_PACKET: usize = 4000;
 /// 4 bytes packet length + 4 bytes encoder final range
 const SETUP_BYTE_COUNT: usize = 8;
 const MAX_DECODES: usize = 12;
-/// Decoder rates for byte 6 of the first record, after 0 for the first packet's bandwidth.
-const SAMPLE_RATES: [SampleRate; 6] = [
-    SampleRate::Hz8000,
-    SampleRate::Hz12000,
-    SampleRate::Hz16000,
-    SampleRate::Hz24000,
-    SampleRate::Hz48000,
-    SampleRate::Hz96000,
-];
 /// Frame sizes in 2.5 ms units for frame size values 16..=31. Lower values select 120 ms for a
 /// packet and the last packet's duration for a loss, as upstream.
 const FRAME_UNITS: [i32; 16] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 49];
@@ -48,6 +40,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let levels = parity::arch_levels();
     parity::set_arch_cap(levels[usize::from(setup[5]) % levels.len()]);
+    // Value 0 selects the bandwidth of the first packet.
     let sample_rate = match usize::from(setup[6]) % (SAMPLE_RATES.len() + 1) {
         0 => pick_rate(config.bandwidth()),
         n => SAMPLE_RATES[n - 1],
@@ -57,8 +50,7 @@ fuzz_target!(|data: &[u8]| {
         1 => Channels::Mono,
         _ => Channels::Stereo,
     };
-    let mut pair = DecoderPair::new(sample_rate, channels)
-        .unwrap_or_else(|divergence| panic!("decoder creation diverged: {divergence:?}"));
+    let mut pair = check("decoder creation", DecoderPair::new(sample_rate, channels));
     let unit = i32::from(sample_rate) / 400;
 
     let mut i = 0;
@@ -137,7 +129,5 @@ fn select_control(kind: u8, value: u8, low: u8) -> Option<DecoderOp> {
 }
 
 fn apply(pair: &mut DecoderPair, op: &DecoderOp) {
-    if let Err(divergence) = pair.apply(op) {
-        panic!("{op:?} diverged: {divergence:?}");
-    }
+    check(format_args!("{op:?}"), pair.apply(op));
 }

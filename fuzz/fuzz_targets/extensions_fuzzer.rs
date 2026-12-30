@@ -9,10 +9,15 @@
 
 use libfuzzer_sys::fuzz_target;
 use opurs::{Channels, SampleRate, packet::unpad};
-use opurs_tools::parity::{self, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat};
+use opurs_fuzz::check;
+use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const MAX_FRAMES: u8 = 48;
 const MAX_DECODE_FRAME_SIZE: u16 = 1920;
+#[cfg(feature = "qext")]
+const SAMPLE_RATE: SampleRate = SampleRate::Hz96000;
+#[cfg(not(feature = "qext"))]
+const SAMPLE_RATE: SampleRate = SampleRate::Hz48000;
 
 fuzz_target!(|data: &[u8]| {
     let Some((&first, payload)) = data.split_first() else {
@@ -37,8 +42,10 @@ fuzz_target!(|data: &[u8]| {
     parity::set_arch_cap(levels[usize::from(first / MAX_FRAMES) % levels.len()]);
     for candidate in [payload, &unpadded[..]] {
         for ignored in [0, 1] {
-            let mut pair = DecoderPair::new(SampleRate::Hz96000, Channels::Stereo)
-                .unwrap_or_else(|divergence| panic!("decoder creation diverged: {divergence:?}"));
+            let mut pair = check(
+                "decoder creation",
+                DecoderPair::new(SAMPLE_RATE, Channels::Stereo),
+            );
             for op in [
                 DecoderOp::SetIgnoreExtensions(ignored),
                 DecoderOp::Decode {
@@ -53,9 +60,3 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 });
-
-fn check(context: &str, result: Result<(), Divergence>) {
-    if let Err(divergence) = result {
-        panic!("{context} diverged: {divergence:?}");
-    }
-}
