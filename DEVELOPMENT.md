@@ -35,6 +35,17 @@ With `--features qext` or `--features dnn`, it also runs the vectors of these fe
 
 On aarch64 Linux, set `CC=clang` for all comparisons with C. gcc evaluates an overflowing sum in the SILK quantizer differently.
 
+## WebAssembly
+
+This runs the tests on `wasm32-wasip1` and `wasm32-unknown-unknown`, except those that expect a panic. It needs Node and both Rust targets:
+
+```bash
+./scripts/test_wasm.sh
+./scripts/test_wasm.sh --release --features dnn,builtin-weights,qext
+```
+
+`tests/output_digests.rs` holds digests of C's output. If a change of the output is intended, run `cargo nextest run -p opurs-tools --no-default-features --features std --test output_digests_c_parity`, then again with `--features std,qext`, and copy the digests that it prints. It compares the output with C first.
+
 ## Finding a difference from C
 
 With this feature, the tests also compare intermediate values of the encoders:

@@ -14,6 +14,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The NEON intrinsics for 32-bit ARM can change with any nightly compiler, and a new compiler finds
+  # no build cache.
+  NIGHTLY: nightly-2026-12-18
   # In milliseconds. The search for a smaller failing case prints nothing, and without a limit it
   # can last until the time limit of the test, which hides the failure.
   PROPTEST_MAX_SHRINK_TIME: 60000
@@ -23,22 +26,37 @@ permissions:
 
 jobs:
   fuzz:
-    name: Fuzz (${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
+    name: Fuzz (${{ matrix.target }}, ${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # To download the corpus.
+      actions: read
+    strategy:
+      matrix:
+        target:
+          - decode_fuzzer
+          - encode_fuzzer
+          - dred_fuzzer
+          - extensions_fuzzer
+      fail-fast: false
     env:
-      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
+      FUZZ_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: nightly
+          toolchain: ${{ env.NIGHTLY }}
+      # Above 10 GB, GitHub deletes the caches that were unused for the longest time, so pull requests
+      # must not add their own.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
-          key: fuzz-${{ github.event_name }}
+          key: fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-fuzz
@@ -51,36 +69,54 @@ jobs:
         run: |
           ./scripts/fetch_test_files.sh vectors
           ./scripts/make_fuzz_seeds.py
+      # A failed run has no corpus, so this looks further back. A cache does not last until the next
+      # night, because GitHub deletes caches above 10 GB.
+      - name: Download the corpus of the last nightly run
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p fuzz/nightly-corpus
+          runs=$(gh run list --workflow ci.yml --event schedule --limit 14 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            if gh run download "$run" --name "fuzz-corpus-$FUZZ_TARGET" --dir fuzz/nightly-corpus; then
+              break
+            fi
+          done
       # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
-      - name: Build fuzzers
+      - name: Build the fuzzer
         working-directory: fuzz
-        run: cargo fuzz build --features dnn --target x86_64-unknown-linux-gnu
-      - name: Run decode_fuzzer
-        working-directory: fuzz
-        run: |
-          cargo fuzz run --features dnn decode_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
-      - name: Run encode_fuzzer
+        run: cargo fuzz build --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET"
+      - name: Fuzz from the seeds
+        if: github.event_name != 'schedule'
         working-directory: fuzz
         run: |
-          cargo fuzz run --features dnn encode_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
-      - name: Run dred_fuzzer
+          cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" -- \
+            -max_total_time=60
+      # New inputs go to the first folder. `cmin` keeps the smallest set that covers the same code.
+      - name: Fuzz from the seeds and the corpus
+        if: github.event_name == 'schedule'
         working-directory: fuzz
         run: |
-          cargo fuzz run --features dnn dred_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
-      - name: Run extensions_fuzzer
-        working-directory: fuzz
-        run: |
-          cargo fuzz run --features dnn extensions_fuzzer --target x86_64-unknown-linux-gnu -- \
-            -max_total_time=${FUZZ_SECONDS}
+          mkdir -p "corpus/$FUZZ_TARGET"
+          echo "The corpus has $(ls nightly-corpus | wc -l) inputs besides the seeds."
+          cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" \
+            nightly-corpus "corpus/$FUZZ_TARGET" -- -max_total_time=600
+          cargo fuzz cmin --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" nightly-corpus
+      - name: Save the corpus
+        if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: fuzz/nightly-corpus/
+          retention-days: 14
+          overwrite: true
       # The log shows a failing input only if it has at most 256 bytes.
       - name: Upload the failing input
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts/
           if-no-files-found: ignore
 
@@ -97,6 +133,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: msrv-1-89
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p opurs --lib
 
   fmt:
@@ -165,6 +202,8 @@ jobs:
           components: clippy
           targets: aarch64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The test targets enable `__internals` through a dev-dependency, so the library is also linted on its own.
       - run: cargo clippy -p opurs --lib -- -D warnings
@@ -203,6 +242,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-dnn-${{ matrix.cache-key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p opurs --all-targets --features "__internals,${{ matrix.features }}" -- -D warnings
       - run: cargo clippy -p opurs --lib --features "${{ matrix.features }}" -- -D warnings
 
@@ -236,6 +276,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-features-${{ matrix.cache-key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p opurs --all-targets --features __internals ${{ matrix.cargo-args }} -- -D warnings
       - run: cargo clippy -p opurs --lib ${{ matrix.cargo-args }} -- -D warnings
 
@@ -253,6 +294,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy-tools-dnn
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch DNN weight data
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
@@ -297,6 +339,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: check-features-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch DNN weight data
         if: matrix.name == 'workspace'
         shell: bash
@@ -341,6 +384,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: feature-powerset
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-hack
@@ -367,6 +411,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: no-std
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the library for bare metal, and with the x86 kernels
         shell: bash
         run: |
@@ -381,6 +426,22 @@ jobs:
       - name: Check that libm_sweep covers the float functions of std
         run: ./scripts/check_float_symbols.sh
 
+  libm-sweep:
+    name: libm sweep (linux-aarch64)
+    # This takes 25 minutes, and the libm crate rarely changes.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Compare the libm crate with std for every f32 argument
+        run: cargo run --release -p opurs-tools --features libm --bin libm_sweep
+
   bench-smoke:
     name: Bench smoke (linux-x86_64)
     runs-on: ubuntu-latest
@@ -394,16 +455,21 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: bench-smoke
-      - name: Build function-level benches (pitch, silk, vq, codec)
-        run: cargo bench --features __internals --bench pitch --bench silk --bench vq --bench codec --no-run
-      - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
-        run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
-      - name: Build the benchmark of the hot functions
-        run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions --no-run
-      - name: Build DNN function-level bench
-        run: cargo bench --features __internals,deep-plc --bench dnn --no-run
-      - name: Build DNN codec end-to-end bench
-        run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec --no-run
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fetch test vectors
+        shell: bash
+        run: ./scripts/fetch_test_files.sh vectors
+      # `--test` runs each benchmark once, without timing it.
+      - name: Test function-level benches (pitch, silk, vq, codec)
+        run: cargo bench --features __internals --bench pitch --bench silk --bench vq --bench codec -- --test
+      - name: Test tools-dependent benches (comparison, codec_comparison, multistream, projection)
+        run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection -- --test
+      - name: Test the benchmark of the hot functions
+        run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions -- --test
+      - name: Test DNN function-level bench
+        run: cargo bench --features __internals,deep-plc --bench dnn -- --test
+      - name: Test DNN codec end-to-end bench
+        run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec -- --test
       - name: Run short multistream encode bench slices
         run: ./scripts/bench_smoke.sh multistream multistream_encode_cmp/rust/1ch/10ms/32000
       - name: Run short multistream encode C slice
@@ -453,6 +519,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: examples-smoke
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check opus_demo top-level help
         run: cargo run --release -p opurs-tools --bin opus_demo -- --help
       - name: Check opus_multistream_demo help
@@ -481,6 +548,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-tools-smoke
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -496,6 +564,11 @@ jobs:
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
       - name: Run projection strict full-matrix vector parity
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
+      # The digests do not hold with `deep-plc` or `osce`, and every other test with C enables one.
+      - name: Check that the digests for WebAssembly hold for C
+        run: |
+          cargo test --release -p opurs-tools --test output_digests_c_parity
+          cargo test --release -p opurs-tools --test output_digests_c_parity --features qext
 
   test-projection-parity:
     name: Projection parity (${{ matrix.name }})
@@ -525,6 +598,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-projection-parity-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run projection decoder API parity tests
         run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
@@ -586,6 +660,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}-${{ matrix.profile }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -651,6 +726,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-dnn-${{ matrix.name }}-${{ matrix.features }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -708,6 +784,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-features-${{ matrix.cache-key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -727,6 +804,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: test-dnn-weights
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -741,8 +819,8 @@ jobs:
       # OSCE conceals losses without deep PLC here, as a build without DNN features does.
       - name: Run the tests with OSCE alone
         run: cargo nextest run --workspace --features opurs-tools/osce,opurs-tools/builtin-weights --cargo-profile=release
-      - name: Build DNN comparison bench (Rust vs C)
-        run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison --no-run
+      - name: Test DNN comparison bench (Rust vs C)
+        run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison -- --test
 
   parity-harness:
     name: Parity harness (${{ matrix.name }})
@@ -779,6 +857,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: parity-harness-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -824,8 +903,6 @@ jobs:
       CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
       AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
       CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
-      # The NEON intrinsics can change with any nightly compiler.
-      NIGHTLY: nightly-2026-12-18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -842,6 +919,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: parity-harness-linux-armv7
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -949,6 +1027,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -1039,6 +1118,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-qext-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -1091,6 +1171,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: vectors-dnn-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -1135,6 +1216,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: public-api
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -1158,6 +1240,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: no-simd
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: nextest
@@ -1165,6 +1248,50 @@ jobs:
         run: cargo nextest run -p opurs --no-default-features --features std,__internals
       - name: Run DNN tests (scalar-only, no SIMD)
         run: cargo nextest run -p opurs --no-default-features --features std,__internals,deep-plc
+
+  wasm:
+    name: Test (wasm32)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-wasip1, wasm32-unknown-unknown
+      - name: Run the tests in Node
+        run: ./scripts/test_wasm.sh --release
+
+  wasm-nightly:
+    name: Test (wasm32, ${{ matrix.name }})
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      matrix:
+        include:
+          - name: debug
+            args: ""
+          - name: qext
+            args: --release --features qext
+          - name: dnn
+            args: --release --features dnn,builtin-weights,qext
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-wasip1, wasm32-unknown-unknown
+      - name: Fetch DNN weight data
+        if: matrix.name == 'dnn'
+        run: ./scripts/fetch_test_files.sh dnn
+      - name: Run the tests in Node
+        run: ./scripts/test_wasm.sh ${{ matrix.args }}
 
   cross-compile:
     name: Cross (${{ matrix.name }})
@@ -1211,6 +1338,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: cross-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build (release)
         run: cargo build --release -p opurs --target ${{ matrix.target }}
       - name: Build with DNN (release)
@@ -1229,6 +1357,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Documentation with the default features
         run: cargo doc --no-deps -p opurs
       - name: Documentation with every codec feature
