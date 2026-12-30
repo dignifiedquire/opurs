@@ -1,7 +1,8 @@
 target
-corpus/*/*
-# The seeds in the repository have an underscore, unlike generated files.
-!corpus/*/*_*
+corpus/*
+!corpus/extensions_fuzzer/
+!corpus/extensions_fuzzer/*
+corpus/extensions_fuzzer/seed-*
 nightly-corpus
 artifacts
 coverage
