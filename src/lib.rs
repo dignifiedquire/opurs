@@ -267,6 +267,11 @@
 //! features `deep-plc`, `dred` and `osce` need pointer-width atomics. Their models come from
 //! `set_dnn_blob`, because the feature `builtin-weights` turns on `std`.
 //!
+//! # WebAssembly
+//!
+//! The SIMD kernels need a build with `RUSTFLAGS="-C target-feature=+simd128"`, because a program
+//! cannot detect SIMD at run time. Packets and samples stay the same.
+//!
 //! # 32-bit ARM
 //!
 //! The NEON kernels need the feature `nightly`, a nightly compiler and a target with ARMv7.

@@ -245,8 +245,8 @@ std = []
 # Float functions from the libm crate, for builds without std. `std` takes precedence.
 libm = ["dep:libm"]
 
-# SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64, and with `nightly` on
-# 32-bit ARM)
+# SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64, with `nightly` on 32-bit
+# ARM, and `simd128` on WebAssembly)
 simd = ["dep:cpufeatures"]
 
 # NEON on 32-bit ARM from ARMv7 on, with a nightly compiler. It changes nothing on other targets.
