@@ -31,6 +31,9 @@ mod arm;
 ))]
 pub(crate) mod neon;
 
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+pub(crate) mod wasm32;
+
 /// Dispatches the short-term prediction of the noise shape quantizer to the best kernel.
 // Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[inline(always)]
@@ -297,6 +300,28 @@ pub(crate) fn nsq_del_dec(
             }
             return;
         }
+    }
+
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    if ps_enc_c.n_states_delayed_decision > 2 {
+        wasm32::nsq_del_dec_simd128(
+            ps_enc_c,
+            nsq,
+            ps_indices,
+            x16,
+            pulses,
+            pred_coef_q12,
+            ltp_coef_q14,
+            ar_q13,
+            harm_shape_gain_q14,
+            tilt_q14,
+            lf_shp_q14,
+            gains_q16,
+            pitch_l,
+            lambda_q10,
+            ltp_scale_q14,
+        );
+        return;
     }
 
     super::nsq_del_dec::nsq_del_dec_scalar(
