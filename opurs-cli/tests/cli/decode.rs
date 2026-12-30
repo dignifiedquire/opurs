@@ -163,19 +163,20 @@ fn a_pipe_cannot_have_the_lengths_of_a_wav_file() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the program does not seek in the standard output")]
-fn a_redirected_output_has_the_lengths_of_a_wav_file() {
-    let path = setup_path("output");
-    let input = setup_path("input.opus");
-    fs::write(&input, stream(SERIAL).concat()).unwrap();
+fn redirected_files_are_as_good_as_paths() {
+    let mono = stream_with_head(1, &head_with_rate(1, 16_000));
+    let expected = decode_to("output.wav", &[mono, stream(2)].concat(), &[]);
+    let expected = expected.data.unwrap();
+    assert_eq!(length_at(&expected, 40), expected.len() - 44);
+
+    let output = setup_path("output");
     let result = Command::new(env!("CARGO_BIN_EXE_opurs"))
         .args(["decode", "--force-wav", "-", "-"])
-        .stdin(File::open(input).unwrap())
-        .stdout(File::create(&path).unwrap())
-        .output();
-    assert_eq!(result.unwrap().stderr, b"");
-    let data = fs::read(path).unwrap();
-    assert_eq!(length_at(&data, 40), data.len() - 44);
+        .stdin(File::open(setup_path("input.opus")).unwrap())
+        .stdout(File::create(&output).unwrap())
+        .status();
+    assert_eq!(result.unwrap().code(), Some(0));
+    assert!(fs::read(output).unwrap() == expected);
 }
 
 #[test]

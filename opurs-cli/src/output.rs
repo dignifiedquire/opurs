@@ -25,8 +25,6 @@ pub(crate) struct Settings {
     pub(crate) format: Format,
     pub(crate) has_dither: bool,
     pub(crate) has_header: bool,
-    /// The output is a file, or shows with an error that it is none.
-    pub(crate) can_seek: bool,
 }
 
 /// Whether the output has everything that it needs.
@@ -165,9 +163,10 @@ impl Output {
         let Some(data_len) = data_len.filter(|&len| len < wav::UNKNOWN_LEN) else {
             return Ok(Finish::NoLengths);
         };
-        if !self.settings.can_seek || self.file.seek(SeekFrom::Start(4)).is_err() {
+        if !is_regular_file(self.file.get_ref()) {
             return Ok(Finish::NoLengths);
         }
+        self.file.seek(SeekFrom::Start(4))?;
         self.file
             .write_all(&(data_len + self.header_len - 8).to_le_bytes())?;
         self.file
@@ -176,6 +175,11 @@ impl Output {
         self.file.flush()?;
         Ok(Finish::Complete)
     }
+}
+
+/// Returns whether seeking works. In a pipe it can succeed without any effect.
+pub(crate) fn is_regular_file(file: &File) -> bool {
+    file.metadata().is_ok_and(|metadata| metadata.is_file())
 }
 
 fn to_16_bits(sample: f32) -> i16 {

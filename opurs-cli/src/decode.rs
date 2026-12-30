@@ -21,7 +21,7 @@ use crate::{
     downmix::mix_to_stereo,
     error::Error,
     headers::Head,
-    output::{DECODER_RATE, Finish, Output, Settings},
+    output::{DECODER_RATE, Finish, Output, Settings, is_regular_file},
     position::Position,
     print_message,
     reader::{AudioPage, Event, Reader},
@@ -75,9 +75,8 @@ pub(crate) fn decode(options: &Options) -> Result<u64, Error> {
     };
     let mut job = Job::new(options);
     // The output depends on all links, but a pipe can only show the first one.
-    if has_seek_errors(&options.input)
-        && let Ok(start) = input.stream_position()
-    {
+    if is_regular_file(&input) {
+        let start = input.stream_position()?;
         if let Some(links) = Links::read(&input) {
             job.choose_settings(&links);
         }
@@ -98,11 +97,6 @@ pub(crate) fn decode(options: &Options) -> Result<u64, Error> {
 /// Returns whether this is the standard input or output.
 fn is_standard(path: &Path) -> bool {
     path == Path::new("-")
-}
-
-/// Returns whether seeking fails for a pipe. On Windows it can succeed without any effect.
-fn has_seek_errors(path: &Path) -> bool {
-    !cfg!(windows) || !is_standard(path)
 }
 
 /// Returns a file for the standard input or output, because only files can seek.
@@ -247,7 +241,6 @@ impl<'a> Job<'a> {
             },
             has_dither: !options.no_dither,
             has_header: is_wav || options.force_wav,
-            can_seek: has_seek_errors(&options.output),
         };
         self.settings = Some(settings);
         settings
