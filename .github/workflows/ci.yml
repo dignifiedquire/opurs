@@ -29,6 +29,10 @@ jobs:
     name: Fuzz (${{ matrix.target }}, ${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # To download the corpus.
+      actions: read
     strategy:
       matrix:
         target:
@@ -64,13 +68,20 @@ jobs:
         run: |
           ./scripts/fetch_test_files.sh vectors
           ./scripts/make_fuzz_seeds.py
-      # Only the nightly run reads the corpus. The other runs restore it so that GitHub keeps it.
-      - name: Restore the corpus of the last nightly run
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: fuzz/nightly-corpus
-          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
-          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      # A failed run has no corpus, so this looks further back. A cache does not last until the next
+      # night, because GitHub deletes caches above 10 GB.
+      - name: Download the corpus of the last nightly run
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p fuzz/nightly-corpus
+          runs=$(gh run list --workflow ci.yml --event schedule --limit 14 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            if gh run download "$run" --name "fuzz-corpus-$FUZZ_TARGET" --dir fuzz/nightly-corpus; then
+              break
+            fi
+          done
       # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
       - name: Build the fuzzer
         working-directory: fuzz
@@ -86,17 +97,19 @@ jobs:
         if: github.event_name == 'schedule'
         working-directory: fuzz
         run: |
-          mkdir -p nightly-corpus "corpus/$FUZZ_TARGET"
+          mkdir -p "corpus/$FUZZ_TARGET"
           echo "The corpus has $(ls nightly-corpus | wc -l) inputs besides the seeds."
           cargo fuzz run --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" \
             nightly-corpus "corpus/$FUZZ_TARGET" -- -max_total_time=600
           cargo fuzz cmin --features dnn --target x86_64-unknown-linux-gnu "$FUZZ_TARGET" nightly-corpus
       - name: Save the corpus
         if: github.event_name == 'schedule'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          path: fuzz/nightly-corpus
-          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          name: fuzz-corpus-${{ matrix.target }}
+          path: fuzz/nightly-corpus/
+          retention-days: 14
+          overwrite: true
       # The log shows a failing input only if it has at most 256 bytes.
       - name: Upload the failing input
         if: failure()
