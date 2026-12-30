@@ -1,5 +1,8 @@
 //! Checks that the codecs work on threads with small stacks.
 
+// WebAssembly cannot start the threads that have the small stacks.
+#![cfg(not(target_family = "wasm"))]
+
 use std::{hint::black_box, thread};
 
 use opurs::{Application, Channels, Encoder, SampleRate};
