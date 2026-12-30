@@ -4,9 +4,12 @@
 mod controls;
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use core::mem;
 #[cfg(feature = "dred")]
 use core::slice;
+use core::{
+    mem,
+    ops::{Deref, DerefMut},
+};
 
 use bytemuck::{Zeroable, zeroed_box};
 
@@ -52,6 +55,7 @@ use crate::{
         constants::DTX_ACTIVITY_THRESHOLD,
         encoder::{EncoderControl, Prefill},
         fixed_point::{fix_const, lin2log, log2lin},
+        float::encoder_state::EncoderState,
         indices::SignalType,
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
         vad::OpusActivity,
@@ -132,12 +136,57 @@ enum DredData {
 /// The large parts of the encoder state.
 ///
 /// The struct lives in a single block on the heap, and [`Encoder::new`] fills it there.
-// `Box<State>::clone` copies from heap to heap because `State` is `Copy`. With only `Clone`, a debug
-// build has the 40 kB on the stack.
-#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
-pub(crate) struct State {
-    pub(crate) silk_enc: silk::Encoder,
+#[derive(Clone, Copy, Debug, Zeroable)]
+pub(crate) struct State<C = [EncoderState]>
+where
+    C: ?Sized,
+{
     pub(crate) analysis: TonalityAnalysisState,
+    pub(crate) silk_enc: silk::Encoder<C>,
+}
+
+// `Box::clone` copies from heap to heap only for a `Copy` type without type parameters. Any other
+// type has the state on the stack in a debug build.
+#[derive(Clone, Copy, Debug, Zeroable)]
+pub(crate) struct MonoState(State<[EncoderState; 1]>);
+
+#[derive(Clone, Copy, Debug, Zeroable)]
+pub(crate) struct StereoState(State<[EncoderState; 2]>);
+
+/// A block on the heap with the [`State`] for the channels of the input.
+#[derive(Clone, Debug)]
+pub(crate) enum StateBox {
+    Mono(Box<MonoState>),
+    Stereo(Box<StereoState>),
+}
+
+impl StateBox {
+    fn new(channels: Channels) -> Self {
+        match channels {
+            Channels::Mono => Self::Mono(zeroed_box()),
+            Channels::Stereo => Self::Stereo(zeroed_box()),
+        }
+    }
+}
+
+impl Deref for StateBox {
+    type Target = State;
+
+    fn deref(&self) -> &State {
+        match self {
+            Self::Mono(state) => &state.0,
+            Self::Stereo(state) => &state.0,
+        }
+    }
+}
+
+impl DerefMut for StateBox {
+    fn deref_mut(&mut self) -> &mut State {
+        match self {
+            Self::Mono(state) => &mut state.0,
+            Self::Stereo(state) => &mut state.0,
+        }
+    }
 }
 
 #[derive(Clone, derive_more::Debug)]
@@ -287,7 +336,7 @@ pub(crate) struct State {
 #[doc(alias = "OpusEncoder")]
 pub struct Encoder {
     #[debug(skip)]
-    pub(crate) state: Box<State>,
+    pub(crate) state: StateBox,
     #[debug(skip)]
     pub(crate) celt_enc: celt::Encoder,
     #[debug(skip)]
@@ -474,7 +523,7 @@ impl Encoder {
         } else {
             0
         };
-        let mut state: Box<State> = zeroed_box();
+        let mut state = StateBox::new(channels);
         // Build silk encoder state
         let mut silk_mode = EncoderControl::default();
         state.silk_enc.reset(arch, &mut silk_mode);

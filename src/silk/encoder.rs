@@ -37,11 +37,14 @@ pub(crate) enum Prefill {
     KeepLowPass,
 }
 
+/// `C` is an array with the state of one channel for mono input, or of two channels for stereo.
 // Upstream C: silk/float/structs_FLP.h:silk_encoder
 #[derive(Copy, Clone, Debug, Zeroable)]
 #[repr(C)]
-pub struct Encoder {
-    pub channel_state: [EncoderState; 2],
+pub struct Encoder<C = [EncoderState]>
+where
+    C: ?Sized,
+{
     pub stereo: StereoEncoderState,
     pub n_bits_used_lbrr: i32,
     pub n_bits_exceeded: i32,
@@ -51,18 +54,37 @@ pub struct Encoder {
     pub time_since_switch_allowed_ms: i32,
     pub allow_bandwidth_switch: bool,
     pub prev_decode_only_middle: bool,
+    // The last field can have a length that is known only at run time.
+    pub channel_state: C,
 }
 
 impl Encoder {
     // Upstream C: silk/enc_API.c:silk_InitEncoder
     pub(crate) fn reset(&mut self, arch: Arch, enc_status: &mut EncoderControl) {
-        // Zero-init the encoder state
-        write_zeroes(self);
-        for n in 0..ENCODER_NUM_CHANNELS {
-            self.channel_state[n].reset(arch);
+        let Self {
+            stereo,
+            n_bits_used_lbrr,
+            n_bits_exceeded,
+            n_channels_api,
+            n_channels_internal,
+            n_prev_channels_internal,
+            time_since_switch_allowed_ms,
+            allow_bandwidth_switch,
+            prev_decode_only_middle,
+            channel_state,
+        } = self;
+        write_zeroes(stereo);
+        *n_bits_used_lbrr = 0;
+        *n_bits_exceeded = 0;
+        *n_channels_api = 1;
+        *n_channels_internal = 1;
+        *n_prev_channels_internal = 0;
+        *time_since_switch_allowed_ms = 0;
+        *allow_bandwidth_switch = false;
+        *prev_decode_only_middle = false;
+        for state in channel_state {
+            state.reset(arch);
         }
-        self.n_channels_api = 1;
-        self.n_channels_internal = 1;
         self.fill_control(enc_status);
     }
 
@@ -237,7 +259,7 @@ impl Encoder {
                 }
                 {
                     let ix0 = self.channel_state[0].common.input_buf_ix;
-                    let [s0, _] = &mut self.channel_state;
+                    let s0 = &mut self.channel_state[0];
                     s0.common.resampler_state.resample(
                         &mut s0.common.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
@@ -255,7 +277,7 @@ impl Encoder {
                 }
                 {
                     let ix1 = self.channel_state[1].common.input_buf_ix;
-                    let [_, s1] = &mut self.channel_state;
+                    let s1 = &mut self.channel_state[1];
                     s1.common.resampler_state.resample(
                         &mut s1.common.input_buf[ix1 + 2..ix1 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
@@ -271,7 +293,7 @@ impl Encoder {
                 }
                 {
                     let ix0 = self.channel_state[0].common.input_buf_ix;
-                    let [s0, _] = &mut self.channel_state;
+                    let s0 = &mut self.channel_state[0];
                     s0.common.resampler_state.resample(
                         &mut s0.common.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
@@ -285,7 +307,7 @@ impl Encoder {
                 {
                     {
                         let ix1 = self.channel_state[1].common.input_buf_ix;
-                        let [_, s1] = &mut self.channel_state;
+                        let s1 = &mut self.channel_state[1];
                         s1.common.resampler_state.resample(
                             &mut s1.common.input_buf[ix1 + 2..],
                             &buf[..n_samples_from_input],
@@ -313,7 +335,7 @@ impl Encoder {
                 }
                 {
                     let ix0 = self.channel_state[0].common.input_buf_ix;
-                    let [s0, _] = &mut self.channel_state;
+                    let s0 = &mut self.channel_state[0];
                     s0.common.resampler_state.resample(
                         &mut s0.common.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
@@ -436,18 +458,16 @@ impl Encoder {
                 target_rate_bps.clamp(enc_control.bit_rate, 5000)
             };
             if enc_control.n_channels_internal == 2 {
-                {
-                    let frame_length = self.channel_state[0].common.frame_length;
-                    let nfe = self.channel_state[0].common.n_frames_encoded;
-                    let speech_activity = self.channel_state[0].common.speech_activity_q8;
-                    let fs_khz = self.channel_state[0].common.fs_khz;
+                if let [s0, s1] = &mut self.channel_state {
+                    let frame_length = s0.common.frame_length;
+                    let nfe = s0.common.n_frames_encoded;
+                    let speech_activity = s0.common.speech_activity_q8;
+                    let fs_khz = s0.common.fs_khz;
                     let next_channels = if enc_control.to_mono {
                         Channels::Mono
                     } else {
                         Channels::Stereo
                     };
-                    // We need separate mutable borrows for the two channels, so split the array
-                    let [s0, s1] = &mut self.channel_state;
                     let x1 = &mut s0.common.input_buf[..frame_length + 2];
                     let x2 = &mut s1.common.input_buf[..frame_length + 2];
                     self.stereo.convert_to_mid_side(
