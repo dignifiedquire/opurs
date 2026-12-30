@@ -4,7 +4,9 @@ use std::io::{self, ErrorKind, Read, Write};
 
 use thiserror::Error;
 
-use crate::{BufferFull, Hole, InvalidPage, OutOfMemory, Page, PageSync, PushPageError};
+use crate::{
+    BitWriteError, BufferFull, Hole, InvalidPage, OutOfMemory, Page, PageSync, PushPageError,
+};
 
 const BLOCK_LEN: usize = 32_768;
 
@@ -214,6 +216,15 @@ impl From<PushPageError> for io::Error {
     fn from(error: PushPageError) -> Self {
         match error {
             PushPageError::OutOfMemory(error) => error.into(),
+            error => Self::new(ErrorKind::InvalidData, error),
+        }
+    }
+}
+
+impl From<BitWriteError> for io::Error {
+    fn from(error: BitWriteError) -> Self {
+        match error {
+            BitWriteError::OutOfMemory(error) => error.into(),
             error => Self::new(ErrorKind::InvalidData, error),
         }
     }

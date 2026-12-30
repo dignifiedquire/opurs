@@ -8,8 +8,8 @@ use std::{
 };
 
 use moggy::{
-    BufferFull, Hole, InvalidPage, OutOfMemory, Page, PageReader, PageSync, PushPageError,
-    ReadPageError,
+    BitWriteError, BufferFull, Hole, InvalidPage, OutOfMemory, Page, PageReader, PageSync,
+    PushPageError, ReadPageError,
 };
 
 #[derive(Debug)]
@@ -234,6 +234,12 @@ fn conversions_into_io_errors() {
     let error = io::Error::from(BufferFull);
     assert_eq!(error.kind(), ErrorKind::OutOfMemory);
     assert_eq!(original(&error), Some(&BufferFull));
+
+    let error = io::Error::from(BitWriteError::TooManyBits);
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(original(&error), Some(&BitWriteError::TooManyBits));
+    let error = io::Error::from(BitWriteError::from(OutOfMemory));
+    assert_eq!(error.kind(), ErrorKind::OutOfMemory);
 
     let error = io::Error::from(PushPageError::from(OutOfMemory));
     assert_eq!(error.kind(), ErrorKind::OutOfMemory);

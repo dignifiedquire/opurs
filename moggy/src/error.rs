@@ -36,3 +36,15 @@ pub enum PushPageError {
     #[error(transparent)]
     OutOfMemory(#[from] OutOfMemory),
 }
+
+/// The reason why a [`BitWriter`](crate::BitWriter) has stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum BitWriteError {
+    /// More than 32 bits for one word, more than the source has, or an end behind the buffer.
+    #[error("too many bits")]
+    TooManyBits,
+    /// The memory ran out.
+    #[error(transparent)]
+    OutOfMemory(#[from] OutOfMemory),
+}

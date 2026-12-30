@@ -27,7 +27,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 `PageReader` takes any `std::io::Read`. For input from elsewhere, `PageSync` takes the bytes. Without the default feature `std`, moggy needs only `alloc`, and has no `PageReader` and no `write_to`.
 
-The functions for packing bits are missing so far. [PARITY.md](PARITY.md) lists the functions of libogg with their counterparts, how the two are compared, and the differences.
+`BitWriter` and `BitReader` pack words of up to 32 bits, in the order of Vorbis or in that of Theora.
+
+[PARITY.md](PARITY.md) lists the functions of libogg with their counterparts, how the two are compared, and the differences.
 
 ## MSRV
 

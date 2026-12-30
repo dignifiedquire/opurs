@@ -3,11 +3,11 @@
 use std::ffi::{c_int, c_long};
 
 use moggy::{
-    BufferFull, EndOfStream, Hole, Packet, Page, PageSeek, PageSync, PushPageError, StreamDecoder,
-    StreamEncoder,
+    BitOrder, BitReader, BitWriter, BufferFull, EndOfStream, Hole, Lsb, Msb, Packet, Page,
+    PageSeek, PageSync, PushPageError, StreamDecoder, StreamEncoder,
 };
 
-use crate::libogg::{self, PacketFacts, PageFacts};
+use crate::libogg::{self, BitFunctions, PacketFacts, PageFacts};
 
 /// A call of the sync state or of the stream.
 #[derive(Clone, derive_more::Debug)]
@@ -53,6 +53,53 @@ pub enum EncodeCall {
     FlushPageWithFill(usize),
     Reset,
     ResetWithSerial(u32),
+}
+
+/// A call of a stream that packs bits.
+#[derive(Clone, derive_more::Debug)]
+pub enum BitWriteCall {
+    /// The bits of `value` above the first `bits` have no effect.
+    Write {
+        value: u32,
+        bits: u32,
+    },
+    Align,
+    Copy {
+        #[debug("{} bytes", source.len())]
+        source: Vec<u8>,
+        /// The number of bits at the end that are not copied, below 8.
+        spare_bits: usize,
+    },
+    /// Cuts at a part of the bytes that were ever written, in 1/65536.
+    Truncate(u16),
+    Clear,
+}
+
+/// A call of a reader of bits.
+#[derive(Clone, Copy, Debug)]
+pub enum BitReadCall {
+    Peek(u32),
+    /// Calls `oggpack_look1` in C.
+    PeekOne,
+    Skip(u32),
+    /// Calls `oggpack_adv1` in C as long as a bit is left.
+    SkipOne,
+    Read(u32),
+    /// Calls `oggpack_read1` in C.
+    ReadOne,
+}
+
+/// An order of bits with the functions of libogg for it.
+pub trait Order: BitOrder {
+    const C: BitFunctions;
+}
+
+impl Order for Lsb {
+    const C: BitFunctions = libogg::LSB;
+}
+
+impl Order for Msb {
+    const C: BitFunctions = libogg::MSB;
 }
 
 /// How often the results of a run occurred.
@@ -266,6 +313,81 @@ fn encode_call(
     let ours = ours.as_ref().map(page_facts);
     assert_eq!(ours, theirs, "{call:?}");
     ours
+}
+
+/// Runs calls that pack bits.
+pub fn write_bits<O: Order>(calls: &[BitWriteCall]) {
+    let mut writer = BitWriter::<O>::new();
+    let mut c_writer = libogg::BitWriter::new(O::C);
+    for call in calls {
+        let result = match *call {
+            BitWriteCall::Write { value, bits } => {
+                c_writer.write(value, bits.try_into().unwrap());
+                writer.write_bits(value, bits)
+            }
+            BitWriteCall::Align => {
+                c_writer.writealign();
+                writer.align()
+            }
+            BitWriteCall::Copy {
+                ref source,
+                spare_bits,
+            } => {
+                let spare_bits = spare_bits.min(source.len() * 8);
+                c_writer.writecopy(source, spare_bits);
+                writer.copy_bits(source, (source.len() * 8 - spare_bits) as u64)
+            }
+            BitWriteCall::Truncate(part) => {
+                let bits = (c_writer.max_trunc() + 1) * usize::from(part) / 0x10000;
+                c_writer.writetrunc(bits);
+                writer.truncate(bits as u64)
+            }
+            BitWriteCall::Clear => {
+                c_writer.reset();
+                writer.clear();
+                // At the start, this only returns an earlier error.
+                writer.align()
+            }
+        };
+        assert_eq!(result.is_ok(), c_writer.check() == 0, "{call:?}");
+        assert_eq!(writer.byte_len(), writer.as_bytes().len(), "{call:?}");
+        let ours = (writer.as_bytes().to_vec(), writer.bit_len() as c_long);
+        assert_eq!(ours, c_writer.content(), "{call:?}");
+    }
+}
+
+/// Runs calls that read bits.
+pub fn read_bits<O: Order>(buffer: &[u8], calls: &[BitReadCall]) {
+    let mut reader = BitReader::<O>::new(buffer);
+    let mut c_reader = libogg::BitReader::new(O::C, buffer);
+    let int = |bits: u32| c_int::try_from(bits).unwrap();
+    for call in calls {
+        let (ours, theirs) = match *call {
+            BitReadCall::Peek(bits) => (reader.peek_bits(bits), c_reader.look(int(bits))),
+            BitReadCall::PeekOne => (reader.peek_bits(1), c_reader.look1()),
+            BitReadCall::Skip(bits) => {
+                reader.skip_bits(bits.into());
+                c_reader.adv(bits);
+                (None, None)
+            }
+            BitReadCall::SkipOne => {
+                if reader.peek_bits(1).is_some() {
+                    c_reader.adv1();
+                } else {
+                    c_reader.adv(1);
+                }
+                reader.skip_bits(1);
+                (None, None)
+            }
+            BitReadCall::Read(bits) => (reader.read_bits(bits), c_reader.read(int(bits))),
+            BitReadCall::ReadOne => (reader.read_bits(1), c_reader.read1()),
+        };
+        // With a `long` of 32 bits, C returns -1 for this word too.
+        let ours = ours.filter(|&word| c_long::BITS > 32 || word != u32::MAX);
+        assert_eq!(ours, theirs, "{call:?}");
+        let position = (long(reader.byte_len()), reader.bit_len() as c_long);
+        assert_eq!(position, c_reader.position(), "{call:?}");
+    }
 }
 
 fn e_o_s(end: EndOfStream) -> c_long {
