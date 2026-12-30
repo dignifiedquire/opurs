@@ -270,6 +270,22 @@ pub mod encoder_state {
     }
 }
 
+/// Access to the state that a decoder keeps between packets.
+#[cfg(feature = "__hot-functions")]
+pub mod decoder_state {
+    use crate::Decoder;
+    pub use crate::silk::{
+        cng::ComfortNoiseState, decoder::Decoder as SilkDecoder, decoder_state::DecoderState,
+        plc::ConcealmentState, stereo::StereoDecoderState,
+    };
+
+    /// Returns the SILK decoder.
+    #[must_use]
+    pub fn silk_decoder(decoder: &Decoder) -> &SilkDecoder {
+        &decoder.silk_dec
+    }
+}
+
 /// Functions the `hot_functions` benchmark times.
 // Exporting a private function can stop the compiler from inlining it in the codec. These exports
 // therefore have a feature of their own.

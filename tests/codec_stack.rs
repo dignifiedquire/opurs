@@ -1,44 +1,107 @@
-//! Checks that the codecs work on threads with small stacks.
+//! Checks that every codec can be created, cloned and reset on a small stack.
 
 // WebAssembly cannot start the threads that have the small stacks.
 #![cfg(not(target_family = "wasm"))]
 
 use std::{hint::black_box, thread};
 
-use opurs::{Application, Channels, Encoder, SampleRate};
+#[cfg(feature = "dred")]
+use opurs::dred::{Dred, DredDecoder};
+use opurs::{
+    Application, Channels, Decoder, Encoder, SampleRate, custom,
+    multistream::{self, MappingFamily},
+    packet::Repacketizer,
+    projection,
+};
 
-/// Enough for a build without optimizations, where `dred` builds its models on the stack.
-const ENCODER_STACK: usize = if cfg!(feature = "dred") {
+/// For a codec without neural models. A debug build needs more if the state is on the stack.
+const STACK: usize = 40 << 10;
+/// For an encoder and for DRED, which build the models of `dred` on the stack.
+const DRED_STACK: usize = if cfg!(feature = "dred") {
     96 << 10
 } else {
-    40 << 10
+    STACK
 };
-/// Less than a debug build needs if a clone has the large state on the stack.
-const CLONE_STACK: usize = 40 << 10;
+/// For a decoder, which builds the models of `deep-plc` and `osce` on the stack.
+const DECODER_STACK: usize = if cfg!(any(feature = "deep-plc", feature = "osce")) {
+    192 << 10
+} else {
+    STACK
+};
 
-/// Runs `f` on a thread with a stack of `size` bytes, where an overflow ends the process.
-fn run_with_stack(size: usize, f: impl FnOnce() + Send + 'static) {
-    let thread = thread::Builder::new().stack_size(size).spawn(f);
+/// Creates, clones and resets a codec on a thread with a stack of `size` bytes.
+///
+/// A stack overflow ends the process.
+fn check<T: Clone + 'static>(size: usize, create: fn() -> T, reset: fn(&mut T)) {
+    let thread = thread::Builder::new().stack_size(size).spawn(move || {
+        let mut clone = black_box(create()).clone();
+        reset(&mut clone);
+        black_box(clone);
+    });
     thread.unwrap().join().unwrap();
 }
 
-#[test]
-fn an_encoder_is_created_on_a_small_stack() {
-    run_with_stack(ENCODER_STACK, || {
-        for application in [Application::Voip, Application::Audio] {
-            let encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, application);
-            black_box(encoder.unwrap());
-        }
-    });
+fn encoder() -> Encoder {
+    Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip).unwrap()
+}
+
+fn decoder() -> Decoder {
+    Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap()
 }
 
 #[test]
-fn an_encoder_is_cloned_and_reset_on_a_small_stack() {
-    let encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip);
-    let encoder = Box::new(encoder.unwrap());
-    run_with_stack(CLONE_STACK, move || {
-        let mut clone = black_box(&*encoder).clone();
-        clone.reset();
-        black_box(clone);
-    });
+fn opus_codecs_need_a_small_stack() {
+    check(DRED_STACK, encoder, Encoder::reset);
+    check(DECODER_STACK, decoder, Decoder::reset);
+    check(STACK, Repacketizer::new, Repacketizer::clear);
+}
+
+#[test]
+fn multistream_codecs_need_a_small_stack() {
+    fn surround() -> multistream::Encoder {
+        let family = MappingFamily::Vorbis;
+        multistream::Encoder::surround(SampleRate::Hz48000, 6, family, Application::Audio).unwrap()
+    }
+    check(DRED_STACK, surround, multistream::Encoder::reset);
+    check(
+        DECODER_STACK,
+        || multistream::Decoder::new(SampleRate::Hz48000, surround().layout()).unwrap(),
+        multistream::Decoder::reset,
+    );
+}
+
+#[test]
+fn projection_codecs_need_a_small_stack() {
+    fn ambisonics() -> projection::Encoder {
+        let family = MappingFamily::AmbisonicsProjection;
+        projection::Encoder::new(SampleRate::Hz48000, 9, family, Application::Audio).unwrap()
+    }
+    check(DRED_STACK, ambisonics, projection::Encoder::reset);
+    let decoder = || {
+        let encoder = ambisonics();
+        let matrix = encoder.demixing_matrix();
+        projection::Decoder::new(SampleRate::Hz48000, encoder.layout(), &matrix).unwrap()
+    };
+    check(DECODER_STACK, decoder, projection::Decoder::reset);
+}
+
+#[test]
+fn custom_codecs_need_a_small_stack() {
+    check(
+        STACK,
+        || custom::Encoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap(),
+        custom::Encoder::reset,
+    );
+    check(
+        DECODER_STACK,
+        || custom::Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap(),
+        custom::Decoder::reset,
+    );
+}
+
+#[cfg(feature = "dred")]
+#[test]
+fn dred_needs_a_small_stack() {
+    check(DRED_STACK, Dred::new, |_| {});
+    check(DRED_STACK, || DredDecoder::new().is_ok(), |_| {});
 }

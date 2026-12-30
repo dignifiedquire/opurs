@@ -3,6 +3,8 @@
 
 use core::{f64::consts::PI, hint, slice};
 
+use bytemuck::Zeroable;
+
 use crate::{
     arch::Arch,
     celt::{math::log, pitch::pitch_xcorr},
@@ -47,7 +49,7 @@ macro_rules! kernel_index {
 }
 
 // Upstream C: dnn/nndsp.h:AdaConvState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub struct AdaConvState {
     #[debug(skip)]
     pub history: [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
@@ -57,14 +59,6 @@ pub struct AdaConvState {
 }
 
 impl AdaConvState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        history: [0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
-        last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
-            * ADACONV_MAX_INPUT_CHANNELS
-            * ADACONV_MAX_OUTPUT_CHANNELS],
-    };
-
     /// Applies the adaptive convolution filter to `x_in[..in_channels * frame_size]`.
     // Upstream C: dnn/nndsp.c:adaconv_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -162,12 +156,12 @@ impl AdaConvState {
 
 impl Default for AdaConvState {
     fn default() -> Self {
-        Self::ZERO
+        Self::zeroed()
     }
 }
 
 // Upstream C: dnn/nndsp.h:AdaCombState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub struct AdaCombState {
     #[debug(skip)]
     pub history: [f32; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
@@ -178,14 +172,6 @@ pub struct AdaCombState {
 }
 
 impl AdaCombState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
-        last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
-        last_global_gain: 0.0,
-        last_pitch_lag: 0,
-    };
-
     /// Applies the adaptive comb filter to `x[..frame_size]` in place.
     // Upstream C: dnn/nndsp.c:adacomb_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -293,12 +279,12 @@ impl AdaCombState {
 
 impl Default for AdaCombState {
     fn default() -> Self {
-        Self::ZERO
+        Self::zeroed()
     }
 }
 
 // Upstream C: dnn/nndsp.h:AdaShapeState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub struct AdaShapeState {
     #[debug(skip)]
     pub conv_alpha1f_state: [f32; ADASHAPE_MAX_INPUT_DIM],
@@ -311,14 +297,6 @@ pub struct AdaShapeState {
 }
 
 impl AdaShapeState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
-        conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
-        conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
-        interpolate_state: [0.0],
-    };
-
     /// Applies the adaptive shaping filter to `x[..frame_size]` in place.
     // Upstream C: dnn/nndsp.c:adashape_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -423,7 +401,7 @@ impl AdaShapeState {
 
 impl Default for AdaShapeState {
     fn default() -> Self {
-        Self::ZERO
+        Self::zeroed()
     }
 }
 

@@ -12,7 +12,7 @@ use opurs::internals::{
 use opurs_tools::parity;
 use proptest::{prelude::*, test_runner::TestCaseError};
 use test_common::{
-    analysis::{CInfo, CState, push_c_info, push_info, read_c_state, read_state},
+    analysis::{CInfo, CState},
     fields::Fields,
     sound::{Sound, SoundRenderer, sound},
 };
@@ -242,12 +242,10 @@ impl AnalysisPair {
                 &raw mut c_info,
             );
         }
-        let (mut fields, mut c_fields) = (Fields::default(), Fields::default());
-        push_info(&mut fields, &info);
-        push_c_info(&mut c_fields, &c_info);
-        read_state(&self.rust)
-            .find_difference(&read_c_state(&self.c))
-            .or_else(|| Some(format!("result {}", fields.find_difference(&c_fields)?)))
+        let find_difference = || Fields::new(&info).find_difference(&Fields::new(&c_info));
+        Fields::new(&self.rust)
+            .find_difference(&Fields::new(&*self.c))
+            .or_else(|| Some(format!("result {}", find_difference()?)))
     }
 
     /// Returns the first logarithm of a band energy that differs, as the bits of opurs and of C.
@@ -304,7 +302,7 @@ fn scenario() -> impl Strategy<Value = Scenario> {
 
 fn run(scenario: &Scenario) -> Result<(), TestCaseError> {
     let mut pair = AnalysisPair::new(scenario.sample_rate);
-    if let Some(difference) = read_state(&pair.rust).find_difference(&read_c_state(&pair.c)) {
+    if let Some(difference) = Fields::new(&pair.rust).find_difference(&Fields::new(&*pair.c)) {
         return Err(TestCaseError::fail(format!("new state: {difference}")));
     }
     let unit = scenario.sample_rate / 400;

@@ -3,6 +3,7 @@
 
 use core::{array, hint};
 
+use bytemuck::Zeroable;
 use num_complex::Complex32;
 
 use crate::{
@@ -218,7 +219,7 @@ const OSCE_WINDOW: [f32; 320] = [
 
 /// Feature extraction state.
 // Upstream C: dnn/osce_structs.h:OSCEFeatureState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub(crate) struct OsceFeatureState {
     pub numbits_smooth: f32,
     pub pitch_hangover_count: usize,
@@ -230,16 +231,6 @@ pub(crate) struct OsceFeatureState {
 }
 
 impl OsceFeatureState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        numbits_smooth: 0.0,
-        pitch_hangover_count: 0,
-        last_lag: 0,
-        last_type: SignalType::NoVoiceActivity,
-        signal_history: [0.0; OSCE_FEATURES_MAX_HISTORY],
-        reset: 0,
-    };
-
     /// Returns `lag` for voiced speech, and [`OSCE_NO_PITCH_VALUE`] otherwise.
     // Upstream C: dnn/osce_features.c:pitch_postprocessing
     fn postprocess_pitch(&mut self, lag: usize, signal_type: SignalType) -> usize {
@@ -363,15 +354,9 @@ impl OsceFeatureState {
     }
 }
 
-impl Default for OsceFeatureState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
 /// BWE feature extraction state.
 // Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub struct OsceBweFeatureState {
     #[debug(skip)]
     pub signal_history: [f32; OSCE_BWE_HALF_WINDOW_SIZE],
@@ -380,12 +365,6 @@ pub struct OsceBweFeatureState {
 }
 
 impl OsceBweFeatureState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
-        last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
-    };
-
     /// Calculates the BWE features: the log magnitude spectrum and the instantaneous frequency.
     // Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
     pub fn calculate_features(&mut self, features: &mut [f32], xq: &[i16], num_samples: usize) {
@@ -481,7 +460,7 @@ impl OsceBweFeatureState {
 
 impl Default for OsceBweFeatureState {
     fn default() -> Self {
-        Self::ZERO
+        Self::zeroed()
     }
 }
 

@@ -1,8 +1,10 @@
 //! Opus decoder.
 // Upstream C: `src/opus_decoder.c`
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 use core::mem;
+
+use bytemuck::zeroed_box;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::float2int16;
@@ -11,7 +13,7 @@ use crate::celt::mode::tables_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "dred")]
 use crate::dnn::dred::decoder::{Dred, DredStage};
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OsceMethod, OsceMode};
+use crate::dnn::osce::{Enhancement, OsceMethod, OsceMode};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 #[cfg(any(feature = "deep-plc", feature = "osce"))]
@@ -250,7 +252,7 @@ pub struct Decoder {
     #[debug(skip)]
     pub(crate) celt_dec: celt::Decoder,
     #[debug(skip)]
-    pub(crate) silk_dec: silk::Decoder,
+    pub(crate) silk_dec: Box<silk::Decoder>,
     pub(crate) channels: Channels,
     pub(crate) fs: SampleRate,
     #[debug(skip)]
@@ -260,6 +262,9 @@ pub struct Decoder {
     #[cfg(feature = "deep-plc")]
     #[debug(skip)]
     pub(crate) lpcnet: PlcState,
+    #[cfg(feature = "osce")]
+    #[debug(skip)]
+    pub(crate) osce: Enhancement,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
     pub(crate) mode: Option<Mode>,
@@ -310,9 +315,11 @@ impl Decoder {
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = sample_rate as u32;
 
+        let mut silk_dec: Box<silk::Decoder> = zeroed_box();
+        silk_dec.reset();
         let mut st = Self {
             celt_dec: celt::Decoder::new(fs, channels as usize)?,
-            silk_dec: silk::Decoder::new(),
+            silk_dec,
             channels,
             fs: sample_rate,
             dec_control: DecoderControl {
@@ -336,6 +343,8 @@ impl Decoder {
             complexity: Complexity::saturating_from(0),
             #[cfg(feature = "deep-plc")]
             lpcnet: PlcState::new(),
+            #[cfg(feature = "osce")]
+            osce: Enhancement::default(),
             stream_channels: channels,
             bandwidth: None,
             mode: None,
@@ -846,7 +855,7 @@ impl Decoder {
             return Err(Error::InternalError);
         }
         #[cfg(feature = "osce")]
-        if !self.silk_dec.osce_model.load_builtin() {
+        if !self.osce.model.load_builtin() {
             return Err(Error::InternalError);
         }
         Ok(())
@@ -869,7 +878,7 @@ impl Decoder {
         let Some(arrays) = parse_weights(data) else {
             #[cfg(feature = "osce")]
             {
-                self.silk_dec.osce_model.loaded = false;
+                self.osce.model.loaded = false;
             }
             return Err(Error::BadArg);
         };
@@ -886,7 +895,7 @@ impl Decoder {
         // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
         // disables OSCE.
         #[cfg(feature = "osce")]
-        let osce_loaded = self.silk_dec.osce_model.load_model(arrays);
+        let osce_loaded = self.osce.model.load_model(arrays);
         #[cfg(not(feature = "osce"))]
         let osce_loaded = true;
         // Upstream signals this failure with 1, a value outside the Opus error codes.
@@ -1170,6 +1179,8 @@ impl Decoder {
                     silk_out,
                     #[cfg(feature = "deep-plc")]
                     Some(&mut self.lpcnet),
+                    #[cfg(feature = "osce")]
+                    &mut self.osce,
                     self.celt_dec.arch,
                 );
                 let silk_frame_size = match decoded {
@@ -1750,19 +1761,16 @@ mod tests {
                 let len = enc.encode_float(&input, &mut packet).expect("packet");
                 let mut expected = vec![0.0; input.len()];
                 let mut actual = vec![0.0; input.len()];
-                stale.silk_dec.osce_scratch.fill(f32::NAN);
-                stale.silk_dec.osce_bwe_scratch.fill(f32::NAN);
+                stale.osce.scratch.fill(f32::NAN);
+                stale.osce.bwe_scratch.fill(f32::NAN);
                 for (dec, pcm) in [(&mut clean, &mut expected), (&mut stale, &mut actual)] {
                     dec.decode_float(Input::Packet(&packet[..len]), pcm)
                         .expect("samples");
                 }
                 assert_eq!(actual, expected, "packet {i} at complexity {complexity}");
             }
-            assert!(!stale.silk_dec.osce_scratch.is_empty());
-            assert_eq!(
-                stale.silk_dec.osce_bwe_scratch.is_empty(),
-                bwe == OsceBwe::Disabled
-            );
+            assert!(!stale.osce.scratch.is_empty());
+            assert_eq!(stale.osce.bwe_scratch.is_empty(), bwe == OsceBwe::Disabled);
         }
     }
 
@@ -1771,9 +1779,9 @@ mod tests {
     fn set_dnn_blob_without_every_osce_model_unloads_osce() {
         for blob in [opurs_weights::LACE, &[0; 64], &[]] {
             let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
-            assert!(dec.silk_dec.osce_model.loaded);
+            assert!(dec.osce.model.loaded);
             assert_eq!(dec.set_dnn_blob(blob), Err(Error::BadArg));
-            assert!(!dec.silk_dec.osce_model.loaded);
+            assert!(!dec.osce.model.loaded);
         }
     }
 
@@ -1794,6 +1802,6 @@ mod tests {
             Ok(())
         };
         assert_eq!(dec.set_dnn_blob(&blob), expected);
-        assert!(dec.silk_dec.osce_model.loaded);
+        assert!(dec.osce.model.loaded);
     }
 }

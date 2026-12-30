@@ -8,6 +8,8 @@ use core::hint;
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 
+use bytemuck::Zeroable;
+
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::weights::shared_builtin;
 use crate::{
@@ -297,7 +299,7 @@ impl Lace {
 
 /// LACE runtime state.
 // Upstream C: dnn/osce_structs.h:LACEState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub(crate) struct LaceState {
     #[debug(skip)]
     pub feature_net_conv2_state: [f32; 2 * 4 * LACE_HIDDEN_FEATURE_DIM],
@@ -311,17 +313,6 @@ pub(crate) struct LaceState {
 }
 
 impl LaceState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        feature_net_conv2_state: [0.0; 2 * 4 * LACE_HIDDEN_FEATURE_DIM],
-        feature_net_gru_state: [0.0; LACE_COND_DIM],
-        cf1_state: AdaCombState::ZERO,
-        cf2_state: AdaCombState::ZERO,
-        af1_state: AdaConvState::ZERO,
-        preemph_mem: 0.0,
-        deemph_mem: 0.0,
-    };
-
     /// Runs the LACE feature network.
     // Upstream C: dnn/osce.c:lace_feature_net
     pub(crate) fn run_feature_net(
@@ -536,12 +527,6 @@ impl LaceState {
             x_out[i] += LACE_PREEMPH * self.deemph_mem;
             self.deemph_mem = x_out[i];
         }
-    }
-}
-
-impl Default for LaceState {
-    fn default() -> Self {
-        Self::ZERO
     }
 }
 

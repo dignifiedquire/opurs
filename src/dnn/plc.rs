@@ -139,7 +139,7 @@ impl PlcModel {
 
 /// GRU states of the PLC model.
 // Upstream C: dnn/lpcnet_private.h:PLCNetState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug)]
 struct PlcModelState {
     #[debug(skip)]
     gru1_state: [f32; PLC_GRU1_STATE_SIZE],
@@ -403,7 +403,7 @@ impl PlcState {
             self.plc_net = if self.predict_pos == 0 {
                 PlcModelState::new()
             } else {
-                self.plc_bak[0].clone()
+                self.plc_bak[0]
             };
 
             while self.analysis_pos + FRAME_SIZE <= PLC_BUF_SIZE {
@@ -422,8 +422,8 @@ impl PlcState {
                     plc_features[2 * NB_BANDS..2 * NB_BANDS + NB_FEATURES]
                         .copy_from_slice(&self.features[..NB_FEATURES]);
                     plc_features[2 * NB_BANDS + NB_FEATURES] = 1.0;
-                    self.plc_bak[0] = self.plc_bak[1].clone();
-                    self.plc_bak[1] = self.plc_net.clone();
+                    self.plc_bak[0] = self.plc_bak[1];
+                    self.plc_bak[1] = self.plc_net;
                     // C: compute_plc_pred(st, st->features, plc_features) — output to st->features, but discarded
                     let mut feat_discard = [0.0f32; NB_FEATURES];
                     self.predict_features(&mut feat_discard, &plc_features, arch);
@@ -434,15 +434,15 @@ impl PlcState {
 
             // The history of the vocoder needs two feature vectors past the received audio. The
             // lost frame gets a third one below.
-            self.plc_bak[0] = self.plc_bak[1].clone();
-            self.plc_bak[1] = self.plc_net.clone();
+            self.plc_bak[0] = self.plc_bak[1];
+            self.plc_bak[1] = self.plc_net;
             let mut feat_tmp = [0.0f32; NB_FEATURES];
             self.read_fec_or_predict(&mut feat_tmp, arch);
             self.features[..NB_FEATURES].copy_from_slice(&feat_tmp);
             queue_features(&mut self.cont_features, &self.features);
 
-            self.plc_bak[0] = self.plc_bak[1].clone();
-            self.plc_bak[1] = self.plc_net.clone();
+            self.plc_bak[0] = self.plc_bak[1];
+            self.plc_bak[1] = self.plc_net;
             self.read_fec_or_predict(&mut feat_tmp, arch);
             self.features[..NB_FEATURES].copy_from_slice(&feat_tmp);
             queue_features(&mut self.cont_features, &self.features);
@@ -455,8 +455,8 @@ impl PlcState {
             self.analysis_gap = false;
         }
 
-        self.plc_bak[0] = self.plc_bak[1].clone();
-        self.plc_bak[1] = self.plc_net.clone();
+        self.plc_bak[0] = self.plc_bak[1];
+        self.plc_bak[1] = self.plc_net;
         let mut feat_tmp = [0.0f32; NB_FEATURES];
         if self.read_fec_or_predict(&mut feat_tmp, arch) {
             self.loss_count = 0;

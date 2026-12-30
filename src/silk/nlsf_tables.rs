@@ -111,7 +111,7 @@ const NLSF_PRED_WB_Q8: [u8; 30] = [
 const NLSF_DELTA_MIN_WB_Q15: [i16; 17] =
     [100, 3, 40, 3, 3, 3, 5, 14, 14, 10, 11, 3, 8, 9, 7, 3, 347];
 
-pub(crate) const NLSF_CB_WB: NlsfCodebook = NlsfCodebook {
+const NLSF_CB_WB: NlsfCodebook = NlsfCodebook {
     n_vectors: 32,
     order: 16,
     quant_step_size_q16: fix_const!(0.15, 16) as i16,
@@ -205,7 +205,7 @@ const NLSF_PRED_NB_MB_Q8: [u8; 18] = [
 
 const NLSF_DELTA_MIN_NB_MB_Q15: [i16; 11] = [250, 3, 6, 3, 3, 3, 4, 3, 3, 3, 461];
 
-pub(crate) const NLSF_CB_NB_MB: NlsfCodebook = NlsfCodebook {
+const NLSF_CB_NB_MB: NlsfCodebook = NlsfCodebook {
     n_vectors: 32,
     order: 10,
     quant_step_size_q16: fix_const!(0.18, 16) as i16,

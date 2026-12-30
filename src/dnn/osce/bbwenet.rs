@@ -8,6 +8,8 @@ use core::f64::consts::PI;
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 
+use bytemuck::{Zeroable, write_zeroes};
+
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::weights::shared_builtin;
 use crate::{
@@ -90,7 +92,7 @@ pub(crate) const BBWENET_AF3_OUT_CHANNELS: usize = 1;
 
 /// Resampler state for 2x upsampling and 3:2 interpolation.
 // Upstream C: dnn/osce_structs.h:resamp_state
-#[derive(Clone, Copy, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub struct UpsamplerState {
     #[debug(skip)]
     pub upsamp_buffer: [[f32; 3]; 2],
@@ -99,12 +101,6 @@ pub struct UpsamplerState {
 }
 
 impl UpsamplerState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        upsamp_buffer: [[0.0; 3]; 2],
-        interpol_buffer: [0.0; 8],
-    };
-
     /// Upsamples by 2 with IIR allpass filters.
     // Upstream C: dnn/osce.c:upsamp_2x
     fn upsample_2x(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
@@ -207,7 +203,7 @@ impl UpsamplerState {
 
 impl Default for UpsamplerState {
     fn default() -> Self {
-        Self::ZERO
+        Self::zeroed()
     }
 }
 
@@ -236,7 +232,7 @@ pub struct BbweNetLayers {
 
 /// BBWENet runtime state.
 // Upstream C: dnn/osce_structs.h:BBWENetState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub struct BbweNetState {
     #[debug(skip)]
     pub feature_net_conv1_state: [f32; BBWENET_FNET_CONV1_STATE_SIZE + BBWENET_FEATURE_DIM],
@@ -255,24 +251,6 @@ pub struct BbweNetState {
 }
 
 impl BbweNetState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE + BBWENET_FEATURE_DIM],
-        feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE + BBWENET_FNET_CONV1_OUT_SIZE],
-        feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
-        output_buffer: [0; OSCE_BWE_OUTPUT_DELAY],
-        af1_state: AdaConvState::ZERO,
-        af2_state: AdaConvState::ZERO,
-        af3_state: AdaConvState::ZERO,
-        tdshape1_state: AdaShapeState::ZERO,
-        tdshape2_state: AdaShapeState::ZERO,
-        resampler_state: [
-            UpsamplerState::ZERO,
-            UpsamplerState::ZERO,
-            UpsamplerState::ZERO,
-        ],
-    };
-
     /// Runs the BBWENet feature network: conv1, conv2, tconv and GRU.
     // Upstream C: dnn/osce.c:bbwe_feature_net
     fn run_feature_net(
@@ -557,13 +535,13 @@ impl BbweNetState {
 
     // Upstream C: dnn/osce.c:reset_bbwenet_state
     pub(super) fn reset(&mut self) {
-        *self = Self::ZERO;
+        write_zeroes(self);
     }
 }
 
 impl Default for BbweNetState {
     fn default() -> Self {
-        Self::ZERO
+        Self::zeroed()
     }
 }
 

@@ -7,10 +7,12 @@
 
 #[cfg(opurs_osce_dump)]
 use alloc::string::ToString;
-use alloc::sync::Arc;
+use alloc::{sync::Arc, vec::Vec};
 use core::array;
 #[cfg(opurs_osce_dump)]
 use std::{eprintln, fs::File, io, sync::LazyLock};
+
+use bytemuck::{Zeroable, write_zeroes};
 
 use crate::{
     arch::Arch,
@@ -37,7 +39,8 @@ pub(crate) mod nolace;
 
 /// Model that enhances decoded SILK frames.
 // Upstream C: dnn/osce.h:OSCE_METHOD_NONE
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Zeroable)]
+#[repr(u8)]
 pub(crate) enum OsceMethod {
     None,
     Lace,
@@ -74,28 +77,34 @@ pub(crate) const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATC
 
 /// Combined SILK OSCE-BWE state (features + runtime state).
 // Upstream C: silk/structs.h:silk_OSCE_BWE_struct
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Zeroable)]
 pub struct OsceBweState {
     pub features: OsceBweFeatureState,
     pub state: BbweNetState,
 }
 
 impl OsceBweState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        features: OsceBweFeatureState::ZERO,
-        state: BbweNetState::ZERO,
-    };
-
     // Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
-        *self = Self::ZERO;
+        write_zeroes(self);
         // This is the spectrum `calculate_features` stores for a silent frame.
         for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
             self.features.last_spec[2 * k] = 1e-9;
         }
         self.state.reset();
     }
+}
+
+/// The enhancement of both channels of a decoder, without its state.
+#[derive(Clone, Default, derive_more::Debug)]
+pub(crate) struct Enhancement {
+    pub model: OsceModel,
+    /// Scratch for the enhancement of both channels, allocated when it is first enabled.
+    #[debug(skip)]
+    pub scratch: Vec<f32>,
+    /// Scratch for the bandwidth extension of both channels, allocated when it is first enabled.
+    #[debug(skip)]
+    pub bwe_scratch: Vec<f32>,
 }
 
 /// Top-level OSCE model container.
@@ -337,7 +346,7 @@ pub fn osce_float2int16(input: &[f32], output: &mut [i16]) {
 
 /// Combined OSCE state (features + method-specific runtime state).
 // Upstream C: silk/structs.h:silk_OSCE_struct
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, Zeroable)]
 pub(crate) struct OsceState {
     pub features: OsceFeatureState,
     pub lace_state: LaceState,
@@ -346,35 +355,17 @@ pub(crate) struct OsceState {
 }
 
 impl OsceState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        features: OsceFeatureState::ZERO,
-        lace_state: LaceState::ZERO,
-        nolace_state: NoLaceState::ZERO,
-        method: OsceMethod::None,
-    };
-
     /// Clears the features and the state of `method`, and selects it.
     // Upstream C: dnn/osce.c:osce_reset
     pub(crate) fn reset(&mut self, method: OsceMethod) {
-        self.features = OsceFeatureState::ZERO;
+        write_zeroes(&mut self.features);
         match method {
             OsceMethod::None => {}
-            OsceMethod::Lace => {
-                self.lace_state = LaceState::ZERO;
-            }
-            OsceMethod::NoLace => {
-                self.nolace_state = NoLaceState::ZERO;
-            }
+            OsceMethod::Lace => write_zeroes(&mut self.lace_state),
+            OsceMethod::NoLace => write_zeroes(&mut self.nolace_state),
         }
         self.method = method;
         self.features.reset = 2;
-    }
-}
-
-impl Default for OsceState {
-    fn default() -> Self {
-        Self::ZERO
     }
 }
 

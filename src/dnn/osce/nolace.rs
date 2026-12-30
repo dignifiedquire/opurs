@@ -7,6 +7,8 @@ use alloc::{vec, vec::Vec};
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 
+use bytemuck::Zeroable;
+
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::weights::shared_builtin;
 use crate::{
@@ -593,7 +595,7 @@ impl NoLace {
 
 /// NoLACE runtime state.
 // Upstream C: dnn/osce_structs.h:NoLACEState
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, Zeroable)]
 pub(crate) struct NoLaceState {
     #[debug(skip)]
     pub feature_net_conv2_state: [f32; 2 * 4 * NOLACE_HIDDEN_FEATURE_DIM],
@@ -623,28 +625,6 @@ pub(crate) struct NoLaceState {
 }
 
 impl NoLaceState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        feature_net_conv2_state: [0.0; 2 * 4 * NOLACE_HIDDEN_FEATURE_DIM],
-        feature_net_gru_state: [0.0; NOLACE_COND_DIM],
-        post_cf1_state: [0.0; 2 * NOLACE_COND_DIM],
-        post_cf2_state: [0.0; 2 * NOLACE_COND_DIM],
-        post_af1_state: [0.0; 2 * NOLACE_COND_DIM],
-        post_af2_state: [0.0; 2 * NOLACE_COND_DIM],
-        post_af3_state: [0.0; 2 * NOLACE_COND_DIM],
-        cf1_state: AdaCombState::ZERO,
-        cf2_state: AdaCombState::ZERO,
-        af1_state: AdaConvState::ZERO,
-        af2_state: AdaConvState::ZERO,
-        af3_state: AdaConvState::ZERO,
-        af4_state: AdaConvState::ZERO,
-        tdshape1_state: AdaShapeState::ZERO,
-        tdshape2_state: AdaShapeState::ZERO,
-        tdshape3_state: AdaShapeState::ZERO,
-        preemph_mem: 0.0,
-        deemph_mem: 0.0,
-    };
-
     /// Runs the NoLACE feature network.
     // Upstream C: dnn/osce.c:nolace_feature_net
     fn run_feature_net(
@@ -1033,11 +1013,5 @@ impl NoLaceState {
             x_out[i] = x_buffer1[i] + NOLACE_PREEMPH * self.deemph_mem;
             self.deemph_mem = x_out[i];
         }
-    }
-}
-
-impl Default for NoLaceState {
-    fn default() -> Self {
-        Self::ZERO
     }
 }

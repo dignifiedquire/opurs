@@ -2,10 +2,12 @@
 // Upstream C: `silk/dec_API.c`
 
 #[cfg(feature = "osce")]
-use alloc::{vec, vec::Vec};
+use alloc::vec;
+
+use bytemuck::{Zeroable, write_zeroes};
 
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OsceMethod, OsceMode, OsceModel};
+use crate::dnn::osce::{Enhancement, OsceMethod, OsceMode};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 use crate::{
@@ -72,52 +74,25 @@ pub(crate) enum FramePosition {
 }
 
 // Upstream C: silk/dec_API.c:silk_decoder
-#[derive(Clone, derive_more::Debug)]
+#[derive(Clone, Copy, Debug, Zeroable)]
 #[repr(C)]
-pub(crate) struct Decoder {
+pub struct Decoder {
     pub channel_state: [DecoderState; 2],
     pub stereo: StereoDecoderState,
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
     pub prev_decode_only_middle: bool,
-    #[cfg(feature = "osce")]
-    pub osce_model: OsceModel,
-    /// Scratch for the enhancement of both channels, allocated when it is first enabled.
-    #[cfg(feature = "osce")]
-    #[debug(skip)]
-    pub osce_scratch: Vec<f32>,
-    /// Scratch for the bandwidth extension of both channels, allocated when it is first enabled.
-    #[cfg(feature = "osce")]
-    #[debug(skip)]
-    pub osce_bwe_scratch: Vec<f32>,
 }
 
 impl Decoder {
+    /// Resets the decoder state, and keeps the channel counts.
     // Upstream C: silk/dec_API.c:silk_InitDecoder
-    #[must_use]
-    pub(crate) fn new() -> Self {
-        Self {
-            channel_state: [DecoderState::new(), DecoderState::new()],
-            stereo: StereoDecoderState::default(),
-            n_channels_api: 0,
-            n_channels_internal: 0,
-            prev_decode_only_middle: false,
-            #[cfg(feature = "osce")]
-            osce_model: OsceModel::default(),
-            #[cfg(feature = "osce")]
-            osce_scratch: Vec::new(),
-            #[cfg(feature = "osce")]
-            osce_bwe_scratch: Vec::new(),
-        }
-    }
-
-    /// Resets the decoder state, and keeps the channel counts and the OSCE model.
     // Upstream C: silk/dec_API.c:silk_ResetDecoder
     pub(crate) fn reset(&mut self) {
         for ch in self.channel_state.iter_mut() {
             ch.reset();
         }
-        self.stereo = StereoDecoderState::default();
+        write_zeroes(&mut self.stereo);
         self.prev_decode_only_middle = false;
     }
 
@@ -130,6 +105,7 @@ impl Decoder {
         ps_range_dec: &mut RangeCoder<'_>,
         samples_out: &mut [f32],
         #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
+        #[cfg(feature = "osce")] osce: &mut Enhancement,
         arch: Arch,
     ) -> Result<usize, SilkError> {
         let mut decode_only_middle: bool = false;
@@ -142,11 +118,11 @@ impl Decoder {
         #[cfg(feature = "osce")]
         {
             use crate::dnn::osce::{OSCE_BWE_SCRATCH_SIZE, OSCE_SCRATCH_SIZE, OsceMethod};
-            if dec_control.osce_method != OsceMethod::None && ps_dec.osce_scratch.is_empty() {
-                ps_dec.osce_scratch = vec![0.0; OSCE_SCRATCH_SIZE];
+            if dec_control.osce_method != OsceMethod::None && osce.scratch.is_empty() {
+                osce.scratch = vec![0.0; OSCE_SCRATCH_SIZE];
             }
-            if dec_control.enable_osce_bwe && ps_dec.osce_bwe_scratch.is_empty() {
-                ps_dec.osce_bwe_scratch = vec![0.0; OSCE_BWE_SCRATCH_SIZE];
+            if dec_control.enable_osce_bwe && osce.bwe_scratch.is_empty() {
+                osce.bwe_scratch = vec![0.0; OSCE_BWE_SCRATCH_SIZE];
             }
         }
         let channel_state = &mut ps_dec.channel_state;
@@ -154,7 +130,7 @@ impl Decoder {
         debug_assert!(dec_control.n_channels_internal == 1 || dec_control.n_channels_internal == 2);
         // The bandwidth extension needs the OSCE models. Without them, the resampler runs alone.
         #[cfg(feature = "osce")]
-        if !ps_dec.osce_model.loaded {
+        if !osce.model.loaded {
             for mode in [
                 &mut dec_control.osce_extended_mode,
                 &mut dec_control.prev_osce_extended_mode,
@@ -170,7 +146,7 @@ impl Decoder {
             }
         }
         if dec_control.n_channels_internal > ps_dec.n_channels_internal {
-            channel_state[1].reset_all();
+            channel_state[1].reset();
         }
         let stereo_to_mono = dec_control.n_channels_internal == 1
             && ps_dec.n_channels_internal == 2
@@ -378,9 +354,9 @@ impl Decoder {
                     #[cfg(feature = "deep-plc")]
                     lpcnet_ch,
                     #[cfg(feature = "osce")]
-                    &ps_dec.osce_model,
+                    &osce.model,
                     #[cfg(feature = "osce")]
-                    &mut ps_dec.osce_scratch,
+                    &mut osce.scratch,
                     arch,
                 );
             } else {
@@ -437,12 +413,12 @@ impl Decoder {
                         channel_state[n].osce_bwe.reset();
                     }
 
-                    ps_dec.osce_model.extend_bandwidth(
+                    osce.model.extend_bandwidth(
                         &mut channel_state[n].osce_bwe,
                         resample_out,
                         resample_input,
                         n_samples_out_dec,
-                        &mut ps_dec.osce_bwe_scratch,
+                        &mut osce.bwe_scratch,
                         arch,
                     );
 
@@ -463,12 +439,12 @@ impl Decoder {
                         && dec_control.internal_sample_rate == 16000
                     {
                         // Fade out: run BWE into temp buffer and crossfade
-                        ps_dec.osce_model.extend_bandwidth(
+                        osce.model.extend_bandwidth(
                             &mut channel_state[n].osce_bwe,
                             &mut resamp_buffer,
                             resample_input,
                             n_samples_out_dec,
-                            &mut ps_dec.osce_bwe_scratch,
+                            &mut osce.bwe_scratch,
                             arch,
                         );
                         cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
@@ -573,34 +549,23 @@ mod tests {
         out: &mut [f32],
     ) -> Result<usize, SilkError> {
         let mut range_dec = RangeCoder::new_decoder(&[0]);
-        #[cfg(feature = "deep-plc")]
-        {
-            dec.decode(
-                ctrl,
-                DecodeMode::PacketLost,
-                FramePosition::First,
-                &mut range_dec,
-                out,
-                None,
-                Arch::default(),
-            )
-        }
-        #[cfg(not(feature = "deep-plc"))]
-        {
-            dec.decode(
-                ctrl,
-                DecodeMode::PacketLost,
-                FramePosition::First,
-                &mut range_dec,
-                out,
-                Arch::default(),
-            )
-        }
+        dec.decode(
+            ctrl,
+            DecodeMode::PacketLost,
+            FramePosition::First,
+            &mut range_dec,
+            out,
+            #[cfg(feature = "deep-plc")]
+            None,
+            #[cfg(feature = "osce")]
+            &mut Enhancement::default(),
+            Arch::default(),
+        )
     }
 
     #[test]
     fn decode_rejects_invalid_payload_size() {
-        let mut dec = Decoder::new();
+        let mut dec = Decoder::zeroed();
         let mut ctrl = baseline_control();
         let mut out = [0.0f32; 960];
         ctrl.payload_size_ms = 15;
@@ -610,7 +575,7 @@ mod tests {
 
     #[test]
     fn decode_rejects_invalid_internal_sampling_frequency() {
-        let mut dec = Decoder::new();
+        let mut dec = Decoder::zeroed();
         let mut ctrl = baseline_control();
         let mut out = [0.0f32; 960];
         ctrl.internal_sample_rate = 44_100;
