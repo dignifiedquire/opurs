@@ -5,7 +5,7 @@ use opurs::multistream::Layout;
 use crate::error::Error;
 
 /// The identification header.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Head {
     pub(crate) channels: u8,
     /// The samples at 48 kHz that a player drops at the start.
@@ -17,21 +17,25 @@ pub(crate) struct Head {
     pub(crate) family: u8,
     pub(crate) streams: u8,
     pub(crate) coupled_streams: u8,
+    /// The decoded channel for each output channel, or 255 for silence. Empty if the family has no
+    /// such table.
+    pub(crate) mapping: Vec<u8>,
 }
 
 impl Head {
     pub(crate) const MAGIC: &[u8] = b"OpusHead";
 
+    // Upstream C: opusfile/src/info.c:opus_head_parse
     pub(crate) fn decode(packet: &[u8]) -> Result<Self, Error> {
         let (fixed, table) = packet.split_first_chunk::<19>().ok_or(Error::Head)?;
         if !fixed.starts_with(Self::MAGIC) {
             return Err(Error::Head);
         }
+        let (version, channels, family) = (fixed[8], fixed[9], fixed[18]);
         // Versions up to 15 stay compatible with version 1.
-        if fixed[8] > 15 {
-            return Err(Error::Version(fixed[8]));
+        if version > 15 {
+            return Err(Error::Version(version));
         }
-        let (channels, family) = (fixed[9], fixed[18]);
         let is_allowed = match family {
             0 => matches!(channels, 1..=2),
             1 => matches!(channels, 1..=8),
@@ -43,11 +47,15 @@ impl Head {
         if !is_allowed {
             return Err(Error::Head);
         }
-        let (streams, coupled_streams) = if family == 0 {
-            (1, channels - 1)
+        let (streams, coupled_streams, mapping, rest) = if family == 0 {
+            (1, channels - 1, &[][..], table)
         } else {
-            decode_table(table, channels, family).ok_or(Error::Head)?
+            split_table(table, channels, family).ok_or(Error::Head)?
         };
+        // Only later versions can have more fields.
+        if version <= 1 && !rest.is_empty() {
+            return Err(Error::Head);
+        }
         Ok(Self {
             channels,
             pre_skip: u16::from_le_bytes([fixed[10], fixed[11]]),
@@ -56,23 +64,26 @@ impl Head {
             family,
             streams,
             coupled_streams,
+            mapping: mapping.to_vec(),
         })
     }
 }
 
-/// Returns the number of streams and of coupled streams, if the mapping table is valid.
-fn decode_table(table: &[u8], channels: u8, family: u8) -> Option<(u8, u8)> {
+/// Splits off the number of streams, the number of coupled streams and the mapping, if they are
+/// valid.
+fn split_table(table: &[u8], channels: u8, family: u8) -> Option<(u8, u8, &[u8], &[u8])> {
     let (&[streams, coupled_streams], table) = table.split_first_chunk()?;
     let channels = usize::from(channels);
     if family == 3 {
         // A matrix of 16-bit values has the place of the mapping.
         let decoded_channels = usize::from(streams) + usize::from(coupled_streams);
-        table.get(..2 * channels * decoded_channels)?;
+        let rest = table.get(2 * channels * decoded_channels..)?;
         Layout::new(streams, coupled_streams, &[0]).ok()?;
-    } else {
-        Layout::new(streams, coupled_streams, table.get(..channels)?).ok()?;
+        return Some((streams, coupled_streams, &[], rest));
     }
-    Some((streams, coupled_streams))
+    let (mapping, rest) = table.split_at_checked(channels)?;
+    Layout::new(streams, coupled_streams, mapping).ok()?;
+    Some((streams, coupled_streams, mapping, rest))
 }
 
 /// The comment header.
@@ -83,6 +94,7 @@ pub(crate) struct Tags {
 }
 
 impl Tags {
+    // Upstream C: opusfile/src/info.c:opus_tags_parse
     pub(crate) fn decode(packet: Vec<u8>) -> Result<Self, Error> {
         let (_, count, mut rest) = split_tags(&packet).ok_or(Error::Tags)?;
         for _ in 0..count {

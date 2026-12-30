@@ -64,6 +64,14 @@ With this feature, the tests also compare intermediate values of the encoders:
 cargo nextest run -p opurs-tools --cargo-profile=release --features hot-functions
 ```
 
+The nightly CI run compares `opurs info` with `opusinfo` from opus-tools. The script downloads and builds it in a folder of its own:
+
+```bash
+cargo build -p libopus-sys --target-dir ../opus-tools/libopus
+./scripts/build_opus_tools.sh ../opus-tools "$(find ../opus-tools/libopus -name libopus.a)"
+OPUS_TOOLS="$PWD/../opus-tools/bin" cargo nextest run -p opurs-cli --run-ignored only
+```
+
 Compiler flags turn on debug output, for example `RUSTFLAGS="--cfg opurs_ent_dump"`:
 
 | Flag | Effect |
