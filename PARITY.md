@@ -255,7 +255,7 @@ No C reference is built for WebAssembly, so the comparison has two steps. Both u
 
 For these streams, opurs on WebAssembly therefore returns the output of C at level 0. They cover every mode at every complexity, changes of the mode, every application, all sample rates and sample formats, mono, stereo, surround and Ambisonics, losses, FEC and DTX, and with `qext` also 96 kHz. The digests are those of builds without DNN features, because the features change the concealment also without a model. With DNN features, the first step still compares the streams with C, and the second does not run. No test compares the output of the DNN models on WebAssembly.
 
-Only the math library differs between the platforms. On `wasm32-unknown-unknown`, std has the `libm` of Rust's `compiler-builtins`, and on `wasm32-wasip1` the one of wasi-libc. The last digits of its `f64` results for `acos`, `cos`, `exp`, `log`, `log10` and `pow` can differ from those of the C reference. The digests show no such difference, and no test compares the functions themselves on WebAssembly.
+Only the math library differs between the platforms. On `wasm32-unknown-unknown`, std has the `libm` of Rust's `compiler-builtins`, and on `wasm32-wasip1` the one of wasi-libc. The last digits of its `f64` results for `acos`, `cos`, `exp`, `log`, `log10` and `pow` can differ from those of the C reference. The comparison of `libm_sweep` was run by hand for both targets, and finds no difference from the `libm` crate after the rounding to `f32`.
 
 - Every encoder calls these functions, so a difference could reach the packets of all streams.
 - The decoder calls `exp` and `cos` for hybrid and CELT frames, and none for SILK frames.
