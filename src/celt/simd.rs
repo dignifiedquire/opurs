@@ -28,6 +28,9 @@ pub(crate) mod aarch64;
 ))]
 pub(crate) mod neon;
 
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm32;
+
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
 // once at encoder/decoder init via `select_arch()`.
@@ -137,6 +140,9 @@ pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, a
     }
 
     let _ = arch;
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    wasm32::pitch_xcorr_simd128(x, y, xcorr, len);
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     super::pitch::pitch_xcorr_scalar(x, y, xcorr, len);
 }
 
