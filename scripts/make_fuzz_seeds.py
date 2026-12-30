@@ -249,6 +249,14 @@ def stream_seeds(streams, recordings, kind, layouts, output):
             # A pause in frames of 20 ms. It uses up the work of an input, so it comes last.
             seed += b"\6\1" + 15 * b"\0\0\0"
         yield seed
+    # Fill small buffers. The length of a stream in its packet takes two bytes from 252 bytes on.
+    for i, (layout, _) in enumerate(layouts):
+        seed = bytes([kind, i % 5, 4, 0, 4]) + layout + b"\1\0" + b"\7\0\1"
+        for size in range(250, 264):
+            # Frames of 5 ms with noise.
+            seed += b"\0\1\1" + draw_signal(2, None, 0) + b"\0\1\0" + size.to_bytes(2, "big")
+            seed += b"\0\0\0"
+        yield seed
     # Decode packets of two streams, with a loss after each fourth one.
     pairs = pair_streams(streams)
     starts = range(0, len(pairs) - 8, max(1, len(pairs) // 30))
