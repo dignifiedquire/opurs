@@ -187,7 +187,7 @@ The harnesses build opurs with the feature `__internals`, which can cap the leve
 `opurs-tools/tests/shipped_c_parity.rs` also codes fixed streams with the build that users get, and
 compares the output with that of C at the highest level of the machine.
 
-On x86_64, the packets of an encoder with SSE2 depend on the CPU, as in libopus. The PVQ search uses
+On x86_64, the packets of an encoder with SSE2 can depend on the CPU, as in libopus. The PVQ search uses
 the instructions `rcpps` and `rsqrtps`, and Intel and AMD CPUs return different approximations. The
 neural networks also use `rcpps`, so with DNN features the samples of a decoder can depend on the CPU
 too. Without these features they do not.

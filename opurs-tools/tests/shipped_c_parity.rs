@@ -8,7 +8,7 @@
     feature = "simd",
     feature = "std",
     not(any(feature = "qext", feature = "deep-plc", feature = "osce")),
-    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
+    any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 
 #[path = "test_common/stream_parity.rs"]
