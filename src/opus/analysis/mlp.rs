@@ -15,6 +15,7 @@ pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: usize, x: &[f32]) {
     debug_assert_eq!(out.len(), n);
     debug_assert_eq!(x.len(), m);
+    debug_assert!(m == 0 || weights.len() >= n + (m - 1) * col_stride);
     // C computes row after row. Several rows at once give the same sums, and the compiler uses SIMD.
     let (blocks, tail) = out.as_chunks_mut::<8>();
     let mut rows = weights;
