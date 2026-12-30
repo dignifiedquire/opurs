@@ -42,6 +42,7 @@ const MAX_NORM: usize = 8 * 130;
 const MAX_NORM: usize = 8 * 78;
 
 /// Returns the scratch values that [`quant_all_bands`] needs to decode `channels` coded channels.
+#[must_use]
 pub(crate) const fn decode_scratch_len(channels: usize) -> usize {
     channels * MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND
 }
