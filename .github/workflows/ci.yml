@@ -40,6 +40,9 @@ jobs:
           - encode_fuzzer
           - dred_fuzzer
           - extensions_fuzzer
+          - multistream_fuzzer
+          - repacketizer_fuzzer
+          - custom_fuzzer
       fail-fast: false
     env:
       FUZZ_TARGET: ${{ matrix.target }}
@@ -78,7 +81,12 @@ jobs:
           mkdir -p fuzz/nightly-corpus
           runs=$(gh run list --workflow ci.yml --event schedule --limit 14 --json databaseId --jq '.[].databaseId')
           for run in $runs; do
-            if gh run download "$run" --name "fuzz-corpus-$FUZZ_TARGET" --dir fuzz/nightly-corpus; then
+            # Only a run without a corpus may lead to an older one. Any other error fails the job, or
+            # it would save a small corpus that hides the one of the nights before.
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=fuzz-corpus-$FUZZ_TARGET" \
+              --jq '[.artifacts[] | select(.expired | not)] | length')
+            if [ "$count" -gt 0 ]; then
+              gh run download "$run" --name "fuzz-corpus-$FUZZ_TARGET" --dir fuzz/nightly-corpus
               break
             fi
           done
