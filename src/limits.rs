@@ -6,12 +6,12 @@ use crate::enums::{FrameDuration, SampleRate};
 ///
 /// It has room for 120 ms at any bitrate, and a longer output changes nothing. A
 /// shorter output is valid too, because the encoder lowers the quality to fit it.
-/// Upstream recommends 4000 bytes, and they have room for 60 ms at any bitrate.
+/// Upstream recommends 4000 bytes.
 ///
-/// A [`multistream`](crate::multistream) or [`projection`](crate::projection)
-/// encoder needs this length for each of its streams. With the quality extension
-/// (feature `qext`), packets above 40 ms can be longer. Three times this length has
-/// room for all of them.
+/// For a [`multistream`](crate::multistream) or [`projection`](crate::projection)
+/// encoder, this length and 2 more bytes for each stream are enough. With the
+/// quality extension (feature `qext`), packets above 40 ms can be longer. Three
+/// times this length has room for all of them.
 ///
 /// ```
 /// use opurs::{Application, Channels, Encoder, MAX_PACKET_LEN, SampleRate};
