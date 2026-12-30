@@ -2,6 +2,8 @@
 // Upstream C: `silk/VAD.c`
 // Upstream C: `silk/ana_filt_bank_1.c`
 
+use bytemuck::Zeroable;
+
 #[cfg(not(feature = "simd"))]
 use crate::arch::Arch;
 #[cfg(feature = "simd")]
@@ -43,7 +45,7 @@ impl From<bool> for OpusActivity {
 }
 
 // Upstream C: silk/structs.h:silk_VAD_state
-#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default, Zeroable)]
 #[repr(C)]
 pub struct VadState {
     /// Analysis filterbank state: 0-8 kHz, at an internal sample rate of 16 kHz.

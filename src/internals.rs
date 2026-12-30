@@ -193,8 +193,14 @@ pub mod frame_analysis {
 /// Access to the state that the encoders keep between packets.
 #[cfg(feature = "__hot-functions")]
 pub mod encoder_state {
-    use crate::{Bandwidth, Channels, Encoder, Mode, multistream};
-    pub use crate::{celt::encoder::Encoder as CeltEncoder, opus::stereo_width::StereoWidthState};
+    use crate::{
+        Bandwidth, Channels, Encoder, Mode, multistream, opus::analysis::TonalityAnalysisState,
+    };
+    pub use crate::{
+        celt::encoder::Encoder as CeltEncoder,
+        opus::stereo_width::StereoWidthState,
+        silk::{encoder::Encoder as SilkEncoder, stereo::StereoEncoderState},
+    };
 
     /// The state of an Opus encoder without its SILK and CELT encoders.
     #[derive(Debug)]
@@ -221,6 +227,18 @@ pub mod encoder_state {
         &encoder.celt_enc
     }
 
+    /// Returns the SILK encoder. Every application has one.
+    #[must_use]
+    pub fn silk_encoder(encoder: &Encoder) -> &SilkEncoder {
+        &encoder.state.silk_enc
+    }
+
+    /// Returns the state of the tonality analysis.
+    #[must_use]
+    pub fn analysis_state(encoder: &Encoder) -> &TonalityAnalysisState {
+        &encoder.state.analysis
+    }
+
     /// Returns the overlap and the pre-emphasis memory of the surround analysis.
     ///
     /// Both are empty without surround masking.
@@ -244,7 +262,7 @@ pub mod encoder_state {
             auto_bandwidth: encoder.auto_bandwidth,
             variable_hp_smth2_q15: encoder.variable_hp_smth2_q15,
             hp_mem: encoder.hp_mem,
-            delay_buffer: &encoder.delay_buffer[..delay_len],
+            delay_buffer: &encoder.state.delay_buffer[..delay_len],
             prev_hb_gain: encoder.prev_hb_gain,
             hybrid_stereo_width_q14: encoder.hybrid_stereo_width_q14,
             nb_no_activity_ms_q1: encoder.nb_no_activity_ms_q1,
