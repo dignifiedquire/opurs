@@ -831,9 +831,8 @@ jobs:
         run: ./scripts/fetch_test_files.sh dnn
       - name: Run weight verification and integration tests
         run: cargo nextest run --workspace --features "${{ matrix.features }}" --cargo-profile=release
-      # The tests with OSCE alone take less time, so the benchmark runs after them.
       - name: Test DNN comparison bench (Rust vs C)
-        if: matrix.name == 'osce'
+        if: matrix.name == 'dnn'
         run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison -- --test
 
   parity-harness:
