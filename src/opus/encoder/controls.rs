@@ -771,6 +771,10 @@ impl Encoder {
     /// replaces a model that is loaded already, also the one of the feature
     /// `builtin-weights`.
     ///
+    /// The files in the `data` folder of
+    /// [opurs-weights](https://crates.io/crates/opurs-weights) form such a blob
+    /// when joined into one file.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model of DRED, and the

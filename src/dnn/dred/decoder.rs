@@ -224,6 +224,10 @@ impl DredDecoder {
     ///
     /// The object has the upstream "DNNw" format. It also replaces a built-in model.
     ///
+    /// The files in the `data` folder of
+    /// [opurs-weights](https://crates.io/crates/opurs-weights) form such an object
+    /// when joined into one file.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model

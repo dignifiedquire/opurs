@@ -260,6 +260,8 @@ pub struct CommonOptions {
     pub loss: u32,
     /// Ignore extensions found in packet padding (decoder only).
     pub ignore_extensions: bool,
+    /// Enable OSCE bandwidth extension (single-stream decoder only). Requires `osce` feature.
+    pub osce_bwe: bool,
 }
 
 #[derive(Debug, Copy, Clone)]

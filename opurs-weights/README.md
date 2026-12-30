@@ -2,7 +2,7 @@
 
 The neural network models of libopus for [opurs](https://crates.io/crates/opurs).
 
-opurs loads them with its feature `builtin-weights`. There is no need to add this crate yourself.
+opurs loads them with its feature `builtin-weights`. There is no need to add this crate yourself. Without `builtin-weights`, `set_dnn_blob` takes the files in `data`, joined into one file.
 
 | Feature | Models |
 |---|---|
