@@ -7,8 +7,16 @@ use libopus_sys::{
     OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
+#[cfg(feature = "dnn")]
+use opurs::dred::Processing;
 use opurs_tools::parity::{DecoderOp, EncoderControl};
 
+#[cfg(feature = "dnn")]
+use crate::{SAMPLE_RATES, draw_sample_format};
+
+/// The largest `max_dred_samples` and `dred_offset` C takes as an `opus_int32`.
+#[cfg(feature = "dnn")]
+const C_INT_MAX: usize = i32::MAX as usize;
 /// The highest kind that `draw_encoder_control` draws, one more with DRED and with QEXT.
 const LAST_ENCODER_CONTROL: u8 = 16 + cfg!(feature = "dnn") as u8 + cfg!(feature = "qext") as u8;
 
@@ -89,6 +97,47 @@ pub fn draw_decoder_control(u: &mut Unstructured<'_>) -> Result<DecoderOp> {
         _ => DecoderOp::Reset,
     };
     Ok(control)
+}
+
+/// Returns an operation on the DRED data of `packet`: a parse for a `kind` of 0 or 1, the
+/// processing for 2, and a decode for any other.
+///
+/// `unit` is the number of samples in 2.5 ms.
+#[cfg(feature = "dnn")]
+pub fn draw_dred_op(
+    u: &mut Unstructured<'_>,
+    kind: u8,
+    packet: &[u8],
+    unit: u16,
+) -> Result<DecoderOp> {
+    Ok(match kind {
+        0 | 1 => DecoderOp::DredParse {
+            packet: packet.to_vec(),
+            max_dred_samples: draw_dred_samples(u)?,
+            sampling_rate: *u.choose(SAMPLE_RATES)?,
+            processing: if u.arbitrary()? {
+                Processing::Deferred
+            } else {
+                Processing::Now
+            },
+        },
+        2 => DecoderOp::DredProcess,
+        _ => DecoderOp::DredDecode {
+            dred_offset: draw_dred_samples(u)?,
+            format: draw_sample_format(u)?,
+            frame_size: u.int_in_range(1..=48)? * unit,
+        },
+    })
+}
+
+/// Returns a number of samples that is mostly in the range of DRED.
+#[cfg(feature = "dnn")]
+fn draw_dred_samples(u: &mut Unstructured<'_>) -> Result<usize> {
+    if u.ratio(1, 8)? {
+        u.int_in_range(0..=C_INT_MAX)
+    } else {
+        u.int_in_range(0..=200_000)
+    }
 }
 
 /// Returns a 0/1 control value, or one of the invalid values next to them.
