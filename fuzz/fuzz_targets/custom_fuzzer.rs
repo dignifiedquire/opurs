@@ -142,6 +142,8 @@ impl Session {
             _ => {
                 let pcm = signal.next_frame(u, &FRAME_UNITS)?;
                 let mut max_bytes = draw_buffer_size(u, 200, MAX_PACKET)?;
+                // This avoids two bytes in CBR with a header and a bitrate, where C writes past the
+                // output.
                 if self.encoder.is_overflow(max_bytes) {
                     max_bytes += 1;
                 }

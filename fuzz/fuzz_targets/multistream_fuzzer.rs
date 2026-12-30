@@ -34,7 +34,7 @@ const MAX_FRAME_INPUT: usize = 512;
 /// The length of a pause in units of 2.5 ms. DTX starts after 80 of them.
 const PAUSE_UNITS: usize = 120;
 /// The codec time of an input, in units of 2.5 ms for each stream. It ends slow inputs.
-const MAX_WORK: usize = 600;
+const MAX_WORK: usize = 300;
 /// The entry of a channel table for a silent channel.
 const SILENT: u8 = 255;
 /// Channel counts of the surround encoder for ambisonics. The last two are invalid.

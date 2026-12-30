@@ -278,10 +278,9 @@ impl CustomEncoderPair {
         }
     }
 
-    /// Returns whether C now writes three bytes into an output of `max_bytes` bytes.
+    /// Returns whether C now writes past an output of `max_bytes` bytes.
     ///
-    /// CBR with a bitrate codes at least two bytes after the header, also into an output of two.
-    /// opurs then writes two bytes, so such an encode cannot be compared.
+    /// This is the case for two bytes in CBR with a header and a bitrate.
     #[must_use]
     pub fn is_overflow(&self, max_bytes: u16) -> bool {
         let is_cbr = self.vbr.vbr == 0 && self.bitrate != Bitrate::Max;
