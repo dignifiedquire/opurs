@@ -177,7 +177,7 @@ pub(crate) fn render(
                 Signal::Voice { hz, amplitude } => {
                     let is_voiced = *t * 100 / rate as u64 % 10 < 6;
                     let pitch = f64::from(hz) * hz_scale * phase + 0.8 * (TAU * 5.0 * phase).sin();
-                    // The harmonics fall by 1/k, with a peak at the fifth, like a formant.
+                    // The harmonics fall by 1/k, with a peak at the fifth, like the resonance of a vowel.
                     let wave: f64 = (1..=8)
                         .map(|k| {
                             let weight = if k == 5 { 0.6 } else { 0.4 / f64::from(k) };

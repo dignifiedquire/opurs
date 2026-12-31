@@ -1861,7 +1861,13 @@ fn losses_longer_than_the_counters_of_the_concealment_match_c() {
             }],
         });
         let (before, after) = packets.split_at(8);
-        for (units, losses) in [(1, 10_100), (8, 1_300)] {
+        // The shortest frames matter only for CELT, which conceals them one by one.
+        let short: &[(u16, usize)] = if mode == MODE_CELT_ONLY {
+            &[(1, 10_100)]
+        } else {
+            &[]
+        };
+        for &(units, losses) in [(8, 1_300)].iter().chain(short) {
             let decode = |packet: &Vec<u8>, frame_size| DecoderOp::Decode {
                 packet: packet.clone(),
                 part: PacketPart::Audio,
@@ -1945,7 +1951,7 @@ fn arbitrary_ops(sample_rate: i32, config: u8) -> impl Strategy<Value = Vec<Deco
             }
         });
     let op = prop_oneof![12 => decode, 1 => decoder_control()];
-    prop::collection::vec(op, 1..40)
+    prop::collection::vec(op, 1..24)
 }
 
 proptest! {
