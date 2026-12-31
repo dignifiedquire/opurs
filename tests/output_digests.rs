@@ -11,8 +11,16 @@
 #[path = "test_common/streams.rs"]
 mod streams;
 
-use opurs::{Dtx, InbandFec, Mode, internals::set_arch_cap, packet::Packet};
+use opurs::{
+    self as codec, Dtx, Encoder, InbandFec, Mode,
+    internals::{self, set_arch_cap},
+    packet::Packet,
+};
 use streams::{Call, Coding, Group, Setting, Stream, digest};
+
+fn force_mode(encoder: &mut Encoder, mode: Mode) {
+    internals::set_force_mode(encoder, Some(mode));
+}
 
 fn packets(calls: &[Call]) -> impl Iterator<Item = &[u8]> {
     calls.iter().filter_map(|call| match call {

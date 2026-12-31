@@ -68,14 +68,17 @@ pub(crate) fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
     const WARPING: f32 = 0.245;
 
     let signal = Signal::read_speech().resample_to_wideband();
-    // The encoder analyzes two subframes at once.
-    let inputs: Vec<[[f32; WINDOW]; 2]> = signal
-        .chunks_exact(FRAME_SIZE)
+    let arch = select_arch();
+    // The encoder analyzes all subframes at once. The windows overlap.
+    let inputs: Vec<[[f32; WINDOW]; SUBFRAMES]> = signal
+        .windows((SUBFRAMES - 1) * SUBFRAME_SIZE + WINDOW)
+        .step_by(FRAME_SIZE)
         .take(FRAMES)
         .map(|frame| {
             let window = |i: usize| (PI * (i as f32 + 0.5) / WINDOW as f32).sin();
-            [0, SUBFRAME_SIZE]
-                .map(|start| array::from_fn(|i| window(i) * f32::from(frame[start + i])))
+            array::from_fn(|k| {
+                array::from_fn(|i| window(i) * f32::from(frame[k * SUBFRAME_SIZE + i]))
+            })
         })
         .collect();
     let [length, order] = black_box([WINDOW, ORDER]);
@@ -83,10 +86,10 @@ pub(crate) fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
     compare(
         c,
         "silk_warped_autocorrelation",
-        "2x240",
+        "4x240",
         &inputs,
-        [[0.0; ORDER + 1]; 2],
-        |input, corr| warped_autocorrelation(corr, input, warping, length, order),
+        [[0.0; ORDER + 1]; SUBFRAMES],
+        |input, corr| warped_autocorrelation(corr, input, warping, length, order, arch),
         |input, corr| {
             for (input, corr) in input.iter().zip(corr) {
                 // SAFETY: `input` holds `length` samples, and `corr` has room for `order + 1`

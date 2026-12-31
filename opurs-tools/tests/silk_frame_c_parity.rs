@@ -2,9 +2,9 @@
 
 mod test_common;
 
-use std::{ffi::c_void, mem};
+use std::{ffi::c_void, mem, ops::Range};
 
-use libopus_sys as _;
+use libopus_sys::silk_warped_autocorrelation_FLP;
 use opurs::{
     RateControl,
     internals::{
@@ -13,12 +13,14 @@ use opurs::{
             CodingMode, EncoderControl, EncoderFrameParams, EncoderState, OpusActivity,
             short2float_array,
         },
+        hot_functions::warped_autocorrelation,
         select_arch,
     },
 };
 use opurs_tools::parity;
 use proptest::{prelude::*, test_runner::TestCaseError};
 use test_common::{
+    TestRng,
     fields::Fields,
     sound::{Sound, SoundRenderer, sound},
 };
@@ -63,6 +65,9 @@ const SETTINGS: [&str; 37] = [
     "input_quality_bands_q15[2]",
     "input_quality_bands_q15[3]",
 ];
+/// The longest window of the noise shaping analysis.
+// Upstream C: silk/define.h:SHAPE_LPC_WIN_MAX
+const SHAPE_LPC_WIN_MAX: usize = 240;
 /// Room for the residual of the pitch analysis, the longest history, frame and lookahead.
 const RESIDUAL_LEN: usize = 2 * 320 + 32;
 /// The lookahead of the noise shaping analysis in ms.
@@ -788,6 +793,107 @@ fn run(segments: &[Segment]) -> Result<(), TestCaseError> {
         }
     }
     Ok(())
+}
+
+/// Returns C's autocorrelation of a window for a warped frequency axis.
+fn autocorrelate_in_c(
+    window: &[f32; SHAPE_LPC_WIN_MAX],
+    warping: f32,
+    length: usize,
+    order: usize,
+) -> [f32; 25] {
+    assert!(length <= window.len() && order < 25);
+    let mut corr = [1.0; 25];
+    // SAFETY: `window` holds at least `length` samples, and `corr` has room for `order + 1` values.
+    unsafe {
+        silk_warped_autocorrelation_FLP(
+            corr.as_mut_ptr(),
+            window.as_ptr(),
+            warping,
+            length as i32,
+            order as i32,
+        );
+    }
+    corr
+}
+
+/// Returns a window whose products cancel in the sum of the odd `lag`, up to rounding errors.
+///
+/// The order of the additions then changes the sum, despite the rounding to `f32`.
+fn setup_cancelling_window(
+    rng: &mut TestRng,
+    warping: f32,
+    length: usize,
+    lag: usize,
+) -> [f32; SHAPE_LPC_WIN_MAX] {
+    let half = (length - 24) / 2;
+    let mut window = [0.0; SHAPE_LPC_WIN_MAX];
+    for n in 0..half {
+        let sample = 32768.0 * rng.next_f32().abs();
+        window[n] = sample;
+        window[length - half + n] = if n % 2 == 0 { sample } else { -sample };
+    }
+    window[half] = 1.0;
+    // Finds the factor between two others, one for a sum below 0 and one for a sum above 0.
+    let mut scale = |samples: Range<usize>, mut below: f32, mut above: f32| {
+        let unscaled = window;
+        for _ in 0..40 {
+            let factor = f32::midpoint(below, above);
+            for n in samples.clone() {
+                window[n] = unscaled[n] * factor;
+            }
+            if autocorrelate_in_c(&window, warping, length, lag + 1)[lag] < 0.0 {
+                below = factor;
+            } else {
+                above = factor;
+            }
+        }
+    };
+    scale(length - half..length, 16.0, 0.0);
+    scale(half..half + 1, -16.0, 16.0);
+    window
+}
+
+fn assert_warped_autocorrelations_match_c<const WINDOWS: usize>(
+    windows: &[[f32; SHAPE_LPC_WIN_MAX]; WINDOWS],
+    warping: f32,
+    length: usize,
+    order: usize,
+) {
+    let expected = windows.map(|window| autocorrelate_in_c(&window, warping, length, order));
+    for level in parity::arch_levels() {
+        let mut corr = [[1.0; 25]; WINDOWS];
+        let arch = detect_arch().capped(level);
+        warped_autocorrelation(&mut corr, windows, warping, length, order, arch);
+        assert_eq!(
+            corr.map(|corr| corr.map(f32::to_bits)),
+            expected.map(|corr| corr.map(f32::to_bits)),
+            "{arch:?}, {WINDOWS} windows, warping {warping}, length {length}, order {order}"
+        );
+    }
+}
+
+#[test]
+fn warped_autocorrelations_match_c() {
+    let mut rng = TestRng::from_iseed(0x3a9);
+    // The energy is halfway between two `f32` values, and the small samples count only if two of
+    // them are added to each other first.
+    let mut halfway = [0.0; SHAPE_LPC_WIN_MAX];
+    halfway[..4].copy_from_slice(&[1.0, 2.0f32.powi(-12), 9.4e-9, 9.4e-9]);
+    halfway[60..62].fill(9.4e-9);
+    // The encoder has lengths of 88 to 240.
+    for length in (86..=91).chain(177..=180).chain(237..=240) {
+        for warping in [0.12, 0.19, 0.25] {
+            let [first, second] =
+                [3, 5].map(|lag| setup_cancelling_window(&mut rng, warping, length, lag));
+            let noise = [(); SHAPE_LPC_WIN_MAX].map(|()| 32768.0 * rng.next_f32());
+            let windows = [first, halfway, noise, second];
+            for order in [12, 14, 16, 20, 24] {
+                assert_warped_autocorrelations_match_c(&windows, warping, length, order);
+                assert_warped_autocorrelations_match_c(&[first, second], warping, length, order);
+            }
+        }
+    }
 }
 
 proptest! {

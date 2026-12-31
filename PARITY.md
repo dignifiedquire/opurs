@@ -183,6 +183,16 @@ The inverse of opurs runs at every level, and C runs at its highest level each t
 build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 
+The harnesses build opurs with the feature `__internals`, which can cap the level.
+`opurs-tools/tests/shipped_c_parity.rs` also codes fixed streams with the build that users get, and
+compares the output with that of C at the highest level of the machine. On aarch64 this test cannot
+see a wrong choice between NEON and DOTPROD, because both have the same output without DNN features.
+
+On x86_64, the packets of an encoder with SSE2 can depend on the CPU, as in libopus. The PVQ search
+uses the instructions `rcpps` and `rsqrtps`, and Intel and AMD CPUs return different approximations.
+The neural networks also use `rcpps`, so with DNN features the samples of a decoder can depend on the
+CPU too. Without these features they do not.
+
 Three tests compare intermediate values, because a small error in them seldom changes a packet. They
 use random audio at one level, and keep a state of their own on each side:
 
@@ -191,7 +201,8 @@ use random audio at one level, and keep a state of their own on each side:
 - `opurs-tools/tests/tonality_c_parity.rs`: the state and the result of the tonality analysis after
   every call.
 - `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
-  coefficients and gains of every SILK frame, one step at a time.
+  coefficients and gains of every SILK frame, one step at a time. It also compares the warped
+  autocorrelation at every level, with windows whose sums show the order of the additions.
 
 With the feature `hot-functions`, which these tests need, the encoder and multistream harnesses also
 compare the state that each encoder keeps between packets. It holds the memories of the filters, the
