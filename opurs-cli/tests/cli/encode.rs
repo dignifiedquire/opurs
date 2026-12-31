@@ -21,6 +21,9 @@ use crate::{
     opusenc::audio,
 };
 
+/// The longest data of a WAV file with a length that can be true.
+const MAX_WAV_LEN: u32 = 0x7ffe_ffff;
+
 pub(crate) struct EncodedFile {
     pub(crate) code: i32,
     /// `None` if the program did not create the output.
@@ -310,6 +313,32 @@ fn every_option_reaches_the_encoder() {
 }
 
 #[test]
+fn the_default_bitrate_follows_the_sample_rate() {
+    for (rate, channels, bitrate) in [
+        (1000, 1, 24.0),
+        (8000, 1, 25.0),
+        (16_000, 1, 33.0),
+        (32_000, 2, 73.5),
+        (44_099, 1, 61.0),
+        (44_100, 1, 64.0),
+        (96_000, 2, 96.0),
+    ] {
+        let data = to_16_bits(&audio(channels.into(), rate as usize));
+        let wav = Wav {
+            rate,
+            ..Wav::new(channels, &data)
+        }
+        .build();
+        let expected = encode(&wav, &[]).packets();
+        for (bitrate, is_default) in [(bitrate, true), (bitrate + 0.5, false)] {
+            let encoded = encode(&wav, &["--bitrate", &bitrate.to_string()]);
+            let is_equal = encoded.packets() == expected;
+            assert_eq!(is_equal, is_default, "{rate} Hz, {bitrate} kbit/s");
+        }
+    }
+}
+
+#[test]
 fn every_sample_rate_comes_back() {
     for rate in [100, 8000, 11_025, 44_100, 47_999, 96_000, 768_000] {
         for frames in [0, 1, 479, 480, 5000] {
@@ -460,8 +489,8 @@ fn an_unknown_length_means_the_end_of_the_file() {
     let mut wav = Wav::new(2, &data);
     let expected = encode(&wav.build(), &["--serial", "1"]).data;
     // `ffmpeg` writes the largest value into a pipe, and `opurs` half of it. Four samples are too
-    // few for an honest length.
-    for len in [0, 4 * 4, u32::MAX, 0x7fff_ffff] {
+    // few for an honest length, and more than `MAX_WAV_LEN` are too many.
+    for len in [0, 4 * 4, u32::MAX, 0x7fff_ffff, MAX_WAV_LEN + 1] {
         wav.len = len;
         let encoded = encode(&wav.build(), &["--serial", "1"]);
         assert_intact(&encoded, 5000);
@@ -487,6 +516,10 @@ fn a_known_length_ends_the_audio() {
     let report = info(encoded.data.as_deref().unwrap());
     assert!(report.values("Duration")[0].contains("(5000 samples"));
     assert_intact(&encode(&wav.build(), &["--ignorelength"]), 5000);
+    wav.len = MAX_WAV_LEN;
+    let encoded = encode(&wav.build(), &[]);
+    let missing = format!("are missing ({} for", MAX_WAV_LEN / 4 - 5000);
+    assert!(encoded.errors.contains(&missing), "{}", encoded.errors);
 }
 
 #[test]
