@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn extensions_end_after_a_malformed_one() {
-        // The length of the second extension exceeds the padding, which hides the third one.
+        // The length of the second extension exceeds the padding.
         let packet = [0x83, 0x41, 7, 3 << 1 | 1, 9, 33 << 1 | 1, 5, 0, 4 << 1, 0];
         let packet = Packet::parse(&packet).unwrap();
         let mut extensions = packet.extensions();
@@ -260,8 +260,9 @@ mod tests {
             repacketizer.push(&packet[..len]).unwrap();
         }
         let len = repacketizer.emit(0..3, &mut merged).unwrap();
-        let own = Extension::new(121, 2, b"server").unwrap();
-        let len = add_extensions(&mut merged, len, &[own]).unwrap();
+        let own = [(122, b"server"), (121, b"router")]
+            .map(|(id, data)| Extension::new(id, 2, data).unwrap());
+        let len = add_extensions(&mut merged, len, &own).unwrap();
         pad(&mut merged[..4000], len).unwrap();
         merged.truncate(4000);
 
@@ -274,7 +275,8 @@ mod tests {
         let expected = [
             Extension::new(120, 0, &[0; 5]).unwrap(),
             Extension::new(120, 1, &[1; 5]).unwrap(),
-            own,
+            own[0],
+            own[1],
             Extension::new(120, 2, &[2; 5]).unwrap(),
         ];
         assert_eq!(extensions, expected);
@@ -295,7 +297,7 @@ mod tests {
 
     #[test]
     fn add_extensions_keeps_the_packet_after_an_error() {
-        // Two frames in a code 3 packet, which a new packet codes with code 1.
+        // Two equal frames in a code 3 packet. A new packet has code 1.
         let packet = [0x83, 2, 1, 2, 3, 4, 5, 6];
         let mut buf = [0; 20];
         buf[..8].copy_from_slice(&packet);
