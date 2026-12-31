@@ -1367,7 +1367,7 @@ jobs:
       - name: Check the references of opurs-cli to the C sources
         run: ./scripts/check_upstream_refs.sh "$RUNNER_TEMP/opus-tools/src" opurs-cli
       - name: Compare opurs with opusinfo and opusdec
-        run: OPUS_TOOLS="$RUNNER_TEMP/opus-tools/bin" cargo nextest run -p opurs-cli --run-ignored only
+        run: OPUS_TOOLS="$RUNNER_TEMP/opus-tools/bin" cargo nextest run -p opurs-cli --cargo-profile=release --run-ignored only
 
   wasm-nightly:
     name: Test (wasm32, ${{ matrix.name }})
