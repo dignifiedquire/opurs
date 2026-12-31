@@ -8,24 +8,31 @@ use core::arch::x86::*;
 use core::arch::x86_64::*;
 use core::{iter, ops::Range};
 
-use crate::silk::{
-    constants::{
-        DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
-        MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
-        QUANT_LEVEL_ADJUST_Q10, SHAPE_LPC_WIN_MAX,
-    },
-    decoder_state::synthesize_speech_scalar,
-    fixed_point::{
-        RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, fix_const, inverse32_varq, lin2log, rand,
-        rshift_round, smlawb, smlawt, smulbb, smulwb, smulww,
-    },
-    indices::{SideInfoIndices, SignalType},
-    ltp::{VqWmatEcParams, VqWmatEcResult},
-    nsq::{NsqConfig, NsqState},
-    nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
-    resampler::{
-        down_fir::{MAX_FIR_FRACS, ResamplerDownFirParams, downsample},
-        tables::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
+use bytemuck::must_cast;
+
+use crate::{
+    lanes::{lanes, lanes_mut},
+    silk::{
+        constants::{
+            DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
+            MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
+            QUANT_LEVEL_ADJUST_Q10, SHAPE_LPC_WIN_MAX,
+        },
+        decoder_state::synthesize_speech_scalar,
+        fixed_point::{
+            RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, fix_const, inverse32_varq, lin2log, rand,
+            rshift_round, smlawb, smlawt, smulbb, smulwb, smulww,
+        },
+        indices::{SideInfoIndices, SignalType},
+        ltp::{VqWmatEcParams, VqWmatEcResult},
+        nsq::{NsqConfig, NsqState},
+        nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
+        resampler::{
+            down_fir::{MAX_FIR_FRACS, ResamplerDownFirParams, downsample},
+            tables::{
+                RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
+            },
+        },
     },
 };
 
@@ -36,27 +43,21 @@ const SAMPLES_PER_PASS: usize = 4;
 #[target_feature(enable = "sse2")]
 #[inline]
 fn loadu_i16x8(v: &[i16], i: usize) -> __m128i {
-    let v = &v[i..i + 8];
-    // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
+    must_cast(*lanes::<_, 8>(v, i))
 }
 
 /// Loads `v[i..i + 4]` into the low 64 bits and zeroes the rest.
 #[target_feature(enable = "sse2")]
 #[inline]
 fn loadl_i16x4(v: &[i16], i: usize) -> __m128i {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 8 bytes the load reads.
-    unsafe { _mm_loadl_epi64(v.as_ptr().cast::<__m128i>()) }
+    _mm_set_epi64x(0, must_cast(*lanes::<_, 4>(v, i)))
 }
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse2")]
 #[inline]
 fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
+    must_cast(*lanes::<_, 4>(v, i))
 }
 
 /// Loads `v[i..i + 8]`.
@@ -70,18 +71,14 @@ fn loadu_i32x8(v: &[i32], i: usize) -> __m256i {
 #[target_feature(enable = "sse2")]
 #[inline]
 fn storeu_i32x4(v: &mut [i32], i: usize, a: __m128i) {
-    let v = &mut v[i..i + 4];
-    // SAFETY: `v` holds the 16 bytes the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
+    *lanes_mut::<_, 4>(v, i) = must_cast(a);
 }
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
 #[inline]
 fn loadu_ps(v: &[f32], i: usize) -> __m128 {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 floats the unaligned load reads.
-    unsafe { _mm_loadu_ps(v.as_ptr()) }
+    must_cast(*lanes::<_, 4>(v, i))
 }
 
 /// Returns the 4 bytes of `v[i..i + 4]` as an `i32` in memory order.

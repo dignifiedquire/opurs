@@ -343,6 +343,8 @@ pub mod dred;
 #[cfg(feature = "__internals")]
 #[doc(hidden)]
 pub mod internals;
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+mod lanes;
 mod limits;
 pub mod multistream;
 mod opus;

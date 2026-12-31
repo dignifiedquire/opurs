@@ -101,7 +101,7 @@ num-complex = { version = "0.4.6", default-features = false, features = ["bytemu
 
 # for casting slices between different types, and for state that starts as zeros. Older versions
 # accept a `bytemuck_derive` that cannot derive `Zeroable` for enums
-bytemuck = { version = "1.23.2", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
+bytemuck = { version = "1.23.2", features = ["derive", "extern_crate_alloc", "min_const_generics", "must_cast"] }
 
 
 # idiomatic error types

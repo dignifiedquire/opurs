@@ -248,7 +248,7 @@ What the codec adds to a stripped program:
 
 | Program | aarch64 | aarch64, small | x86_64 | x86_64, small |
 |---|---|---|---|---|
-| opurs, encode and decode | 592 kB | 361 kB | 728 kB | 471 kB |
+| opurs, encode and decode | 592 kB | 361 kB | 730 kB | 471 kB |
 | libopus, encode and decode | 380 kB | 270 kB | 360 kB | 275 kB |
 | opurs, decode only | 252 kB | 164 kB | 301 kB | 201 kB |
 | libopus, decode only | 167 kB | 125 kB | 149 kB | 117 kB |

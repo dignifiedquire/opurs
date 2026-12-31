@@ -6,80 +6,69 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+use bytemuck::must_cast;
+
 #[cfg(feature = "deep-plc")]
 use crate::dnn::kernels::conv2d_3x3_scalar;
-use crate::dnn::kernels::{add_assign_scalar, quantize_to_u8};
+use crate::{
+    dnn::kernels::{add_assign_scalar, quantize_to_u8},
+    lanes::{lanes, lanes_mut},
+};
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
 #[inline]
 fn loadu_ps(v: &[f32], i: usize) -> __m128 {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 floats the unaligned load reads.
-    unsafe { _mm_loadu_ps(v.as_ptr()) }
+    must_cast(*lanes::<_, 4>(v, i))
 }
 
 /// Stores `a` into `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
 #[inline]
 fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
-    let v = &mut v[i..i + 4];
-    // SAFETY: `v` holds the 4 floats the unaligned store writes.
-    unsafe { _mm_storeu_ps(v.as_mut_ptr(), a) }
+    *lanes_mut::<_, 4>(v, i) = must_cast(a);
 }
 
 /// Loads `v[i..i + 8]`.
 #[target_feature(enable = "avx")]
 #[inline]
 fn loadu_ps256(v: &[f32], i: usize) -> __m256 {
-    let v = &v[i..i + 8];
-    // SAFETY: `v` holds the 8 floats the unaligned load reads.
-    unsafe { _mm256_loadu_ps(v.as_ptr()) }
+    must_cast(*lanes::<_, 8>(v, i))
 }
 
 /// Stores `a` into `v[i..i + 8]`.
 #[target_feature(enable = "avx")]
 #[inline]
 fn storeu_ps256(v: &mut [f32], i: usize, a: __m256) {
-    let v = &mut v[i..i + 8];
-    // SAFETY: `v` holds the 8 floats the unaligned store writes.
-    unsafe { _mm256_storeu_ps(v.as_mut_ptr(), a) }
+    *lanes_mut::<_, 8>(v, i) = must_cast(a);
 }
 
 /// Loads the 32 bytes of `v[i..i + 32]`.
 #[target_feature(enable = "avx")]
 #[inline]
 fn loadu_si256(v: &[i8], i: usize) -> __m256i {
-    let v = &v[i..i + 32];
-    // SAFETY: `v` holds the 32 bytes the unaligned load reads.
-    unsafe { _mm256_loadu_si256(v.as_ptr().cast::<__m256i>()) }
+    must_cast(*lanes::<_, 32>(v, i))
 }
 
 /// Stores `a` into `v[i..i + 32]`.
 #[target_feature(enable = "avx")]
 #[inline]
 fn storeu_si256(v: &mut [u8], i: usize, a: __m256i) {
-    let v = &mut v[i..i + 32];
-    // SAFETY: `v` holds the 32 bytes the unaligned store writes.
-    unsafe { _mm256_storeu_si256(v.as_mut_ptr().cast::<__m256i>(), a) }
+    *lanes_mut::<_, 32>(v, i) = must_cast(a);
 }
 
 /// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 bytes the unaligned load reads.
-    _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr()) })
+    _mm256_broadcastd_epi32(_mm_cvtsi32_si128(i32::from_ne_bytes(*lanes(v, i))))
 }
 
 /// Loads the 16 bytes of `v[i..i + 16]`.
 #[target_feature(enable = "sse2")]
 #[inline]
 fn loadu_si128(v: &[i8], i: usize) -> __m128i {
-    let v = &v[i..i + 16];
-    // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
+    must_cast(*lanes::<_, 16>(v, i))
 }
 
 /// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
@@ -449,9 +438,10 @@ pub(super) fn sgemv_avx2(
         let mut vy8 = _mm256_setzero_ps();
         for (c, &xj) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
             let vxj = _mm256_set1_ps(xj);
-            let w = &c[i..i + 16];
-            vy0 = _mm256_fmadd_ps(loadu_ps256(w, 0), vxj, vy0);
-            vy8 = _mm256_fmadd_ps(loadu_ps256(w, 8), vxj, vy8);
+            // With two loads and several codegen units, LLVM does not always unroll this loop.
+            let [w0, w8]: [__m256; 2] = must_cast(*lanes::<_, 16>(c, i));
+            vy0 = _mm256_fmadd_ps(w0, vxj, vy0);
+            vy8 = _mm256_fmadd_ps(w8, vxj, vy8);
         }
         storeu_ps256(out, i, vy0);
         storeu_ps256(out, i + 8, vy8);
@@ -1012,12 +1002,17 @@ pub(super) fn conv2d_3x3_avx2(
 mod tests {
     use alloc::{vec, vec::Vec};
 
-    use super::*;
-    use crate::dnn::kernels::{sgemv_scalar, sparse_sgemv8x4_scalar};
+    use crate::{
+        arch::{Arch, detect_arch},
+        dnn::{
+            kernels::{SparseIndex, sgemv_scalar, sparse_sgemv8x4_scalar},
+            simd::{sgemv, sparse_sgemv8x4},
+        },
+    };
 
     #[test]
     fn sgemv_sse2_matches_scalar_reference() {
-        if !std::arch::is_x86_feature_detected!("sse2") {
+        if !detect_arch().has_sse2() {
             return;
         }
 
@@ -1035,36 +1030,38 @@ mod tests {
         sgemv_scalar(&mut out_scalar, &weights, rows, cols, col_stride, &x);
 
         let mut out_sse2 = vec![0.0f32; rows];
-        // SAFETY: the test returned early unless runtime detection found SSE2.
-        unsafe {
-            sgemv_sse2(&mut out_sse2, &weights, rows, cols, col_stride, &x);
-        }
+        sgemv(
+            &mut out_sse2,
+            &weights,
+            rows,
+            cols,
+            col_stride,
+            &x,
+            Arch::Sse2,
+        );
 
         assert_eq!(out_sse2, out_scalar);
     }
 
     #[test]
     fn sparse_sgemv8x4_sse2_matches_scalar_reference() {
-        if !std::arch::is_x86_feature_detected!("sse2") {
+        if !detect_arch().has_sse2() {
             return;
         }
 
         let rows = 8usize;
         let x_len = 12usize;
-        let idx: Vec<i32> = vec![2, 0, 4];
+        let idx = SparseIndex::new(vec![2, 0, 4], rows, x_len).expect("valid index");
         let w: Vec<f32> = (0..64).map(|i| ((i % 13) - 6) as f32 * 0.015625).collect();
         let x: Vec<f32> = (0..x_len)
             .map(|i| ((i as i32 % 9) - 4) as f32 * 0.09375)
             .collect();
 
         let mut out_scalar = vec![0.0f32; rows];
-        sparse_sgemv8x4_scalar(&mut out_scalar, &w, &idx, rows, &x);
+        sparse_sgemv8x4_scalar(&mut out_scalar, &w, idx.as_slice(), rows, &x);
 
         let mut out_sse2 = vec![0.0f32; rows];
-        // SAFETY: the test returned early unless runtime detection found SSE2.
-        unsafe {
-            sparse_sgemv8x4_sse2(&mut out_sse2, &w, &idx, rows, &x);
-        }
+        sparse_sgemv8x4(&mut out_sse2, &w, &idx, &x, Arch::Sse2);
 
         assert_eq!(out_sse2, out_scalar);
     }
