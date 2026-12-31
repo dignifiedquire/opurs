@@ -248,7 +248,7 @@ fn every_length_comes_back() {
 fn every_option_reaches_the_encoder() {
     const PACKETS: usize = 20;
     type Setup = fn(&mut Encoder);
-    let cases: [(u8, i32, &[&str], Setup); 12] = [
+    let cases: [(u8, i32, &[&str], Setup); 13] = [
         (1, 64_000, &[], |_| {}),
         (2, 96_000, &[], |_| {}),
         (1, 256_000, &["--bitrate", "1000"], |_| {}),
@@ -260,6 +260,9 @@ fn every_option_reaches_the_encoder() {
         }),
         (2, 96_000, &["--comp", "3"], |encoder| {
             encoder.set_complexity(Complexity::saturating_from(3));
+        }),
+        (2, 96_000, &["--complexity", "4"], |encoder| {
+            encoder.set_complexity(Complexity::saturating_from(4));
         }),
         (2, 96_000, &["--expect-loss", "20"], |encoder| {
             encoder.set_packet_loss(PacketLoss::saturating_from(20));
