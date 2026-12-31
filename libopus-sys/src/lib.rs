@@ -1536,7 +1536,11 @@ unsafe extern "C" {
         ltp_scale_Q14: ::std::os::raw::c_int,
         arch: ::std::os::raw::c_int,
     );
-    pub fn opurs_hot_resampler_create() -> *mut ::std::os::raw::c_void;
+    pub fn opurs_hot_resampler_create(
+        fs_in: ::std::os::raw::c_int,
+        fs_out: ::std::os::raw::c_int,
+        for_enc: ::std::os::raw::c_int,
+    ) -> *mut ::std::os::raw::c_void;
     pub fn opurs_hot_mapping_matrix_create(
         rows: ::std::os::raw::c_int,
         cols: ::std::os::raw::c_int,

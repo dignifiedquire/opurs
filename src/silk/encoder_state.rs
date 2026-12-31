@@ -466,16 +466,22 @@ impl EncoderState {
                 /* Temporary resampling of x_buf data to api_fs_hz */
                 let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ];
                 let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples];
-                temp_resampler_state.resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples]);
+                temp_resampler_state.resample(
+                    x_buf_api_fs_hz,
+                    &x_buf_fix[..old_buf_samples],
+                    self.common.arch,
+                );
                 let downsampler = self.common.resampler_state.init(
                     self.common.api_fs_hz,
                     fs_khz as u32 * 1000,
                     ResamplerUser::Encoder,
                 );
                 result = upsampler.and(downsampler);
-                self.common
-                    .resampler_state
-                    .resample(x_buf_fix, &x_buf_api_fs_hz[..api_buf_samples]);
+                self.common.resampler_state.resample(
+                    x_buf_fix,
+                    &x_buf_api_fs_hz[..api_buf_samples],
+                    self.common.arch,
+                );
                 short2float_array(
                     &mut self.x_buf[..new_buf_samples],
                     &x_buf_fix[..new_buf_samples],

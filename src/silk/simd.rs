@@ -18,6 +18,7 @@ use crate::{
         constants::{MAX_SHAPE_LPC_ORDER, SHAPE_LPC_WIN_MAX},
         ltp::{VqWmatEcParams, VqWmatEcResult},
         nsq::PredictionCoefs,
+        resampler::down_fir::{ResamplerDownFirParams, down_fir_interpol_scalar},
     },
 };
 
@@ -134,6 +135,30 @@ pub fn warped_autocorrelation(
             corr, windows, warping, length, order,
         );
     }
+}
+
+/// Downsamples a batch with the FIR filter of `params`, and returns the rest of `out`.
+// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
+#[inline]
+pub(crate) fn down_fir_interpol<'a>(
+    out: &'a mut [i16],
+    buf: &[i32],
+    params: &ResamplerDownFirParams,
+    max_index_q16: i32,
+    index_increment_q16: i32,
+    arch: Arch,
+) -> &'a mut [i16] {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if arch.has_avx2() {
+        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
+        // other crates cannot construct a SIMD tier of `Arch`.
+        return unsafe {
+            x86::down_fir_interpol_avx2(out, buf, params, max_index_q16, index_increment_q16)
+        };
+    }
+
+    let _ = arch;
+    down_fir_interpol_scalar(out, buf, params, max_index_q16, index_increment_q16)
 }
 
 /// Computes LPC coefficients with Burg's method, compiled for NEON if the CPU has it.

@@ -41,7 +41,7 @@ use libopus_sys::{
 use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, InbandFec, Input, Mode,
     PacketLoss, RateControl, SampleRate,
-    internals::{ResamplerState, ResamplerUser, SilkError},
+    internals::{ResamplerState, ResamplerUser, SilkError, select_arch},
     multistream::{self, Layout, MappingFamily},
     packet::Packet,
     projection::{self, DemixingMatrix},
@@ -263,7 +263,7 @@ impl Signal {
                 let mut resampler = ResamplerState::default();
                 resampler.init(48000, 16000, ResamplerUser::Encoder)?;
                 let mut pcm = vec![0; mono.len() / 3];
-                resampler.resample(&mut pcm, &mono);
+                resampler.resample(&mut pcm, &mono, select_arch());
                 pcm
             }
             Self::Music64k | Self::Music128k | Self::MusicCbr | Self::MusicLowDelay => {

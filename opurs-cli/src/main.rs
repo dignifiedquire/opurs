@@ -6,7 +6,6 @@ mod downmix;
 mod error;
 mod headers;
 mod info;
-mod ogg;
 mod output;
 mod picture;
 mod position;

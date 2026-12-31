@@ -263,6 +263,7 @@ impl Encoder {
                     s0.common.resampler_state.resample(
                         &mut s0.common.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
+                        s0.common.arch,
                     );
                 }
                 self.channel_state[0].common.input_buf_ix += n_samples_to_buffer;
@@ -281,6 +282,7 @@ impl Encoder {
                     s1.common.resampler_state.resample(
                         &mut s1.common.input_buf[ix1 + 2..ix1 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
+                        s1.common.arch,
                     );
                 }
                 self.channel_state[1].common.input_buf_ix += n_samples_to_buffer;
@@ -297,6 +299,7 @@ impl Encoder {
                     s0.common.resampler_state.resample(
                         &mut s0.common.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
+                        s0.common.arch,
                     );
                 }
                 // On the first mono frame, average the results for the two resampler states, unless
@@ -311,6 +314,7 @@ impl Encoder {
                         s1.common.resampler_state.resample(
                             &mut s1.common.input_buf[ix1 + 2..],
                             &buf[..n_samples_from_input],
+                            s1.common.arch,
                         );
                     }
                     let frame_len = self.channel_state[0].common.frame_length;
@@ -339,6 +343,7 @@ impl Encoder {
                     s0.common.resampler_state.resample(
                         &mut s0.common.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer],
                         &buf[..n_samples_from_input],
+                        s0.common.arch,
                     );
                 }
                 self.channel_state[0].common.input_buf_ix += n_samples_to_buffer;

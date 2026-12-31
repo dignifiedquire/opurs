@@ -137,13 +137,20 @@ fn the_audio_and_the_missing_time_add_up_to_the_end() {
 }
 
 #[test]
-fn a_wrong_checksum_drops_only_this_page() {
-    let mut pages = stream(SERIAL);
-    pages[3][300] ^= 1;
-    let file = pages.concat();
-    let outside = outside(pages[3].len(), &file);
-    let problems = ["pages after missing packets (1)", &*outside];
-    assert_problems(&file, &problems, "0:00.292 (14000 samples at 48 kHz)");
+fn a_wrong_checksum_or_version_drops_only_this_page() {
+    let mut damaged = stream(SERIAL)[3].clone();
+    damaged[300] ^= 1;
+    let mut other_version = stream(SERIAL)[3].clone();
+    other_version[4] = 1;
+    set_checksum(&mut other_version);
+    for page in [damaged, other_version] {
+        let mut pages = stream(SERIAL);
+        let len = page.len();
+        pages[3] = page;
+        let file = pages.concat();
+        let problems = ["pages after missing packets (1)", &outside(len, &file)];
+        assert_problems(&file, &problems, "0:00.292 (14000 samples at 48 kHz)");
+    }
 }
 
 #[test]
@@ -530,7 +537,7 @@ fn a_packet_can_have_several_pages() {
 
     // Without the first part, the rest is no packet.
     pages.remove(2);
-    let problems = ["pages after missing packets (2)", "no audio packets (1)"];
+    let problems = ["pages after missing packets (1)", "no audio packets (1)"];
     assert_problems(&pages.concat(), &problems, duration);
 }
 
@@ -552,9 +559,9 @@ fn a_packet_can_fill_its_last_segment() {
 fn page_numbers_wrap_around() {
     let mut pages = stream(SERIAL);
     renumber(u32::MAX - 2, &mut pages);
-    let report = info(&pages.concat());
-    assert_eq!(report.values("Duration"), [DURATION]);
-    assert_eq!(report.code, 0);
+    // libogg finds a gap here too, so `opusdec` leaves out audio.
+    let problems = ["pages after missing packets (1)"];
+    assert_problems(&pages.concat(), &problems, DURATION);
 }
 
 #[test]
@@ -586,6 +593,22 @@ fn a_packet_has_a_length_limit_for_each_stream() {
             ["pages after missing packets (1)", "no audio packets (1)"]
         );
     }
+}
+
+#[test]
+fn an_unfinished_packet_has_a_length_limit() {
+    let mut pages = stream(SERIAL);
+    pages[3] = page_of_segments(0, NO_POSITION, SERIAL, 3, &[&[0xfc; 255][..]; 241]);
+    // Without the flag, the first packet would complete the unfinished one.
+    let report = info(&pages.concat());
+    assert_eq!(
+        report.values("Packets"),
+        ["15 on 4 pages, 100 to 100 bytes"]
+    );
+    assert_eq!(
+        report.values("Problem"),
+        ["pages after missing packets (1)"]
+    );
 }
 
 #[test]

@@ -32,11 +32,12 @@ moggy aims to match libogg 1.3.6 exactly: the same pages, packets, bits and erro
 ## Comparison
 
 - `tools/tests/lockstep.rs` makes the same random calls in moggy and in libogg, and compares every result. The input is a stream of pages with damaged, missing and inserted bytes, in blocks of any length. For writing, it is packets of up to 200000 bytes with random limits for the pages. Both sides also read back what they have written. The calls that pack bits run in both orders.
+- `../fuzz/fuzz_targets/ogg_fuzzer.rs` does the same with inputs from libFuzzer, on Linux x86-64: files, calls that read, calls that write, and calls that pack bits. It starts from Ogg files with packets of the Opus test vectors. CI runs it for 60 s for each pull request, and for 10 minutes each night.
 - `tests/framing.rs` has the self tests of libogg for pages and packets, with the pages that libogg expects.
 - `tests/bitwise.rs` has the self tests of libogg for packing bits, with the bytes that libogg expects.
 - `tests/io.rs` reads and writes with `std::io`, with errors, short reads and damaged data.
 
-CI runs them on Linux, macOS and Windows, on x86-64, x86, aarch64 and 32-bit ARM. All except 32-bit ARM also run them without the feature `std`. On WebAssembly, it runs all but the first.
+CI runs the tests on Linux, macOS and Windows, on x86-64, x86, aarch64 and 32-bit ARM. All except 32-bit ARM also run them without the feature `std`. On WebAssembly, it runs all but `lockstep.rs`.
 
 These cases are not compared:
 
@@ -64,6 +65,8 @@ A `long` has 32 bits on Windows and on 32-bit systems. moggy has the results of 
 
 If there is too little memory, `push_page`, `push_packet` and `push_packet_parts` return an error and keep the buffered data. libogg clears the stream.
 
+`push_bytes` with no bytes returns `Ok`, also for a new `PageSync`. For a new state, `ogg_sync_buffer` returns a null pointer in this case, as for an error.
+
 `BitWriter` clears its buffer after an error, as libogg does. Every later write returns the error again.
 
 These calls access memory outside of the buffer in libogg, and are errors of `BitWriter`:
@@ -74,6 +77,8 @@ These calls access memory outside of the buffer in libogg, and are errors of `Bi
 ### Data of 2 GB and more
 
 `push_packet` and `BitReader::new` take it. libogg stores the length in an `int`, and damages its state in `ogg_stream_packetin`. No test covers this.
+
+`skip_bits` takes any number. In `oggpack_adv`, more than 2147483633 bits at once overflow an `int`.
 
 ### Skipping past the end
 
@@ -94,6 +99,7 @@ These calls access memory outside of the buffer in libogg, and are errors of `Bi
 - **`PageSync::skip_incomplete_page`:** finds the pages behind a damaged header at the end of the input. libogg needs up to 65307 more bytes for it.
 - **`StreamDecoder::set_next_page_number`:** does what a write to the public field `pageno` does in C.
 - **`StreamDecoder::buffered_len`:** the difference of the public fields `body_fill` and `body_returned` in C.
+- **`StreamDecoder::shrink_to_fit`:** gives back unused memory. A stream in libogg keeps its memory until `ogg_stream_clear`.
 - **`PageSync::read_from`:** reads directly into the buffer, as C programs do with `ogg_sync_buffer` and `ogg_sync_wrote`.
 - **`Page::write_to`:** writes the header and the body to a `std::io::Write`.
 - **`PageReader`:** returns the pages of a `std::io::Read`. At the end of the input it calls `skip_incomplete_page`, so a cut or damaged end is a `Hole`. A program with libogg gets no error there.

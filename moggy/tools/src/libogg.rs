@@ -318,12 +318,15 @@ impl Sync {
         let len = bytes.len().try_into().unwrap();
         // SAFETY: `default` initialized the state.
         let buffer = unsafe { ogg_sync_buffer(&raw mut self.0, len) };
-        if buffer.is_null() {
+        // A new state has no memory, and C returns its null pointer for 0 bytes without an error.
+        if buffer.is_null() && len > 0 {
             return -1;
         }
-        // SAFETY: C returned at least `len` writable bytes of its own memory, so they do not overlap
-        // with `bytes`, which has `len` bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.cast(), bytes.len()) };
+        if len > 0 {
+            // SAFETY: C returned at least `len` writable bytes of its own memory, so they do not
+            // overlap with `bytes`, which has `len` bytes.
+            unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.cast(), bytes.len()) };
+        }
         // SAFETY: `default` initialized the state, and the copy initialized the `len` bytes that C
         // now adds.
         unsafe { ogg_sync_wrote(&raw mut self.0, len) }

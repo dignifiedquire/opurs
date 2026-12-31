@@ -22,6 +22,10 @@ use crate::silk::{
     ltp::{VqWmatEcParams, VqWmatEcResult},
     nsq::{NsqConfig, NsqState},
     nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
+    resampler::{
+        down_fir::{MAX_FIR_FRACS, ResamplerDownFirParams, downsample},
+        tables::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
+    },
 };
 
 /// The number of samples filtered in each pass over the allpass sections.
@@ -52,6 +56,13 @@ fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
     unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
+}
+
+/// Loads `v[i..i + 8]`.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn loadu_i32x8(v: &[i32], i: usize) -> __m256i {
+    _mm256_setr_m128i(loadu_i32x4(v, i), loadu_i32x4(v, i + 4))
 }
 
 /// Stores `a` into `v[i..i + 4]`.
@@ -381,6 +392,128 @@ pub(crate) fn warped_autocorrelation_avx2(
         let sum: [f32; 4] = bytemuck::cast(_mm256_cvtpd_ps(sum));
         for (corr, sum) in corr.iter_mut().zip(sum) {
             corr[i] = sum;
+        }
+    }
+}
+
+/// Adds the high halves of eight 64-bit products to the odd lanes of `sum`.
+// The low halves add up in the even lanes, without a carry into the odd ones.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn add_high_products(sum: __m256i, a: __m256i, b: __m256i) -> __m256i {
+    let even = _mm256_mul_epi32(a, b);
+    // If `b` is constant in a loop, LLVM moves a shift of `b` out of the loop. It then multiplies
+    // all 64 bits, with more instructions.
+    let odd = _mm256_mul_epi32(_mm256_shuffle_epi32(a, 0xF5), _mm256_shuffle_epi32(b, 0xF5));
+    _mm256_add_epi32(_mm256_add_epi32(sum, even), odd)
+}
+
+/// Loads the coefficients of `TAPS` taps into the high halves of the lanes.
+///
+/// If `TAPS` is no multiple of 8, the last vector starts at tap `TAPS - 8`. It
+/// has zeros for the taps in the vector before it.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn load_fir_coefs<const TAPS: usize, const VECTORS: usize>(
+    coef: impl Fn(usize) -> i16,
+) -> [__m256i; VECTORS] {
+    let mut coefs = [[0; 8]; VECTORS];
+    for tap in 0..TAPS {
+        let vector = tap / 8;
+        let start = (8 * vector).min(TAPS - 8);
+        coefs[vector][tap - start] = i32::from(coef(tap)) << 16;
+    }
+    coefs.map(|coefs| loadu_i32x8(&coefs, 0))
+}
+
+/// Downsamples with a symmetric filter of twice `HALF_ORDER` taps.
+#[target_feature(enable = "avx2")]
+fn downsample_symmetric_avx2<
+    'a,
+    const ORDER: usize,
+    const HALF_ORDER: usize,
+    const VECTORS: usize,
+>(
+    out: &'a mut [i16],
+    buf: &[i32],
+    fir_coefs: &[i16],
+    max_index_q16: i32,
+    index_increment_q16: i32,
+) -> &'a mut [i16] {
+    let coefs = load_fir_coefs::<HALF_ORDER, VECTORS>(|tap| fir_coefs[tap]);
+    downsample::<ORDER>(out, buf, max_index_q16, index_increment_q16, |window, _| {
+        let mut sum = _mm256_setzero_si256();
+        for (vector, &coefs) in coefs.iter().enumerate() {
+            let start = (8 * vector).min(HALF_ORDER - 8);
+            let first = loadu_i32x8(window, start);
+            let last = mm256_reverse_epi32(loadu_i32x8(window, ORDER - 8 - start));
+            sum = add_high_products(sum, _mm256_add_epi32(first, last), coefs);
+        }
+        mm256_hsum_epi32(_mm256_srli_epi64(sum, 32))
+    })
+}
+
+/// Downsamples like `down_fir_interpol_scalar`, with eight taps at once.
+// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
+#[target_feature(enable = "avx2")]
+pub(crate) fn down_fir_interpol_avx2<'a>(
+    out: &'a mut [i16],
+    buf: &[i32],
+    params: &ResamplerDownFirParams,
+    max_index_q16: i32,
+    index_increment_q16: i32,
+) -> &'a mut [i16] {
+    let fir_coefs = &params.coefs[2..];
+    match params.fir_order {
+        RESAMPLER_DOWN_ORDER_FIR0 => {
+            const HALF_ORDER: usize = RESAMPLER_DOWN_ORDER_FIR0 / 2;
+            const VECTORS: usize = RESAMPLER_DOWN_ORDER_FIR0.div_ceil(8);
+            let fir_fracs = params.fir_fracs as usize;
+            let mut filters = [[_mm256_setzero_si256(); VECTORS]; MAX_FIR_FRACS];
+            for (fraction, filter) in filters[..fir_fracs].iter_mut().enumerate() {
+                // The second half is the first half of the opposite fraction, reversed.
+                *filter = load_fir_coefs::<RESAMPLER_DOWN_ORDER_FIR0, VECTORS>(|tap| {
+                    if tap < HALF_ORDER {
+                        fir_coefs[fraction * HALF_ORDER + tap]
+                    } else {
+                        let opposite = fir_fracs - 1 - fraction;
+                        fir_coefs[opposite * HALF_ORDER + RESAMPLER_DOWN_ORDER_FIR0 - 1 - tap]
+                    }
+                });
+            }
+            downsample::<RESAMPLER_DOWN_ORDER_FIR0>(
+                out,
+                buf,
+                max_index_q16,
+                index_increment_q16,
+                |window, fraction_q16| {
+                    let fraction = (fraction_q16 as usize * fir_fracs) >> 16;
+                    let mut sum = _mm256_setzero_si256();
+                    for (vector, &coefs) in filters[fraction].iter().enumerate() {
+                        let start = (8 * vector).min(RESAMPLER_DOWN_ORDER_FIR0 - 8);
+                        sum = add_high_products(sum, loadu_i32x8(window, start), coefs);
+                    }
+                    mm256_hsum_epi32(_mm256_srli_epi64(sum, 32))
+                },
+            )
+        }
+        RESAMPLER_DOWN_ORDER_FIR1 => {
+            downsample_symmetric_avx2::<
+                RESAMPLER_DOWN_ORDER_FIR1,
+                { RESAMPLER_DOWN_ORDER_FIR1 / 2 },
+                { RESAMPLER_DOWN_ORDER_FIR1.div_ceil(16) },
+            >(out, buf, fir_coefs, max_index_q16, index_increment_q16)
+        }
+        RESAMPLER_DOWN_ORDER_FIR2 => {
+            downsample_symmetric_avx2::<
+                RESAMPLER_DOWN_ORDER_FIR2,
+                { RESAMPLER_DOWN_ORDER_FIR2 / 2 },
+                { RESAMPLER_DOWN_ORDER_FIR2.div_ceil(16) },
+            >(out, buf, fir_coefs, max_index_q16, index_increment_q16)
+        }
+        _ => {
+            debug_assert!(false, "libopus: assert(0) called");
+            out
         }
     }
 }

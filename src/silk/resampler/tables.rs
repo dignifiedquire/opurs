@@ -1,9 +1,9 @@
 //! Filter coefficients of the resamplers.
 // Upstream C: `silk/resampler_rom.c`, `silk/resampler_rom.h`
 
-pub(super) const RESAMPLER_DOWN_ORDER_FIR2: usize = 36;
-pub(super) const RESAMPLER_DOWN_ORDER_FIR1: usize = 24;
-pub(super) const RESAMPLER_DOWN_ORDER_FIR0: usize = 18;
+pub(crate) const RESAMPLER_DOWN_ORDER_FIR2: usize = 36;
+pub(crate) const RESAMPLER_DOWN_ORDER_FIR1: usize = 24;
+pub(crate) const RESAMPLER_DOWN_ORDER_FIR0: usize = 18;
 pub(super) const RESAMPLER_ORDER_FIR_12: usize = 8;
 
 /* Tables for 2x downsampler */
