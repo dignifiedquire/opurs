@@ -340,6 +340,30 @@ impl Sync {
         (ret, (ret > 0).then(|| unsafe { page_facts(&page) }))
     }
 
+    /// Skips to the next possible capture with the search of `ogg_sync_pageseek`, and returns the
+    /// number of skipped bytes.
+    ///
+    /// C searches only in 27 bytes or more, and only if they do not start with the capture pattern. So
+    /// this adds zeros for the call, and overwrites the first byte, which is always skipped.
+    pub fn skip_incomplete_page(&mut self) -> usize {
+        const ZEROS: [u8; 27] = [0; 27];
+        let len = self.0.fill - self.0.returned;
+        if len == 0 {
+            return 0;
+        }
+        assert_eq!(self.push_bytes(&ZEROS), 0);
+        let first = usize::try_from(self.0.returned).unwrap();
+        // SAFETY: C has at least one byte and the zeros behind `returned`, all in its memory at
+        // `data`, and nothing else refers to them.
+        unsafe { self.0.data.add(first).write(0) };
+        self.0.headerbytes = 0;
+        self.0.bodybytes = 0;
+        let (skipped, _) = self.pageseek();
+        self.0.fill -= ZEROS.len() as c_int;
+        self.0.returned = self.0.returned.min(self.0.fill);
+        (-skipped).min(len.into()).try_into().unwrap()
+    }
+
     pub fn pageout(&mut self) -> (c_int, Option<PageFacts>) {
         let mut page = NO_PAGE;
         // SAFETY: `default` initialized the state, and `page` is writable.

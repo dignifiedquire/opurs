@@ -12,7 +12,7 @@ pub struct Hole;
 #[error("out of memory")]
 pub struct OutOfMemory;
 
-/// More bytes than a [`PageSync`](crate::PageSync) can hold.
+/// More bytes than a [`PageSync`](crate::PageSync) can hold, or too little memory for them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[error("the buffer is full")]
 pub struct BufferFull;
@@ -28,10 +28,10 @@ pub struct InvalidPage;
 pub enum PushPageError {
     /// The serial number of the page did not match the serial number of the bitstream.
     #[error("the page belongs to another stream")]
-    Serial,
+    WrongSerial,
     /// The page version was incorrect. In the current version of Ogg, it is always 0.
     #[error("the version of the page is unknown")]
-    Version,
+    UnsupportedVersion,
     /// The memory ran out.
     #[error(transparent)]
     OutOfMemory(#[from] OutOfMemory),

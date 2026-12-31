@@ -10,7 +10,7 @@ use crate::{
 const MAX_STORAGE: usize = i32::MAX as usize;
 
 /// The result of [`PageSync::seek_page`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageSeek<'a> {
     /// The page was synced at the current location.
     Page(Page<'a>),
@@ -149,6 +149,7 @@ impl PageSync {
     /// about how many bytes we skipped in order to do so.
     // Upstream C: libogg/src/framing.c:ogg_sync_pageseek
     #[doc(alias = "ogg_sync_pageseek")]
+    #[must_use = "the page is removed from the buffer"]
     pub fn seek_page(&mut self) -> PageSeek<'_> {
         match self.search() {
             Search::Page(located) => self
@@ -181,6 +182,7 @@ impl PageSync {
     /// `seek_page` again, until this returns 0.
     ///
     /// libogg does not have this function.
+    #[must_use = "0 means that no bytes are left"]
     pub fn skip_incomplete_page(&mut self) -> usize {
         self.skip()
     }

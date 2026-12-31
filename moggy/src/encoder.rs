@@ -113,6 +113,8 @@ impl StreamEncoder {
     }
 
     /// Returns whether we have buffered the last packet in the logical bitstream.
+    ///
+    /// This stays true until a reset, also after its page was returned.
     // Upstream C: libogg/src/framing.c:ogg_stream_eos
     #[doc(alias = "ogg_stream_eos")]
     #[must_use]

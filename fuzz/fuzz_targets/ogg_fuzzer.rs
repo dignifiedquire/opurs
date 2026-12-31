@@ -11,6 +11,10 @@
 //! comment here says where one is left out. C needs a `long` of 64 bits, because with 32 bits, it
 //! treats the last two page numbers in another way.
 //!
+//! No part calls `Page::write_to`, `Page::set_checksum`, `io::Write` for `PageSync`,
+//! `BitWriter::default`, the access to the inner reader of a `PageReader`, the conversions into
+//! `io::Error`, or `Page::new` with wrong lengths.
+//!
 //! `scripts/make_fuzz_seeds.py` writes seeds in this format.
 #![no_main]
 
@@ -140,7 +144,7 @@ fn read_in_any_order(u: &mut Unstructured<'_>) -> Result<()> {
         if u.is_empty() || bytes > MAX_BYTES {
             break;
         }
-        let call = match u.int_in_range(0..=19)? {
+        let call = match u.int_in_range(0..=21)? {
             // The body always has the length that the segment table says. C leaves its memory with any
             // other body.
             0..=3 => {
@@ -168,7 +172,9 @@ fn read_in_any_order(u: &mut Unstructured<'_>) -> Result<()> {
             16 => Call::ResetSync,
             17 => Call::Reset,
             18 => Call::ResetWithSerial(draw_edge(u, NUMBERS)?),
-            _ => Call::SetNextPageNumber(draw_edge(u, NUMBERS)?),
+            19 => Call::SetNextPageNumber(draw_edge(u, NUMBERS)?),
+            20 => Call::ShrinkToFit,
+            _ => Call::SkipIncompletePage,
         };
         pair.run([&call]);
     }
@@ -279,7 +285,7 @@ fn pack_bits(u: &mut Unstructured<'_>) -> Result<()> {
                 });
             }
             // C can cut only to bytes that it has written. Behind them, its memory is uninitialized.
-            7 => writes.push(BitWriteCall::Truncate(u.arbitrary()?)),
+            7 => writes.push(BitWriteCall::SetBitLen(u.arbitrary()?)),
             8 => writes.push(BitWriteCall::Clear),
             9..=11 => reads.push(BitReadCall::Read(draw_bits(u)?)),
             12 => reads.push(BitReadCall::Peek(draw_bits(u)?)),

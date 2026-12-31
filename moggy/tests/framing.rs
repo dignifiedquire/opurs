@@ -1,6 +1,9 @@
 //! The self tests of libogg for pages and packets.
 
-use moggy::{EndOfStream, Hole, Page, PageSync, PushPageError, StreamDecoder, StreamEncoder};
+use moggy::{
+    BufferFull, EndOfStream, Hole, InvalidPage, OutOfMemory, Packet, Page, PageSeek, PageSync,
+    PushPageError, StreamDecoder, StreamEncoder,
+};
 
 const SERIAL: u32 = 0x0403_0201;
 
@@ -489,16 +492,27 @@ fn recapture() {
 }
 
 #[test]
+fn pages_and_streams_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<(Page<'_>, PageSeek<'_>, PageSync)>();
+    assert_send_sync::<(StreamDecoder, StreamEncoder, EndOfStream, Packet<'_>)>();
+    assert_send_sync::<(Hole, OutOfMemory, BufferFull, InvalidPage, PushPageError)>();
+}
+
+#[test]
 fn refused_pages() {
     let [mut header, body] = sync_pages().swap_remove(1);
     let mut stream = StreamDecoder::new(SERIAL + 1);
     let page = Page::new(&header, &body).unwrap();
-    assert_eq!(stream.push_page(&page), Err(PushPageError::Serial));
+    assert_eq!(stream.push_page(&page), Err(PushPageError::WrongSerial));
     stream.reset_with_serial(SERIAL);
     assert_eq!(stream.push_page(&page), Ok(()));
     header[4] = 1;
     let page = Page::new(&header, &body).unwrap();
-    assert_eq!(stream.push_page(&page), Err(PushPageError::Version));
+    assert_eq!(
+        stream.push_page(&page),
+        Err(PushPageError::UnsupportedVersion)
+    );
     assert_eq!(stream.buffered_len(), body.len());
 }
 
@@ -510,6 +524,22 @@ fn a_page_with_other_lengths() {
     assert!(Page::new(&header[..header.len() - 1], body).is_err());
     assert!(Page::new(&header[..26], &[]).is_err());
     assert!(Page::set_checksum(&mut header[..25].to_vec(), body).is_err());
+}
+
+#[test]
+fn pages_in_different_buffers() {
+    let [mut header, mut body] = sync_pages().swap_remove(1);
+    let mut sync = PageSync::new();
+    sync.push_bytes(&header).unwrap();
+    sync.push_bytes(&body).unwrap();
+    let page = sync.next_page().unwrap().unwrap();
+    assert_eq!(Page::new(&header, &body), Ok(page));
+    header[22] ^= 1;
+    assert_ne!(Page::new(&header, &body), Ok(page));
+    header[22] ^= 1;
+    body[0] ^= 1;
+    assert_ne!(Page::new(&header, &body), Ok(page));
+    assert_ne!(PageSeek::Skipped(1), PageSeek::Skipped(2));
 }
 
 #[test]

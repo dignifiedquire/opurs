@@ -14,6 +14,9 @@ categories = ["multimedia", "no-std"]
 
 exclude = ["/cliff.toml"]
 
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
+
 # Remove `publish` above and `release` here for the first release.
 [package.metadata.release]
 release = false

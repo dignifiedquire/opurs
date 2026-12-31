@@ -4,6 +4,7 @@
 use std::{
     collections::VecDeque,
     error::Error,
+    fs::File,
     io::{self, ErrorKind, Read},
 };
 
@@ -199,6 +200,12 @@ fn the_reader_can_be_taken_back() {
 }
 
 #[test]
+fn the_reader_is_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<(PageReader<File>, ReadPageError)>();
+}
+
+#[test]
 fn a_written_page() {
     let expected = page(1);
     let (header, body) = expected.split_at(28);
@@ -227,9 +234,9 @@ fn conversions_into_io_errors() {
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     assert_eq!(original(&error), Some(&InvalidPage));
 
-    let error = io::Error::from(PushPageError::Serial);
+    let error = io::Error::from(PushPageError::WrongSerial);
     assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(original(&error), Some(&PushPageError::Serial));
+    assert_eq!(original(&error), Some(&PushPageError::WrongSerial));
 
     let error = io::Error::from(BufferFull);
     assert_eq!(error.kind(), ErrorKind::OutOfMemory);

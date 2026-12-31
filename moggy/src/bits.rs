@@ -260,11 +260,11 @@ impl<O: BitOrder> BitWriter<O> {
         Ok(())
     }
 
-    /// Truncates an already written-to stream. `bits` is the number of bits to keep.
+    /// Truncates or extends an already written-to stream to `bits` bits.
     ///
     /// If this is more than [`bit_len`](Self::bit_len), the end moves forward. The
     /// additional bits are zero, or those that were there before an earlier call
-    /// of `truncate` or [`clear`](Self::clear).
+    /// of `set_bit_len` or [`clear`](Self::clear).
     ///
     /// # Errors
     ///
@@ -273,7 +273,7 @@ impl<O: BitOrder> BitWriter<O> {
     // Upstream C: libogg/src/bitwise.c:oggpack_writetrunc, libogg/src/bitwise.c:oggpackB_writetrunc
     #[doc(alias = "oggpack_writetrunc")]
     #[doc(alias = "oggpackB_writetrunc")]
-    pub fn truncate(&mut self, bits: u64) -> Result<(), BitWriteError> {
+    pub fn set_bit_len(&mut self, bits: u64) -> Result<(), BitWriteError> {
         let endbyte = usize::try_from(bits / 8).unwrap_or(usize::MAX);
         let Some(last) = self.buffer.get_mut(endbyte) else {
             return self.fail(BitWriteError::TooManyBits);
@@ -439,25 +439,25 @@ impl<'a, O: BitOrder> BitReader<'a, O> {
         self.endbit = 1;
     }
 
-    /// Returns the number of bytes read so far, including an incomplete last one.
+    /// Returns the number of bytes read or skipped so far, including an incomplete last one.
     ///
     /// After a read past the end, it is one more than the buffer has.
     // Upstream C: libogg/src/bitwise.c:oggpack_bytes
     #[doc(alias = "oggpack_bytes")]
     #[doc(alias = "oggpackB_bytes")]
     #[must_use]
-    pub const fn byte_len(&self) -> usize {
+    pub const fn consumed_bytes(&self) -> usize {
         self.endbyte + self.endbit.div_ceil(8) as usize
     }
 
-    /// Returns the number of bits read so far.
+    /// Returns the number of bits read or skipped so far.
     ///
     /// After a read past the end, it is one more than the buffer has.
     // Upstream C: libogg/src/bitwise.c:oggpack_bits
     #[doc(alias = "oggpack_bits")]
     #[doc(alias = "oggpackB_bits")]
     #[must_use]
-    pub const fn bit_len(&self) -> u64 {
+    pub const fn consumed_bits(&self) -> u64 {
         self.endbyte as u64 * 8 + self.endbit as u64
     }
 }

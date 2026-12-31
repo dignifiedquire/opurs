@@ -3,6 +3,9 @@
 //! `ogg.c` has the loops in C, which `build.rs` compiles together with libogg. Each case compares the
 //! results of both sides before it times them.
 //!
+//! There is no LTO between the loops in C and libogg, as in a program that links libogg. So the
+//! compiler can inline moggy into its loops, but not libogg.
+//!
 //! Run with: `cargo bench -p moggy-tools --bench ogg`
 
 #![allow(unsafe_code, reason = "calls the loops in C")]
