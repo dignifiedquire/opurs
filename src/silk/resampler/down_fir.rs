@@ -3,24 +3,31 @@
 
 use core::{array, iter};
 
-use crate::silk::{
-    fixed_point::{rshift_round, sat16},
-    resampler::{
-        RESAMPLER_MAX_BATCH_SIZE_IN, RESAMPLER_MAX_FIR_ORDER, ResamplerParams,
-        decimate::ar2,
-        tables::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
+#[cfg(feature = "simd")]
+use crate::silk::simd::down_fir_interpol;
+use crate::{
+    arch::Arch,
+    silk::{
+        fixed_point::{rshift_round, sat16},
+        resampler::{
+            RESAMPLER_MAX_BATCH_SIZE_IN, RESAMPLER_MAX_FIR_ORDER, ResamplerParams,
+            decimate::ar2,
+            tables::{
+                RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
+            },
+        },
     },
 };
 
 /// The most fractions a filter of the first order interpolates between.
-const MAX_FIR_FRACS: usize = 3;
+pub(crate) const MAX_FIR_FRACS: usize = 3;
 
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
-pub(super) struct ResamplerDownFirParams {
-    pub fir_order: usize,
-    pub fir_fracs: i32,
+pub(crate) struct ResamplerDownFirParams {
+    pub(crate) fir_order: usize,
+    pub(crate) fir_fracs: i32,
     #[debug(skip)]
-    pub coefs: &'static [i16],
+    pub(crate) coefs: &'static [i16],
 }
 
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
@@ -43,6 +50,7 @@ impl ResamplerDownFirState {
         buf: &mut DownFirBuffer,
         mut out: &mut [i16],
         mut in_0: &[i16],
+        arch: Arch,
     ) {
         let mut n_samples_in: usize;
 
@@ -58,15 +66,7 @@ impl ResamplerDownFirState {
                 &params.coefs[..2],
             );
             let max_index_q16 = ((n_samples_in as u32) << 16) as i32;
-            out = down_fir_interpol(
-                out,
-                buf,
-                &params.coefs[2..],
-                params.fir_order,
-                params.fir_fracs,
-                max_index_q16,
-                index_increment_q16,
-            );
+            out = down_fir_interpol(out, buf, params, max_index_q16, index_increment_q16, arch);
             in_0 = &in_0[n_samples_in..];
             if in_0.is_empty() {
                 break;
@@ -92,8 +92,9 @@ impl Default for ResamplerDownFirState {
 /// Computes an output from each window of `ORDER` samples, and returns the rest of `out`.
 ///
 /// `filter` gets the window and the fractional part of its position in Q16.
-#[inline]
-fn downsample<'a, const ORDER: usize>(
+// Only code inlined into an AVX2 function can inline its filter.
+#[inline(always)]
+pub(crate) fn downsample<'a, const ORDER: usize>(
     mut out: &'a mut [i16],
     buf: &[i32],
     max_index_q16: i32,
@@ -135,18 +136,34 @@ fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
     })
 }
 
+/// Calls [`down_fir_interpol_scalar`], in a build without SIMD.
 // Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
+#[cfg(not(feature = "simd"))]
 #[inline]
 fn down_fir_interpol<'a>(
     out: &'a mut [i16],
     buf: &[i32],
-    fir_coefs: &[i16],
-    fir_order: usize,
-    fir_fracs: i32,
+    params: &ResamplerDownFirParams,
+    max_index_q16: i32,
+    index_increment_q16: i32,
+    _arch: Arch,
+) -> &'a mut [i16] {
+    down_fir_interpol_scalar(out, buf, params, max_index_q16, index_increment_q16)
+}
+
+/// Downsamples a batch with the FIR filter of `params`, and returns the rest of `out`.
+// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
+#[inline]
+pub(crate) fn down_fir_interpol_scalar<'a>(
+    out: &'a mut [i16],
+    buf: &[i32],
+    params: &ResamplerDownFirParams,
     max_index_q16: i32,
     index_increment_q16: i32,
 ) -> &'a mut [i16] {
-    match fir_order {
+    let fir_coefs = &params.coefs[2..];
+    let fir_fracs = params.fir_fracs;
+    match params.fir_order {
         RESAMPLER_DOWN_ORDER_FIR0 => {
             // Each fraction has both halves of its filter in one row. The second half is the first
             // half of the opposite fraction, reversed.
@@ -198,3 +215,57 @@ fn down_fir_interpol<'a>(
 
 /// The filter's history followed by a batch of input samples after the AR filter, in Q8.
 pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + RESAMPLER_MAX_FIR_ORDER];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        arch::select_arch,
+        silk::resampler::{ResamplerMode, ResamplerState, ResamplerUser},
+    };
+
+    #[test]
+    fn extreme_samples_have_exact_products() {
+        let mut seed = 1u32;
+        let mut next = |limit: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) % limit
+        };
+        for (fs_in, fs_out) in [
+            (16000, 12000),
+            (24000, 16000),
+            (24000, 12000),
+            (48000, 16000),
+            (48000, 12000),
+            (48000, 8000),
+        ] {
+            let mut state = ResamplerState::default();
+            state.init(fs_in, fs_out, ResamplerUser::Encoder).unwrap();
+            let ResamplerMode::DownFir(params, _) = &state.mode else {
+                panic!("{fs_in} to {fs_out} Hz has no filter");
+            };
+            // The symmetric filters add two samples before the product.
+            let shift = u32::from(params.fir_order != RESAMPLER_DOWN_ORDER_FIR0);
+            let extremes = [i32::MIN >> shift, i32::MAX >> shift];
+            for _ in 0..50 {
+                // A result fits into 16 bits only if few samples are extreme.
+                let buf: DownFirBuffer = array::from_fn(|_| match next(30) {
+                    k @ 0..2 => extremes[k as usize],
+                    _ => next(1 << 12) as i32 - (1 << 11),
+                });
+                let max_index_q16 = (state.params.batch_size as i32) << 16;
+                let run = |arch| {
+                    let mut out = [0; RESAMPLER_MAX_BATCH_SIZE_IN];
+                    let increment = state.params.inv_ratio_q16;
+                    down_fir_interpol(&mut out, &buf, params, max_index_q16, increment, arch);
+                    out
+                };
+                assert_eq!(
+                    run(select_arch()),
+                    run(Arch::Scalar),
+                    "{fs_in} to {fs_out} Hz"
+                );
+            }
+        }
+    }
+}

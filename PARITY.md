@@ -182,6 +182,7 @@ compared on one machine.
 The inverse of opurs runs at every level, and C runs at its highest level each time, because a C
 build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs` compares the
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
+`opurs-tools/tests/silk_resampler_c_parity.rs` does so for the resampler of SILK, at all its rates.
 
 The harnesses build opurs with the feature `__internals`, which can cap the level.
 `opurs-tools/tests/shipped_c_parity.rs` also codes fixed streams with the build that users get, and
