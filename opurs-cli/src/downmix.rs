@@ -1,4 +1,6 @@
-//! Mixes all channels down to stereo.
+//! Mixes channels down to stereo or mono.
+
+use opurs::Channels;
 
 /// The share of each channel in the left and the right output, for three to eight channels.
 const MATRICES: [&[[f32; 2]]; 6] = [
@@ -64,6 +66,95 @@ pub(crate) fn mix_to_stereo(pcm: &[f32], channels: usize) -> Vec<f32> {
     frames.collect()
 }
 
+/// The share of each channel in stereo input for the encoder, for two to eight channels.
+#[expect(
+    clippy::approx_constant,
+    reason = "more digits would change the samples"
+)]
+const INPUT_SHARES: [&[[f32; 2]]; 7] = [
+    &[[1.0, 0.0], [0.0, 1.0]],
+    &[[1.0, 0.0], [0.7071, 0.7071], [0.0, 1.0]],
+    &[[1.0, 0.0], [0.0, 1.0], [0.866, 0.5], [0.5, 0.866]],
+    &[
+        [1.0, 0.0],
+        [0.7071, 0.7071],
+        [0.0, 1.0],
+        [0.866, 0.5],
+        [0.5, 0.866],
+    ],
+    &[
+        [1.0, 0.0],
+        [0.7071, 0.7071],
+        [0.0, 1.0],
+        [0.866, 0.5],
+        [0.5, 0.866],
+        [0.7071, 0.7071],
+    ],
+    &[
+        [1.0, 0.0],
+        [0.7071, 0.7071],
+        [0.0, 1.0],
+        [0.866, 0.5],
+        [0.5, 0.866],
+        [0.6123, 0.6123],
+        [0.7071, 0.7071],
+    ],
+    &[
+        [1.0, 0.0],
+        [0.7071, 0.7071],
+        [0.0, 1.0],
+        [0.866, 0.5],
+        [0.5, 0.866],
+        [0.866, 0.5],
+        [0.5, 0.866],
+        [0.7071, 0.7071],
+    ],
+];
+
+/// Mixes the input of the encoder.
+#[derive(Debug)]
+pub(crate) struct InputMix {
+    channels: usize,
+    /// The shares of all input channels for each output channel.
+    matrix: Vec<f32>,
+}
+
+impl InputMix {
+    /// Only up to eight channels have speakers. More channels get equal shares, for mono.
+    // Upstream C: opus-tools/src/audio-in.c:setup_downmix
+    pub(crate) fn new(channels: u16, output: Channels) -> Self {
+        let channels = usize::from(channels);
+        let shares = channels.checked_sub(2).and_then(|i| INPUT_SHARES.get(i));
+        let mut matrix = match (shares, output) {
+            (Some(shares), Channels::Mono) => shares.iter().map(|[a, b]| a + b).collect(),
+            (Some(shares), Channels::Stereo) => {
+                let left = shares.iter().map(|share| share[0]);
+                left.chain(shares.iter().map(|share| share[1])).collect()
+            }
+            (None, _) => vec![1.0 / channels as f32; channels],
+        };
+        let sum = matrix.iter().fold(0.0, |sum: f32, share| sum + share);
+        let scale = f32::from(output as u8) / sum;
+        matrix.iter_mut().for_each(|share| *share *= scale);
+        Self { channels, matrix }
+    }
+
+    pub(crate) fn output_channels(&self) -> u16 {
+        (self.matrix.len() / self.channels) as u16
+    }
+
+    // Upstream C: opus-tools/src/audio-in.c:read_downmix
+    pub(crate) fn mix(&self, pcm: &[f32]) -> Vec<f32> {
+        let frames = pcm.chunks_exact(self.channels).flat_map(|frame| {
+            self.matrix.chunks_exact(self.channels).map(|shares| {
+                let pairs = frame.iter().zip(shares);
+                pairs.fold(0.0, |sum, (sample, share)| sum + sample * share)
+            })
+        });
+        frames.collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +214,27 @@ mod tests {
                 assert!(is_close, "{channel} of {channels}: {mixed:?} {share:?}");
             }
         }
+    }
+
+    #[test]
+    fn mixed_input_is_not_louder_on_average() {
+        for channels in 2..=8 {
+            let left_only = |mix: &InputMix| {
+                let mut pcm = vec![0.0; channels.into()];
+                pcm[0] = 1.0;
+                mix.mix(&pcm)
+            };
+            for output in [Channels::Mono, Channels::Stereo] {
+                let mix = InputMix::new(channels, output);
+                let mixed = mix.mix(&vec![1.0; channels.into()]);
+                assert_eq!(mixed.len(), output as usize);
+                assert!(mixed.iter().all(|sample| (sample - 1.0).abs() < 1e-6));
+            }
+            let stereo = left_only(&InputMix::new(channels, Channels::Stereo));
+            assert!(stereo[0] > 0.1 && stereo[1] == 0.0, "{stereo:?}");
+        }
+        let mix = InputMix::new(200, Channels::Mono);
+        assert!((mix.mix(&[0.5; 200])[0] - 0.5).abs() < 1e-5);
     }
 
     #[test]

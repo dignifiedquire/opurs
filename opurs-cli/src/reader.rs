@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// The limits that RFC 7845 gives in sections 5.2 and 6, the second one for each coded stream.
-const MAX_TAGS_LEN: usize = 125_829_120;
+pub(crate) const MAX_TAGS_LEN: usize = 125_829_120;
 const MAX_PACKET_LEN: usize = 61_440;
 
 /// More than the length of everything that is kept for a stream, except its packets.

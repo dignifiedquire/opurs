@@ -1366,7 +1366,7 @@ jobs:
           ./scripts/build_opus_tools.sh "$RUNNER_TEMP/opus-tools" "$libopus"
       - name: Check the references of opurs-cli to the C sources
         run: ./scripts/check_upstream_refs.sh "$RUNNER_TEMP/opus-tools/src" opurs-cli
-      - name: Compare opurs with opusinfo and opusdec
+      - name: Compare opurs with opusinfo, opusdec and opusenc
         run: OPUS_TOOLS="$RUNNER_TEMP/opus-tools/bin" cargo nextest run -p opurs-cli --cargo-profile=release --run-ignored only
 
   wasm-nightly:

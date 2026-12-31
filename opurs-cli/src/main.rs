@@ -1,12 +1,16 @@
-//! Inspects and decodes `.opus` files.
+//! Inspects, decodes and encodes `.opus` files.
 
 mod decode;
 mod dither;
 mod downmix;
+mod encode;
 mod error;
+mod extrapolate;
 mod headers;
 mod info;
+mod input;
 mod output;
+mod pages;
 mod picture;
 mod position;
 mod reader;
@@ -29,7 +33,7 @@ use crate::error::Error;
 /// The exit code if a file has problems. `clap` would use it for a wrong command line.
 const HAS_PROBLEMS: u8 = 2;
 
-/// Inspects and decodes .opus files
+/// Inspects, decodes and encodes .opus files
 #[derive(Debug, Parser)]
 #[command(name = "opurs", version)]
 struct Cli {
@@ -54,6 +58,10 @@ enum Command {
     ///
     /// The exit code is 0 if the file is intact, 1 after an error, and 2 if audio is lost.
     Decode(decode::Options),
+    /// Encodes a WAV file or raw samples
+    ///
+    /// The exit code is 0 after success, 1 after an error, and 2 if the input ends too early.
+    Encode(Box<encode::Options>),
 }
 
 fn main() -> ExitCode {
@@ -63,7 +71,10 @@ fn main() -> ExitCode {
         }) => info_all(&files),
         Ok(Cli {
             command: Command::Decode(options),
-        }) => decode_file(&options),
+        }) => exit_code(&options.input, decode::decode(&options)),
+        Ok(Cli {
+            command: Command::Encode(options),
+        }) => exit_code(&options.input, encode::encode(&options)),
         Err(error) => {
             let is_error = error.use_stderr();
             // Without a terminal to print to, only the exit code is left.
@@ -77,14 +88,15 @@ fn main() -> ExitCode {
     }
 }
 
-fn decode_file(options: &decode::Options) -> ExitCode {
-    match decode::decode(options) {
+/// Prints an error, and returns the exit code for the number of problems.
+fn exit_code(input: &Path, result: Result<u64, Error>) -> ExitCode {
+    match result {
         Ok(0) => ExitCode::SUCCESS,
         Ok(_) => ExitCode::from(HAS_PROBLEMS),
         // Programs such as `head` close the pipe when they have enough.
         Err(Error::Write(error)) if error.kind() == ErrorKind::BrokenPipe => ExitCode::FAILURE,
         Err(error) => {
-            print_message(&options.input, &error.to_string());
+            print_message(input, &error.to_string());
             ExitCode::FAILURE
         }
     }

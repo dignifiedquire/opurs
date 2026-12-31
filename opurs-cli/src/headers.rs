@@ -2,7 +2,7 @@
 
 use opurs::multistream::Layout;
 
-use crate::error::Error;
+use crate::{error::Error, reader::MAX_TAGS_LEN};
 
 /// The identification header.
 #[derive(Clone, Debug)]
@@ -67,6 +67,21 @@ impl Head {
             mapping: mapping.to_vec(),
         })
     }
+
+    // Upstream C: libopusenc/src/opus_header.c:opeint_opus_header_to_packet
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut packet = Self::MAGIC.to_vec();
+        packet.extend([1, self.channels]);
+        packet.extend(self.pre_skip.to_le_bytes());
+        packet.extend(self.input_rate.to_le_bytes());
+        packet.extend(self.gain.to_le_bytes());
+        packet.push(self.family);
+        if self.family != 0 {
+            packet.extend([self.streams, self.coupled_streams]);
+            packet.extend(&self.mapping);
+        }
+        packet
+    }
 }
 
 /// Splits off the number of streams, the number of coupled streams and the mapping, if they are
@@ -117,6 +132,38 @@ impl Tags {
         let (_, count, mut rest) = split_tags(&self.packet).unwrap_or_default();
         (0..count).map_while(move |_| split_string(&mut rest))
     }
+}
+
+/// Returns a comment header with at least `padding` bytes for later changes.
+///
+/// # Errors
+///
+/// If it is too long for a reader.
+// Upstream C: libopusenc/src/opus_header.c:opeint_comment_add, libopusenc/src/opus_header.c:opeint_comment_pad
+pub(crate) fn encode_tags(
+    vendor: &str,
+    comments: &[String],
+    padding: u32,
+) -> Result<Vec<u8>, Error> {
+    let mut packet = b"OpusTags".to_vec();
+    packet.extend((vendor.len() as u32).to_le_bytes());
+    packet.extend(vendor.as_bytes());
+    packet.extend((comments.len() as u32).to_le_bytes());
+    for comment in comments {
+        packet.extend((comment.len() as u32).to_le_bytes());
+        packet.extend(comment.as_bytes());
+    }
+    let mut len = packet.len();
+    if padding > 0 {
+        // The last lacing value still has space for this without another one.
+        len = len.saturating_add(padding as usize).saturating_add(255) / 255 * 255 - 1;
+    }
+    // `opusenc` has no limit, but RFC 7845 lets players refuse longer headers.
+    if len > MAX_TAGS_LEN {
+        return Err(Error::TagsLen);
+    }
+    packet.resize(len, 0);
+    Ok(packet)
 }
 
 /// Splits a comment header into the vendor, the number of comments and the data of the comments.
