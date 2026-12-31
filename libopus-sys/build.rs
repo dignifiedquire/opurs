@@ -39,9 +39,10 @@ fn get_sources(mk: &HashMap<String, Vec<String>>, var: &str) -> Vec<String> {
 const C_OPT_LEVEL: u32 = 3;
 
 // When set, the C library is built with -O2 and the compiler's own C standard, floating-point
-// contraction and frame pointers. gcc contracts only without a strict standard such as c11. The
-// output no longer matches Rust, so only the benchmarks use this build, with a target directory of
-// their own. scripts/shipped_flags.sh adds the flags of the builds people ship through `CFLAGS`.
+// contraction and frame pointers, and with relative paths in `__FILE__`. gcc contracts only without
+// a strict standard such as c11. The output no longer matches Rust, so only the benchmarks use this
+// build, with a target directory of their own. scripts/shipped_flags.sh adds the flags of the builds
+// people ship through `CFLAGS`.
 const STOCK_FLAGS_ENV: &str = "OPUS_SYS_STOCK_FLAGS";
 const STOCK_OPT_LEVEL: u32 = 2;
 
@@ -535,6 +536,9 @@ fn build_opus() {
 
     fs::write(opus_build_src_dir.join("config.h"), config).expect("Could not write config.h");
 
+    // Assertions contain `__FILE__`. The builds people ship compile with relative paths.
+    let relative_paths = format!("-fmacro-prefix-map={}/=", opus_build_src_dir.display());
+
     let mut build = cc::Build::new();
     build
         .opt_level(opt_level)
@@ -553,6 +557,7 @@ fn build_opus() {
     if stock_flags {
         // `cc` keeps frame pointers when Cargo's profile has debug info, as this workspace's does.
         build.force_frame_pointer(false);
+        build.flag_if_supported(&relative_paths);
     } else {
         build.std("c11");
         if compiler.is_like_clang() || compiler.is_like_gnu() {
@@ -596,6 +601,7 @@ fn build_opus() {
         let compiler = simd_build.get_compiler();
         if stock_flags {
             simd_build.force_frame_pointer(false);
+            simd_build.flag_if_supported(&relative_paths);
         } else {
             simd_build.std("c11");
             if compiler.is_like_clang() || compiler.is_like_gnu() {
