@@ -506,7 +506,7 @@ fn build_wav(code: u16, bits: u16, channels: u16, rate: u32, data: &[u8]) -> Vec
     wav
 }
 
-/// Reads the rest of the input as a WAV file.
+/// Runs `encode` with the rest of the input as its file.
 fn encode_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     let mut file = u.bytes(u.len())?.to_vec();
     let is_ogg = is_ogg_flac(&file);

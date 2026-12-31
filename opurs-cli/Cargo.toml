@@ -16,8 +16,9 @@ simd = ["opurs/simd"]
 # The default features would also be on for the other crates of a workspace build without them.
 opurs = { path = "..", version = "0.1.0", default-features = false, features = ["std"] }
 moggy = { path = "../moggy", version = "0.0.0" }
-claxon = "0.4.3"
 clap = { version = "4", features = ["derive"] }
+claxon = "0.4.3"
+crc = "3.2.1"
 same-file = "1.0.6"
 thiserror = "2"
 

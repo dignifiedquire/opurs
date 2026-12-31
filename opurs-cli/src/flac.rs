@@ -11,6 +11,7 @@ use claxon::{
     frame::{Block, FrameReader},
     input::ReadBytes,
 };
+use crc::{CRC_16_UMTS, Crc};
 
 use crate::{
     error::Error,
@@ -36,6 +37,9 @@ const PIECE_LEN: u64 = 1 << 15;
 
 /// How often the search for an intact frame can go over the whole file.
 const MAX_SEARCHES: u64 = 16;
+
+// Upstream C: flac/src/libFLAC/crc.c:FLAC__crc16
+static FRAME_CHECKSUM: Crc<u16> = Crc::<u16>::new(&CRC_16_UMTS);
 
 /// The metadata that the output does not get.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -388,19 +392,20 @@ impl<R: Read> Frames<R> {
     /// Returns whether the checksum of the current frame is right.
     fn is_intact(&mut self) -> bool {
         self.at = self.start;
-        let (mut last, mut sum, mut last_sum) = (0, 0_u16, 0);
+        // The checksum of a frame with its checksum at the end is 0.
+        let mut digest = FRAME_CHECKSUM.digest();
+        let mut last = None;
         while let Ok(Some(byte)) = self.read_u8_or_eof() {
             // The length is unknown, but the next frame starts behind the checksum.
-            if is_sync(last, byte) && last_sum == 0 && self.at - self.start > 2 {
+            let is_next = self.at - self.start > 2 && last.is_some_and(|last| is_sync(last, byte));
+            if is_next && digest.clone().finalize() == 0 {
                 return true;
             }
-            last_sum = sum;
-            sum = (0..8).fold(sum ^ u16::from(byte) << 8, |sum, _| {
-                sum << 1 ^ if sum >> 15 == 1 { 0x8005 } else { 0 }
-            });
-            last = byte;
+            digest.update(last.as_slice());
+            last = Some(byte);
         }
-        sum == 0
+        digest.update(last.as_slice());
+        digest.finalize() == 0
     }
 }
 
