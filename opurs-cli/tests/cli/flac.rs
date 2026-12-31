@@ -591,6 +591,16 @@ fn unsupported_flac_has_no_output() {
         ..Flac::new(2, 16, &samples)
     };
     assert_refused(&escaped.build(), &[], "escaped partitions");
+    // With damaged bits in STREAMINFO, the frames still state the reason.
+    let with_bits = |bits, flac: &Flac<'_>| {
+        let metadata = Flac::new(flac.channels, bits, &samples).metadata();
+        [metadata.concat(), flac.frames().concat()].concat()
+    };
+    for bits in [14, 32] {
+        assert_refused(&with_bits(bits, &escaped), &[], "escaped partitions");
+    }
+    let precise = Flac::new(2, 32, &samples);
+    assert_refused(&with_bits(17, &precise), &[], "32 bits");
     let flac = Flac::new(2, 16, &samples);
     let mut frame = flac.frames().swap_remove(0);
     frame.truncate(frame.len() - 2);
@@ -598,6 +608,32 @@ fn unsupported_flac_has_no_output() {
     frame[7] = crc(8, 0x07, &frame[..7]).try_into().unwrap();
     let input = [flac.metadata().concat(), set_frame_checksum(frame)].concat();
     assert_refused(&input, &[], "do not state their bits");
+}
+
+#[test]
+fn audio_without_an_intact_frame_is_damaged() {
+    let samples = stereo();
+    for bits in [16, 32] {
+        let flac = Flac::new(2, bits, &samples);
+        let mut metadata = flac.metadata().concat();
+        // The length is unknown.
+        metadata[21..26].copy_from_slice(&[0xf0, 0, 0, 0, 0]);
+        let empty = encode_fixed(&metadata);
+        assert_eq!((empty.code, &*empty.errors), (0, ""));
+        // 3 stands for no number of bits.
+        let mut reserved = flac.frames().swap_remove(0);
+        reserved.truncate(reserved.len() - 2);
+        reserved[3] = 1 << 4 | 3 << 1;
+        let reserved = set_frame_checksum(reserved);
+        let mut damaged = flac.frames().swap_remove(0);
+        damaged[100] ^= 1;
+        for frame in [reserved, damaged] {
+            let encoded = encode_fixed(&[&metadata[..], &frame].concat());
+            assert_eq!(encoded.code, 2);
+            assert!(encoded.errors.contains("the input is damaged"));
+            assert!(encoded.data == empty.data);
+        }
+    }
 }
 
 #[test]
@@ -787,6 +823,11 @@ fn another_number_of_channels_ends_the_audio() {
     metadata[21..26].copy_from_slice(&[0xf0, 0, 0, 0, 0]);
     let input = [metadata, frames.concat()].concat();
     assert_lost(&input, &flac, 4, "the input is damaged");
+    // The bits in STREAMINFO are damaged too, but they are not the reason.
+    let metadata = Flac::new(3, 4, &samples[..6000]).metadata();
+    let encoded = encode(&[metadata, flac.frames()].concat().concat(), &[]);
+    assert_eq!(encoded.code, 2);
+    assert!(encoded.errors.contains("missing"), "{}", encoded.errors);
 }
 
 #[test]
