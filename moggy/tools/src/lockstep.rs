@@ -30,6 +30,8 @@ pub enum Call {
     Reset,
     ResetWithSerial(u32),
     SetNextPageNumber(u32),
+    /// Does nothing in C.
+    ShrinkToFit,
 }
 
 /// A call of a stream that encodes.
@@ -234,6 +236,7 @@ impl Lockstep {
                 self.stream.set_next_page_number(page_number);
                 self.c_stream.set_pageno(page_number as usize);
             }
+            Call::ShrinkToFit => self.stream.shrink_to_fit(),
         }
     }
 }

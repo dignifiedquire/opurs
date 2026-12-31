@@ -94,6 +94,7 @@ These calls access memory outside of the buffer in libogg, and are errors of `Bi
 - **`PageSync::skip_incomplete_page`:** finds the pages behind a damaged header at the end of the input. libogg needs up to 65307 more bytes for it.
 - **`StreamDecoder::set_next_page_number`:** does what a write to the public field `pageno` does in C.
 - **`StreamDecoder::buffered_len`:** the difference of the public fields `body_fill` and `body_returned` in C.
+- **`StreamDecoder::shrink_to_fit`:** gives back unused memory. A stream in libogg keeps its memory until `ogg_stream_clear`.
 - **`PageSync::read_from`:** reads directly into the buffer, as C programs do with `ogg_sync_buffer` and `ogg_sync_wrote`.
 - **`Page::write_to`:** writes the header and the body to a `std::io::Write`.
 - **`PageReader`:** returns the pages of a `std::io::Read`. At the end of the input it calls `skip_incomplete_page`, so a cut or damaged end is a `Hole`. A program with libogg gets no error there.

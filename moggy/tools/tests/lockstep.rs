@@ -233,6 +233,7 @@ fn calls() -> impl Strategy<Value = Vec<Call>> {
         1 => Just(Call::Reset),
         1 => serial().prop_map(Call::ResetWithSerial),
         1 => next_page_number.prop_map(Call::SetNextPageNumber),
+        4 => Just(Call::ShrinkToFit),
     ];
     (blocks(), pages(), vec(vec(call, 0..8), 1..40)).prop_map(|(blocks, pages, others)| {
         let mut pages = pages.iter().map(TestPage::push);
