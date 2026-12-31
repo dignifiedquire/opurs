@@ -79,7 +79,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The decoding, the dither, the WAV header, the options for encoding and the
 reading of the input in src are ported from opusdec.c, wav_io.c, opusenc.c,
-audio-in.c and flac.c of opus-tools. They have this license:
+audio-in.c, flac.c and opus_header.c of opus-tools. They have this license:
 
 Copyright (c) 2002-2011 Jean-Marc Valin
 Copyright (c) 2008 CSIRO
@@ -153,8 +153,8 @@ ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
 The encoding, the page layout, the writing of headers and the extrapolation in
-src are ported from opusenc.c, ogg_packer.c and opus_header.c of libopusenc. They
-have the license of opusfile above, with these copyrights:
+src are ported from opusenc.c, ogg_packer.c, opus_header.c and picture.c of
+libopusenc. It has the license of opusfile above, with these copyrights:
 
 Copyright (c) 1994-2013 Xiph.Org Foundation and contributors
 Copyright (c) 2002-2017 Jean-Marc Valin
