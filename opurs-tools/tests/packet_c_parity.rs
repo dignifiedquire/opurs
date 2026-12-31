@@ -600,6 +600,11 @@ fn run_merge(
     Ok(())
 }
 
+/// Generates the bytes a packet grows by, with some lengths of many padding bytes.
+fn growth() -> impl Strategy<Value = i32> {
+    prop_oneof![9 => -4i32..=600, 1 => 601i32..=70_000]
+}
+
 fn grown(packet: &[u8], growth: i32) -> i32 {
     packet.len() as i32 + growth
 }
@@ -615,7 +620,7 @@ proptest! {
     }
 
     #[test]
-    fn packet_padding_matches_c(packet in packet(), growth in -4i32..=600) {
+    fn packet_padding_matches_c(packet in packet(), growth in growth()) {
         let new_len = grown(&packet, growth);
         parity::compare_pad(&packet, new_len).map_err(|d| failure("pad", d))?;
         parity::compare_unpad(&packet).map_err(|d| failure("unpad", d))?;
@@ -624,7 +629,7 @@ proptest! {
     #[test]
     fn packet_extension_padding_matches_c(
         packet in packet(),
-        growth in -4i32..=600,
+        growth in growth(),
         mode in pad_mode(),
         extensions in extensions(),
     ) {
@@ -642,7 +647,7 @@ proptest! {
     #[test]
     fn multistream_padding_matches_c(
         (packet, streams) in multistream_packet(),
-        growth in -4i32..=600,
+        growth in growth(),
     ) {
         let new_len = grown(&packet, growth);
         parity::compare_multistream_pad(&packet, new_len, streams)

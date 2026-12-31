@@ -157,6 +157,7 @@ fn step() -> impl Strategy<Value = Step> {
         prop_oneof![
             6 => Just(MAX_PACKET),
             1 => 0..=200u16,
+            1 => 201..MAX_PACKET,
         ],
         repeats(),
     )
@@ -1323,5 +1324,61 @@ fn stereo_qext_at_96_khz_matches_c() {
                 })
                 .expect("matches C");
         }
+    }
+}
+
+/// The VBR state settles after 970 frames, and the reservoir of constrained VBR fills and empties
+/// with the signal.
+#[test]
+fn long_vbr_streams_match_c() {
+    let signals = [
+        Signal::Noise { amplitude: 9000 },
+        Signal::Voice {
+            hz: 140,
+            amplitude: 20000,
+        },
+        Signal::Silence,
+        Signal::Impulses {
+            period: 700,
+            amplitude: 30000,
+        },
+        Signal::Noise { amplitude: 3 },
+        Signal::Sine {
+            hz: 7000,
+            amplitude: 32767,
+        },
+    ];
+    for (constraint, bitrate, units) in [(1, 64000, 1), (0, 24000, 2), (1, 6000, 8)] {
+        let setup = [
+            EncoderControl::ForceMode(MODE_CELT_ONLY),
+            EncoderControl::VbrConstraint(constraint),
+            EncoderControl::Bitrate(bitrate),
+        ];
+        let step = |(index, signal): (usize, &Signal)| Step {
+            before: if index == 0 {
+                setup.map(EncoderOp::Set).to_vec()
+            } else {
+                Vec::new()
+            },
+            signal: signal.clone(),
+            duration: Duration::Units(units),
+            format: Format::I16,
+            raw: Vec::new(),
+            max_bytes: MAX_PACKET,
+            repeats: 30,
+        };
+        run(&Scenario {
+            sample_rate: 48000,
+            channels: 2,
+            application: OPUS_APPLICATION_AUDIO,
+            steps: signals
+                .iter()
+                .cycle()
+                .take(36)
+                .enumerate()
+                .map(step)
+                .collect(),
+        })
+        .expect("matches C");
     }
 }

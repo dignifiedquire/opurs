@@ -259,7 +259,7 @@ fn encoder_step() -> impl Strategy<Value = EncoderStep> {
             prop::sample::select(FRAME_UNITS),
             format(),
             raw_samples(),
-            prop_oneof![3 => Just(MAX_PACKET), 1 => 0u16..=600],
+            prop_oneof![6 => Just(MAX_PACKET), 2 => 0u16..=600, 1 => 601..MAX_PACKET],
             repeats(),
         )
             .prop_map(
