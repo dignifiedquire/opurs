@@ -253,7 +253,8 @@
 //! - [`multistream`]: individual Opus streams combined into a single packet, for
 //!   up to 255 channels.
 //! - [`projection`]: Ambisonics coded through mixing and demixing matrices.
-//! - [`packet`]: packet parsing, repacketizing, padding and soft clipping.
+//! - [`packet`]: packet parsing, repacketizing, padding, extensions and soft
+//!   clipping.
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
 //! - [`custom`]: the CELT-only Opus Custom codec.
 //!

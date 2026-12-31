@@ -15,8 +15,9 @@ use opurs_fuzz::{
     check, damage, draw_bytes, draw_config, draw_multistream_packet, draw_packet, draw_raw_packet,
 };
 use opurs_tools::parity::{
-    PadMode, RepacketizerOp, RepacketizerPair, compare_multistream_pad, compare_multistream_unpad,
-    compare_pad, compare_pad_with_extensions, compare_queries, compare_unpad,
+    PadMode, RepacketizerOp, RepacketizerPair, compare_add_extensions, compare_multistream_pad,
+    compare_multistream_unpad, compare_pad, compare_pad_with_extensions, compare_queries,
+    compare_unpad,
 };
 
 const MAX_OPS: usize = 32;
@@ -78,6 +79,10 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
                 check(
                     format_args!("{mode:?} pad of {packet:?} to {len} with {extensions:?}"),
                     compare_pad_with_extensions(&packet, len, mode, &extensions),
+                );
+                check(
+                    format_args!("{extensions:?} added to {packet:?} in {len} bytes"),
+                    compare_add_extensions(&packet, len, &extensions),
                 );
             }
             14 => check(format_args!("unpad of {packet:?}"), compare_unpad(&packet)),

@@ -640,6 +640,25 @@ proptest! {
     }
 
     #[test]
+    fn added_extensions_match_c(
+        packet in packet(),
+        growth in 0i32..=600,
+        extensions in extensions(),
+    ) {
+        let max_len = grown(&packet, growth);
+        let add = |max_len| {
+            parity::compare_add_extensions(&packet, max_len, &extensions)
+                .map_err(|d| failure(&format!("extensions in {max_len} bytes"), d))
+        };
+        let ret = add(max_len)?;
+        if ret > 0 {
+            for max_len in [ret, ret - 1] {
+                add(max_len)?;
+            }
+        }
+    }
+
+    #[test]
     fn multistream_padding_matches_c(
         (packet, streams) in multistream_packet(),
         growth in -4i32..=600,
