@@ -10,7 +10,7 @@ use crate::{
         extensions::{
             Extension, ExtensionData, ExtensionIterator, ExtensionRange, write_extensions,
         },
-        packet::{Framing, MAX_FRAMES, Toc, count_frames, encode_size, parse_frames},
+        packet::{Framing, MAX_FRAMES, Packet, Toc, count_frames, encode_size, parse_frames},
     },
 };
 
@@ -209,10 +209,57 @@ impl Repacketizer {
     // Upstream C: src/repacketizer.c:opus_repacketizer_cat
     #[doc(alias = "opus_repacketizer_cat")]
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
-        let len = self
-            .queue
-            .push(packet, self.data.len(), Framing::Standard)?;
-        self.data.extend_from_slice(&packet[..len]);
+        self.push_framed(packet, Framing::Standard)
+    }
+
+    /// Adds a parsed packet to the current repacketizer state.
+    ///
+    /// This also takes a packet of a single stream from
+    /// [`split_multistream`](crate::packet::split_multistream). [`Repacketizer::emit`]
+    /// always writes normal Opus packets, so it converts such a packet for a
+    /// [`Decoder`](crate::Decoder), or merges multiple packets of the stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPacket`] if the packet is not compatible with previously
+    /// submitted packets, or adding it would increase the total amount of audio stored
+    /// in the repacketizer state to more than 120 ms, as [`Repacketizer::push`] does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use opurs::{
+    ///     Error,
+    ///     packet::{Repacketizer, split_multistream},
+    /// };
+    ///
+    /// /// Returns a normal Opus packet for each stream of a multistream packet.
+    /// fn split(packet: &[u8], streams: usize) -> Result<Vec<Vec<u8>>, Error> {
+    ///     let mut repacketizer = Repacketizer::new();
+    ///     let mut packets = Vec::new();
+    ///     for stream in split_multistream(packet, streams)? {
+    ///         repacketizer.clear();
+    ///         repacketizer.push_packet(&stream)?;
+    ///         let mut out = vec![0u8; packet.len()];
+    ///         let len = repacketizer.emit(0..repacketizer.frame_count(), &mut out)?;
+    ///         out.truncate(len);
+    ///         packets.push(out);
+    ///     }
+    ///     Ok(packets)
+    /// }
+    /// # // Two streams with a frame of 2 bytes. Only the first codes its size.
+    /// # let packets = split(&[0xf8, 2, 1, 2, 0xf8, 3, 4], 2)?;
+    /// # assert_eq!(packets, [[0xf8, 1, 2], [0xf8, 3, 4]]);
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn push_packet(&mut self, packet: &Packet<'_>) -> Result<()> {
+        self.push_framed(packet.data, packet.framing)
+    }
+
+    // Upstream C: src/repacketizer.c:opus_repacketizer_cat_impl
+    fn push_framed(&mut self, data: &[u8], framing: Framing) -> Result<()> {
+        let len = self.queue.push(data, self.data.len(), framing)?;
+        self.data.extend_from_slice(&data[..len]);
         Ok(())
     }
 

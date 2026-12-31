@@ -223,8 +223,18 @@
 //! [`Input::Fec`] helps only streams with speech. With three or more channels,
 //! the coupled streams of [`MappingFamily::Vorbis`] never carry FEC data, and
 //! neither does any stream of [`MappingFamily::Ambisonics`]. The module has no
-//! call for deep redundancy (DRED).
+//! call for deep redundancy (DRED), which needs the packets of the single streams.
 //!
+//! # Single streams
+//!
+//! [`split_multistream`] splits a multistream packet into the packets of its
+//! streams, without decoding them. A program can then read the bandwidth and the
+//! extensions of each stream, or pass on a single stream. A [`Repacketizer`]
+//! converts the packets for a [`crate::Decoder`], or for the `DredDecoder` of the
+//! module `dred`.
+//!
+//! [`Repacketizer`]: crate::packet::Repacketizer::push_packet
+//! [`split_multistream`]: crate::packet::split_multistream
 //! [`Input::Lost`]: crate::Input::Lost
 //! [`Input::Fec`]: crate::Input::Fec
 //! [RFC 6716]: https://www.rfc-editor.org/rfc/rfc6716

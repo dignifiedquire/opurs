@@ -4,7 +4,7 @@ use libopus_sys::{OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET, OPUS_OK};
 use opurs::{
     Error,
     internals::ExtensionData,
-    packet::{Packet, SoftClip},
+    packet::{Packet, SoftClip, split_multistream},
 };
 use opurs_tools::{
     packet_parts::{Delimiter, FrameCode, PacketParts, encode_lacing_length},
@@ -353,28 +353,44 @@ fn packet() -> impl Strategy<Value = Vec<u8>> {
 
 /// A multistream packet and the stream count given to the multistream functions.
 fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
-    (vec(packet_spec(0u8..64), 1..=4), -1i32..=1).prop_map(|(specs, miscount)| {
-        let last = specs.len() - 1;
-        let packet = specs
-            .iter()
-            .enumerate()
-            .flat_map(|(index, spec)| {
-                let delimiter = if index == last {
-                    Delimiter::BufferEnd
-                } else {
-                    Delimiter::LastFrameSize
-                };
-                build(spec, delimiter)
-            })
-            .collect();
-        let streams = specs.len() as i32;
-        let streams = if miscount == 0 || streams + miscount < 1 {
-            streams
-        } else {
-            streams + miscount
-        };
-        (packet, streams as usize)
-    })
+    let specs = (vec(packet_spec(0u8..64), 1..=4), any::<bool>()).prop_map(
+        |(mut specs, has_equal_durations)| {
+            if has_equal_durations {
+                let (first, others) = specs.split_at_mut(1);
+                for spec in others {
+                    (spec.config, spec.code) = (first[0].config, first[0].code);
+                    spec.frames.resize(first[0].frames.len(), Vec::new());
+                }
+            }
+            specs
+        },
+    );
+    (
+        specs,
+        prop_oneof![1 => Just(-1i32), 4 => Just(0), 1 => Just(1)],
+    )
+        .prop_map(|(specs, miscount)| {
+            let last = specs.len() - 1;
+            let packet = specs
+                .iter()
+                .enumerate()
+                .flat_map(|(index, spec)| {
+                    let delimiter = if index == last {
+                        Delimiter::BufferEnd
+                    } else {
+                        Delimiter::LastFrameSize
+                    };
+                    build(spec, delimiter)
+                })
+                .collect();
+            let streams = specs.len() as i32;
+            let streams = if miscount == 0 || streams + miscount < 1 {
+                streams
+            } else {
+                streams + miscount
+            };
+            (packet, streams as usize)
+        })
 }
 
 fn extensions() -> impl Strategy<Value = Vec<ExtensionData>> {
@@ -604,6 +620,42 @@ fn grown(packet: &[u8], growth: i32) -> i32 {
     packet.len() as i32 + growth
 }
 
+/// Returns whether a new multistream decoder of C takes the packet.
+#[allow(unsafe_code, reason = "calls the C reference library")]
+fn is_decoded_by_c(packet: &[u8], streams: usize) -> bool {
+    // C conceals a loss for an empty packet.
+    if packet.is_empty() {
+        return false;
+    }
+    let mut pcm = vec![0.0f32; 5760];
+    let mut error = OPUS_OK;
+    // SAFETY: the mapping has an entry for the only channel, and the decoder is destroyed once,
+    // after its last use. C reads the bytes of `packet`, and writes at most 5760 samples to `pcm`.
+    let samples = unsafe {
+        let decoder = libopus_sys::opus_multistream_decoder_create(
+            48_000,
+            1,
+            i32::try_from(streams).unwrap(),
+            0,
+            [0u8].as_ptr(),
+            &raw mut error,
+        );
+        assert_eq!(error, OPUS_OK);
+        let samples = libopus_sys::opus_multistream_decode_float(
+            decoder,
+            packet.as_ptr(),
+            i32::try_from(packet.len()).unwrap(),
+            pcm.as_mut_ptr(),
+            5760,
+            0,
+        );
+        libopus_sys::opus_multistream_decoder_destroy(decoder);
+        samples
+    };
+    assert!(samples > 0 || samples == OPUS_INVALID_PACKET, "{samples}");
+    samples > 0
+}
+
 fn failure(context: &str, divergence: Divergence) -> TestCaseError {
     TestCaseError::fail(format!("{context}: {divergence:?}"))
 }
@@ -668,6 +720,14 @@ proptest! {
             .map_err(|d| failure("multistream pad", d))?;
         parity::compare_multistream_unpad(&packet, streams)
             .map_err(|d| failure("multistream unpad", d))?;
+    }
+
+    #[test]
+    fn multistream_split_matches_c((packet, streams) in multistream_packet()) {
+        parity::compare_multistream_split(&packet, streams)
+            .map_err(|d| failure("multistream split", d))?;
+        let is_split = split_multistream(&packet, streams).is_ok();
+        prop_assert_eq!(is_split, is_decoded_by_c(&packet, streams));
     }
 
     #[test]

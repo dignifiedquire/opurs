@@ -207,7 +207,8 @@
 //! - DRED restores sound up to 8 kHz.
 //! - The copy is mono, so restored speech loses most of its stereo image.
 //! - [`crate::multistream`] and [`crate::projection`] cannot restore audio from
-//!   DRED data.
+//!   DRED data. For this, split their packets into single streams with
+//!   [`split_multistream`](crate::packet::split_multistream).
 //!
 //! [`Decoder`]: crate::Decoder
 //! [`Decoder::decode_dred`]: crate::Decoder::decode_dred
@@ -230,7 +231,8 @@ mod tests {
     use super::*;
     use crate::{
         Application, Bitrate, Channels, Complexity, Decoder, DredDuration, Encoder, Error, Input,
-        PacketLoss, SampleRate,
+        PacketLoss, SampleRate, multistream,
+        packet::{Repacketizer, split_multistream},
     };
 
     const RATE: SampleRate = SampleRate::Hz16000;
@@ -296,6 +298,38 @@ mod tests {
             .unwrap();
         packet[version + 1] -= 1;
         assert_eq!(span(&packet), DredSpan::default());
+    }
+
+    #[test]
+    fn streams_of_a_multistream_packet_keep_their_dred_data() {
+        let layout = multistream::Layout::new(2, 0, &[0, 1]).unwrap();
+        let mut encoder = multistream::Encoder::new(RATE, &layout, Application::Voip).unwrap();
+        encoder.set_bitrate(Bitrate::try_from(80_000).unwrap());
+        encoder.set_packet_loss(PacketLoss::try_from(20).unwrap());
+        for stream in 0..2 {
+            let encoder = encoder.stream_mut(stream).unwrap();
+            encoder.set_dred_duration(DredDuration::try_from(104).unwrap());
+        }
+        let mut packet = vec![0; 4000];
+        let mut len = 0;
+        for frame in 0..50 {
+            let pcm: Vec<i16> = (0..2 * FRAME)
+                .map(|i| {
+                    let t = (frame * FRAME + i / 2) as f32;
+                    let harmonics = (1..20).map(|h| (t * 0.05 * h as f32).sin());
+                    (harmonics.sum::<f32>() * 1500.0) as i16
+                })
+                .collect();
+            len = encoder.encode(&pcm, &mut packet).unwrap();
+        }
+        let mut repacketizer = Repacketizer::new();
+        for stream in split_multistream(&packet[..len], 2).unwrap() {
+            repacketizer.clear();
+            repacketizer.push_packet(&stream).unwrap();
+            let mut single = vec![0; len];
+            let len = repacketizer.emit(0..1, &mut single).unwrap();
+            assert!(span(&single[..len]).available > 0);
+        }
     }
 
     #[test]

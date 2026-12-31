@@ -148,7 +148,8 @@ in CI.
   - [x] Decoding to fewer channels than the streams carry. **lockstep**
   - [ ] Encoding of the orders 6 to 12, a build option of C that is off by
     default and in the reference
-- [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
+- [x] Packet parsing, padding, repacketizer, extensions and the split of
+  multistream packets into streams. **lockstep**
   (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`), on aarch64 only with `qext`

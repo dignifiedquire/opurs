@@ -7,7 +7,10 @@ use core::{iter, ops::Range};
 use crate::{
     enums::{Bandwidth, Channels, Mode, SampleRate},
     error::{Error, Result},
-    opus::extensions::{Extension, ExtensionIterator},
+    opus::{
+        extensions::{Extension, ExtensionIterator},
+        multistream::decoder::validate_packet,
+    },
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
@@ -213,6 +216,11 @@ pub struct Packet<'a> {
     #[debug(skip)]
     count: usize,
     padding: &'a [u8],
+    /// The bytes of the packet, with its padding.
+    #[debug(skip)]
+    pub(crate) data: &'a [u8],
+    #[debug(skip)]
+    pub(crate) framing: Framing,
 }
 
 impl<'a> Packet<'a> {
@@ -231,7 +239,13 @@ impl<'a> Packet<'a> {
     // Upstream C: include/opus.h:opus_packet_parse
     #[doc(alias = "opus_packet_parse")]
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let layout = parse_frames(data, Framing::Standard)?;
+        Self::parse_framed(data, Framing::Standard)
+    }
+
+    /// Parses the packet at the start of `data`.
+    // Upstream C: src/opus.c:opus_packet_parse_impl
+    fn parse_framed(data: &'a [u8], framing: Framing) -> Result<Self> {
+        let layout = parse_frames(data, framing)?;
         let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
         for (frame, range) in frames.iter_mut().zip(layout.frames()) {
             *frame = &data[range];
@@ -241,6 +255,8 @@ impl<'a> Packet<'a> {
             frames,
             count: layout.count(),
             padding: &data[layout.padding()],
+            data: &data[..layout.packet_len()],
+            framing,
         })
     }
 
@@ -381,6 +397,79 @@ impl<'a> Packet<'a> {
         }
         lbrr != 0
     }
+}
+
+/// Splits a given Opus multistream packet into the packets of its streams.
+///
+/// - `packet`: Opus multistream packet to be split. It has to end with the packet,
+///   because the last frame has no coded length.
+/// - `streams`: The number of streams (not channels) in the packet. This must be at
+///   least 1. [`Layout::streams`](crate::multistream::Layout::streams) returns it.
+///
+/// The iterator returns the packets in the order of the streams, with all coupled
+/// streams at the beginning. It does not allocate memory.
+///
+/// Every packet but the last uses the self-delimited framing described in Appendix B
+/// of [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716), which
+/// [`Decoder`](crate::Decoder) does not accept.
+/// [`Repacketizer::push_packet`](crate::packet::Repacketizer::push_packet) takes each
+/// packet, and [`Repacketizer::emit`](crate::packet::Repacketizer::emit) writes it as a
+/// normal Opus packet.
+///
+/// # Errors
+///
+/// Returns [`Error::BadArg`] if `streams` is 0, and [`Error::InvalidPacket`] if
+/// `packet` did not contain a valid multistream packet: a stream is malformed or
+/// missing, or the streams have different durations.
+///
+/// # Examples
+///
+/// This lists the streams of 5.1 surround sound:
+///
+/// ```
+/// use opurs::{
+///     Application, SampleRate,
+///     multistream::{Encoder, MappingFamily},
+///     packet::split_multistream,
+/// };
+///
+/// let (rate, family) = (SampleRate::Hz48000, MappingFamily::Vorbis);
+/// let mut encoder = Encoder::surround(rate, 6, family, Application::Audio)?;
+/// let mut packet = [0u8; 8000];
+/// let len = encoder.encode(&[0i16; 6 * 960], &mut packet)?;
+///
+/// let streams = usize::from(encoder.layout().streams());
+/// let packets = split_multistream(&packet[..len], streams)?;
+/// for (stream, packet) in packets.enumerate() {
+///     let bytes: usize = packet.frames().map(<[u8]>::len).sum();
+///     println!("Stream {stream}: {:?}, {bytes} bytes", packet.bandwidth());
+///     assert_eq!(packet.samples(rate), 960);
+/// }
+/// # assert_eq!(split_multistream(&packet[..len], streams)?.count(), 4);
+/// # Ok::<(), opurs::Error>(())
+/// ```
+// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decode_native
+pub fn split_multistream(
+    packet: &[u8],
+    streams: usize,
+) -> Result<impl Iterator<Item = Packet<'_>>> {
+    if streams == 0 {
+        return Err(Error::BadArg);
+    }
+    validate_packet(packet, streams, SampleRate::Hz48000)?;
+    let mut rest = packet;
+    let packets = (1..=streams).map_while(move |stream| {
+        let framing = if stream == streams {
+            Framing::Standard
+        } else {
+            Framing::SelfDelimited
+        };
+        // `validate_packet` has parsed every stream, so this does not fail.
+        let packet = Packet::parse_framed(rest, framing).ok()?;
+        rest = &rest[packet.data.len()..];
+        Some(packet)
+    });
+    Ok(packets)
 }
 
 /// Returns the number of frames in an Opus packet, as its first two bytes signal it.
