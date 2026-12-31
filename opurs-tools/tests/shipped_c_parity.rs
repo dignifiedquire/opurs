@@ -3,14 +3,6 @@
 //! The other harnesses build opurs with the feature `__internals`. Here `opurs-shipped` codes the same
 //! streams without it, on the same machine, because the output of an encoder can depend on the CPU.
 
-// `opurs-shipped` has the default features.
-#![cfg(all(
-    feature = "simd",
-    feature = "std",
-    not(any(feature = "qext", feature = "deep-plc", feature = "osce")),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-
 #[path = "test_common/stream_parity.rs"]
 mod stream_parity;
 #[allow(
@@ -64,6 +56,7 @@ fn shipped_manifest_matches_opurs() {
         .lines()
         .filter(|line| line.starts_with("edition") || line.starts_with("rust-version"));
     for line in package.chain(shipped.lines()) {
+        let line = line.replace("../../", "");
         assert!(
             MANIFEST.lines().any(|other| other == line),
             "not in Cargo.toml of opurs: {line}"

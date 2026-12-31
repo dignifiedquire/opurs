@@ -10,6 +10,8 @@ release = false
 
 [dependencies]
 opurs = { path = "..", version = "0.1.0", default-features = false, features = ["__internals"] }
+# the library as users get it, for codec_time, codec_memory and shipped_c_parity
+opurs-shipped = { path = "shipped", version = "0.1.0", default-features = false }
 libopus-sys = { path = "../libopus-sys", version = "0.1.0" }
 opurs-weights = { path = "../opurs-weights", version = "0.1.0", optional = true }
 clap = { version = "4", features = ["derive"] }
@@ -30,25 +32,21 @@ libc = "0.2"
 proptest = "1.12"
 criterion = { version = "0.5", features = ["html_reports"] }
 
-[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
-# the library as users get it, for shipped_c_parity
-opurs-shipped = { path = "shipped", version = "0.1.0" }
-
 [lints]
 workspace = true
 
 [features]
 default = ["simd", "std"]
-std = ["opurs/std"]
+std = ["opurs/std", "opurs-shipped/std"]
 # opurs without std, when `std` is off. `builtin-weights` turns it on again.
-libm = ["opurs/libm", "dep:libm"]
-simd = ["opurs/simd", "libopus-sys/simd"]
-nightly = ["opurs/nightly"]
-qext = ["opurs/qext", "libopus-sys/qext"]
-deep-plc = ["opurs/deep-plc", "libopus-sys/deep-plc"]
-dred = ["deep-plc", "opurs/dred", "libopus-sys/dred"]
-osce = ["opurs/osce", "libopus-sys/osce"]
-builtin-weights = ["opurs/builtin-weights", "libopus-sys/builtin-weights"]
+libm = ["opurs/libm", "opurs-shipped/libm", "dep:libm"]
+simd = ["opurs/simd", "opurs-shipped/simd", "libopus-sys/simd"]
+nightly = ["opurs/nightly", "opurs-shipped/nightly"]
+qext = ["opurs/qext", "opurs-shipped/qext", "libopus-sys/qext"]
+deep-plc = ["opurs/deep-plc", "opurs-shipped/deep-plc", "libopus-sys/deep-plc"]
+dred = ["deep-plc", "opurs/dred", "opurs-shipped/dred", "libopus-sys/dred"]
+osce = ["opurs/osce", "opurs-shipped/osce", "libopus-sys/osce"]
+builtin-weights = ["opurs/builtin-weights", "opurs-shipped/builtin-weights", "libopus-sys/builtin-weights"]
 # All DNN features on both sides, with the models compiled in.
 dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn", "dep:opurs-weights"]
 # The functions that the hot_functions benchmark times and some parity tests compare, on both sides.

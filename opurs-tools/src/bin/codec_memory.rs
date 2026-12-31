@@ -25,7 +25,7 @@ use std::{
 
 use clap::Parser;
 use libopus_sys as c;
-use opurs::{
+use opurs_shipped::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, Error, Input, SampleRate,
 };
 

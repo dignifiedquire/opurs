@@ -650,7 +650,7 @@ jobs:
         run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
         run: cargo test -p opurs-tools --test opus_projection_encoder_api
-      # This needs a build without QEXT and DNN features, which the parity harness has only on macOS.
+      # The parity harness compares this library only with QEXT or DNN features.
       - name: Compare the library that users get with C
         run: cargo nextest run -p opurs-tools --test shipped_c_parity
 
