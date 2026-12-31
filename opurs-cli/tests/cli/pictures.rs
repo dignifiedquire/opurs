@@ -5,7 +5,15 @@ use crate::{
 
 const PNG: &str = "image/png";
 
-fn base64(data: &[u8]) -> Vec<u8> {
+/// 11x9 pixels. A segment, a marker without a length, a fill byte, and a table are in front of the
+/// frame.
+pub(crate) const JPEG: &[u8] =
+    b"\xff\xd8\xff\xe0\0\x04ab\xff\xd0\xff\xff\xc4\0\x02\xff\xc2\0\x0b\x08\0\x09\0\x0b\x03abc";
+
+/// 7x261 pixels with 2 colors.
+pub(crate) const GIF: &[u8] = b"GIF87a\x07\0\x05\x01\0\0\0;";
+
+pub(crate) fn encode_base64(data: &[u8]) -> Vec<u8> {
     const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let chunks = data.chunks(3).flat_map(|chunk| {
         let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
@@ -21,15 +29,15 @@ fn base64(data: &[u8]) -> Vec<u8> {
     chunks.collect()
 }
 
-struct Picture<'a> {
-    kind: u32,
-    mime_type: &'a str,
-    description: &'a str,
-    size: [u32; 4],
-    data: &'a [u8],
+pub(crate) struct Picture<'a> {
+    pub(crate) kind: u32,
+    pub(crate) mime_type: &'a str,
+    pub(crate) description: &'a str,
+    pub(crate) size: [u32; 4],
+    pub(crate) data: &'a [u8],
 }
 
-const COVER: Picture<'static> = Picture {
+pub(crate) const COVER: Picture<'static> = Picture {
     kind: 3,
     mime_type: PNG,
     description: "",
@@ -38,7 +46,7 @@ const COVER: Picture<'static> = Picture {
 };
 
 impl Picture<'_> {
-    fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut block = self.kind.to_be_bytes().to_vec();
         for text in [self.mime_type, self.description] {
             block.extend(u32::try_from(text.len()).unwrap().to_be_bytes());
@@ -51,7 +59,7 @@ impl Picture<'_> {
     }
 }
 
-fn png(size: [u32; 2], bits: u8, color_type: u8, more: &[u8]) -> Vec<u8> {
+pub(crate) fn png(size: [u32; 2], bits: u8, color_type: u8, more: &[u8]) -> Vec<u8> {
     let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     png.extend(size.map(u32::to_be_bytes).concat());
     png.extend([bits, color_type, 0, 0, 0]);
@@ -71,13 +79,13 @@ fn shown(comment: &[u8]) -> (String, String) {
 
 #[track_caller]
 fn assert_shown(picture: &Picture<'_>, expected: &str) {
-    let shown = shown(&base64(&picture.encode()));
+    let shown = shown(&encode_base64(&picture.encode()));
     assert_eq!(shown, (expected.to_owned(), String::new()));
 }
 
 #[track_caller]
 fn assert_invalid(picture: &Picture<'_>) {
-    let comment = base64(&picture.encode());
+    let comment = encode_base64(&picture.encode());
     let expected = String::from_utf8(comment.clone()).unwrap();
     assert_eq!(
         shown(&comment),
@@ -88,26 +96,19 @@ fn assert_invalid(picture: &Picture<'_>) {
 #[test]
 fn the_size_comes_from_the_image() {
     let palette = b"\0\0\0\x04tRNSabcd\0\0\0\0\0\0\0\x0cPLTE0123456789ab\0\0\0\0";
-    // A segment, a marker without a length, a fill byte, and a table, all in front of the frame.
-    let jpeg =
-        b"\xff\xd8\xff\xe0\0\x04ab\xff\xd0\xff\xff\xc4\0\x02\xff\xc2\0\x0b\x08\0\x09\0\x0b\x03abc";
     for (mime_type, data, size) in [
         (PNG, &png([20, 10], 8, 2, b"")[..], "20x10, 24 bits"),
         (PNG, &png([20, 10], 16, 0, b""), "20x10, 16 bits"),
         (PNG, &png([20, 10], 8, 4, b""), "20x10, 16 bits"),
         (PNG, &png([20, 10], 8, 6, b""), "20x10, 32 bits"),
         (PNG, &png([7, 5], 4, 3, palette), "7x5, 24 bits, 4 colors"),
-        ("image/jpeg", jpeg, "11x9, 24 bits"),
+        ("image/jpeg", JPEG, "11x9, 24 bits"),
         (
             "image/gif",
             b"GIF89a\x07\0\x05\0\x82\0\0;",
             "7x5, 24 bits, 8 colors",
         ),
-        (
-            "IMAGE/",
-            b"GIF87a\x07\0\x05\x01\0\0\0;",
-            "7x261, 24 bits, 2 colors",
-        ),
+        ("IMAGE/", GIF, "7x261, 24 bits, 2 colors"),
     ] {
         let picture = Picture {
             mime_type,
@@ -159,7 +160,7 @@ fn a_wrong_size_next_to_the_image_is_a_problem() {
             data,
             ..COVER
         };
-        shown(&base64(&picture.encode())).1
+        shown(&encode_base64(&picture.encode())).1
     };
     assert_eq!(shown_with([20, 10, 24, 1]), "");
     // Many programs leave the colors out.
@@ -202,10 +203,10 @@ fn an_invalid_picture_is_a_problem() {
     }
     let block = COVER.encode();
     for len in [0, 4, 20, block.len() - 1] {
-        let comment = base64(&block[..len]);
+        let comment = encode_base64(&block[..len]);
         assert_eq!(shown(&comment).1, "invalid pictures (1)");
     }
-    let comment = base64(&block);
+    let comment = encode_base64(&block);
     let without_padding = comment.strip_suffix(b"=").unwrap();
     assert_eq!(shown(without_padding).1, "invalid pictures (1)");
     for digit in *b"=- " {

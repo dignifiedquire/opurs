@@ -6,9 +6,11 @@ mod downmix;
 mod encode;
 mod error;
 mod extrapolate;
+mod flac;
 mod headers;
 mod info;
 mod input;
+mod ogg_flac;
 mod output;
 mod pages;
 mod picture;
@@ -58,9 +60,11 @@ enum Command {
     ///
     /// The exit code is 0 if the file is intact, 1 after an error, and 2 if audio is lost.
     Decode(decode::Options),
-    /// Encodes a WAV file or raw samples
+    /// Encodes a WAV file, a FLAC file or raw samples
     ///
-    /// The exit code is 0 after success, 1 after an error, and 2 if the input ends too early.
+    /// FLAC files need 8, 12, 16, 20 or 24 bits and no escaped partitions, and can be in Ogg.
+    ///
+    /// The exit code is 0 after success, 1 after an error, and 2 if audio is lost.
     Encode(Box<encode::Options>),
 }
 

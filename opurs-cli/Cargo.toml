@@ -17,6 +17,8 @@ simd = ["opurs/simd"]
 opurs = { path = "..", version = "0.1.0", default-features = false, features = ["std"] }
 moggy = { path = "../moggy", version = "0.0.0" }
 clap = { version = "4", features = ["derive"] }
+claxon = "0.4.3"
+crc = "3.2.1"
 same-file = "1.0.6"
 thiserror = "2"
 

@@ -546,6 +546,16 @@ fn an_end_that_jumps_back_is_before_the_first_sample() {
 }
 
 #[test]
+fn an_invalid_packet_counts_for_the_start_of_the_first_page() {
+    let mut pages = stream(SERIAL);
+    pages.truncate(2);
+    // An invalid packet of 40 ms and a valid one of 2.5 ms.
+    pages.push(page(LAST, 2040, SERIAL, 2, &[&[0xfd, 1], &[0xe4; 40]]));
+    let duration = "0:00.000 (0 samples at 48 kHz)";
+    assert_problems(&pages.concat(), &["invalid packets (1)"], duration);
+}
+
+#[test]
 fn a_stream_without_a_valid_packet_has_no_end() {
     let mut pages = stream(SERIAL);
     pages.truncate(2);

@@ -134,31 +134,53 @@ impl Tags {
     }
 }
 
+/// Comments in the form that they have in the comment header.
+#[derive(Debug, Default)]
+pub(crate) struct Comments {
+    count: u32,
+    data: Vec<u8>,
+}
+
+impl Comments {
+    /// Adds a comment, usually `NAME=value`.
+    ///
+    /// # Errors
+    ///
+    /// If the comments are too long for a reader.
+    // Upstream C: libopusenc/src/opus_header.c:opeint_comment_add
+    pub(crate) fn add(&mut self, comment: &[u8]) -> Result<(), Error> {
+        // `opusenc` has no limit, but RFC 7845 lets players refuse longer headers.
+        if self.data.len() + 4 + comment.len() > MAX_TAGS_LEN {
+            return Err(Error::TagsLen);
+        }
+        self.count += 1;
+        self.data.extend((comment.len() as u32).to_le_bytes());
+        self.data.extend(comment);
+        Ok(())
+    }
+}
+
 /// Returns a comment header with at least `padding` bytes for later changes.
 ///
 /// # Errors
 ///
 /// If it is too long for a reader.
-// Upstream C: libopusenc/src/opus_header.c:opeint_comment_add, libopusenc/src/opus_header.c:opeint_comment_pad
+// Upstream C: libopusenc/src/opus_header.c:opeint_comment_init, libopusenc/src/opus_header.c:opeint_comment_pad
 pub(crate) fn encode_tags(
     vendor: &str,
-    comments: &[String],
+    comments: Comments,
     padding: u32,
 ) -> Result<Vec<u8>, Error> {
     let mut packet = b"OpusTags".to_vec();
     packet.extend((vendor.len() as u32).to_le_bytes());
     packet.extend(vendor.as_bytes());
-    packet.extend((comments.len() as u32).to_le_bytes());
-    for comment in comments {
-        packet.extend((comment.len() as u32).to_le_bytes());
-        packet.extend(comment.as_bytes());
-    }
+    packet.extend(comments.count.to_le_bytes());
+    packet.extend(&comments.data);
     let mut len = packet.len();
     if padding > 0 {
         // The last lacing value still has space for this without another one.
         len = len.saturating_add(padding as usize).saturating_add(255) / 255 * 255 - 1;
     }
-    // `opusenc` has no limit, but RFC 7845 lets players refuse longer headers.
     if len > MAX_TAGS_LEN {
         return Err(Error::TagsLen);
     }
@@ -175,10 +197,15 @@ fn split_tags(packet: &[u8]) -> Option<(&[u8], u32, &[u8])> {
 }
 
 /// Removes a string with its length from the start of `data`.
-fn split_string<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
+pub(crate) fn split_string<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
     let (len, rest) = data.split_first_chunk()?;
     let len = usize::try_from(u32::from_le_bytes(*len)).ok()?;
     let (string, rest) = rest.split_at_checked(len)?;
     *data = rest;
     Some(string)
+}
+
+/// Returns the text up to the first NUL, which ends a string in C.
+pub(crate) fn until_nul(text: &[u8]) -> &[u8] {
+    text.split(|&byte| byte == 0).next().unwrap_or_default()
 }

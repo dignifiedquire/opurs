@@ -30,7 +30,7 @@ pub(crate) enum Error {
     Channels(u8, u8),
     #[error("the codec failed: {0}")]
     Codec(#[from] opurs::Error),
-    #[error("this is no WAV file, and raw samples need `--raw`")]
+    #[error("this is no WAV or FLAC file, and raw samples need `--raw`")]
     NoWav,
     #[error("the format chunk of the WAV file is missing or invalid")]
     WavFormat,
@@ -38,6 +38,12 @@ pub(crate) enum Error {
     WavData,
     #[error("WAV files with {1} bits in format {0} are not supported")]
     SampleFormat(u16, u16),
+    #[error("the metadata of the FLAC file is invalid")]
+    FlacMetadata,
+    #[error("FLAC files with {0} bits are not supported")]
+    FlacBits(u8),
+    #[error("FLAC files with {0} are not supported")]
+    FlacFeature(&'static str),
     #[error("a sample rate of {0} Hz is not supported")]
     InputRate(u32),
     #[error("the input has {0} channels, but it needs 1 to 255")]

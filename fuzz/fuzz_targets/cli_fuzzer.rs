@@ -3,7 +3,7 @@
 //! The input feeds an `arbitrary::Unstructured`. The first byte selects a part:
 //! - 0: `info` and `decode` with an Ogg file, also from a pipe
 //! - 1: `encode` with samples, then `info` and `decode`
-//! - 2: a WAV file with any content
+//! - 2: a WAV or FLAC file with any content, and FLAC also in Ogg
 //!
 //! `scripts/make_fuzz_seeds.py` writes seeds in this format.
 #![no_main]
@@ -20,12 +20,16 @@ mod encode;
 mod error;
 #[path = "../../opurs-cli/src/extrapolate.rs"]
 mod extrapolate;
+#[path = "../../opurs-cli/src/flac.rs"]
+mod flac;
 #[path = "../../opurs-cli/src/headers.rs"]
 mod headers;
 #[path = "../../opurs-cli/src/info.rs"]
 mod info;
 #[path = "../../opurs-cli/src/input.rs"]
 mod input;
+#[path = "../../opurs-cli/src/ogg_flac.rs"]
+mod ogg_flac;
 #[path = "../../opurs-cli/src/output.rs"]
 mod output;
 #[path = "../../opurs-cli/src/pages.rs"]
@@ -68,7 +72,10 @@ use opurs_fuzz::draw_bytes;
 
 use crate::{
     error::Error,
+    flac::{Container, Discard, FLAC_START, Metadata},
+    headers::Comments,
     input::{Input, WavLength},
+    ogg_flac::{OggFlac, is_ogg_flac},
     reader::{Event, Reader},
 };
 
@@ -79,9 +86,12 @@ const CAPTURE_PATTERN: &[u8] = b"OggS";
 const MAX_CHANGES: usize = 4;
 /// The most samples of each channel for `encode`.
 const MAX_FRAMES: usize = 3000;
-/// The most samples of each channel for `decode`, which are 2 minutes. A few bytes can be a packet
-/// of 120 ms.
-const MAX_DECODED_FRAMES: u64 = 120 * 48_000;
+/// The most samples of all channels for `decode`, for 2 minutes of stereo. A few bytes can be a
+/// packet of 120 ms.
+const MAX_DECODED_SAMPLES: u64 = 2 * 120 * 48_000;
+/// The most samples of all channels that `encode` gets from a file. A few bytes of FLAC can stand
+/// for 65,536 samples of each channel.
+const MAX_SAMPLES: usize = 200_000;
 /// The texts in the report of `info` that mean lost audio, without invalid packets.
 ///
 /// `Missing` leaves out the start and the end of a stream. Recorded streams often lack them, and
@@ -119,6 +129,8 @@ struct Outcome {
 #[derive(Debug, Default)]
 struct Streams {
     links: usize,
+    /// The samples of all packets and channels at 48 kHz. `info` does not count all of them.
+    samples: u64,
     /// A link has more than one stream, and `decode` plays only the first one.
     has_parallel: bool,
     /// The invalid packets on last pages that end before their start. `decode` plays nothing of
@@ -135,7 +147,7 @@ fn run(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     match u.int_in_range(0..=2)? {
         0 => read_file(u),
         1 => encode_samples(u),
-        _ => read_wav(u),
+        _ => encode_file(u),
     }
 }
 
@@ -169,7 +181,8 @@ fn read_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     let file = pages.concat();
 
     let (problems, report) = report(&file);
-    if durations(&report).sum::<u64>() > MAX_DECODED_FRAMES {
+    let streams = find_streams(&file);
+    if streams.samples > MAX_DECODED_SAMPLES {
         return Ok(());
     }
     let mut args = vec!["--rate", rate];
@@ -181,7 +194,6 @@ fn read_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     }
     let path = write_input(&file);
     let decoded = decode_file(&path, &args);
-    let streams = find_streams(&file);
     if decoded.problems == Ok(0) && !streams.has_parallel {
         assert!(problems.is_ok(), "{problems:?}");
         for loss in LOSSES {
@@ -291,13 +303,16 @@ fn find_streams(file: &[u8]) -> Streams {
     let mut reader = Reader::new(file);
     let mut found = Streams::default();
     let mut streams = 0;
+    let mut channels = 0;
     // The end of the last page in samples.
     let mut end = None;
     while let Ok(Some(event)) = reader.next_event() {
         match event {
             Event::Link => (streams, end) = (0, None),
-            Event::Start(_) => {
+            Event::Start(start) => {
                 streams += 1;
+                // `--force-stereo` writes mono with 2 channels.
+                channels = u64::from(start.head.channels.max(2));
                 found.links += usize::from(streams == 1);
                 found.has_parallel |= streams > 1;
             }
@@ -306,6 +321,7 @@ fn find_streams(file: &[u8]) -> Streams {
                 let samples = packets.map(|packet| count_samples(packet, SampleRate::Hz48000));
                 let samples = samples.map(|samples| samples.unwrap_or(0) as u64);
                 let samples = samples.sum::<u64>();
+                found.samples += samples * channels;
                 if samples == 0 {
                     continue;
                 }
@@ -490,28 +506,48 @@ fn build_wav(code: u16, bits: u16, channels: u16, rate: u32, data: &[u8]) -> Vec
     wav
 }
 
-/// Reads the rest of the input as a WAV file.
-fn read_wav(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
-    let file = u.bytes(u.len())?;
-    let Ok(mut input) = Input::wav(file, WavLength::Use) else {
-        return Ok(());
+/// Runs `encode` with the rest of the input as its file.
+// `claxon` does not compare checksums in a fuzzer, so changed frames are decoded too.
+fn encode_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
+    let mut file = u.bytes(u.len())?.to_vec();
+    let is_ogg = is_ogg_flac(&file);
+    if is_ogg {
+        let mut pages = split_pages(&file);
+        set_checksums(&mut pages, 0);
+        file = pages.concat();
+    }
+    let is_flac = is_ogg || file.starts_with(FLAC_START);
+    let mut comments = Comments::default();
+    let metadata = Metadata::new(Path::new("input"), Discard::Nothing, &mut comments);
+    let input = if is_ogg {
+        Input::flac(Container::Ogg(OggFlac::new(&*file)), metadata)
+    } else if is_flac {
+        Input::flac(Container::Flac(&*file), metadata)
+    } else {
+        Input::wav(&*file, WavLength::Use)
     };
+    let Ok(mut input) = input else { return Ok(()) };
     let mut samples = 0;
     // `encode` refuses input without channels.
     while input.channels > 0
+        && samples <= MAX_SAMPLES
         && let Ok(pcm) = input.read(960)
         && !pcm.is_empty()
     {
         samples += pcm.len();
     }
-    assert!(samples <= file.len());
+    assert!(is_flac || samples <= file.len());
     // Below, a few samples are already a second, and above, the filter can take half a second.
-    if (8000..=192_000).contains(&input.rate) {
+    if samples <= MAX_SAMPLES && (8000..=192_000).contains(&input.rate) {
         let args = ["--comp", "0"];
-        let encoded = run_command(encode::encode, &write_input(file), "output.opus", &args);
+        let encoded = run_command(encode::encode, &write_input(&file), "output.opus", &args);
         if encoded.problems.is_ok() {
             let (problems, report) = report(&encoded.data);
-            assert_eq!(problems, Ok(0), "{report}");
+            assert!(problems.is_ok(), "{problems:?}");
+            // The tags of a FLAC file are copied, also with their mistakes.
+            let is_copied = |line: &str| line.contains("comments") || line.contains("pictures");
+            let mut problems = report.lines().filter(|line| line.starts_with("  Problem:"));
+            assert!(problems.all(|line| is_flac && is_copied(line)), "{report}");
         }
     }
     Ok(())

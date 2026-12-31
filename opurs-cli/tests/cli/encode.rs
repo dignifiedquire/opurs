@@ -54,7 +54,7 @@ impl EncodedFile {
     }
 
     /// Returns the vendor, the tags and the padding.
-    fn tags(&self) -> (String, Vec<String>, Vec<u8>) {
+    pub(crate) fn tags(&self) -> (String, Vec<String>, Vec<u8>) {
         let page = &self.pages()[1];
         split_tags(&page[27 + usize::from(page[26])..])
     }
@@ -179,7 +179,7 @@ fn stereo(frames: usize) -> Vec<u8> {
 }
 
 #[track_caller]
-fn assert_intact(encoded: &EncodedFile, frames: usize) {
+pub(crate) fn assert_intact(encoded: &EncodedFile, frames: usize) {
     assert_eq!((encoded.code, &*encoded.errors), (0, ""));
     let report = info(encoded.data.as_deref().unwrap());
     assert_eq!(report.code, 0, "{}", report.text);
@@ -191,7 +191,7 @@ fn assert_intact(encoded: &EncodedFile, frames: usize) {
 }
 
 #[track_caller]
-fn assert_refused(input: &[u8], args: &[&str], message: &str) {
+pub(crate) fn assert_refused(input: &[u8], args: &[&str], message: &str) {
     let encoded = encode(input, args);
     assert_eq!(encoded.code, 1, "{}", encoded.errors);
     assert!(encoded.errors.contains(message), "{}", encoded.errors);
@@ -599,7 +599,7 @@ fn raw_input_has_16_bits_by_default() {
 fn input_that_cannot_be_encoded_has_no_output() {
     let data = to_16_bits(&tones(2, 5000));
     let wav = || Wav::new(2, &data);
-    assert_refused(b"fLaC", &[], "no WAV file");
+    assert_refused(b"OggS", &[], "no WAV or FLAC file");
     assert_refused(b"RIFF\0\0\0\0WAVE", &[], "format chunk");
     assert_refused(&wav().build()[..50], &[], "no audio data");
     for (code, bits) in [(2, 4), (1, 12), (3, 64)] {

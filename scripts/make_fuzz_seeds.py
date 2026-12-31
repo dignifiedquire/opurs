@@ -490,20 +490,21 @@ def packet_samples(packet):
     return frame * count
 
 
+def ogg_page(flags, position, serial, number, packets):
+    """Returns a page without its checksum."""
+    table = b"".join(b"\xff" * (len(p) // 255) + bytes([len(p) % 255]) for p in packets)
+    header = b"OggS\0" + bytes([flags]) + position.to_bytes(8, "little")
+    header += serial.to_bytes(4, "little") + number.to_bytes(4, "little") + bytes(4)
+    return header + bytes([len(table)]) + table + b"".join(packets)
+
+
 def opus_pages(packets, serial, packets_per_page, channels, family, position=0):
     """Returns the pages of an Ogg Opus stream that starts at `position`, without checksums."""
     head = b"OpusHead\1" + bytes([channels]) + b"\x38\1\x80\xbb\0\0\0\0" + bytes([family])
     if family > 0:
         head += bytes([1, channels - 1, *range(channels)])
-
-    def page(flags, position, number, packets):
-        table = b"".join(b"\xff" * (len(p) // 255) + bytes([len(p) % 255]) for p in packets)
-        header = b"OggS\0" + bytes([flags]) + position.to_bytes(8, "little")
-        header += serial.to_bytes(4, "little") + number.to_bytes(4, "little") + bytes(4)
-        return header + bytes([len(table)]) + table + b"".join(packets)
-
-    pages = [page(2, 0, 0, [head])]
-    pages.append(page(0, 0, 1, [b"OpusTags" + bytes(8)]))
+    pages = [ogg_page(2, 0, serial, 0, [head])]
+    pages.append(ogg_page(0, 0, serial, 1, [b"OpusTags" + bytes(8)]))
     for i in range(0, len(packets), packets_per_page):
         group = packets[i : i + packets_per_page]
         # The highest value means that the page has no position.
@@ -512,8 +513,83 @@ def opus_pages(packets, serial, packets_per_page, channels, family, position=0):
         if is_last:
             # The page cuts off 88 samples.
             position = max(position - 88, 0)
-        pages.append(page(4 * is_last, position, len(pages), group))
+        pages.append(ogg_page(4 * is_last, position, serial, len(pages), group))
     return pages
+
+
+def checksum(bits, polynomial, data):
+    """Returns a checksum of FLAC."""
+    value, top = 0, 1 << (bits - 1)
+    for byte in data:
+        value ^= byte << (bits - 8)
+        for _ in range(8):
+            value = (value << 1 ^ (polynomial if value & top else 0)) & (2 * top - 1)
+    return value.to_bytes(bits // 8, "big")
+
+
+def flac_frame(rng, number, channels, bits):
+    """Returns a frame with 192 samples for each channel."""
+    code = {8: 1, 12: 2, 16: 4, 20: 5, 24: 6}[bits]
+    # Some stereo frames have the difference of the channels, which needs one more bit.
+    layout = 8 if channels == 2 and rng.random() < 0.5 else channels - 1
+    header = bytes([0xFF, 0xF8, 0x10, layout << 4 | code << 1, number])
+    text = ""
+    for channel in range(channels):
+        width = bits + (layout == 8 and channel == 1)
+        kind = rng.randrange(4)
+        # A constant, all samples, a fixed predictor or one with a coefficient.
+        order = (0, 0, rng.randrange(5), 1)[kind]
+        text += f"0{(0, 1, 8 + order, 32)[kind]:06b}0"
+        # After a predictor, large samples soon need more bits than the format has.
+        size = width - 4 if kind < 2 else 3
+        count = (1, 192, order, 1)[kind]
+        text += "".join(f"{rng.getrandbits(size):0{width}b}" for _ in range(count))
+        if kind == 3:
+            # The precision is 5 bits, the shift is 3 and the coefficient is 7.
+            text += "0100" + "00011" + "00111"
+        if kind >= 2:
+            text += "00" + "0001"
+            for count in (96 - order, 96):
+                text += "0011"
+                for _ in range(count):
+                    text += "0" * rng.randrange(3) + f"1{rng.getrandbits(3):03b}"
+    text += "0" * (-len(text) % 8)
+    frame = header + checksum(8, 0x07, header) + int(text, 2).to_bytes(len(text) // 8, "big")
+    return frame + checksum(16, 0x8005, frame)
+
+
+def flac_seeds():
+    for i in range(32):
+        rng = random.Random(i)
+        channels, bits = (1, 2, 2, 3, 6)[i % 5], (16, 24, 8, 12, 20, 16)[i % 6]
+        rate = (48_000, 44_100, 96_000, 8000)[i // 2 % 4]
+        frames = [flac_frame(rng, number, channels, bits) for number in range(1 + i % 4)]
+        if i % 8 == 7:
+            # The header of a frame without the rest, many times.
+            frames += [frames[0][:6]] * 500
+        packed = rate << 44 | channels - 1 << 41 | bits - 1 << 36 | 192 * (1 + i % 4)
+        info = b"\0\xc0\0\xc0" + bytes(6) + packed.to_bytes(8, "big") + bytes(16)
+        tags = [b"TITLE=a", b"REPLAYGAIN_ALBUM_GAIN=-7.89 dB", b"replaygain_track_gain=1.5"]
+        tags = b"".join(len(tag).to_bytes(4, "little") + tag for tag in tags)
+        gif = b"GIF89a\x20\0\x20\0\0"
+        picture = bytes([0, 0, 0, 3]) + b"\0\0\0\x09image/gif" + bytes(4 + 16)
+        picture += len(gif).to_bytes(4, "big") + gif
+        blocks = [(4, bytes(4) + b"\3\0\0\0" + tags), (6, picture), (1, bytes(9))][: i % 4]
+        blocks = [(0, info), *blocks]
+        packets = []
+        for number, (kind, block) in enumerate(blocks):
+            kind |= 0x80 * (number + 1 == len(blocks))
+            packets.append(bytes([kind]) + len(block).to_bytes(3, "big") + block)
+        packets[0] = b"fLaC" + packets[0]
+        packets += frames
+        if i % 3 == 2:
+            # The fuzzer sets the checksums of the pages.
+            packets[0] = b"\x7fFLAC\1\0\0" + bytes([len(blocks) - 1]) + packets[0]
+            packets = [
+                ogg_page(2 * (number == 0), 0, 1, number, [packet])
+                for number, packet in enumerate(packets[:40])
+            ]
+        yield b"\2" + b"".join(packets)
 
 
 def cli_seeds(streams):
@@ -564,6 +640,7 @@ def cli_seeds(streams):
         wav += b"\x80\xbb\0\0"
         wav += (48_000 * align).to_bytes(4, "little") + bytes([align, 0, bits, 0]) + b"data"
         yield b"\2" + wav + (300 * align).to_bytes(4, "little") + rng.randbytes(300 * align + 10)
+    yield from flac_seeds()
 
 
 def main():

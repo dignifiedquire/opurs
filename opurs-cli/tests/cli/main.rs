@@ -3,6 +3,7 @@
 mod decode;
 mod encode;
 mod files;
+mod flac;
 mod info;
 mod opusdec;
 mod opusenc;
