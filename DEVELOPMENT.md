@@ -10,6 +10,8 @@
 | `opurs-tools` | Tools, benchmarks and the tests that compare opurs with C |
 | `opurs-tools/shipped` | The same source as `opurs` with only the default features, for `shipped_c_parity` |
 | `libopus-sys` | libopus as the C reference |
+| `moggy` | The library `moggy`, a port of libogg |
+| `moggy/tools` | libogg as the C reference, and the tests that compare moggy with C |
 | `fuzz` | Fuzz targets, in a workspace of its own |
 
 ## Before a commit
@@ -51,6 +53,7 @@ This runs the tests on `wasm32-wasip1` and `wasm32-unknown-unknown`, except thos
 ```bash
 ./scripts/test_wasm.sh
 ./scripts/test_wasm.sh --release --features dnn,builtin-weights,qext
+./scripts/test_wasm.sh -p moggy
 RUSTFLAGS="-C target-feature=+simd128" ./scripts/test_wasm.sh --release
 ```
 

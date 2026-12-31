@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Checks the references to the C sources.
 # Usage: check_upstream_refs.sh [ROOT [FOLDER...]]
-# ROOT has the C sources, by default those of libopus.
+# ROOT has the C sources, by default those of libopus. The files of moggy always refer to the
+# vendored libogg, as `libogg/src/...`.
 set -euo pipefail
 
 VENDORED_ROOT="libopus-sys/opus"
 UPSTREAM_ROOT="${1:-$VENDORED_ROOT}"
+OGG_ROOT="moggy/tools"
 if [ $# -gt 1 ]; then
   folders=("${@:2}")
   style_folders=("${folders[@]}")
 else
-  folders=(src tests opurs-tools opurs-weights)
+  folders=(src tests opurs-tools opurs-weights moggy/src moggy/tests moggy/tools/src moggy/tools/tests)
   # The sources for opurs-cli are not in this repository, so only the style is checked here.
   style_folders=("${folders[@]}" opurs-cli)
 fi
@@ -61,7 +63,10 @@ while IFS=: read -r file line text; do
       sym="$(printf "%s" "$p" | sed -E 's/^.*:([A-Za-z_][A-Za-z0-9_]*).*$/\1/')"
     fi
 
-    full="$UPSTREAM_ROOT/$path"
+    case "$file" in
+      moggy/*) full="$OGG_ROOT/$path" ;;
+      *) full="$UPSTREAM_ROOT/$path" ;;
+    esac
     if [ ! -f "$full" ]; then
       # Some DNN model/data artifacts are generated and are not guaranteed to
       # exist in a shallow upstream checkout or in vendored sources.
@@ -99,13 +104,17 @@ done < <(rg -n '//[/!]\s*Upstream C:' "${style_folders[@]}")
 # A `doc(alias)` leads a search for a C identifier to the Rust item, so the public headers need it.
 # An attribute can hold several aliases, as `alias = "a", alias = "b"` or `alias("a", "b")`.
 while IFS=: read -r file line text; do
+  case "$file" in
+    moggy/*) include="$OGG_ROOT/libogg/include" ;;
+    *) include="$UPSTREAM_ROOT/include" ;;
+  esac
   while IFS= read -r alias; do
-    if ! rg -q -w -F -- "$alias" "$UPSTREAM_ROOT/include"; then
+    if ! rg -q -w -F -- "$alias" "$include"; then
       echo "MISSING_ALIAS $file:$line -> $alias"
       fail=1
     fi
   done < <(printf "%s" "$text" | rg -o -r '$1' '"([^"]*)"')
-done < <([ $# -gt 1 ] || rg -U -n -o 'doc\([^\]]*\balias[^\]]*\]' src)
+done < <([ $# -gt 1 ] || rg -U -n -o 'doc\([^\]]*\balias[^\]]*\]' src moggy/src)
 
 # Enforce style: `Upstream C:` must be the last non-empty line in its
 # contiguous comment block.

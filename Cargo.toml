@@ -36,6 +36,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 [workspace]
 members = [
     "libopus-sys",
+    "moggy",
+    "moggy/tools",
     "opurs-cli",
     "opurs-tools",
     "opurs-tools/shipped",
