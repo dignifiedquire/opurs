@@ -514,7 +514,7 @@ proptest! {
 fn the_calls_reach_every_result() {
     let mut runner = TestRunner::deterministic();
     let mut sum = Coverage::default();
-    for _ in 0..100 {
+    for _ in 0..300 {
         let calls = calls().new_tree(&mut runner).unwrap().current();
         let coverage = Lockstep::new(SERIAL).run(&calls);
         sum.pages += coverage.pages;
