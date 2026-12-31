@@ -51,12 +51,16 @@ program_size() {
     fi
 }
 
+# Panics contain the paths of the source files. Relative paths make the sizes independent of the
+# folder of this repository, as `OPUS_SYS_STOCK_FLAGS` does for the assertions of libopus.
+relative_paths="--remap-path-prefix=$PWD/="
+
 measure() {
     local name=$1
     shift
     local dir="${CARGO_TARGET_DIR:-target}/binary-size-$name"
     env "$@" CARGO_TARGET_DIR="$dir" CARGO_PROFILE_RELEASE_DEBUG=false \
-        CARGO_PROFILE_RELEASE_STRIP=true \
+        CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$relative_paths" \
         ./scripts/shipped_flags.sh autotools \
         cargo build -q --release --manifest-path "$package/Cargo.toml"
     dir="$dir/bench-autotools"
