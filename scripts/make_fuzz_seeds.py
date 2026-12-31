@@ -430,6 +430,51 @@ def custom_seeds(streams, recordings):
             yield seed
 
 
+def ogg_file(packets, number, segments):
+    """Returns pages with up to `segments` segments, without checksums, from page `number` on."""
+    lens, ends, body = [], [], b"".join(packets)
+    for packet in packets:
+        lens += [255] * (len(packet) // 255) + [len(packet) % 255]
+        ends += [False] * (len(packet) // 255) + [True]
+    pages, start, position = b"", 0, 0
+    for i in range(0, len(lens), segments):
+        table = lens[i : i + segments]
+        position += 960 * sum(ends[i : i + segments])
+        # A page continues a packet, or is the first or the last one.
+        flags = (i > 0 and not ends[i - 1]) + 2 * (i == 0) + 4 * (i + segments >= len(lens))
+        granule = position if any(ends[i : i + segments]) else 2**64 - 1
+        pages += b"OggS\0" + bytes([flags]) + granule.to_bytes(8, "little") + b"\7\0\0\0"
+        pages += (number % 2**32).to_bytes(4, "little") + bytes(4) + bytes([len(table), *table])
+        pages += body[start : start + sum(table)]
+        start, number = start + sum(table), number + 1
+    return pages
+
+
+def ogg_seeds(streams):
+    for i, records in enumerate(streams):
+        rng = random.Random(i)
+        packets, size = [b"OpusHead\1\2\x38\1\x80\xbb\0\0\0\0\0", b"OpusTags" + bytes(8)], 0
+        for record in records[len(records) // 2 :]:
+            size += len(record)
+            if size > 3000:
+                break
+            packets.append(record[8:])
+        # The second file has the highest page numbers and wraps to 0, and the third one has damage.
+        for number, segments in ((0, 20), (2**32 - 3, 3), (0, 6)):
+            pages = ogg_file(packets, number, segments)
+            wrong_checksums = 0
+            if (number, segments) == (0, 6):
+                at = rng.randrange(len(pages))
+                pages = pages[:at] + b"OggOggS" + pages[at + rng.randrange(40) : -5]
+                wrong_checksums = 1 << rng.randrange(8)
+            blocks = b"".join(rng.choice([26, 500, 4095]).to_bytes(2, "little") for _ in range(3))
+            yield bytes([0, wrong_checksums, rng.randrange(2), rng.randrange(2)]) + blocks + pages
+    # Every byte string is a list of calls in the other parts.
+    for i in range(90):
+        rng = random.Random(i)
+        yield bytes([1 + i % 3]) + rng.randbytes(rng.randrange(50, 1500))
+
+
 def main():
     streams = [read_records(path) for path in sorted(VECTORS.glob("*.bit"))]
     recordings = sorted(VECTORS.glob("*.sw")) + sorted(VECTORS.glob("testvector??.dec"))
@@ -443,6 +488,7 @@ def main():
         "multistream": multistream_seeds(streams, recordings),
         "repacketizer": repacketizer_seeds(streams),
         "custom": custom_seeds(streams, recordings),
+        "ogg": ogg_seeds(streams),
     }
     for target, seeds in targets.items():
         folder = ROOT / "fuzz" / "corpus" / f"{target}_fuzzer"

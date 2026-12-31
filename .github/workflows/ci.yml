@@ -43,6 +43,7 @@ jobs:
           - multistream_fuzzer
           - repacketizer_fuzzer
           - custom_fuzzer
+          - ogg_fuzzer
       fail-fast: false
     env:
       FUZZ_TARGET: ${{ matrix.target }}
