@@ -79,14 +79,18 @@ const CAPTURE_PATTERN: &[u8] = b"OggS";
 const MAX_CHANGES: usize = 4;
 /// The most samples of each channel for `encode`.
 const MAX_FRAMES: usize = 3000;
+/// The most samples of each channel for `decode`, which are 2 minutes. A few bytes can be a packet
+/// of 120 ms.
+const MAX_DECODED_FRAMES: u64 = 120 * 48_000;
 /// The texts in the report of `info` that mean lost audio, without invalid packets.
 ///
 /// `Missing` leaves out the start and the end of a stream. Recorded streams often lack them, and
 /// `decode` does not report it.
-const LOSSES: [&str; 3] = [
+const LOSSES: [&str; 4] = [
     "Missing:",
     "pages of a stream without a start",
     "bytes outside of intact pages",
+    "end before the first sample to play",
 ];
 
 /// The folder for the files of this process.
@@ -165,6 +169,9 @@ fn read_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     let file = pages.concat();
 
     let (problems, report) = report(&file);
+    if durations(&report).sum::<u64>() > MAX_DECODED_FRAMES {
+        return Ok(());
+    }
     let mut args = vec!["--rate", rate];
     if sample_len == 4 {
         args.push("--float");
@@ -224,7 +231,7 @@ fn split_pages(file: &[u8]) -> Vec<Vec<u8>> {
     pages
 }
 
-/// Changes the order or a field of the pages, which random bytes rarely do.
+/// Changes the order or a field of the pages. Random bytes rarely do this.
 fn change_pages(pages: &mut Vec<Vec<u8>>, [kind, at, value]: [u8; 3]) {
     let at = usize::from(at) % pages.len().max(1);
     let to = usize::from(value) % pages.len().max(1);
@@ -245,7 +252,7 @@ fn change_pages(pages: &mut Vec<Vec<u8>>, [kind, at, value]: [u8; 3]) {
             pages.extend(copy);
         }
         4 if page.len() > FIXED_LEN => page[5] ^= 1 << (value % 3),
-        // The position moves by up to 2.5 seconds.
+        // The position moves by up to 1.36 seconds.
         5 if page.len() > FIXED_LEN => page[7] = page[7].wrapping_add(value),
         6 if page.len() > FIXED_LEN => page[14] ^= value,
         7 if page.len() > FIXED_LEN => page[18] = page[18].wrapping_add(value),
@@ -323,7 +330,7 @@ fn report(file: &[u8]) -> (Result<u64, String>, String) {
     (problems, String::from_utf8(report).unwrap())
 }
 
-/// Returns the words after `label` in each line that starts with it.
+/// Returns the words after `label` in each line with this start.
 fn values<'a>(report: &'a str, label: &str) -> impl Iterator<Item = Vec<&'a str>> {
     let lines = report.lines();
     let values = lines.filter_map(move |line| line.trim_start().strip_prefix(label));
@@ -347,7 +354,7 @@ fn invalid_packets(report: &str) -> u64 {
     counts.sum()
 }
 
-/// Returns the channels of the output of `decode`, which are two if the streams differ.
+/// Returns the channels of the output of `decode`. There are two if the streams differ.
 fn output_channels(report: &str, is_stereo: bool) -> u64 {
     let mut channels = values(report, "Channels:").map(|words| words[0].parse().unwrap());
     let first = channels.next().unwrap();

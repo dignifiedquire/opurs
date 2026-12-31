@@ -63,6 +63,7 @@ script_runner = "@duckscript"
 script = '''
 echo "==> cargo clippy"
 exec --fail-on-error cargo clippy --workspace --all-targets -- -D warnings
+exec --fail-on-error cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
 
 echo "==> cargo nextest run"
 exec --fail-on-error cargo nextest run --all --cargo-profile=release
