@@ -78,8 +78,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The decoding, the dither, the WAV header, the options for encoding and the
-reading of the input in src are ported from opusdec.c, wav_io.c, opusenc.c and
-audio-in.c of opus-tools. They have this license:
+reading of the input in src are ported from opusdec.c, wav_io.c, opusenc.c,
+audio-in.c and flac.c of opus-tools. They have this license:
 
 Copyright (c) 2002-2011 Jean-Marc Valin
 Copyright (c) 2008 CSIRO
@@ -87,6 +87,7 @@ Copyright (c) 2007-2013 Xiph.Org Foundation
 Copyright (c) 2008-2013 Gregory Maxwell
 Copyright 2000-2002, Michael Smith <msmith@xiph.org>
           2010, Monty <monty@xiph.org>
+Copyright 2012-2013, Xiph.Org Foundation and contributors
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions
@@ -110,6 +111,13 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The checks of FLAC files in src are ported from stream_decoder.c, bitreader.c,
+crc.c and ogg_decoder_aspect.c of libFLAC. They have the license of opusfile
+above, with these copyrights:
+
+Copyright (C) 2000-2009  Josh Coalson
+Copyright (C) 2011-2025  Xiph.Org Foundation
 
 The resampler in src is ported from resample.c and resample_sse.h of opus-tools.
 Both have these copyrights. The second file has the license of opusfile above, and
