@@ -1,4 +1,4 @@
-//! Writes WAV files.
+//! The header and the channel order of WAV files.
 
 /// The format of the samples in the output.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,9 +77,37 @@ pub(crate) fn channel_order(family: u8, channels: u8) -> Option<&'static [usize]
     Some(order)
 }
 
+/// Returns the channel of a WAV file for each channel of Opus, or `None` if the order is the same.
+// Upstream C: opus-tools/src/wav_io.c:wav_permute_matrix
+pub(crate) fn vorbis_order(channels: u16) -> Option<&'static [usize]> {
+    let order: &[usize] = match channels {
+        3 => &[0, 2, 1],
+        5 => &[0, 2, 1, 3, 4],
+        6 => &[0, 2, 1, 4, 5, 3],
+        7 => &[0, 2, 1, 5, 6, 4, 3],
+        8 => &[0, 2, 1, 6, 7, 4, 5, 3],
+        _ => return None,
+    };
+    Some(order)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encoding_and_decoding_have_opposite_orders() {
+        for channels in 1..=9 {
+            match (vorbis_order(channels.into()), channel_order(1, channels)) {
+                (Some(encoded), Some(decoded)) => {
+                    let both = decoded.iter().map(|&i| encoded[i]).collect::<Vec<_>>();
+                    assert!(both.into_iter().eq(0..channels.into()), "{channels}");
+                }
+                (None, None) => {}
+                other => panic!("{channels}: {other:?}"),
+            }
+        }
+    }
 
     #[test]
     fn the_header_equals_that_of_opusdec() {

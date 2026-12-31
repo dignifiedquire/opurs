@@ -69,14 +69,7 @@ pub(crate) struct Options {
 /// Decodes a file and returns the number of problems.
 // Upstream C: opus-tools/src/opusdec.c:main
 pub(crate) fn decode(options: &Options) -> Result<u64, Error> {
-    let mut input = if is_standard(&options.input) {
-        clone_handle(&io::stdin())?
-    } else {
-        File::open(&options.input)?
-    };
-    if is_output(&input, &options.output)? {
-        return Err(Error::SameFile);
-    }
+    let mut input = open_input(&options.input, &options.output)?;
     let mut job = Job::new(options);
     // The output depends on all links, but a pipe can only show the first one.
     if is_regular_file(&input) {
@@ -99,26 +92,42 @@ pub(crate) fn decode(options: &Options) -> Result<u64, Error> {
 }
 
 /// Returns whether this is the standard input or output.
-fn is_standard(path: &Path) -> bool {
+pub(crate) fn is_standard(path: &Path) -> bool {
     path == Path::new("-")
 }
 
 /// Returns a file for the standard input or output, because only files can seek.
 #[cfg(unix)]
-fn clone_handle(stream: &impl AsFd) -> io::Result<File> {
+pub(crate) fn clone_handle(stream: &impl AsFd) -> io::Result<File> {
     let handle = stream.as_fd().try_clone_to_owned()?;
     Ok(handle.into())
 }
 
 /// Returns a file for the standard input or output, because only files can seek.
 #[cfg(windows)]
-fn clone_handle(stream: &impl AsHandle) -> io::Result<File> {
+pub(crate) fn clone_handle(stream: &impl AsHandle) -> io::Result<File> {
     let handle = stream.as_handle().try_clone_to_owned()?;
     Ok(handle.into())
 }
 
-/// Returns whether the output would overwrite the input. `opusdec` does not check it, and destroys
-/// the file.
+/// Opens the input.
+///
+/// # Errors
+///
+/// If the input cannot be read, or if `output` would overwrite it.
+pub(crate) fn open_input(input: &Path, output: &Path) -> Result<File, Error> {
+    let input = if is_standard(input) {
+        clone_handle(&io::stdin())?
+    } else {
+        File::open(input)?
+    };
+    // `opusdec` and `opusenc` do not check it, and destroy the file.
+    if is_output(&input, output)? {
+        return Err(Error::SameFile);
+    }
+    Ok(input)
+}
+
 fn is_output(input: &File, output: &Path) -> io::Result<bool> {
     // Two pipes or terminals can be the same without a loss.
     if !is_regular_file(input) {
