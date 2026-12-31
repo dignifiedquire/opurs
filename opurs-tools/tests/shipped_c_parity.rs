@@ -12,6 +12,8 @@ mod stream_parity;
 #[path = "../../tests/test_common/streams.rs"]
 mod streams;
 
+use std::collections::BTreeSet;
+
 use opurs_shipped::{self as codec, Encoder, Mode};
 use stream_parity::{compare, streams as internal};
 use streams::digest;
@@ -48,18 +50,30 @@ fn shipped_custom_stream_matches_internals() {
     );
 }
 
+/// Returns the lines of a manifest that change the library, except the private features.
+fn library_lines(manifest: &str) -> BTreeSet<(String, String)> {
+    let mut section = "";
+    let mut lines = BTreeSet::new();
+    for line in manifest.lines() {
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let is_relevant = match section {
+            "[package]" => line.starts_with("edition") || line.starts_with("rust-version"),
+            "[features]" => !line.starts_with("__"),
+            _ => section.ends_with("dependencies]") && !section.contains("dev-dependencies"),
+        };
+        if is_relevant && !line.is_empty() && !line.starts_with('#') {
+            lines.insert((section.to_owned(), line.replace("../../", "")));
+        }
+    }
+    lines
+}
+
 #[test]
 fn shipped_manifest_matches_opurs() {
-    let (_, shipped) = SHIPPED_MANIFEST.split_once("[features]").unwrap();
-    assert!(!shipped.contains("__internals"));
-    let package = SHIPPED_MANIFEST
-        .lines()
-        .filter(|line| line.starts_with("edition") || line.starts_with("rust-version"));
-    for line in package.chain(shipped.lines()) {
-        let line = line.replace("../../", "");
-        assert!(
-            MANIFEST.lines().any(|other| other == line),
-            "not in Cargo.toml of opurs: {line}"
-        );
-    }
+    let mut lines = SHIPPED_MANIFEST.lines();
+    assert!(!lines.any(|line| line.starts_with("__")));
+    assert_eq!(library_lines(SHIPPED_MANIFEST), library_lines(MANIFEST));
 }

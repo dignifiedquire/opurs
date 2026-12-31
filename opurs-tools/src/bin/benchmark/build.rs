@@ -264,12 +264,12 @@ fn check_order(program: &Path, order: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Returns the versions of opurs's dependencies.
+/// Returns the versions of the dependencies of opurs, as `codec_time` has them.
 fn dependencies(sources: &Path) -> Result<String, Error> {
     let mut cargo = Command::new("cargo");
     cargo
         .current_dir(sources)
-        .args(["tree", "-p", "opurs", "-e", "normal"]);
+        .args(["tree", "-p", "opurs-shipped", "-e", "normal"]);
     let tree = run(cargo.args(["--depth", "1", "--prefix", "none", "-f", "{p}"]))?;
     Ok(tree.lines().skip(1).collect::<Vec<_>>().join(", "))
 }
