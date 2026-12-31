@@ -65,8 +65,7 @@ fn write_rest<R: Read>(reader: &Reader<R>, out: &mut impl Write) -> io::Result<u
         let codecs = codecs.collect::<Vec<_>>().join(", ");
         writeln!(out, "Other streams:   {codecs}")?;
     }
-    let pages = reader.pages();
-    let (skipped, total) = (pages.skipped_bytes(), pages.total_bytes());
+    let (skipped, total) = (reader.skipped_bytes(), reader.total_bytes());
     let problems = reader.problems();
     let count = write_problems(
         out,
