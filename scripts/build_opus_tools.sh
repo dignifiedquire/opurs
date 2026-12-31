@@ -8,8 +8,9 @@ set -euo pipefail
 
 folder=${1:?} libopus=$(realpath "${2:?}")
 cc=${CC:-cc}
-# On x86 the SIMD code is in libraries of its own, and the linker reads them in this order.
-shopt -s nullglob; libopus=("${libopus%.a}"_*.a "$libopus")
+# On x86 the SIMD code is in libraries of its own. libopus.a is there twice, because it needs
+# them and they need it, and GNU ld searches each library only once.
+shopt -s nullglob; libopus=("$libopus" "${libopus%.a}"_*.a "$libopus")
 headers=$(cd "$(dirname "$0")/../libopus-sys/opus/include" && pwd)
 mkdir -p "$folder"/{bin,obj,src}
 cd "$folder"
