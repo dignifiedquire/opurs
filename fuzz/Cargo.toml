@@ -1,3 +1,15 @@
+# `cargo fuzz add` cannot extend this list, so a new target needs a line here.
+bin = [
+    { name = "decode_fuzzer", path = "fuzz_targets/decode_fuzzer.rs", test = false, doc = false, bench = false },
+    { name = "encode_fuzzer", path = "fuzz_targets/encode_fuzzer.rs", test = false, doc = false, bench = false },
+    { name = "dred_fuzzer", path = "fuzz_targets/dred_fuzzer.rs", required-features = ["dnn"], test = false, doc = false, bench = false },
+    { name = "extensions_fuzzer", path = "fuzz_targets/extensions_fuzzer.rs", test = false, doc = false, bench = false },
+    { name = "multistream_fuzzer", path = "fuzz_targets/multistream_fuzzer.rs", test = false, doc = false, bench = false },
+    { name = "repacketizer_fuzzer", path = "fuzz_targets/repacketizer_fuzzer.rs", test = false, doc = false, bench = false },
+    { name = "custom_fuzzer", path = "fuzz_targets/custom_fuzzer.rs", test = false, doc = false, bench = false },
+    { name = "ogg_fuzzer", path = "fuzz_targets/ogg_fuzzer.rs", test = false, doc = false, bench = false },
+]
+
 [package]
 name = "opurs-fuzz"
 version = "0.0.0"
@@ -28,63 +40,6 @@ path = "../opurs-tools"
 
 [workspace]
 members = ["."]
-
-[[bin]]
-name = "decode_fuzzer"
-path = "fuzz_targets/decode_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "encode_fuzzer"
-path = "fuzz_targets/encode_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "dred_fuzzer"
-path = "fuzz_targets/dred_fuzzer.rs"
-required-features = ["dnn"]
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "extensions_fuzzer"
-path = "fuzz_targets/extensions_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "multistream_fuzzer"
-path = "fuzz_targets/multistream_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "repacketizer_fuzzer"
-path = "fuzz_targets/repacketizer_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "custom_fuzzer"
-path = "fuzz_targets/custom_fuzzer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "ogg_fuzzer"
-path = "fuzz_targets/ogg_fuzzer.rs"
-test = false
-doc = false
-bench = false
 
 [lints.rust]
 unsafe_code = "deny"
