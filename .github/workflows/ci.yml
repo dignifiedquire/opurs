@@ -575,6 +575,9 @@ jobs:
         with:
           key: test-tools-smoke
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Fetch test vectors
         shell: bash
         run: ./scripts/fetch_test_files.sh vectors
@@ -596,7 +599,7 @@ jobs:
           cargo test --release -p opurs-tools --test output_digests_c_parity
           cargo test --release -p opurs-tools --test output_digests_c_parity --features qext
       - name: Compare the library that users get with C
-        run: cargo test --release -p opurs-tools --test shipped_c_parity
+        run: cargo nextest run --cargo-profile=release -p opurs-tools --test shipped_c_parity
 
   test-projection-parity:
     name: Projection parity (${{ matrix.name }})
@@ -627,13 +630,16 @@ jobs:
         with:
           key: test-projection-parity-${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: nextest
       - name: Run projection decoder API parity tests
         run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
         run: cargo test -p opurs-tools --test opus_projection_encoder_api
       # This needs a build without QEXT and DNN features, which the parity harness has only on macOS.
       - name: Compare the library that users get with C
-        run: cargo test -p opurs-tools --test shipped_c_parity
+        run: cargo nextest run -p opurs-tools --test shipped_c_parity
 
   test:
     name: Test (${{ matrix.name }}, ${{ matrix.profile }})

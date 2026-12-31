@@ -57,10 +57,13 @@ fn shipped_custom_stream_matches_internals() {
 }
 
 #[test]
-fn shipped_features_and_dependencies_are_those_of_opurs() {
+fn shipped_manifest_matches_opurs() {
     let (_, shipped) = SHIPPED_MANIFEST.split_once("[features]").unwrap();
     assert!(!shipped.contains("__internals"));
-    for line in shipped.lines() {
+    let package = SHIPPED_MANIFEST
+        .lines()
+        .filter(|line| line.starts_with("edition") || line.starts_with("rust-version"));
+    for line in package.chain(shipped.lines()) {
         assert!(
             MANIFEST.lines().any(|other| other == line),
             "not in Cargo.toml of opurs: {line}"
