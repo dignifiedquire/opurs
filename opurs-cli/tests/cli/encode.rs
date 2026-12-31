@@ -8,10 +8,17 @@ use std::{
     thread,
 };
 
+use opurs::{
+    Application, Bitrate, Complexity, FrameDuration, LsbDepth, PacketLoss, PhaseInversion,
+    RateControl, SampleRate, Signal,
+    multistream::{Encoder, MappingFamily},
+};
+
 use crate::{
     decode::{EXACT, assert_same_file, decode_to, setup_path},
     files::{CONTINUED, NO_POSITION, split_pages},
     info::info,
+    opusenc::audio,
 };
 
 pub(crate) struct EncodedFile {
@@ -24,6 +31,23 @@ pub(crate) struct EncodedFile {
 impl EncodedFile {
     pub(crate) fn pages(&self) -> Vec<Vec<u8>> {
         split_pages(self.data.as_deref().unwrap())
+    }
+
+    /// Returns the packets with audio, each of which is on a single page.
+    fn packets(&self) -> Vec<Vec<u8>> {
+        let mut packets = vec![Vec::new()];
+        for page in &self.pages()[2..] {
+            let (header, mut body) = page.split_at(27 + usize::from(page[26]));
+            for &len in &header[27..] {
+                let segment = body.split_off(..usize::from(len)).unwrap();
+                packets.last_mut().unwrap().extend(segment);
+                if len < 255 {
+                    packets.push(Vec::new());
+                }
+            }
+        }
+        packets.pop();
+        packets
     }
 
     /// Returns the vendor, the tags and the padding.
@@ -218,6 +242,74 @@ fn every_length_comes_back() {
 }
 
 #[test]
+fn every_option_reaches_the_encoder() {
+    const PACKETS: usize = 20;
+    type Setup = fn(&mut Encoder);
+    let cases: [(u8, i32, &[&str], Setup); 12] = [
+        (1, 64_000, &[], |_| {}),
+        (2, 96_000, &[], |_| {}),
+        (1, 256_000, &["--bitrate", "1000"], |_| {}),
+        (2, 96_000, &["--cvbr"], |encoder| {
+            encoder.set_rate_control(RateControl::ConstrainedVbr);
+        }),
+        (2, 96_000, &["--hard-cbr"], |encoder| {
+            encoder.set_rate_control(RateControl::Cbr);
+        }),
+        (2, 96_000, &["--comp", "3"], |encoder| {
+            encoder.set_complexity(Complexity::saturating_from(3));
+        }),
+        (2, 96_000, &["--expect-loss", "20"], |encoder| {
+            encoder.set_packet_loss(PacketLoss::saturating_from(20));
+        }),
+        // The automatic choice is speech at 32 kbit/s, and music at 40 kbit/s.
+        (2, 32_000, &["--bitrate", "32"], |_| {}),
+        (2, 32_000, &["--bitrate", "32", "--music"], |encoder| {
+            encoder.set_signal(Some(Signal::Music));
+        }),
+        (2, 40_000, &["--bitrate", "40"], |_| {}),
+        (2, 40_000, &["--bitrate", "40", "--speech"], |encoder| {
+            encoder.set_signal(Some(Signal::Voice));
+        }),
+        (
+            2,
+            40_000,
+            &["--bitrate", "40", "--no-phase-inv"],
+            |encoder| {
+                encoder.set_phase_inversion(PhaseInversion::Disabled);
+            },
+        ),
+    ];
+    let mut all = Vec::new();
+    for (channels, bitrate, args, setup) in cases {
+        // The encoder looks 2 s ahead, so the end of the audio does not change these packets.
+        let data = to_16_bits(&audio(channels.into(), PACKETS * 960 + 96_001));
+        let samples = data
+            .chunks_exact(2)
+            .map(|sample| f32::from(i16::from_le_bytes([sample[0], sample[1]])) / 32_768.0);
+        let pcm = samples.collect::<Vec<_>>();
+        let (rate, family) = (SampleRate::Hz48000, MappingFamily::Rtp);
+        let mut encoder = Encoder::surround(rate, channels, family, Application::Audio).unwrap();
+        encoder.set_frame_duration(Some(FrameDuration::Ms20));
+        encoder.set_bitrate(Bitrate::try_from(bitrate).unwrap());
+        encoder.set_rate_control(RateControl::Vbr);
+        encoder.set_complexity(Complexity::saturating_from(10));
+        encoder.set_lsb_depth(LsbDepth::saturating_from(16));
+        setup(&mut encoder);
+        let mut buffer = [0; 7664];
+        let packets = pcm.chunks_exact(960 * usize::from(channels)).enumerate();
+        let expected = packets.take(PACKETS).map(|(i, frame)| {
+            let len = encoder.encode_float(&pcm[i * frame.len()..], &mut buffer);
+            buffer[..len.unwrap()].to_vec()
+        });
+        let expected = expected.collect::<Vec<_>>();
+        let encoded = encode(&Wav::new(channels.into(), &data).build(), args);
+        assert!(encoded.packets()[..PACKETS] == expected, "{args:?}");
+        assert!(!all.contains(&expected), "{args:?} changes nothing");
+        all.push(expected);
+    }
+}
+
+#[test]
 fn the_last_packet_is_as_short_as_possible() {
     for (frames, expected) in [
         (2568, "60 ms 100.0%"),
@@ -237,6 +329,7 @@ fn pages_have_a_second_of_audio_at_most() {
     for (args, expected) in [
         (&[][..], 48_000),
         (&["--max-delay", "100"], 4800),
+        (&["--max-delay", "39.99"], 960),
         // Shorter pages follow if there is no more space, or if a packet does not fit.
         (&["--framesize", "2.5"], 255 * 120),
         (&["--framesize", "60", "--max-delay", "100"], 2880),
@@ -390,6 +483,17 @@ fn the_format_of_the_samples_does_not_matter() {
     assert!(encode(&bits_24, &raw).data == expected.data);
     let raw = [&raw[..], &["--raw-endianness", "1"]].concat();
     assert!(encode(&big_endian, &raw).data == expected.data);
+}
+
+#[test]
+fn a_format_chunk_of_odd_length_is_followed_by_another_byte() {
+    let mut input = stereo(1000);
+    let start = input.windows(4).position(|bytes| bytes == b"fmt ").unwrap() + 4;
+    let expected = encode(&input, &["--serial", "1"]).data;
+    input[start] = 17;
+    let end = start + 4 + 16;
+    input.splice(end..end, [0, 0]);
+    assert!(encode(&input, &["--serial", "1"]).data == expected);
 }
 
 #[test]

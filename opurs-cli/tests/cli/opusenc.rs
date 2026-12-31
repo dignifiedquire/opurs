@@ -36,7 +36,7 @@ const ARGS: [&[&str]; 32] = [
     &["--no-downmix", "--bitrate", "40"],
     &["--bitrate", "40"],
     &["--max-delay", "0"],
-    &["--max-delay", "19.99"],
+    &["--max-delay", "39.99"],
     &["--max-delay", "20"],
     &["--max-delay", "100"],
     &["--padding", "0"],
@@ -75,7 +75,7 @@ const ARGS: [&[&str]; 32] = [
 ];
 
 /// Returns tones with noise. Their volume changes, so that the encoder makes many decisions.
-fn audio(channels: usize, frames: usize) -> Vec<f32> {
+pub(crate) fn audio(channels: usize, frames: usize) -> Vec<f32> {
     let mut noise = 1u32;
     let samples = (0..frames * channels).map(|i| {
         noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
