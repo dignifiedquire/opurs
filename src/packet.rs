@@ -295,19 +295,20 @@ mod tests {
 
     #[test]
     fn add_extensions_keeps_the_packet_after_an_error() {
-        let packet = [0x81, 1, 2, 3, 4, 5, 6];
+        // Two frames in a code 3 packet, which a new packet codes with code 1.
+        let packet = [0x83, 2, 1, 2, 3, 4, 5, 6];
         let mut buf = [0; 20];
-        buf[..7].copy_from_slice(&packet);
+        buf[..8].copy_from_slice(&packet);
         for (len, frame, data, error) in [
             (0, 0, &b""[..], Error::BadArg),
             (21, 0, b"", Error::BadArg),
-            (6, 0, b"", Error::InvalidPacket),
-            (7, 2, b"", Error::BadArg),
-            (7, 1, b"too much data", Error::BufferTooSmall),
+            (7, 0, b"", Error::InvalidPacket),
+            (8, 2, b"", Error::BadArg),
+            (8, 1, b"too much data", Error::BufferTooSmall),
         ] {
             let extension = Extension::new(120, frame, data).unwrap();
             assert_eq!(add_extensions(&mut buf, len, &[extension]), Err(error));
-            assert_eq!(buf[..7], packet);
+            assert_eq!(buf[..8], packet);
         }
     }
 
