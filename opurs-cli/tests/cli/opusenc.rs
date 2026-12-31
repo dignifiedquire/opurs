@@ -36,7 +36,7 @@ const ARGS: [&[&str]; 32] = [
     &["--no-downmix", "--bitrate", "40"],
     &["--bitrate", "40"],
     &["--max-delay", "0"],
-    &["--max-delay", "19.99"],
+    &["--max-delay", "39.99"],
     &["--max-delay", "20"],
     &["--max-delay", "100"],
     &["--padding", "0"],
@@ -75,7 +75,7 @@ const ARGS: [&[&str]; 32] = [
 ];
 
 /// Returns tones with noise. Their volume changes, so that the encoder makes many decisions.
-fn audio(channels: usize, frames: usize) -> Vec<f32> {
+pub(crate) fn audio(channels: usize, frames: usize) -> Vec<f32> {
     let mut noise = 1u32;
     let samples = (0..frames * channels).map(|i| {
         noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -163,6 +163,8 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
     let bits_24 = to_24_bits(&float, 8_388_608.0);
     // In loud audio, the number of valid bits has no effect.
     let quiet = to_24_bits(&float, 32_768.0);
+    let quiet_float = float.iter().map(|sample| sample / 256.0);
+    let quiet_float = quiet_float.flat_map(f32::to_le_bytes).collect::<Vec<_>>();
     let float = float
         .iter()
         .flat_map(|sample| sample.to_le_bytes())
@@ -188,6 +190,14 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
         };
         add(format!("{valid_bits} valid bits"), wav.build(), &[]);
     }
+    let wav = Wav {
+        code: 3,
+        bits: 32,
+        valid_bits: Some(8),
+        speakers: Some(3),
+        ..Wav::new(2, &quiet_float)
+    };
+    add("8 valid bits of float samples".into(), wav.build(), &[]);
     let bits_16 = to_16_bits(&audio(2, 5000));
     for (data, args) in [
         (&bits_8, &["--raw-bits", "8"][..]),
@@ -220,6 +230,26 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
         add(format!("length {len}"), wav.clone(), &[]);
         add(format!("length {len}"), wav, &["--ignorelength"]);
     }
+    // Only the SSE code of libopusenc adds the products of the resampler in the same order as ours.
+    if !cfg!(target_arch = "x86_64") {
+        return inputs;
+    }
+    // The comparison starts at 200 Hz.
+    for rate in [
+        200, 8000, 11_025, 16_000, 22_050, 44_099, 44_100, 47_999, 88_200, 96_000, 192_000, 768_000,
+    ] {
+        for (frames, channels) in [(0, 1), (1, 2), (479, 1), (480, 2), (5000, 1), (10_007, 2)] {
+            let data = to_16_bits(&audio(channels.into(), frames));
+            let wav = Wav {
+                rate,
+                ..Wav::new(channels, &data)
+            };
+            let label = format!("{frames} frames at {rate} Hz");
+            add(label, wav.build(), &["--framesize", "60"]);
+        }
+    }
+    let raw = ["--raw", "--raw-rate", "32000", "--downmix-mono"];
+    add("raw samples at 32000 Hz".into(), bits_16, &raw);
     inputs
 }
 

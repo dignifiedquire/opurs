@@ -409,6 +409,14 @@ fn only_the_first_of_two_streams_at_once_is_decoded() {
 }
 
 #[test]
+fn the_last_of_repeated_options_counts() {
+    let pages = stream(SERIAL);
+    let args = [&EXACT[..], &["--gain", "9", "--gain", "0"]].concat();
+    let expected = decode(&pages, &EXACT).samples();
+    assert_eq!(decode(&pages, &args).samples(), expected);
+}
+
+#[test]
 fn both_gains_add_up() {
     let with_gain = |gain: i16| {
         let mut head = head(2, 0, &[]);

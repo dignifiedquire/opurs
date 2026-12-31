@@ -120,6 +120,10 @@ impl<R: Read> Input<R> {
             (3, 32) => Format::Float32,
             _ => return Err(Error::SampleFormat(code, bits)),
         };
+        // `opusenc` ignores the valid bits of float samples too.
+        if format == Format::Float32 {
+            depth = 24;
+        }
         let len = find_chunk(&mut reader, b"data")?.ok_or(Error::WavData)?;
         let frame_len = u32::from(channels) * u32::from(format.sample_len());
         // Programs that write to a pipe do not know the length, and use 0 or a very large one.
@@ -137,7 +141,7 @@ impl<R: Read> Input<R> {
         })
     }
 
-    /// Reads interleaved samples in the channel order of Opus. Less than `frames` is the end.
+    /// Reads interleaved samples in the channel order of Opus. An empty result is the end.
     // Upstream C: opus-tools/src/audio-in.c:wav_read
     pub(crate) fn read(&mut self, frames: usize) -> io::Result<Vec<f32>> {
         let channels = usize::from(self.channels);

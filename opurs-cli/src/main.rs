@@ -35,7 +35,7 @@ const HAS_PROBLEMS: u8 = 2;
 
 /// Inspects, decodes and encodes .opus files
 #[derive(Debug, Parser)]
-#[command(name = "opurs", version)]
+#[command(name = "opurs", version, args_override_self = true)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
