@@ -129,8 +129,14 @@ mod tests {
 
     use rand_core::Rng;
 
-    use super::*;
-    use crate::{dnn::kernels, test_rng::TestRng};
+    use crate::{
+        arch::detect_arch,
+        dnn::{
+            kernels::{self, SparseIndex},
+            simd::{cgemv8x4, sparse_cgemv8x4},
+        },
+        test_rng::TestRng,
+    };
 
     fn gen_f32(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
@@ -153,7 +159,8 @@ mod tests {
     #[test]
     #[cfg(target_arch = "aarch64")]
     fn dotprod_dense_matches_scalar_reference() {
-        if !std::arch::is_aarch64_feature_detected!("dotprod") {
+        let arch = detect_arch();
+        if !arch.has_dotprod() {
             return;
         }
 
@@ -167,10 +174,7 @@ mod tests {
         let mut out_dotprod = vec![0.0f32; rows];
 
         kernels::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
-        // SAFETY: the test returned early unless runtime detection found DOTPROD.
-        unsafe {
-            cgemv8x4_dotprod(&mut out_dotprod, &w, &scale, rows, cols, &x);
-        }
+        cgemv8x4(&mut out_dotprod, &w, &scale, rows, cols, &x, arch);
 
         for i in 0..rows {
             assert!(
@@ -185,13 +189,15 @@ mod tests {
     #[test]
     #[cfg(target_arch = "aarch64")]
     fn dotprod_sparse_matches_scalar_reference() {
-        if !std::arch::is_aarch64_feature_detected!("dotprod") {
+        let arch = detect_arch();
+        if !arch.has_dotprod() {
             return;
         }
 
         let rows = 16usize;
         let cols = 24usize;
-        let idx = vec![3, 0, 4, 8, 3, 4, 12, 16];
+        let idx =
+            SparseIndex::new(vec![3, 0, 4, 8, 3, 4, 12, 16], rows, cols).expect("valid index");
         let w = gen_i8(3 * 32 * 2, 11);
         let scale = gen_f32(rows, 12);
         let x = gen_f32(cols, 13);
@@ -199,11 +205,9 @@ mod tests {
         let mut out_scalar = vec![0.0f32; rows];
         let mut out_dotprod = vec![0.0f32; rows];
 
-        kernels::sparse_cgemv8x4_scalar(&mut out_scalar, &w, &idx, &scale, rows, cols, &x);
-        // SAFETY: the test returned early unless runtime detection found DOTPROD.
-        unsafe {
-            sparse_cgemv8x4_dotprod(&mut out_dotprod, &w, &idx, &scale, rows, cols, &x);
-        }
+        let raw = idx.as_slice();
+        kernels::sparse_cgemv8x4_scalar(&mut out_scalar, &w, raw, &scale, rows, cols, &x);
+        sparse_cgemv8x4(&mut out_dotprod, &w, &idx, &scale, &x, arch);
 
         for i in 0..rows {
             assert!(

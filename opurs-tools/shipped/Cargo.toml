@@ -40,7 +40,7 @@ qext = []
 
 [dependencies]
 num-complex = { version = "0.4.6", default-features = false, features = ["bytemuck"] }
-bytemuck = { version = "1.23.2", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
+bytemuck = { version = "1.23.2", features = ["derive", "extern_crate_alloc", "min_const_generics", "must_cast"] }
 thiserror = { version = "2", default-features = false }
 derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
 libm = { version = "0.2.16", optional = true }

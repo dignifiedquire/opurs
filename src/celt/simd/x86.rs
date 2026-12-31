@@ -11,42 +11,39 @@ use core::arch::x86::*;
 use core::arch::x86_64::*;
 use core::array;
 
-use crate::celt::float_cast::{SIG_SCALE, float2int16_slice_scalar};
+use bytemuck::must_cast;
+
+use crate::{
+    celt::float_cast::{SIG_SCALE, float2int16_slice_scalar},
+    lanes::{lanes, lanes_mut},
+};
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
 #[inline]
 fn loadu_ps(v: &[f32], i: usize) -> __m128 {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 floats the unaligned load reads.
-    unsafe { _mm_loadu_ps(v.as_ptr()) }
+    must_cast(*lanes::<_, 4>(v, i))
 }
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse2")]
 #[inline]
 fn loadu_si128(v: &[i32], i: usize) -> __m128i {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 integers the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
+    must_cast(*lanes::<_, 4>(v, i))
 }
 
 /// Stores `a` into `v[i..i + 4]`.
 #[target_feature(enable = "sse2")]
 #[inline]
 fn storeu_si128(v: &mut [i32], i: usize, a: __m128i) {
-    let v = &mut v[i..i + 4];
-    // SAFETY: `v` holds the 4 integers the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
+    *lanes_mut::<_, 4>(v, i) = must_cast(a);
 }
 
 /// Loads `v[i..i + 8]`.
 #[target_feature(enable = "avx")]
 #[inline]
 fn loadu_ps256(v: &[f32], i: usize) -> __m256 {
-    let v = &v[i..i + 8];
-    // SAFETY: `v` holds the 8 floats the unaligned load reads.
-    unsafe { _mm256_loadu_ps(v.as_ptr()) }
+    must_cast(*lanes::<_, 8>(v, i))
 }
 
 /// Loads the first `n < 8` values of `v[i..]` into the low lanes and zeroes the rest.
@@ -68,27 +65,21 @@ fn maskload_ps256(v: &[f32], i: usize, n: usize) -> __m256 {
 #[target_feature(enable = "avx")]
 #[inline]
 fn storeu_ps256(v: &mut [f32], i: usize, a: __m256) {
-    let v = &mut v[i..i + 8];
-    // SAFETY: `v` holds the 8 floats the unaligned store writes.
-    unsafe { _mm256_storeu_ps(v.as_mut_ptr(), a) }
+    *lanes_mut::<_, 8>(v, i) = must_cast(a);
 }
 
 /// Stores `a` into `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
 #[inline]
 fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
-    let v = &mut v[i..i + 4];
-    // SAFETY: `v` holds the 4 floats the unaligned store writes.
-    unsafe { _mm_storeu_ps(v.as_mut_ptr(), a) }
+    *lanes_mut::<_, 4>(v, i) = must_cast(a);
 }
 
 /// Stores `a` into `v[i..i + 8]`.
 #[target_feature(enable = "sse2")]
 #[inline]
 fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
-    let v = &mut v[i..i + 8];
-    // SAFETY: `v` holds the 8 integers the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
+    *lanes_mut::<_, 8>(v, i) = must_cast(a);
 }
 
 /// Runs `xcorr_kernel` with SSE.
