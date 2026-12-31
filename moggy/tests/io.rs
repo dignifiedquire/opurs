@@ -236,7 +236,7 @@ fn conversions_into_io_errors() {
     assert_eq!(original(&error), Some(&BufferFull));
 
     let error = io::Error::from(BitWriteError::TooManyBits);
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(error.kind(), ErrorKind::InvalidInput);
     assert_eq!(original(&error), Some(&BitWriteError::TooManyBits));
     let error = io::Error::from(BitWriteError::from(OutOfMemory));
     assert_eq!(error.kind(), ErrorKind::OutOfMemory);

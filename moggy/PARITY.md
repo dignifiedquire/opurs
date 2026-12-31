@@ -55,7 +55,7 @@ A `long` has 32 bits on Windows and on 32-bit systems. moggy has the results of 
 | Case | moggy, and C with 64 bits | C with 32 bits |
 |---|---|---|
 | Page 0 follows page 4294967295 | Gap | No gap |
-| Another page than 4294967295 follows page 4294967294 | Gap | No gap, and the start of an unfinished packet is dropped silently |
+| A page other than 4294967295 follows page 4294967294 | Gap | No gap, and the start of an unfinished packet is dropped silently |
 | Number of the page written after page 4294967294 | 4294967295 | 0 |
 | Reading the 32 bits of 4294967295 | 4294967295 | -1, as for an error |
 | `bit_len` from 256 MiB on | Correct | Overflow |

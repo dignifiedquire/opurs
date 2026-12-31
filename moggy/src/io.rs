@@ -225,7 +225,7 @@ impl From<BitWriteError> for io::Error {
     fn from(error: BitWriteError) -> Self {
         match error {
             BitWriteError::OutOfMemory(error) => error.into(),
-            error => Self::new(ErrorKind::InvalidData, error),
+            error => Self::new(ErrorKind::InvalidInput, error),
         }
     }
 }
