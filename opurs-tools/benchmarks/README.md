@@ -62,3 +62,5 @@ export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 ./scripts/shipped_flags.sh chromium cargo run --release -p opurs-tools --bin codec_memory
 ./scripts/binary_size.sh
 ```
+
+After a change of opurs, `./scripts/binary_size.sh opurs` measures only the programs of opurs.

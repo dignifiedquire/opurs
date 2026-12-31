@@ -1,0 +1,36 @@
+# moggy
+
+A Rust port of [libogg](https://xiph.org/ogg/) 1.3.6, the reference library for the Ogg container. It returns the same pages and packets as libogg.
+
+It has no `unsafe` code and needs no C compiler. It is not on crates.io yet.
+
+```rust,no_run
+use std::{error::Error, fs::File};
+
+use moggy::{PageReader, StreamDecoder};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut pages = PageReader::new(File::open("speech.opus")?);
+    let mut stream = None;
+    while let Some(page) = pages.next_page()? {
+        let stream = stream.get_or_insert_with(|| StreamDecoder::new(page.serial()));
+        stream.push_page(&page)?;
+        while let Some(packet) = stream.next_packet()? {
+            println!("{} bytes", packet.data.len());
+        }
+    }
+    Ok(())
+}
+```
+
+`PageReader` takes any `std::io::Read`. For input from elsewhere, `PageSync` takes the bytes. Without the default feature `std`, moggy needs only `alloc`, and has no `PageReader`.
+
+The port covers reading. Writing pages and packing bits are missing so far. [PARITY.md](PARITY.md) lists the functions of libogg with their counterparts, how the two are compared, and the differences.
+
+## MSRV
+
+Rust 1.89.
+
+## License
+
+BSD 3-Clause, as libogg. See [LICENSE](LICENSE).

@@ -1,0 +1,34 @@
+[package]
+name = "moggy"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+repository = "https://github.com/dignifiedquire/opurs"
+description = "Pure Rust port of libogg, the reference library for the Ogg container"
+
+license = "BSD-3-Clause"
+keywords = ["ogg", "libogg", "container", "audio", "opus"]
+categories = ["multimedia", "no-std"]
+
+exclude = ["/cliff.toml"]
+
+# Remove `publish` above and `release` here for the first release.
+[package.metadata.release]
+release = false
+# cargo-release runs the hook in a dry run as well, and sets DRY_RUN there.
+pre-release-hook = ["sh", "-c", "[ \"$DRY_RUN\" = true ] || git cliff --config cliff.toml --prepend CHANGELOG.md --tag moggy-v{{version}} --unreleased"]
+pre-release-replacements = []
+
+[features]
+default = ["std"]
+# `PageReader`, and the implementations for `std::io`
+std = []
+
+[dependencies]
+derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
+thiserror = { version = "2", default-features = false }
+
+[lints]
+workspace = true
