@@ -2,11 +2,12 @@
 // Upstream C: `src/opus.c`
 // Upstream C: `src/opus_decoder.c`
 
-use core::ops::Range;
+use core::{iter, ops::Range};
 
 use crate::{
     enums::{Bandwidth, Channels, Mode, SampleRate},
     error::{Error, Result},
+    opus::extensions::{Extension, ExtensionIterator},
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
@@ -309,6 +310,53 @@ impl<'a> Packet<'a> {
     #[must_use]
     pub fn padding(&self) -> &'a [u8] {
         self.padding
+    }
+
+    /// Returns the extensions in the padding, in bitstream order.
+    ///
+    /// This excludes real padding, separators, and repeat indicators, but includes the
+    /// repeated extensions. Due to the extension repetition mechanism, extensions are
+    /// not necessarily returned in frame order. Those of the same frame are always in
+    /// their order. A stable sort by [`Extension::frame`] therefore gives the frame order.
+    ///
+    /// The repeat mechanism can represent up to 48 extensions with a single input byte,
+    /// so a list of all extensions can take much more memory than the packet.
+    ///
+    /// # Errors
+    ///
+    /// After the extensions before a malformed one, the iterator returns
+    /// [`Error::InvalidPacket`] and ends. The frames of such a packet are still valid.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use opurs::{Error, packet::Packet};
+    ///
+    /// /// Returns the number of bytes DRED takes in a packet.
+    /// fn dred_len(packet: &[u8]) -> Result<usize, Error> {
+    ///     let mut len = 0;
+    ///     for extension in Packet::parse(packet)?.extensions() {
+    ///         let extension = extension?;
+    ///         if extension.id() == 126 {
+    ///             len += extension.data().len();
+    ///         }
+    ///     }
+    ///     Ok(len)
+    /// }
+    /// # // A frame without data, and 5 bytes of padding with an extension.
+    /// # assert_eq!(dred_len(&[0xf8 | 3, 0x41, 5, 126 << 1, b'D', 12, 0, 0]), Ok(4));
+    /// # assert_eq!(dred_len(&[0xf8]), Ok(0));
+    /// ```
+    // Upstream C: src/extensions.c:opus_packet_extensions_parse
+    pub fn extensions(&self) -> impl Iterator<Item = Result<Extension<'a>>> + use<'a> {
+        let mut extensions = Some(ExtensionIterator::new(self.padding, self.count));
+        iter::from_fn(move || {
+            let next = extensions.as_mut()?.next().transpose();
+            if !matches!(next, Some(Ok(_))) {
+                extensions = None;
+            }
+            next.map(|extension| extension.map(Extension))
+        })
     }
 
     /// Returns whether the packet has LBRR, the in-band forward error correction data.

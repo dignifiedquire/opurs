@@ -60,7 +60,10 @@ use opurs::{
         generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
         parse_frames,
     },
-    packet::{Packet, Repacketizer, count_samples, pad, pad_multistream, unpad, unpad_multistream},
+    packet::{
+        Extension, Packet, Repacketizer, add_extensions, count_samples, pad, pad_multistream,
+        unpad, unpad_multistream,
+    },
 };
 
 #[cfg(all(feature = "libm", not(feature = "std")))]
@@ -1832,6 +1835,28 @@ impl CRepacketizer {
         }
     }
 
+    /// Writes every queued frame with `extensions` in its padding.
+    fn out_with_extensions(&mut self, output: &mut [u8], extensions: &[ExtensionData]) -> i32 {
+        let extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
+        let nb_frames = self.nb_frames();
+        // SAFETY: the repacketizer lives until drop, every queued frame points into a packet
+        // `self.packets` keeps unchanged until `init`, `output` holds the bytes C may write, and
+        // each entry of `extensions` points to the `len` bytes of an extension of the caller.
+        unsafe {
+            c_repacketizer_out_range_impl(
+                self.repacketizer.as_ptr(),
+                0,
+                nb_frames,
+                output.as_mut_ptr(),
+                c_len(output),
+                0,
+                0,
+                extensions.as_ptr(),
+                c_len(&extensions),
+            )
+        }
+    }
+
     fn out(&mut self, output: &mut [u8]) -> i32 {
         // SAFETY: the repacketizer lives until drop, every queued frame points into a packet
         // `self.packets` keeps unchanged until `init`, and `output` holds the bytes C may write.
@@ -1898,6 +1923,18 @@ unsafe extern "C" {
         packet_offset: *mut i32,
         padding: *mut *const u8,
         padding_len: *mut i32,
+    ) -> i32;
+    #[link_name = "opus_repacketizer_out_range_impl"]
+    fn c_repacketizer_out_range_impl(
+        rp: *mut c::OpusRepacketizer,
+        begin: i32,
+        end: i32,
+        data: *mut u8,
+        maxlen: i32,
+        self_delimited: i32,
+        pad: i32,
+        extensions: *const CExtension,
+        nb_extensions: i32,
     ) -> i32;
     #[link_name = "opus_packet_pad_impl"]
     fn c_packet_pad_impl(
@@ -2044,7 +2081,54 @@ fn compare_packet_queries(packet: &[u8], parsed: &Packet<'_>) -> Result<(), Dive
     let padding = parsed.padding();
     let end = padding.as_ptr().addr() - data.addr() + padding.len();
     compare_query(Query::PaddingEnd, c_count(end), c_end)?;
-    compare_query(Query::PaddingLen, c_count(padding.len()), c_padding_len)
+    compare_query(Query::PaddingLen, c_count(padding.len()), c_padding_len)?;
+    compare_packet_extensions(parsed)
+}
+
+/// Compares the extensions of `packet` in both orders, also those before a malformed one.
+fn compare_packet_extensions(packet: &Packet<'_>) -> Result<(), Divergence> {
+    let (padding, nb_frames) = (packet.padding(), packet.frames().len());
+    let data = padding.as_ptr();
+    let len = c_len(padding);
+    // SAFETY: `padding` holds the `len` bytes C reads.
+    let mut nb_parsed = unsafe { c_packet_extensions_count(data, len, c_count(nb_frames)) };
+    let capacity = usize::try_from(nb_parsed).unwrap_or(0);
+    let mut parsed = vec![CExtension::EMPTY; capacity];
+    // SAFETY: `padding` holds the `len` bytes C reads, and `parsed` holds the `nb_parsed`
+    // entries C may write.
+    let c_ret = unsafe {
+        c_packet_extensions_parse(
+            data,
+            len,
+            parsed.as_mut_ptr(),
+            &raw mut nb_parsed,
+            c_count(nb_frames),
+        )
+    };
+    let mut rust = Vec::new();
+    let mut rust_ret = OPUS_OK;
+    for extension in packet.extensions() {
+        match extension {
+            Ok(extension) => rust.push(ExtensionData {
+                id: extension.id(),
+                frame: extension.frame(),
+                data: extension.data().to_vec(),
+            }),
+            Err(error) => rust_ret = i32::from(error),
+        }
+    }
+    compare_codes(rust_ret, c_ret)?;
+    let c = copy_c_extensions(padding, OPUS_OK, &parsed, nb_parsed);
+    compare_extension_lists(Ok(rust.clone()), c)?;
+    if c_ret != OPUS_OK {
+        return Ok(());
+    }
+
+    let mut frame_counts = vec![0; nb_frames];
+    count_extensions_per_frame(padding, &mut frame_counts);
+    let by_frame = parse_extensions_by_frame(padding, capacity, &frame_counts);
+    rust.sort_by_key(|extension| extension.frame);
+    compare_extension_lists(Ok(rust), by_frame.map_err(i32::from))
 }
 
 /// Compares `opus_packet_pad` growing `packet` to `new_len` bytes.
@@ -2111,6 +2195,51 @@ pub fn compare_pad_with_extensions(
         usize::try_from(c_ret).unwrap_or(0)
     };
     compare_bytes(&rust, &c, written)?;
+    Ok(c_ret)
+}
+
+/// Compares `add_extensions` in a buffer of `max_len` bytes, or the length of `packet` if that is
+/// more, and returns C's return code.
+pub fn compare_add_extensions(
+    packet: &[u8],
+    max_len: i32,
+    extensions: &[ExtensionData],
+) -> Result<i32, Divergence> {
+    if packet.is_empty() {
+        return Ok(i32::from(Error::BadArg));
+    }
+    let mut rust = buffer_with(packet, max_len);
+    let mut c = rust.clone();
+    // C's `opus_packet_pad_impl` ignores the extensions if both lengths are equal.
+    let mut repacketizer = CRepacketizer::new().ok_or(Divergence::Creation {
+        rust: OPUS_OK,
+        c: OPUS_ALLOC_FAIL,
+    })?;
+    let mut c_ret = repacketizer.cat(packet);
+    if c_ret == OPUS_OK {
+        c_ret = repacketizer.out_with_extensions(&mut c, extensions);
+    }
+    let valid: Result<Vec<Extension<'_>>, Error> = extensions
+        .iter()
+        .map(|extension| Extension::new(extension.id, extension.frame, &extension.data))
+        .collect();
+    let Ok(extensions) = valid else {
+        // C can find another error first, such as a malformed packet.
+        return if c_ret < 0 {
+            Ok(c_ret)
+        } else {
+            Err(Divergence::ReturnCode {
+                rust: i32::from(Error::BadArg),
+                c: c_ret,
+            })
+        };
+    };
+    let rust_ret = to_status(add_extensions(&mut rust, packet.len(), &extensions));
+    compare_codes(rust_ret, c_ret)?;
+    match usize::try_from(c_ret) {
+        Ok(written) => compare_bytes(&rust, &c, written)?,
+        Err(_) => compare_bytes(&rust, packet, packet.len())?,
+    }
     Ok(c_ret)
 }
 

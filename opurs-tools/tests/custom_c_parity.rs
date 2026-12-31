@@ -17,12 +17,12 @@ use opurs_tools::parity::{
     self, CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomEncoderControl,
     CustomEncoderOp, CustomEncoderPair, Divergence, Pcm, SampleFormat, compare_custom_creation,
 };
-use proptest::{prelude::*, test_runner::TestCaseError};
+use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 #[cfg(feature = "qext")]
 use test_common::qext_packet;
 use test_common::{
     CONTROL_PROBES,
-    signal::{Signal, render, signal},
+    signal::{Format, Signal, convert, format, raw_samples, render, signal},
 };
 
 // Upstream C: celt/celt.h:CELT_SET_PREDICTION_REQUEST
@@ -45,15 +45,6 @@ const MODES: &[(i32, i32)] = &[(48_000, 120), (96_000, 240)];
 const MAX_PACKET: u16 = 1275;
 #[cfg(feature = "qext")]
 const MAX_PACKET: u16 = 3825;
-
-/// The sample format of an encode call.
-#[derive(Clone, Copy, Debug)]
-enum Format {
-    I16,
-    I24,
-    /// Floats scaled by the given factor, so factors above 1 overdrive the input.
-    F32(f32),
-}
 
 /// The length of a frame, in samples per channel.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +71,8 @@ struct EncoderStep {
     signal: Signal,
     length: FrameLength,
     format: Format,
+    /// The bits of samples that replace those of the signal.
+    raw: Vec<(Index, u32)>,
     max_bytes: u16,
 }
 
@@ -145,14 +138,6 @@ fn channels() -> impl Strategy<Value = Channels> {
     prop_oneof![Just(Channels::Mono), Just(Channels::Stereo)]
 }
 
-fn format() -> impl Strategy<Value = Format> {
-    prop_oneof![
-        Just(Format::I16),
-        Just(Format::I24),
-        prop_oneof![Just(1.0f32), Just(4.0f32)].prop_map(Format::F32),
-    ]
-}
-
 fn sample_format() -> impl Strategy<Value = SampleFormat> {
     prop_oneof![
         Just(SampleFormat::I16),
@@ -204,19 +189,23 @@ fn encoder_step() -> impl Strategy<Value = EncoderStep> {
             1 => (1..=2_100u16).prop_map(FrameLength::Samples),
         ],
         format(),
+        raw_samples(),
         prop_oneof![
             4 => Just(1275u16),
             2 => 0..=200u16,
             1 => 200..=2_000u16,
         ],
     )
-        .prop_map(|(before, signal, length, format, max_bytes)| EncoderStep {
-            before,
-            signal,
-            length,
-            format,
-            max_bytes,
-        })
+        .prop_map(
+            |(before, signal, length, format, raw, max_bytes)| EncoderStep {
+                before,
+                signal,
+                length,
+                format,
+                raw,
+                max_bytes,
+            },
+        )
 }
 
 fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
@@ -350,20 +339,6 @@ fn decoder_scenario() -> impl Strategy<Value = DecoderScenario> {
         )
 }
 
-/// Converts 16-bit samples to `format`.
-fn convert(samples: Vec<i16>, format: Format) -> Pcm {
-    match format {
-        Format::I16 => Pcm::I16(samples),
-        Format::I24 => Pcm::I24(samples.into_iter().map(|s| i32::from(s) << 8).collect()),
-        Format::F32(scale) => Pcm::F32(
-            samples
-                .into_iter()
-                .map(|s| f32::from(s) / 32768.0 * scale)
-                .collect(),
-        ),
-    }
-}
-
 fn channel_count(channels: Channels) -> usize {
     match channels {
         Channels::Mono => 1,
@@ -389,7 +364,7 @@ fn run_encoder(scenario: &EncoderScenario) -> Result<(), TestCaseError> {
         let length = step.length.samples(short_mdct_size);
         let samples = render(&step.signal, usize::from(length), channels, rate, &mut t);
         let encode = CustomEncoderOp::Encode {
-            pcm: convert(samples, step.format),
+            pcm: convert(samples, step.format, &step.raw),
             max_bytes: step.max_bytes,
         };
         for op in step.before.iter().chain([&encode]) {
@@ -589,7 +564,7 @@ fn output_above_twice_full_scale_matches_c_in_24_bits() {
     for _ in 0..5 {
         let samples = render(&signal, 960, 1, 48_000, &mut t);
         let mut packet = vec![0; 100];
-        let len = encoder.encode_into(&convert(samples, Format::F32(4.0)), &mut packet);
+        let len = encoder.encode_into(&convert(samples, Format::F32(4.0), &[]), &mut packet);
         packet.truncate(usize::try_from(len).expect("encodes"));
         let op = CustomDecoderOp::Decode {
             packet,
@@ -785,7 +760,7 @@ fn compare_noise_then_sine(controls: &[CustomEncoderControl]) {
         let encodes = frames.iter().map(|(signal, start, frame_size)| {
             let samples = render(signal, *frame_size, 2, 48_000, &mut start.clone());
             CustomEncoderOp::Encode {
-                pcm: convert(samples, Format::F32(4.0)),
+                pcm: convert(samples, Format::F32(4.0), &[]),
                 max_bytes: 1275,
             }
         });

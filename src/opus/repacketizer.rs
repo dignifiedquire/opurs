@@ -7,7 +7,9 @@ use core::ops::Range;
 use crate::{
     error::{Error, Result},
     opus::{
-        extensions::{ExtensionData, ExtensionIterator, ExtensionRange, write_extensions},
+        extensions::{
+            Extension, ExtensionData, ExtensionIterator, ExtensionRange, write_extensions,
+        },
         packet::{Framing, MAX_FRAMES, Toc, count_frames, encode_size, parse_frames},
     },
 };
@@ -623,6 +625,94 @@ pub fn pad_with_extensions(
 #[doc(alias = "opus_packet_pad")]
 pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
     pad_with_extensions(buf, len, buf.len(), Fill::Length, &[]).map(|_| ())
+}
+
+/// Adds extensions to a given Opus packet, and returns its new size.
+///
+/// - `buf`: The buffer containing the packet. Its length is the maximum size of the
+///   packet with the extensions.
+/// - `len`: The size of the packet. This must be at least 1.
+/// - `extensions`: The extensions, in any order of their frames. The order within
+///   each frame is significant, and stays.
+///
+/// A decoder that does not support the new extensions ignores them. The packet keeps the
+/// extensions that it has already, after the new ones of the same frame, and loses all
+/// other padding. [`pad`] brings the result to a fixed size.
+///
+/// # Errors
+///
+/// Returns [`Error::BadArg`] if `len` was less than 1, `buf` is shorter than `len`, or
+/// the packet does not have the frame of an extension, [`Error::BufferTooSmall`] if
+/// `buf` was insufficient to contain the complete new packet, and
+/// [`Error::InvalidPacket`] if `buf[..len]` did not contain a valid Opus packet or its
+/// padding holds invalid extensions. After an error, `buf[..len]` still holds the
+/// packet.
+///
+/// # Examples
+///
+/// This adds an extension with an experimental ID to a new packet:
+///
+/// ```
+/// use opurs::{
+///     Application, Channels, Encoder, SampleRate,
+///     packet::{Extension, Packet, add_extensions},
+/// };
+///
+/// let rate = SampleRate::Hz48000;
+/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
+/// let mut buf = [0u8; 1500];
+/// let len = encoder.encode(&[0i16; 960], &mut buf)?;
+///
+/// // The experiment 7 in version 1, for the first and only frame.
+/// let extension = Extension::new(120, 0, &[7, 1, b'h', b'i'])?;
+/// let len = add_extensions(&mut buf, len, &[extension])?;
+///
+/// let packet = Packet::parse(&buf[..len])?;
+/// assert_eq!(packet.extensions().next(), Some(Ok(extension)));
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
+/// After [`unpad`], it can keep a part of the extensions, here all except DRED:
+///
+/// ```
+/// use opurs::{
+///     Error,
+///     packet::{Extension, Packet, add_extensions, unpad},
+/// };
+///
+/// fn remove_dred(packet: &[u8]) -> Result<Vec<u8>, Error> {
+///     let mut extensions = Packet::parse(packet)?
+///         .extensions()
+///         .collect::<Result<Vec<Extension>, Error>>()?;
+///     extensions.retain(|extension| extension.id() != 126);
+///
+///     let mut out = packet.to_vec();
+///     let len = unpad(&mut out)?;
+///     let len = add_extensions(&mut out, len, &extensions)?;
+///     out.truncate(len);
+///     Ok(out)
+/// }
+/// # // A frame without data, and padding with the extensions 126 and 120.
+/// # let packet = [0xf8 | 3, 0x41, 7, 126 << 1 | 1, 2, b'D', 12, 120 << 1, 7, 1];
+/// # assert_eq!(remove_dred(&packet)?, [0xf8 | 3, 0x41, 3, 120 << 1, 7, 1]);
+/// # Ok::<(), Error>(())
+/// ```
+// Upstream C: src/repacketizer.c:opus_packet_pad_impl
+pub fn add_extensions(buf: &mut [u8], len: usize, extensions: &[Extension<'_>]) -> Result<usize> {
+    if len == 0 || len > buf.len() {
+        return Err(Error::BadArg);
+    }
+    let packet = buf[..len].to_vec();
+    let mut queue = FrameQueue::default();
+    queue.push(&packet, 0, Framing::Standard)?;
+    let extensions: Vec<_> = extensions.iter().map(|extension| extension.0).collect();
+    let range = 0..queue.nb_frames;
+    let (framing, fill) = (Framing::Standard, Fill::Extensions);
+    let new_len = queue.emit(&packet, range, buf, framing, fill, &extensions);
+    if new_len.is_err() {
+        buf[..len].copy_from_slice(&packet);
+    }
+    new_len
 }
 
 /// Removes all padding from a given Opus packet and rewrites the TOC sequence to minimize space

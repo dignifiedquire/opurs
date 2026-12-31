@@ -11,6 +11,8 @@
 //! | Merge multiple packets, or split packets that have been merged | [`Repacketizer`] |
 //! | Hide the length of packets, or fill a fixed size | [`pad`] |
 //! | Remove padding and extensions | [`unpad`] |
+//! | List the extensions of a packet, such as DRED | [`Packet::extensions`] |
+//! | Add extensions to a packet, or keep only some of them | [`add_extensions`] |
 //! | Bring decoded `f32` audio into the range of integers | [`SoftClip`] |
 //!
 //! # Example
@@ -63,19 +65,29 @@
 //! For packets of a fixed length, [`RateControl::Cbr`](crate::RateControl::Cbr)
 //! is better, because the encoder can use the bytes for the audio.
 //!
+//! # Extensions
+//!
+//! An [`Extension`] adds data to a frame of a packet. Decoders that do not support
+//! it ignore it, so a sender can also try out an extension of its own.
+//!
+//! [`Repacketizer::emit`] and [`pad`] keep the extensions of a packet. A server
+//! that merges packets therefore needs [`add_extensions`] only for new ones, after
+//! the merge.
+//!
 //! # Multistream packets
 //!
-//! [`Packet::parse`], [`Repacketizer`], [`pad`] and [`unpad`] expect packets of
-//! a single stream. **They often take a multistream packet without an error,
-//! and then misread or damage it.** Only these functions support multistream
-//! packets:
+//! [`Packet::parse`], [`Repacketizer`], [`pad`], [`unpad`] and [`add_extensions`]
+//! expect packets of a single stream. **They often take a multistream packet
+//! without an error, and then misread or damage it.** Only these functions support
+//! multistream packets:
 //!
 //! - [`count_samples`]
 //! - [`pad_multistream`] and [`unpad_multistream`]
 
 pub use crate::opus::{
+    extensions::Extension,
     packet::{Packet, count_samples},
-    repacketizer::{Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
+    repacketizer::{Repacketizer, add_extensions, pad, pad_multistream, unpad, unpad_multistream},
     soft_clip::SoftClip,
 };
 
@@ -199,6 +211,107 @@ mod tests {
             Err(Error::BufferTooSmall)
         );
         assert_eq!(repacketizer.emit(0..2, &mut out), Ok(len));
+    }
+
+    #[test]
+    fn extensions_need_an_id_and_data_that_the_format_can_code() {
+        for (id, data, is_valid) in [
+            (0, &b""[..], false),
+            (2, b"", false),
+            (3, b"", true),
+            (31, b"a", true),
+            (31, b"ab", false),
+            (32, b"ab", true),
+            (127, b"", true),
+            (128, b"", false),
+        ] {
+            let extension = Extension::new(id, 0, data);
+            let expected = is_valid.then_some((id, data)).ok_or(Error::BadArg);
+            assert_eq!(extension.map(|ext| (ext.id(), ext.data())), expected);
+        }
+    }
+
+    #[test]
+    fn extensions_end_after_a_malformed_one() {
+        // The length of the second extension exceeds the padding.
+        let packet = [0x83, 0x41, 7, 3 << 1 | 1, 9, 33 << 1 | 1, 5, 0, 4 << 1, 0];
+        let packet = Packet::parse(&packet).unwrap();
+        let mut extensions = packet.extensions();
+        assert_eq!(extensions.next(), Some(Extension::new(3, 0, &[9])));
+        assert_eq!(extensions.next(), Some(Err(Error::InvalidPacket)));
+        assert_eq!(extensions.next(), None);
+        assert_eq!(extensions.next(), None);
+    }
+
+    #[test]
+    fn merged_packets_keep_the_extensions_of_each_frame() {
+        let mut encoder = Encoder::new(RATE, Channels::Mono, Application::Audio).unwrap();
+        encoder.set_bitrate(Bitrate::try_from(96_000).unwrap());
+        let (mut packets, mut merged, mut repacketizer) =
+            (Vec::new(), vec![0; 5000], Repacketizer::new());
+        for frame in 0..3 {
+            let pcm: Vec<i16> = (0..960).map(|i| 50 * ((i + frame) % 320) as i16).collect();
+            let mut packet = vec![0; 1500];
+            let len = encoder.encode(&pcm, &mut packet).unwrap();
+            packets.push(packet[..len].to_vec());
+            let data = [frame as u8; 5];
+            let extension = Extension::new(120, 0, &data).unwrap();
+            let len = add_extensions(&mut packet, len, &[extension]).unwrap();
+            repacketizer.push(&packet[..len]).unwrap();
+        }
+        let len = repacketizer.emit(0..3, &mut merged).unwrap();
+        let own = [(122, b"server"), (121, b"router")]
+            .map(|(id, data)| Extension::new(id, 2, data).unwrap());
+        let len = add_extensions(&mut merged, len, &own).unwrap();
+        pad(&mut merged[..4000], len).unwrap();
+        merged.truncate(4000);
+
+        let mut extensions: Vec<Extension<'_>> = Packet::parse(&merged)
+            .unwrap()
+            .extensions()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        extensions.sort_by_key(Extension::frame);
+        let expected = [
+            Extension::new(120, 0, &[0; 5]).unwrap(),
+            Extension::new(120, 1, &[1; 5]).unwrap(),
+            own[0],
+            own[1],
+            Extension::new(120, 2, &[2; 5]).unwrap(),
+        ];
+        assert_eq!(extensions, expected);
+        assert_eq!(decode(&[merged]), decode(&packets));
+    }
+
+    #[test]
+    fn add_extensions_uses_the_room_of_old_padding() {
+        let mut packet = [0x80, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        pad(&mut packet, 4).unwrap();
+        let extension = Extension::new(120, 0, b"data").unwrap();
+        let (mut buf, len) = (packet, packet.len());
+        let new_len = add_extensions(&mut buf, len, &[extension]).unwrap();
+        let packet = Packet::parse(&buf[..new_len]).unwrap();
+        assert_eq!(packet.frames().next(), Some(&[1, 2, 3][..]));
+        assert!(packet.extensions().eq([Ok(extension)]));
+    }
+
+    #[test]
+    fn add_extensions_keeps_the_packet_after_an_error() {
+        // Two equal frames in a code 3 packet. A new packet has code 1.
+        let packet = [0x83, 2, 1, 2, 3, 4, 5, 6];
+        let mut buf = [0; 20];
+        buf[..8].copy_from_slice(&packet);
+        for (len, frame, data, error) in [
+            (0, 0, &b""[..], Error::BadArg),
+            (21, 0, b"", Error::BadArg),
+            (7, 0, b"", Error::InvalidPacket),
+            (8, 2, b"", Error::BadArg),
+            (8, 1, b"too much data", Error::BufferTooSmall),
+        ] {
+            let extension = Extension::new(120, frame, data).unwrap();
+            assert_eq!(add_extensions(&mut buf, len, &[extension]), Err(error));
+            assert_eq!(buf[..8], packet);
+        }
     }
 
     #[test]

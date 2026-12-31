@@ -10,13 +10,14 @@ use libfuzzer_sys::{
     arbitrary::{Result, Unstructured},
     fuzz_target,
 };
-use opurs::internals::ExtensionData;
+use opurs::{internals::ExtensionData, packet::Packet};
 use opurs_fuzz::{
     check, damage, draw_bytes, draw_config, draw_multistream_packet, draw_packet, draw_raw_packet,
 };
 use opurs_tools::parity::{
-    PadMode, RepacketizerOp, RepacketizerPair, compare_multistream_pad, compare_multistream_unpad,
-    compare_pad, compare_pad_with_extensions, compare_queries, compare_unpad,
+    PadMode, RepacketizerOp, RepacketizerPair, compare_add_extensions, compare_multistream_pad,
+    compare_multistream_unpad, compare_pad, compare_pad_with_extensions, compare_queries,
+    compare_unpad,
 };
 
 const MAX_OPS: usize = 32;
@@ -74,10 +75,14 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
             13 => {
                 let len = draw_padded_len(u, &packet)?;
                 let mode = *u.choose(&[PadMode::Fill, PadMode::Extensions])?;
-                let extensions = draw_extensions(u)?;
+                let extensions = draw_extensions(u, &packet)?;
                 check(
                     format_args!("{mode:?} pad of {packet:?} to {len} with {extensions:?}"),
                     compare_pad_with_extensions(&packet, len, mode, &extensions),
+                );
+                check(
+                    format_args!("{extensions:?} added to {packet:?} in {len} bytes"),
+                    compare_add_extensions(&packet, len, &extensions),
                 );
             }
             14 => check(format_args!("unpad of {packet:?}"), compare_unpad(&packet)),
@@ -159,7 +164,9 @@ fn draw_padded_len(u: &mut Unstructured<'_>, packet: &[u8]) -> Result<i32> {
     })
 }
 
-fn draw_extensions(u: &mut Unstructured<'_>) -> Result<Vec<ExtensionData>> {
+/// Returns extensions that are mostly valid, and mostly for frames of `packet`.
+fn draw_extensions(u: &mut Unstructured<'_>, packet: &[u8]) -> Result<Vec<ExtensionData>> {
+    let nb_frames = Packet::parse(packet).map_or(6, |packet| packet.frames().len());
     let mut extensions = Vec::new();
     for _ in 0..u.int_in_range(0..=6)? {
         let is_raw = u.ratio(1, 16)?;
@@ -168,15 +175,22 @@ fn draw_extensions(u: &mut Unstructured<'_>) -> Result<Vec<ExtensionData>> {
         } else {
             u.int_in_range(0..=4)?
         };
-        extensions.push(ExtensionData {
+        let mut extension = ExtensionData {
             id: if is_raw {
                 u.arbitrary()?
             } else {
                 u.int_in_range(3..=127)?
             },
-            frame: u.int_in_range(0..=if is_raw { 49 } else { 5 })?,
+            frame: u.int_in_range(0..=49)?,
             data: draw_bytes(u, len)?,
-        });
+        };
+        if !is_raw {
+            extension.frame %= nb_frames;
+            if extension.id < 32 {
+                extension.data.truncate(1);
+            }
+        }
+        extensions.push(extension);
     }
     Ok(extensions)
 }

@@ -9,13 +9,15 @@ use std::{
 
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 use opurs::OsceBwe;
+#[cfg(feature = "qext")]
+use opurs::Qext;
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use opurs::internals::select_arch;
 use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
     PacketLoss, RateControl, SampleRate, custom,
     multistream::{self, MappingFamily},
-    packet::Repacketizer,
+    packet::{Packet, Repacketizer},
     projection,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
@@ -23,8 +25,6 @@ use opurs::{
     DredDuration,
     dred::{Dred, DredDecoder, Processing},
 };
-#[cfg(feature = "qext")]
-use opurs::{Qext, packet::Packet};
 
 thread_local! {
     static COUNTING: Cell<bool> = const { Cell::new(false) };
@@ -258,7 +258,7 @@ fn opus_encoding_allocates_nothing() {
 }
 
 #[test]
-fn repacketizing_allocates_nothing_for_any_number_of_extensions() {
+fn repacketizing_and_reading_allocate_nothing_for_any_number_of_extensions() {
     for count in [10, 10_000] {
         let extensions = [0x07, b'x'].repeat(count);
         let mut packet = vec![0xE3, 0x41];
@@ -270,11 +270,13 @@ fn repacketizing_allocates_nothing_for_any_number_of_extensions() {
             repacketizer.push(&packet).expect("push");
         }
         let mut out = vec![0; 4 * packet.len()];
-        let mut len = 0;
+        let mut read = 0;
         let allocations = count_allocations(|| {
-            len = repacketizer.emit(0..3, &mut out).expect("emit");
+            let len = repacketizer.emit(0..3, &mut out).expect("emit");
+            let packet = Packet::parse(&out[..len]).expect("packet");
+            read = packet.extensions().filter(Result::is_ok).count();
         });
-        assert!(len > 3 * count, "{count} extensions");
+        assert_eq!(read, 3 * count);
         assert_eq!(allocations, 0, "{count} extensions");
     }
 }

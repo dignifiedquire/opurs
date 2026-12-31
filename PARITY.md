@@ -154,6 +154,10 @@ in CI.
     default and in the reference
 - [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
   (`opurs-tools/tests/packet_c_parity.rs`)
+  - [x] `packet::add_extensions` also writes the extensions if the buffer has the
+    length of the packet, where C's internal `opus_packet_pad_impl` drops them
+    without an error. After an error, the buffer still holds the packet, where C
+    can overwrite it. **unit**
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`), on aarch64 only with `qext`
   - [x] `custom::Encoder::encode_float` returns `Error::BadArg` for a frame with
