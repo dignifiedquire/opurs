@@ -19,6 +19,15 @@ use crate::silk::{
     },
 };
 
+/// The number of outputs to interpolate at a time.
+// LLVM rounds a block of outputs with vectors. WebAssembly and 32-bit x86 lose with a block of 32,
+// without SIMD or at `opt-level = "s"`.
+const INTERPOLATION_BLOCK: usize = if cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
+    32
+} else {
+    1
+};
+
 /// The interpolation filters, each with both of its halves.
 ///
 /// The second half of a filter is the first half of the opposite fraction's, reversed.
@@ -107,30 +116,32 @@ fn apply_filter(window: &[i16], filter: &[i16; RESAMPLER_ORDER_FIR_12]) -> i32 {
     res_q15
 }
 
+/// Interpolates the upsampled signal in `buf`, and returns the rest of `out`.
 // Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR_INTERPOL
 #[inline]
 fn iir_fir_interpol<'a>(
-    mut out: &'a mut [i16],
+    out: &'a mut [i16],
     buf: &[i16],
     max_index_q16: i32,
     index_increment_q16: i32,
 ) -> &'a mut [i16] {
-    /* Interpolate upsampled signal and store in output array */
+    let count = (max_index_q16 as u32).div_ceil(index_increment_q16 as u32) as usize;
+    let (out, rest) = out.split_at_mut(count);
     let mut index_q16 = 0;
-    while index_q16 < max_index_q16 {
-        let table_index = ((i64::from(index_q16 & 0xffff) * 12_i64) >> 16) as usize;
-        let window = &buf[(index_q16 >> 16) as usize..][..RESAMPLER_ORDER_FIR_12];
-
-        let res_q15 = apply_filter(window, &INTERPOLATION_FILTERS[table_index]);
-
-        out[0] = sat16(rshift_round(res_q15, 15)) as i16;
-
-        out = &mut out[1..];
-
-        index_q16 += index_increment_q16;
+    let mut sums_q15 = [0; INTERPOLATION_BLOCK];
+    for out in out.chunks_mut(INTERPOLATION_BLOCK) {
+        let sums_q15 = &mut sums_q15[..out.len()];
+        for sum_q15 in sums_q15.iter_mut() {
+            let table_index = ((index_q16 & 0xffff) * 12) >> 16;
+            let window = &buf[(index_q16 >> 16) as usize..][..RESAMPLER_ORDER_FIR_12];
+            *sum_q15 = apply_filter(window, &INTERPOLATION_FILTERS[table_index as usize]);
+            index_q16 += index_increment_q16;
+        }
+        for (out, &sum_q15) in out.iter_mut().zip(sums_q15.iter()) {
+            *out = sat16(rshift_round(sum_q15, 15)) as i16;
+        }
     }
-
-    out
+    rest
 }
 
 /// The filter's history followed by a batch of input samples at twice their rate.
