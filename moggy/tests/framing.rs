@@ -522,10 +522,8 @@ fn pages_behind_a_damaged_header() {
         sync.push_bytes(part).unwrap();
     }
     assert!(!has_page(&mut sync, &pages[4]));
-    let mut skipped = 0;
     while !has_page(&mut sync, &pages[4]) {
-        skipped += sync.skip_incomplete_page();
+        assert!(sync.skip_incomplete_page() > 0);
     }
-    assert!(skipped > 0);
     assert_eq!(sync.skip_incomplete_page(), 0);
 }

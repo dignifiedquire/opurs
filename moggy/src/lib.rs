@@ -53,7 +53,6 @@ extern crate alloc;
 extern crate std;
 
 mod bits;
-mod crc;
 mod decoder;
 mod encoder;
 mod error;
