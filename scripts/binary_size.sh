@@ -53,16 +53,23 @@ program_size() {
 
 # Panics contain the paths of the source files. Relative paths make the sizes independent of the
 # folders of this repository and of Cargo, as `OPUS_SYS_STOCK_FLAGS` does for the assertions of
-# libopus.
-relative_paths="--remap-path-prefix=$PWD/="
-relative_paths+=" --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src/="
+# libopus. Cargo splits RUSTFLAGS at spaces, which a path can contain, so the flags go into
+# CARGO_ENCODED_RUSTFLAGS, separated by 0x1f. If both are set, Cargo ignores RUSTFLAGS.
+if [ -n "${CARGO_ENCODED_RUSTFLAGS+set}" ]; then
+    rustflags=$CARGO_ENCODED_RUSTFLAGS
+else
+    read -ra words <<< "${RUSTFLAGS:-}"
+    rustflags=$(IFS=$'\x1f' && echo "${words[*]-}")
+fi
+rustflags+="${rustflags:+$'\x1f'}--remap-path-prefix=$PWD/="
+rustflags+=$'\x1f'"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src/="
 
 measure() {
     local name=$1
     shift
     local dir="${CARGO_TARGET_DIR:-target}/binary-size-$name"
     env "$@" CARGO_TARGET_DIR="$dir" CARGO_PROFILE_RELEASE_DEBUG=false \
-        CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$relative_paths" \
+        CARGO_PROFILE_RELEASE_STRIP=true CARGO_ENCODED_RUSTFLAGS="$rustflags" \
         ./scripts/shipped_flags.sh autotools \
         cargo build -q --release --manifest-path "$package/Cargo.toml"
     dir="$dir/bench-autotools"

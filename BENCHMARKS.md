@@ -235,7 +235,7 @@ The most stack that a call uses:
 
 | Call | opurs, aarch64 | libopus, aarch64 | opurs, x86_64 | libopus, x86_64 |
 |---|---|---|---|---|
-| Create a stereo encoder | 5.9 kB | 0.7 kB | 5.8 kB | 0.6 kB |
+| Create a stereo encoder | 5.9 kB | 0.8 kB | 5.8 kB | 0.6 kB |
 | Create a stereo decoder | 5.0 kB | 0.8 kB | 5.1 kB | 0.5 kB |
 | Encode stereo, 64 kbps | 18.8 kB | 58.6 kB | 18.9 kB | 59.1 kB |
 | Encode voice, 16 kbps | 60.5 kB | 39.7 kB | 50.0 kB | 39.3 kB |
@@ -253,6 +253,6 @@ What the codec adds to a stripped program:
 | opurs, decode only | 252 kB | 164 kB | 301 kB | 201 kB |
 | libopus, decode only | 167 kB | 125 kB | 149 kB | 117 kB |
 
-With `opurs` from crates.io a program is 3 to 7 kB larger, because its panics contain the paths of the source files in the Cargo registry.
+With `opurs` from crates.io a program is a few kB larger, because its panics contain the paths of the source files in the Cargo registry.
 The small programs have `opt-level = "s"`, fat LTO, one codegen unit and `panic = "abort"`, and libopus has `-Os`.
 The aarch64 numbers are the sum of the sections, because files on macOS grow in steps of 16 kB, and the x86_64 numbers are file sizes.
