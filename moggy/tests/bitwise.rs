@@ -188,6 +188,20 @@ fn reading_past_the_end() {
     reads_past_the_end::<Msb>();
 }
 
+fn reads_more_than_a_word<O: BitOrder>() {
+    let mut reader = BitReader::<O>::new(&[0; 8]);
+    assert_eq!(reader.peek_bits(33), None);
+    assert_eq!(reader.peek_bits(32), Some(0));
+    assert_eq!(reader.read_bits(33), None);
+    assert_eq!(reader.read_bits(0), None);
+}
+
+#[test]
+fn reading_more_than_a_word() {
+    reads_more_than_a_word::<Lsb>();
+    reads_more_than_a_word::<Msb>();
+}
+
 /// Returns the next `len` bits in words of 8 bits.
 fn read_all<O: BitOrder>(reader: &mut BitReader<'_, O>, len: u32) -> Vec<Option<u32>> {
     let words = (0..len).step_by(8);
