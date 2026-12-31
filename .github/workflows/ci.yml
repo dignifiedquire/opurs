@@ -600,6 +600,11 @@ jobs:
           cargo test --release -p opurs-tools --test output_digests_c_parity --features qext
       - name: Compare the library that users get with C
         run: cargo nextest run --cargo-profile=release -p opurs-tools --test shipped_c_parity
+      # On this target, the library has no kernels below AVX2.
+      - name: Compare the library that users get with C on a target with AVX2
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+        run: cargo nextest run --cargo-profile=release -p opurs-tools --test shipped_c_parity
 
   test-projection-parity:
     name: Projection parity (${{ matrix.name }})
