@@ -458,6 +458,9 @@ fn input_that_cannot_be_encoded_has_no_output() {
             "the bitrate must be",
         );
     }
+    let encoded = encode(&Wav::new(4, &data).build(), &["--bitrate", "0"]);
+    let warning = "too low for surround";
+    assert!(!encoded.errors.contains(warning), "{}", encoded.errors);
 }
 
 #[test]

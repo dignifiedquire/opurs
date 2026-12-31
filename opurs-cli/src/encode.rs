@@ -279,7 +279,10 @@ impl Options {
             return Err(Error::TooManyChannels(channels));
         } else if self.downmix_stereo {
             Channels::Stereo
-        } else if !self.no_downmix && channels > 2 && bitrate < 16_000 * i32::from(channels) {
+        } else if !self.no_downmix
+            && channels > 2
+            && (1..16_000 * i32::from(channels)).contains(&bitrate)
+        {
             self.warn("the bitrate is too low for surround, so the output is stereo");
             Channels::Stereo
         } else {
