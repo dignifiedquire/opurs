@@ -279,7 +279,7 @@ fn pack_bits(u: &mut Unstructured<'_>) -> Result<()> {
                 });
             }
             // C can cut only to bytes that it has written. Behind them, its memory is uninitialized.
-            7 => writes.push(BitWriteCall::Truncate(u.arbitrary()?)),
+            7 => writes.push(BitWriteCall::SetBitLen(u.arbitrary()?)),
             8 => writes.push(BitWriteCall::Clear),
             9..=11 => reads.push(BitReadCall::Read(draw_bits(u)?)),
             12 => reads.push(BitReadCall::Peek(draw_bits(u)?)),

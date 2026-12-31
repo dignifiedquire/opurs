@@ -19,12 +19,12 @@ moggy aims to match libogg 1.3.6 exactly: the same pages, packets, bits and erro
 | `ogg_page_granulepos`, `ogg_page_serialno`, `ogg_page_pageno`, `ogg_page_packets` | `Page::granule_position`, `serial`, `page_number`, `completed_packets` |
 | `ogg_page_checksum_set` | `Page::set_checksum` |
 | `oggpack_writeinit`, `oggpack_reset` | `BitWriter::new`, `clear` |
-| `oggpack_write`, `oggpack_writealign`, `oggpack_writecopy`, `oggpack_writetrunc` | `BitWriter::write_bits`, `align`, `copy_bits`, `truncate` |
+| `oggpack_write`, `oggpack_writealign`, `oggpack_writecopy`, `oggpack_writetrunc` | `BitWriter::write_bits`, `align`, `copy_bits`, `set_bit_len` |
 | `oggpack_get_buffer` | `BitWriter::as_bytes` |
 | `oggpack_readinit` | `BitReader::new` |
 | `oggpack_look`, `oggpack_read`, `oggpack_adv` | `BitReader::peek_bits`, `read_bits`, `skip_bits` |
 | `oggpack_look1`, `oggpack_read1`, `oggpack_adv1` | The same three with 1 as the number of bits |
-| `oggpack_bytes`, `oggpack_bits` | `BitWriter` and `BitReader`: `byte_len`, `bit_len` |
+| `oggpack_bytes`, `oggpack_bits` | `BitWriter::byte_len`, `bit_len` and `BitReader::consumed_bytes`, `consumed_bits` |
 | `oggpackB_*` | The same with `Msb` in place of `Lsb` as the type parameter |
 | `ogg_sync_clear`, `ogg_sync_destroy`, `ogg_stream_clear`, `ogg_stream_destroy`, `ogg_packet_clear`, `oggpack_writeclear` | None, Rust frees the memory |
 | `ogg_sync_check`, `ogg_stream_check`, `oggpack_writecheck` | None, the failing call returns the error |
@@ -45,7 +45,7 @@ These cases are not compared:
 - **A buffer of almost 2 GB:** the test covers only the first length that both refuse, in a buffer that has to grow.
 - **Too little memory:** no test covers these errors.
 - **Writing more than 4294967296 pages:** no test writes so many.
-- **`BitWriter::truncate` with an end behind all bytes that were ever written:** moggy has zeros there. libogg has uninitialized memory.
+- **`BitWriter::set_bit_len` with an end behind all bytes that were ever written:** moggy has zeros there. libogg has uninitialized memory.
 
 ## Differences
 
@@ -59,7 +59,7 @@ A `long` has 32 bits on Windows and on 32-bit systems. moggy has the results of 
 | A page other than 4294967295 follows page 4294967294 | Gap | No gap, and the start of an unfinished packet is dropped silently |
 | Number of the page written after page 4294967294 | 4294967295 | 0 |
 | Reading the 32 bits of 4294967295 | 4294967295 | -1, as for an error |
-| `bit_len` from 256 MiB on | Correct | Overflow |
+| `bit_len` and `consumed_bits` from 256 MiB on | Correct | Overflow |
 
 ### Errors
 
@@ -72,7 +72,7 @@ If there is too little memory, `push_page`, `push_packet` and `push_packet_parts
 These calls access memory outside of the buffer in libogg, and are errors of `BitWriter`:
 
 - `copy_bits` with more bits than the source has.
-- `truncate` with an end behind the buffer.
+- `set_bit_len` with an end behind the buffer.
 
 ### Data of 2 GB and more
 

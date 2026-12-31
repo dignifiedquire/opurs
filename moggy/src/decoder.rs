@@ -158,10 +158,10 @@ impl StreamDecoder {
 
         // Check the serial number.
         if page.serial() != self.serial {
-            return Err(PushPageError::Serial);
+            return Err(PushPageError::WrongSerial);
         }
         if page.version() > 0 {
-            return Err(PushPageError::Version);
+            return Err(PushPageError::UnsupportedVersion);
         }
         let mut segments = page.segment_table();
         let mut body = page.body();

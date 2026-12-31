@@ -493,12 +493,15 @@ fn refused_pages() {
     let [mut header, body] = sync_pages().swap_remove(1);
     let mut stream = StreamDecoder::new(SERIAL + 1);
     let page = Page::new(&header, &body).unwrap();
-    assert_eq!(stream.push_page(&page), Err(PushPageError::Serial));
+    assert_eq!(stream.push_page(&page), Err(PushPageError::WrongSerial));
     stream.reset_with_serial(SERIAL);
     assert_eq!(stream.push_page(&page), Ok(()));
     header[4] = 1;
     let page = Page::new(&header, &body).unwrap();
-    assert_eq!(stream.push_page(&page), Err(PushPageError::Version));
+    assert_eq!(
+        stream.push_page(&page),
+        Err(PushPageError::UnsupportedVersion)
+    );
     assert_eq!(stream.buffered_len(), body.len());
 }
 

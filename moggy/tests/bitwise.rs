@@ -129,8 +129,8 @@ fn packs_words<O: BitOrder>(expected: [&[u8]; 6]) {
             assert_eq!(reader.peek_bits(bits(word)), clipped);
             assert_eq!(reader.read_bits(bits(word)), clipped);
         }
-        assert_eq!(reader.byte_len(), expected.len());
-        assert_eq!(reader.bit_len(), writer.bit_len());
+        assert_eq!(reader.consumed_bytes(), expected.len());
+        assert_eq!(reader.consumed_bits(), writer.bit_len());
     }
 
     writer.clear();
@@ -142,7 +142,7 @@ fn packs_words<O: BitOrder>(expected: [&[u8]; 6]) {
         assert_eq!(reader.peek_bits(32), Some(word));
         reader.skip_bits(32);
     }
-    assert_eq!(reader.byte_len(), writer.byte_len());
+    assert_eq!(reader.consumed_bytes(), writer.byte_len());
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn reads_past_the_end<O: BitOrder>() {
     assert_eq!(reader.peek_bits(0), Some(0));
     assert_eq!(reader.read_bits(1), None);
     assert_eq!(reader.read_bits(0), None);
-    assert_eq!((reader.byte_len(), reader.bit_len()), (9, 65));
+    assert_eq!((reader.consumed_bytes(), reader.consumed_bits()), (9, 65));
 
     let mut reader = BitReader::<O>::new(&[0; 8]);
     assert_eq!(reader.read_bits(30), Some(0));
@@ -175,11 +175,11 @@ fn reads_past_the_end<O: BitOrder>() {
     assert_eq!(reader.peek_bits(33), None);
     let mut skipped = reader;
     skipped.skip_bits(18);
-    assert_eq!(skipped.bit_len(), 64);
+    assert_eq!(skipped.consumed_bits(), 64);
     skipped.skip_bits(1);
-    assert_eq!((skipped.bit_len(), skipped.read_bits(0)), (65, None));
+    assert_eq!((skipped.consumed_bits(), skipped.read_bits(0)), (65, None));
     reader.skip_bits(u64::MAX);
-    assert_eq!((reader.bit_len(), reader.read_bits(0)), (65, None));
+    assert_eq!((reader.consumed_bits(), reader.read_bits(0)), (65, None));
 }
 
 #[test]
@@ -262,11 +262,11 @@ fn a_word_across_the_end_of_the_buffer() {
 fn truncating() {
     let mut writer = BitWriter::<Msb>::new();
     writer.copy_bits(&[0xff; 4], 32).unwrap();
-    writer.truncate(11).unwrap();
+    writer.set_bit_len(11).unwrap();
     assert_eq!(writer.as_bytes(), [0xff, 0xe0]);
-    writer.truncate(24).unwrap();
+    writer.set_bit_len(24).unwrap();
     assert_eq!(writer.as_bytes(), [0xff, 0xe0, 0xff]);
-    writer.truncate(48).unwrap();
+    writer.set_bit_len(48).unwrap();
     assert_eq!(writer.as_bytes(), [0xff, 0xe0, 0xff, 0, 0, 0]);
 }
 
@@ -278,8 +278,8 @@ fn an_error_stays() {
         |writer| writer.copy_bits(&[1, 2], 17),
         |writer| writer.copy_bits(&[1, 2], 24),
         |writer| writer.copy_bits(&[1, 2], u64::MAX),
-        |writer| writer.truncate(1 << 20),
-        |writer| writer.truncate(u64::MAX),
+        |writer| writer.set_bit_len(1 << 20),
+        |writer| writer.set_bit_len(u64::MAX),
     ];
     let error = Err(BitWriteError::TooManyBits);
     for call in calls {
@@ -290,7 +290,7 @@ fn an_error_stays() {
         assert_eq!(writer.write_bits(0, 0), error);
         assert_eq!(writer.align(), error);
         assert_eq!(writer.copy_bits(&[], 0), error);
-        assert_eq!(writer.truncate(0), error);
+        assert_eq!(writer.set_bit_len(0), error);
         assert_eq!((writer.bit_len(), writer.as_bytes()), (0, &[][..]));
     }
 }

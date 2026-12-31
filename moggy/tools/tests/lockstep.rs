@@ -287,7 +287,7 @@ fn bit_write_calls() -> impl Strategy<Value = Vec<BitWriteCall>> {
         3 => Just(BitWriteCall::Align),
         6 => (source, 0..8_usize)
             .prop_map(|(source, spare_bits)| BitWriteCall::Copy { source, spare_bits }),
-        3 => any::<u16>().prop_map(BitWriteCall::Truncate),
+        3 => any::<u16>().prop_map(BitWriteCall::SetBitLen),
         1 => Just(BitWriteCall::Clear),
     ];
     vec(call, 0..200)

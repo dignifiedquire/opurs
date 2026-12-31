@@ -80,7 +80,7 @@ pub enum BitWriteCall {
         spare_bits: usize,
     },
     /// Cuts at a part of the bytes that were ever written, in 1/65536.
-    Truncate(u16),
+    SetBitLen(u16),
     Clear,
 }
 
@@ -438,10 +438,10 @@ pub fn write_bits<O: Order>(calls: &[BitWriteCall]) -> Vec<u8> {
                 c_writer.writecopy(source, spare_bits);
                 writer.copy_bits(source, (source.len() * 8 - spare_bits) as u64)
             }
-            BitWriteCall::Truncate(part) => {
+            BitWriteCall::SetBitLen(part) => {
                 let bits = (c_writer.max_trunc() + 1) * usize::from(part) / 0x10000;
                 c_writer.writetrunc(bits);
-                writer.truncate(bits as u64)
+                writer.set_bit_len(bits as u64)
             }
             BitWriteCall::Clear => {
                 c_writer.reset();
@@ -488,7 +488,10 @@ pub fn read_bits<O: Order>(buffer: &[u8], calls: &[BitReadCall]) {
         // With a `long` of 32 bits, C returns -1 for this word too.
         let ours = ours.filter(|&word| c_long::BITS > 32 || word != u32::MAX);
         assert_eq!(ours, theirs, "{call:?}");
-        let position = (long(reader.byte_len()), reader.bit_len() as c_long);
+        let position = (
+            long(reader.consumed_bytes()),
+            reader.consumed_bits() as c_long,
+        );
         assert_eq!(position, c_reader.position(), "{call:?}");
     }
 }

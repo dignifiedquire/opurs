@@ -227,9 +227,9 @@ fn conversions_into_io_errors() {
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     assert_eq!(original(&error), Some(&InvalidPage));
 
-    let error = io::Error::from(PushPageError::Serial);
+    let error = io::Error::from(PushPageError::WrongSerial);
     assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(original(&error), Some(&PushPageError::Serial));
+    assert_eq!(original(&error), Some(&PushPageError::WrongSerial));
 
     let error = io::Error::from(BufferFull);
     assert_eq!(error.kind(), ErrorKind::OutOfMemory);
