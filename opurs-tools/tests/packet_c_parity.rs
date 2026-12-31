@@ -351,24 +351,44 @@ fn packet() -> impl Strategy<Value = Vec<u8>> {
     (packet_spec(0u8..64), delimiter).prop_map(|(spec, delimiter)| build(&spec, delimiter))
 }
 
+/// A valid packet, often with extensions.
+fn valid_packet_spec() -> impl Strategy<Value = PacketSpec> {
+    let padding = prop_oneof![
+        1 => Just(Padding::None),
+        1 => vec(Just(0u8), 0..=300).prop_map(Padding::Bytes),
+        3 => extension_list().prop_map(|list| {
+            Padding::Extensions(ExtensionList { damage: Damage::None, ..list })
+        }),
+    ];
+    (packet_spec(0u8..64), padding).prop_map(|(spec, padding)| {
+        let mut frames = spec.frames;
+        let samples = count_samples(&[spec.config << 2], SampleRate::Hz48000).unwrap();
+        frames.truncate(5760 / samples);
+        PacketSpec {
+            frames,
+            padding,
+            damage: Damage::None,
+            ..spec
+        }
+    })
+}
+
 /// A multistream packet and the stream count given to the multistream functions.
 fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
-    let specs = (vec(packet_spec(0u8..64), 1..=4), any::<bool>()).prop_map(
-        |(mut specs, has_equal_durations)| {
-            if has_equal_durations {
-                let (first, others) = specs.split_at_mut(1);
-                for spec in others {
-                    (spec.config, spec.code) = (first[0].config, first[0].code);
-                    spec.frames.resize(first[0].frames.len(), Vec::new());
-                }
-            }
-            specs
-        },
-    );
-    let miscount = prop_oneof![1 => Just(-1i32), 4 => Just(0), 1 => Just(1)];
-    (specs, miscount).prop_map(|(specs, miscount)| {
+    let equal_durations = vec(valid_packet_spec(), 2..=4).prop_map(|mut specs| {
+        let (first, others) = specs.split_at_mut(1);
+        for spec in others {
+            (spec.config, spec.code) = (first[0].config, first[0].code);
+            spec.frames.resize(first[0].frames.len(), Vec::new());
+        }
+        specs
+    });
+    let specs = prop_oneof![4 => equal_durations, 1 => vec(packet_spec(0u8..64), 1..=4)];
+    let miscount = prop_oneof![1 => Just(-1i32), 8 => Just(0), 1 => Just(1)];
+    let damage = prop_oneof![3 => Just(Damage::None), 1 => damage()];
+    (specs, miscount, damage).prop_map(|(specs, miscount, damage)| {
         let last = specs.len() - 1;
-        let packet = specs
+        let mut packet: Vec<u8> = specs
             .iter()
             .enumerate()
             .flat_map(|(index, spec)| {
@@ -380,6 +400,7 @@ fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
                 build(spec, delimiter)
             })
             .collect();
+        damage.apply(&mut packet);
         let streams = specs.len() as i32;
         let streams = if miscount == 0 || streams + miscount < 1 {
             streams
@@ -403,41 +424,24 @@ fn extensions() -> impl Strategy<Value = Vec<ExtensionData>> {
 /// A packet and extensions to add to it. Most packets are valid and have the frames of all the
 /// extensions.
 fn packet_and_extensions() -> impl Strategy<Value = (Vec<u8>, Vec<ExtensionData>)> {
-    let padding = prop_oneof![
-        1 => Just(Padding::None),
-        1 => vec(Just(0u8), 0..=300).prop_map(Padding::Bytes),
-        3 => extension_list().prop_map(|list| {
-            Padding::Extensions(ExtensionList { damage: Damage::None, ..list })
-        }),
-    ];
     let id = prop_oneof![1 => 3u8..=31, 3 => 32u8..=127];
     let data = prop_oneof![4 => vec(any::<u8>(), 0..=4), 1 => vec(any::<u8>(), 0..=150)];
     let additions = vec((id, any::<Index>(), data), 1..=6);
-    let valid =
-        (packet_spec(0u8..64), padding, additions).prop_map(|(spec, padding, additions)| {
-            let mut frames = spec.frames;
-            let samples = count_samples(&[spec.config << 2], SampleRate::Hz48000).unwrap();
-            frames.truncate(5760 / samples);
-            let spec = PacketSpec {
-                frames,
-                padding,
-                damage: Damage::None,
-                ..spec
-            };
-            let packet = build(&spec, Delimiter::BufferEnd);
-            let nb_frames = Packet::parse(&packet).map_or(1, |packet| packet.frames().len());
-            let extensions = additions
-                .into_iter()
-                .map(|(id, frame, mut data)| {
-                    if id < 32 {
-                        data.truncate(1);
-                    }
-                    let frame = frame.index(nb_frames);
-                    ExtensionData { id, frame, data }
-                })
-                .collect();
-            (packet, extensions)
-        });
+    let valid = (valid_packet_spec(), additions).prop_map(|(spec, additions)| {
+        let packet = build(&spec, Delimiter::BufferEnd);
+        let nb_frames = Packet::parse(&packet).map_or(1, |packet| packet.frames().len());
+        let extensions = additions
+            .into_iter()
+            .map(|(id, frame, mut data)| {
+                if id < 32 {
+                    data.truncate(1);
+                }
+                let frame = frame.index(nb_frames);
+                ExtensionData { id, frame, data }
+            })
+            .collect();
+        (packet, extensions)
+    });
     prop_oneof![4 => valid, 1 => (packet(), extensions())]
 }
 

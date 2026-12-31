@@ -223,7 +223,8 @@
 //! [`Input::Fec`] helps only streams with speech. With three or more channels,
 //! the coupled streams of [`MappingFamily::Vorbis`] never carry FEC data, and
 //! neither does any stream of [`MappingFamily::Ambisonics`]. The module has no
-//! call for deep redundancy (DRED), which needs the packets of the single streams.
+//! call for deep redundancy (DRED). To use DRED, get the packets of the [single
+//! streams](#single-streams).
 //!
 //! # Single streams
 //!

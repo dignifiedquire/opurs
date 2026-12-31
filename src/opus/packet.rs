@@ -410,11 +410,11 @@ impl<'a> Packet<'a> {
 /// streams at the beginning. It does not allocate memory.
 ///
 /// Every packet but the last uses the self-delimited framing described in Appendix B
-/// of [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716), which
-/// [`Decoder`](crate::Decoder) does not accept.
-/// [`Repacketizer::push_packet`](crate::packet::Repacketizer::push_packet) takes each
-/// packet, and [`Repacketizer::emit`](crate::packet::Repacketizer::emit) writes it as a
-/// normal Opus packet.
+/// of [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716). A
+/// [`Decoder`](crate::Decoder) needs a normal Opus packet:
+/// [`Repacketizer::push_packet`](crate::packet::Repacketizer::push_packet) takes the
+/// packet of a stream, and
+/// [`Repacketizer::emit`](crate::packet::Repacketizer::emit) writes a normal one.
 ///
 /// # Errors
 ///
