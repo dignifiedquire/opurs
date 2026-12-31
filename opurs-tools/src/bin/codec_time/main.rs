@@ -38,10 +38,10 @@ use libopus_sys::{
     opus_projection_decode, opus_projection_decoder_create, opus_projection_decoder_ctl,
     opus_projection_encode, opus_projection_encoder_ctl,
 };
-use opurs::{
+use opurs::internals::{ResamplerState, ResamplerUser, SilkError, select_arch};
+use opurs_shipped::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, InbandFec, Input, Mode,
     PacketLoss, RateControl, SampleRate,
-    internals::{ResamplerState, ResamplerUser, SilkError, select_arch},
     multistream::{self, Layout, MappingFamily},
     packet::Packet,
     projection::{self, DemixingMatrix},
@@ -306,7 +306,7 @@ enum Error {
     #[error("the operation needs a voice or music signal")]
     MultistreamSignal,
     #[error(transparent)]
-    Opurs(#[from] opurs::Error),
+    Opurs(#[from] opurs_shipped::Error),
     #[error("libopus returned {0}")]
     Libopus(c_int),
     #[error(transparent)]
@@ -435,7 +435,7 @@ fn opurs_encoder(run: &Run, complexity: u8) -> Result<(Encode, Format), Error> {
     #[cfg(feature = "dred")]
     if run.operation == Operation::EncodeDred {
         encoder.set_packet_loss(PacketLoss::try_from(10)?);
-        encoder.set_dred_duration(opurs::DredDuration::try_from(48)?);
+        encoder.set_dred_duration(opurs_shipped::DredDuration::try_from(48)?);
     }
     let encode = move |pcm: &[i16], packet: &mut [u8]| Ok(encoder.encode(pcm, packet)?);
     Ok((Box::new(encode), Format::Single(channels)))
@@ -449,7 +449,7 @@ fn opurs_decoder(run: &Run, format: &Format) -> Result<Decode, Error> {
             decoder.set_complexity(complexity);
             #[cfg(feature = "osce")]
             if run.operation == Operation::DecodeBwe {
-                decoder.set_osce_bwe(opurs::OsceBwe::Enabled);
+                decoder.set_osce_bwe(opurs_shipped::OsceBwe::Enabled);
             }
             Box::new(move |input, pcm| Ok(decoder.decode(input, pcm)?))
         }

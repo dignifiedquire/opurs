@@ -8,7 +8,7 @@
 | `opurs-weights` | The DNN models of the feature `builtin-weights` |
 | `opurs-cli` | The program `opurs` for `.opus` files |
 | `opurs-tools` | Tools, benchmarks and the tests that compare opurs with C |
-| `opurs-tools/shipped` | The same source as `opurs` with only the default features, for `shipped_c_parity` |
+| `opurs-tools/shipped` | The same source as `opurs` without the feature `__internals`, for `codec_time`, `codec_memory` and `shipped_c_parity` |
 | `libopus-sys` | libopus as the C reference |
 | `moggy` | The library `moggy`, a port of libogg |
 | `moggy/tools` | libogg as the C reference, and the tests that compare moggy with C |
