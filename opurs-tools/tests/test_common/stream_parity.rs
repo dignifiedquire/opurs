@@ -3,6 +3,8 @@
 #[path = "../../../tests/test_common/streams.rs"]
 pub(crate) mod streams;
 
+#[cfg(feature = "dred")]
+use opurs::dred::Processing;
 use opurs::{self as codec, Encoder, Mode, RateControl, internals, multistream::MappingFamily};
 use opurs_tools::parity::{
     self, CMultistreamEncoder, DecoderOp, DecoderPair, EncoderControl, EncoderLayout, EncoderOp,
@@ -29,6 +31,8 @@ fn controls(setting: Setting) -> Vec<EncoderControl> {
         Setting::Mode(mode) => vec![EncoderControl::ForceMode(mode.into())],
         #[cfg(feature = "qext")]
         Setting::Qext(qext) => vec![EncoderControl::Qext(qext.into())],
+        #[cfg(feature = "dred")]
+        Setting::DredDuration(duration) => vec![EncoderControl::DredDuration(duration.into())],
     }
 }
 
@@ -40,8 +44,8 @@ fn convert(pcm: &Pcm) -> parity::Pcm {
     }
 }
 
-/// Returns the operation of a decode call, and `None` for other calls.
-fn decoder_op(call: &Call) -> Option<DecoderOp> {
+/// Returns the operations of a decode call, and none for other calls.
+fn decoder_ops(call: &Call) -> Vec<DecoderOp> {
     let Call::Decode {
         packet,
         part,
@@ -50,21 +54,41 @@ fn decoder_op(call: &Call) -> Option<DecoderOp> {
         ..
     } = call
     else {
-        return None;
+        return Vec::new();
     };
-    Some(DecoderOp::Decode {
-        packet: packet.clone(),
-        part: match part {
-            Part::Audio => PacketPart::Audio,
-            Part::Fec => PacketPart::Fec,
-        },
-        format: match format {
-            Format::I16 => SampleFormat::I16,
-            Format::I24 => SampleFormat::I24,
-            Format::F32 => SampleFormat::F32,
-        },
-        frame_size: u16::try_from(*frame_len).unwrap(),
-    })
+    let packet = packet.clone();
+    let format = match format {
+        Format::I16 => SampleFormat::I16,
+        Format::I24 => SampleFormat::I24,
+        Format::F32 => SampleFormat::F32,
+    };
+    let frame_size = u16::try_from(*frame_len).unwrap();
+    let part = match part {
+        Part::Audio => PacketPart::Audio,
+        Part::Fec => PacketPart::Fec,
+        #[cfg(feature = "dred")]
+        Part::Dred(rate) => {
+            return vec![
+                DecoderOp::DredParse {
+                    packet,
+                    max_dred_samples: *frame_len,
+                    sampling_rate: *rate,
+                    processing: Processing::Now,
+                },
+                DecoderOp::DredDecode {
+                    dred_offset: *frame_len,
+                    format,
+                    frame_size,
+                },
+            ];
+        }
+    };
+    vec![DecoderOp::Decode {
+        packet,
+        part,
+        format,
+        frame_size,
+    }]
 }
 
 /// Repeats the calls of a stream with C.
@@ -92,7 +116,15 @@ pub(crate) fn compare(stream: &Stream, calls: &[Call]) {
                     Call::Decode { .. } => {}
                 }
             }
-            for op in calls.iter().filter_map(decoder_op) {
+            let complexity = stream.decoder_complexity.into();
+            decoder
+                .apply(&DecoderOp::SetComplexity(complexity))
+                .unwrap();
+            #[cfg(feature = "osce")]
+            decoder
+                .apply(&DecoderOp::SetOsceBwe(stream.osce_bwe.into()))
+                .unwrap();
+            for op in calls.iter().flat_map(decoder_ops) {
                 decoder.apply(&op).unwrap();
             }
         }
@@ -126,7 +158,7 @@ pub(crate) fn compare(stream: &Stream, calls: &[Call]) {
             let mut decoder = MultistreamDecoderPair::new(stream.output_rate, encoder.layout())
                 .unwrap()
                 .unwrap();
-            for op in calls.iter().filter_map(decoder_op) {
+            for op in calls.iter().flat_map(decoder_ops) {
                 decoder.apply(&op).unwrap();
             }
         }

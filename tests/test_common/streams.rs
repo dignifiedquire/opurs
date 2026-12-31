@@ -12,8 +12,15 @@
     reason = "the test without C reads only the results of the calls"
 )]
 
+#[cfg(feature = "osce")]
+use super::codec::OsceBwe;
 #[cfg(feature = "qext")]
 use super::codec::Qext;
+#[cfg(feature = "dred")]
+use super::codec::{
+    DredDuration,
+    dred::{Dred, DredDecoder, Processing},
+};
 use super::{
     codec::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec,
@@ -72,6 +79,14 @@ pub(crate) enum Pcm {
 }
 
 impl Pcm {
+    fn silence(format: Format, len: usize) -> Self {
+        match format {
+            Format::I16 => Self::I16(vec![0; len]),
+            Format::I24 => Self::I24(vec![0; len]),
+            Format::F32 => Self::F32(vec![0.0; len]),
+        }
+    }
+
     /// Converts samples between -1 and 1. Integers saturate.
     fn new(samples: Vec<f32>, format: Format) -> Self {
         match format {
@@ -110,6 +125,8 @@ pub(crate) enum Setting {
     Mode(Mode),
     #[cfg(feature = "qext")]
     Qext(Qext),
+    #[cfg(feature = "dred")]
+    DredDuration(u8),
 }
 
 /// The part of the audio that a decoder returns for a packet.
@@ -119,6 +136,9 @@ pub(crate) enum Part {
     Audio,
     /// The audio before the packet, from its FEC data.
     Fec,
+    /// The audio before the packet at a sample rate, from its DRED data.
+    #[cfg(feature = "dred")]
+    Dred(SampleRate),
 }
 
 /// A call of an encoder or decoder, with its result.
@@ -148,6 +168,10 @@ pub(crate) struct Stream {
     pub(crate) output_rate: SampleRate,
     /// The channels of the decoder of a single stream.
     pub(crate) output_channels: Channels,
+    /// The complexity of the decoder of a single stream. Its neural features depend on it.
+    pub(crate) decoder_complexity: u8,
+    #[cfg(feature = "osce")]
+    pub(crate) osce_bwe: OsceBwe,
     input_format: Format,
     output_format: Format,
     /// The frame duration in units of 2.5 ms.
@@ -165,6 +189,9 @@ impl Stream {
             input_rate: SAMPLE_RATES[4 - index % 5],
             output_rate: SAMPLE_RATES[4 - 2 * index % 5],
             output_channels: [Channels::Stereo, Channels::Mono][index / 2 % 2],
+            decoder_complexity: 0,
+            #[cfg(feature = "osce")]
+            osce_bwe: OsceBwe::Disabled,
             input_format: FORMATS[index % 3],
             output_format: FORMATS[2 - index / 2 % 3],
             frame_units: 8,
@@ -209,7 +236,10 @@ impl Stream {
         match self.coding {
             Coding::Single(channels) => {
                 let encoder = Encoder::new(self.input_rate, channels, self.application).unwrap();
-                let decoder = Decoder::new(self.output_rate, self.output_channels).unwrap();
+                let mut decoder = Decoder::new(self.output_rate, self.output_channels).unwrap();
+                decoder.set_complexity(self.decoder_complexity.try_into().unwrap());
+                #[cfg(feature = "osce")]
+                decoder.set_osce_bwe(self.osce_bwe);
                 (
                     AnyEncoder::Single(Box::new(encoder)),
                     AnyDecoder::Single(Box::new(decoder)),
@@ -264,6 +294,11 @@ impl Stream {
             .settings
             .iter()
             .any(|(_, setting)| matches!(setting, Setting::InbandFec(InbandFec::Enabled)));
+        #[cfg(feature = "dred")]
+        let has_dred = self
+            .settings
+            .iter()
+            .any(|(_, setting)| matches!(setting, Setting::DredDuration(_)));
         let frame_len = self.output_rate as usize / 400 * self.frame_units;
         let channels = match self.coding {
             Coding::Single(_) => self.output_channels as usize,
@@ -274,18 +309,24 @@ impl Stream {
             let (packet, part) = match packets.get(index + 1) {
                 _ if !is_lost(index) => (packet.clone(), Part::Audio),
                 Some(next) if has_fec && !is_lost(index + 1) => (next.clone(), Part::Fec),
+                #[cfg(feature = "dred")]
+                Some(next) if has_dred && !is_lost(index + 1) => {
+                    (next.clone(), Part::Dred(self.output_rate))
+                }
                 _ => (Vec::new(), Part::Audio),
             };
-            let input = match part {
-                _ if packet.is_empty() => Input::Lost,
-                Part::Audio => Input::Packet(&packet),
-                Part::Fec => Input::Fec(&packet),
+            let (format, len) = (self.output_format, frame_len * channels);
+            let pcm = match part {
+                _ if packet.is_empty() => decoder.decode(Input::Lost, format, len),
+                Part::Audio => decoder.decode(Input::Packet(&packet), format, len),
+                Part::Fec => decoder.decode(Input::Fec(&packet), format, len),
+                #[cfg(feature = "dred")]
+                Part::Dred(rate) => decoder.decode_dred(&packet, rate, format, len),
             };
-            let pcm = decoder.decode(input, self.output_format, frame_len * channels);
             calls.push(Call::Decode {
                 packet,
                 part,
-                format: self.output_format,
+                format,
                 frame_len,
                 pcm,
             });
@@ -418,6 +459,13 @@ impl AnyEncoder {
             },
             #[cfg(feature = "qext")]
             Setting::Qext(qext) => on_each!(self, Self, encoder => encoder.set_qext(qext)),
+            #[cfg(feature = "dred")]
+            Setting::DredDuration(duration) => match self {
+                Self::Single(encoder) => {
+                    encoder.set_dred_duration(DredDuration::try_from(duration).unwrap());
+                }
+                _ => panic!("only a single stream can have DRED data"),
+            },
         }
     }
 
@@ -442,17 +490,37 @@ enum AnyDecoder {
 impl AnyDecoder {
     /// Decodes `len` interleaved samples.
     fn decode(&mut self, input: Input<'_>, format: Format, len: usize) -> Pcm {
-        let mut pcm = match format {
-            Format::I16 => Pcm::I16(vec![0; len]),
-            Format::I24 => Pcm::I24(vec![0; len]),
-            Format::F32 => Pcm::F32(vec![0.0; len]),
-        };
+        let mut pcm = Pcm::silence(format, len);
         on_each!(self, Self, decoder => match &mut pcm {
             Pcm::I16(pcm) => decoder.decode(input, pcm),
             Pcm::I24(pcm) => decoder.decode24(input, pcm),
             Pcm::F32(pcm) => decoder.decode_float(input, pcm),
         })
         .unwrap();
+        pcm
+    }
+
+    /// Decodes the `len` interleaved samples before `packet`, silence if it has no DRED data.
+    #[cfg(feature = "dred")]
+    fn decode_dred(&mut self, packet: &[u8], rate: SampleRate, format: Format, len: usize) -> Pcm {
+        let Self::Single(decoder) = self else {
+            panic!("only a single stream can have DRED data");
+        };
+        let offset = len / decoder.channels() as usize;
+        let mut dred = Dred::new();
+        let span = DredDecoder::new()
+            .unwrap()
+            .parse(packet, offset, rate, Processing::Now, &mut dred)
+            .unwrap();
+        let mut pcm = Pcm::silence(format, len);
+        if span.available > 0 {
+            match &mut pcm {
+                Pcm::I16(pcm) => decoder.decode_dred(&dred, offset, pcm),
+                Pcm::I24(pcm) => decoder.decode_dred24(&dred, offset, pcm),
+                Pcm::F32(pcm) => decoder.decode_dred_float(&dred, offset, pcm),
+            }
+            .unwrap();
+        }
         pcm
     }
 }
@@ -667,6 +735,49 @@ fn qext_streams() -> Vec<Stream> {
         .collect()
 }
 
+/// Returns a stream for each neural feature, with the models compiled in.
+#[cfg(all(
+    feature = "builtin-weights",
+    any(feature = "deep-plc", feature = "osce")
+))]
+fn neural_streams() -> Vec<Stream> {
+    let features = [
+        #[cfg(feature = "deep-plc")]
+        (Application::Audio, 5, vec![Setting::Bitrate(32_000)]),
+        #[cfg(feature = "dred")]
+        (
+            Application::Voip,
+            0,
+            vec![
+                Setting::Bitrate(48_000),
+                Setting::PacketLoss(20),
+                Setting::DredDuration(48),
+            ],
+        ),
+        #[cfg(feature = "osce")]
+        (
+            Application::RestrictedSilk,
+            7,
+            vec![Setting::Bitrate(16_000)],
+        ),
+    ];
+    features
+        .into_iter()
+        .map(|(application, decoder_complexity, settings)| {
+            let mut stream = Stream::new(application, Coding::Single(Channels::Mono), 0);
+            stream.decoder_complexity = decoder_complexity;
+            #[cfg(feature = "osce")]
+            {
+                stream.osce_bwe = OsceBwe::Enabled;
+            }
+            for setting in settings {
+                stream.set(setting);
+            }
+            stream
+        })
+        .collect()
+}
+
 pub(crate) fn silk() -> Group {
     Group {
         streams: mode_streams(Mode::SilkOnly),
@@ -787,6 +898,13 @@ pub(crate) fn public_api() -> Vec<Stream> {
     let mut streams = application_streams();
     streams.extend(multichannel_streams());
     streams.extend(complexity_streams());
+    #[cfg(feature = "qext")]
+    streams.extend(qext_streams());
+    #[cfg(all(
+        feature = "builtin-weights",
+        any(feature = "deep-plc", feature = "osce")
+    ))]
+    streams.extend(neural_streams());
     streams
 }
 
