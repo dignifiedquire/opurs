@@ -22,7 +22,7 @@ const OGG_CRC: Algorithm<u32> = Algorithm {
     check: 0x89a1_897f,
     residue: 0,
 };
-/// `Table<1>`, the default of the crate, is 5 to 10 times slower.
+// `Table<1>`, the default of the crate, is 7 to 13 times slower.
 // Upstream C: libogg/src/framing.c:_ogg_crc_init
 static CRC: Crc<u32, Table<16>> = Crc::<u32, Table<16>>::new(&OGG_CRC);
 
