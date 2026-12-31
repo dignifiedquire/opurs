@@ -3,6 +3,7 @@
 mod test_common;
 
 use std::{
+    array,
     ffi::{c_int, c_void},
     ptr::NonNull,
 };
@@ -12,9 +13,11 @@ use opurs::{
     Application, Channels, Decoder, Encoder, Input, SampleRate,
     internals::{
         decoder_state::{ComfortNoiseState, ConcealmentState, DecoderState, silk_decoder},
+        hot_functions::SignalType,
         select_arch,
     },
 };
+use opurs_tools::parity;
 use rand_core::Rng;
 use test_common::{
     TestRng,
@@ -38,6 +41,78 @@ const OSCE_END: usize = if cfg!(all(feature = "osce", target_pointer_width = "64
 } else {
     0
 };
+
+/// Packets of 20 ms taking the state of the LPC synthesis filter to both limits of 32 bits at a
+/// rate, in voiced frames or in the other frames.
+// A search for the largest state of the filter found them. No encoder writes such packets.
+const LIMIT_PACKETS: [(SampleRate, SignalType, [&str; 3]); 6] = [
+    (
+        SampleRate::Hz8000,
+        SignalType::Unvoiced,
+        [
+            "08ff06ffffffda380071007500d24595eff5c6610067ff00ff5a7f00ab8baeb3a3fd00ffff",
+            "0800e7926e8d003d1687ff00ffc01600ff8fc700ff00008a00a1621100ff254faeffa10000",
+            "0800ff69009d3aff79ffff969690cd9cec00270000ff0000ff006100e500ffff00e500ffff",
+        ],
+    ),
+    (
+        SampleRate::Hz8000,
+        SignalType::Voiced,
+        [
+            "08b2a6169756bc6a9e371ba6ececff7d263a87ff61c0ad734b990e50004fddffc21dd406b1",
+            "08ce6e382b43737a5708757232514c0063ff057d7c032c54b7bd00a6004900ff0000fff7ff",
+            "08c4ba8b9a643299ff8b000047a898cb36ff0000e20009d60000ffffffff002000ef9b23b8",
+        ],
+    ),
+    (
+        SampleRate::Hz12000,
+        SignalType::Unvoiced,
+        [
+            "28ba0bfffb966537cdcb9c9800c4962600002549e61600730082ff862aff0049fb00830023",
+            "28f9004c32869f005e1a31fb42c64002984220e831ff4287a67e8a6667e00000d589fc0071",
+            "2864b51b5dd09dffa81c6e37aac93cd6ff00a0009493465075ffd0baffa6ff4fff4bff00f5",
+        ],
+    ),
+    (
+        SampleRate::Hz12000,
+        SignalType::Voiced,
+        [
+            "28b90000ff012e00f600ffecff87ff00ffa7a50000ffffcfff005fa9ffb29800ffd2f4fd00",
+            "28ffac00ffa408660700ff1d0000d858fd54ff0000e90000aa7a35ed3f2d4600c4b400a3a0",
+            "28fd00ff6a1e89970000de00ff285c00a3fff8ffff9aff709e00ff9000ffff4200ff1ed200",
+        ],
+    ),
+    (
+        SampleRate::Hz16000,
+        SignalType::Unvoiced,
+        [
+            "48dd7328fffae99a0800a97b00416e36744f586e3637c26779b44fc5e85a155a289ec848f6",
+            "48fffc3a55450000696ecbceea527ecd76fffff7cc91421bf8d6006bea1d29b28b55d06115",
+            "487ef52ae395069490a0d75cd29944009d00ceff200f8ba84b9900a900a4c043ff10423678",
+        ],
+    ),
+    (
+        SampleRate::Hz16000,
+        SignalType::Voiced,
+        [
+            "484a002e5a5d7a6ab5f4002b42f16de6ff847162cd5400e7fff0a0005a11fffface0fff884",
+            "48ad3b6600bc62e16b739d074961a7ffd6009935b2ffd4d6004a00ff000086f3ff00f3ffff",
+            "48ff00ffa775ff00ff0064246d94003e0090f6ff00ffc700ffb6ff00000052ff9f6e6a00d8",
+        ],
+    ),
+];
+/// The number of variants of each run of packets, with up to two changed bytes.
+const LIMIT_VARIANTS: usize = 8;
+/// Whether C multiplies two values of 32 bits in 64 bits.
+///
+/// Where it does not, the products of a filter state at the limits overflow in C.
+// Upstream C: celt/arch.h:OPUS_FAST_INT64
+const C_MULTIPLIES_IN_64_BITS: bool = cfg!(any(
+    target_arch = "x86_64",
+    target_pointer_width = "64",
+    target_arch = "mips",
+    target_arch = "mips32r6",
+));
 
 // Upstream C: silk/structs.h:silk_CNG_struct
 #[repr(C)]
@@ -294,6 +369,106 @@ fn the_state_after_creation_and_after_a_reset_matches_c() {
                         );
                     }
                 }
+            }
+        }
+    }
+}
+
+fn read_hex(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex digits"))
+        .collect()
+}
+
+/// Decodes `packets` of 20 ms in opurs, and compares the results, the samples and the SILK state
+/// with C where [`C_MULTIPLIES_IN_64_BITS`] holds.
+///
+/// Returns whether the state of the synthesis filter reached its lowest and its highest value
+/// after a voiced frame if `signal_type` is voiced, and after another frame if not.
+fn compare_synthesis(
+    sample_rate: SampleRate,
+    signal_type: SignalType,
+    packets: &[Vec<u8>],
+    context: &str,
+) -> [bool; 2] {
+    let mut decoder = Decoder::new(sample_rate, Channels::Mono).unwrap();
+    let c_decoder = C_MULTIPLIES_IN_64_BITS.then(|| {
+        let mut error = 0;
+        // SAFETY: `error` is a live `i32` that the call writes its status into.
+        let decoder = unsafe { c::opus_decoder_create(sample_rate as i32, 1, &raw mut error) };
+        NonNull::new(decoder).expect("a decoder of C")
+    });
+    let frame_size = sample_rate as usize / 50;
+    let mut pcm = vec![0; frame_size];
+    let mut c_pcm = vec![0; frame_size];
+    let mut reached = [false; 2];
+    for (index, packet) in packets.iter().enumerate() {
+        let result = match decoder.decode(Input::Packet(packet), &mut pcm) {
+            Ok(samples) => samples as i32,
+            Err(error) => i32::from(error),
+        };
+        if let Some(c_decoder) = c_decoder {
+            // SAFETY: the decoder is initialized, `packet` has the given length, and `c_pcm` has
+            // room for `frame_size` samples of the single channel.
+            let c_result = unsafe {
+                c::opus_decode(
+                    c_decoder.as_ptr(),
+                    packet.as_ptr(),
+                    packet.len() as i32,
+                    c_pcm.as_mut_ptr(),
+                    frame_size as i32,
+                    0,
+                )
+            };
+            assert_eq!(result, c_result, "{context}, packet {index}");
+            assert!(pcm == c_pcm, "{context}, packet {index}: samples differ");
+            // SAFETY: `opus_decoder_create` returned the decoder.
+            let c_channels = unsafe { read_c_channels(c_decoder) };
+            for (state, c_state) in read_channels(&decoder).iter().zip(&c_channels) {
+                assert_eq!(
+                    state.find_difference(c_state),
+                    None,
+                    "{context}, packet {index}"
+                );
+            }
+        }
+        let state = &silk_decoder(&decoder).channel_state[0];
+        let is_voiced = state.indices.signal_type == SignalType::Voiced;
+        if is_voiced == (signal_type == SignalType::Voiced) {
+            reached[0] |= state.s_lpc_q14_buf.contains(&i32::MIN);
+            reached[1] |= state.s_lpc_q14_buf.contains(&i32::MAX);
+        }
+    }
+    if let Some(c_decoder) = c_decoder {
+        // SAFETY: `opus_decoder_create` returned the decoder, and nothing uses it after this.
+        unsafe { c::opus_decoder_destroy(c_decoder.as_ptr()) };
+    }
+    reached
+}
+
+#[test]
+fn synthesis_at_the_limits_of_the_filter_state_matches_c() {
+    let mut rng = TestRng::from_iseed(2);
+    for (sample_rate, signal_type, packets) in LIMIT_PACKETS {
+        let packets = packets.map(read_hex);
+        let variants: [_; LIMIT_VARIANTS] = array::from_fn(|_| {
+            let mut packets = packets.clone();
+            for _ in 0..=rng.next_u32() % 2 {
+                let packet = &mut packets[rng.next_u32() as usize % 3];
+                let byte = 1 + rng.next_u32() as usize % (packet.len() - 1);
+                packet[byte] = rng.next_u32() as u8;
+            }
+            packets
+        });
+        for level in parity::arch_levels() {
+            parity::set_arch_cap(level);
+            let context = format!("{sample_rate:?}, {signal_type:?}, tier {level}");
+            let reached = compare_synthesis(sample_rate, signal_type, &packets, &context);
+            assert_eq!(reached, [true; 2], "{context}: limits reached");
+            for (variant, packets) in variants.iter().enumerate() {
+                let context = format!("{context}, variant {variant}");
+                compare_synthesis(sample_rate, signal_type, packets, &context);
             }
         }
     }
