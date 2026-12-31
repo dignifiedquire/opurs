@@ -24,6 +24,8 @@ pub enum Call {
     ReadFrom(#[debug("{} bytes", _0.len())] Vec<u8>),
     SeekPage,
     NextPage,
+    /// Uses the search of `ogg_sync_pageseek` in C.
+    SkipIncompletePage,
     ResetSync,
     /// Adds a page to the stream without the sync state.
     PushPage {
@@ -210,6 +212,10 @@ impl Lockstep {
                     let counted = push_page(&mut self.stream, &mut self.c_stream, &page);
                     self.coverage.count_page(counted);
                 }
+            }
+            Call::SkipIncompletePage => {
+                let ours = self.sync.skip_incomplete_page();
+                assert_eq!(ours, self.c_sync.skip_incomplete_page(), "{call:?}");
             }
             Call::ResetSync => {
                 self.sync.reset();

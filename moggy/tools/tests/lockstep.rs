@@ -185,6 +185,7 @@ fn calls() -> impl Strategy<Value = Vec<Call>> {
         12 => Just(Call::NextPacket),
         4 => Just(Call::PeekPacket),
         1 => Just(Call::PushBytes(vec![])),
+        1 => Just(Call::SkipIncompletePage),
         1 => Just(Call::ResetSync),
         1 => Just(Call::Reset),
         1 => serial().prop_map(Call::ResetWithSerial),
