@@ -33,6 +33,7 @@ const ENCODER_RATE: u32 = 48_000;
 const LOOKAHEAD: usize = 96_000;
 
 /// The channel masks of WAV files with the speakers of Opus, and those without speakers.
+// `opusenc` warns about 0x7, although Opus has these speakers for three channels.
 const USUAL_SPEAKERS: [u32; 10] = [0, 0x1, 0x3, 0x4, 0x7, 0x33, 0x37, 0x3f, 0x63f, 0x70f];
 
 #[derive(Debug, clap::Args)]
@@ -42,7 +43,7 @@ pub(crate) struct Options {
     /// File to write, `-` for the standard output
     output: PathBuf,
 
-    /// Bitrate in kbit/s, for all channels together
+    /// Bitrate in kbit/s for all channels, by default 64 for mono and 96 for stereo at 48 kHz
     #[arg(long, value_name = "KBPS", help_heading = "Encoding")]
     bitrate: Option<f64>,
     /// Let the bitrate follow the audio (default)
@@ -72,7 +73,7 @@ pub(crate) struct Options {
     /// Longest duration of a packet in ms, by default 20
     #[arg(long, value_name = "MS", help_heading = "Encoding")]
     framesize: Option<FrameSize>,
-    /// Expected packet loss in percent
+    /// Expected packet loss in percent, by default 0
     #[arg(
         long,
         value_name = "PERCENT",
@@ -199,7 +200,8 @@ impl Options {
         Ok(Input::raw(reader, format, rate, self.raw_chan.unwrap_or(2)))
     }
 
-    /// Returns the tags. Upstream has them in the order of the command line.
+    /// Returns the tags, with those of the same option together.
+    // `opusenc` has the order of the command line, which `clap` does not pass on.
     // Upstream C: opus-tools/src/opusenc.c:main
     fn comments(&self) -> Vec<String> {
         let mut comments = vec![concat!("ENCODER=opurs-cli ", env!("CARGO_PKG_VERSION")).into()];
@@ -221,7 +223,8 @@ impl Options {
         comments
     }
 
-    /// Returns the options that change the audio or the pages, in the order of the help.
+    /// Returns the options that change the audio or the pages, first those without a value.
+    // `opusenc` has the order of the command line, which `clap` does not pass on.
     fn settings(&self) -> Vec<String> {
         let flags = [
             ("--vbr", self.vbr),

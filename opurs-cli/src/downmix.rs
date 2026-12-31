@@ -47,25 +47,6 @@ const MATRICES: [&[[f32; 2]]; 6] = [
     ],
 ];
 
-/// Returns interleaved stereo for interleaved samples with up to eight channels.
-// Upstream C: opusfile/src/opusfile.c:op_stereo_filter
-pub(crate) fn mix_to_stereo(pcm: &[f32], channels: usize) -> Vec<f32> {
-    if channels == 1 {
-        return pcm.iter().flat_map(|&sample| [sample; 2]).collect();
-    }
-    let matrix = channels.checked_sub(3).and_then(|i| MATRICES.get(i));
-    let Some(matrix) = matrix else {
-        return pcm.to_vec();
-    };
-    let frames = pcm.chunks_exact(channels).flat_map(|frame| {
-        let shares = frame.iter().zip(*matrix);
-        shares.fold([0.0; 2], |[left, right], (sample, share)| {
-            [left + share[0] * sample, right + share[1] * sample]
-        })
-    });
-    frames.collect()
-}
-
 /// The share of each channel in stereo input for the encoder, for two to eight channels.
 #[expect(
     clippy::approx_constant,
@@ -110,6 +91,25 @@ const INPUT_SHARES: [&[[f32; 2]]; 7] = [
         [0.7071, 0.7071],
     ],
 ];
+
+/// Returns interleaved stereo for interleaved samples with up to eight channels.
+// Upstream C: opusfile/src/opusfile.c:op_stereo_filter
+pub(crate) fn mix_to_stereo(pcm: &[f32], channels: usize) -> Vec<f32> {
+    if channels == 1 {
+        return pcm.iter().flat_map(|&sample| [sample; 2]).collect();
+    }
+    let matrix = channels.checked_sub(3).and_then(|i| MATRICES.get(i));
+    let Some(matrix) = matrix else {
+        return pcm.to_vec();
+    };
+    let frames = pcm.chunks_exact(channels).flat_map(|frame| {
+        let shares = frame.iter().zip(*matrix);
+        shares.fold([0.0; 2], |[left, right], (sample, share)| {
+            [left + share[0] * sample, right + share[1] * sample]
+        })
+    });
+    frames.collect()
+}
 
 /// Mixes the input of the encoder.
 #[derive(Debug)]

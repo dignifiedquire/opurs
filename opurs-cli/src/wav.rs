@@ -78,7 +78,7 @@ pub(crate) fn channel_order(family: u8, channels: u8) -> Option<&'static [usize]
 }
 
 /// Returns the channel of a WAV file for each channel of Opus, or `None` if the order is the same.
-// Upstream C: opus-tools/src/wav_io.c:wav_permute_matrix
+// Upstream C: opus-tools/src/opus_header.c:wav_permute_matrix
 pub(crate) fn vorbis_order(channels: u16) -> Option<&'static [usize]> {
     let order: &[usize] = match channels {
         3 => &[0, 2, 1],

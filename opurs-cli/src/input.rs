@@ -141,7 +141,7 @@ impl<R: Read> Input<R> {
         })
     }
 
-    /// Reads interleaved samples in the channel order of Opus. Less than `frames` is the end.
+    /// Reads interleaved samples in the channel order of Opus. An empty result is the end.
     // Upstream C: opus-tools/src/audio-in.c:wav_read
     pub(crate) fn read(&mut self, frames: usize) -> io::Result<Vec<f32>> {
         let channels = usize::from(self.channels);
