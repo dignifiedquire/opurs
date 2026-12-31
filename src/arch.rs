@@ -109,50 +109,67 @@ pub enum Arch {
     Neon,
 }
 
+/// Returns whether every CPU of the target has a feature, so that the tiers below it are unused.
+///
+/// The tests and the parity tools also run the lower tiers. In every other build
+/// [`Arch::Scalar`] does not force the scalar code. Code that needs the order of the scalar
+/// additions calls the scalar function, as the surround analysis does, or compares the tier with
+/// [`Arch::Scalar`], as the de-emphasis for the custom decoder does.
+#[cfg(all(
+    feature = "simd",
+    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
+))]
+const fn includes(target_feature: bool) -> bool {
+    target_feature && !cfg!(any(test, feature = "__internals"))
+}
+
 #[cfg(feature = "simd")]
 impl Arch {
     // -- x86 / x86_64 helpers --
 
-    /// Returns whether the tier has SSE, as every tier but `Scalar` does.
+    /// Returns whether the target or the tier has SSE.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
     pub fn has_sse(self) -> bool {
-        matches!(self, Self::Sse | Self::Sse2 | Self::Sse4_1 | Self::Avx2)
+        includes(cfg!(target_feature = "sse"))
+            || matches!(self, Self::Sse | Self::Sse2 | Self::Sse4_1 | Self::Avx2)
     }
 
-    /// Returns whether the tier has SSE2.
+    /// Returns whether the target or the tier has SSE2.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
     pub fn has_sse2(self) -> bool {
-        matches!(self, Self::Sse2 | Self::Sse4_1 | Self::Avx2)
+        includes(cfg!(target_feature = "sse2"))
+            || matches!(self, Self::Sse2 | Self::Sse4_1 | Self::Avx2)
     }
 
-    /// Returns whether the tier has SSE4.1.
+    /// Returns whether the target or the tier has SSE4.1.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
     pub fn has_sse4_1(self) -> bool {
-        matches!(self, Self::Sse4_1 | Self::Avx2)
+        includes(cfg!(target_feature = "sse4.1")) || matches!(self, Self::Sse4_1 | Self::Avx2)
     }
 
-    /// Returns whether the tier has AVX2 and FMA.
+    /// Returns whether the target or the tier has AVX2 and FMA.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
     #[must_use]
     pub fn has_avx2(self) -> bool {
-        matches!(self, Self::Avx2)
+        includes(cfg!(all(target_feature = "avx2", target_feature = "fma")))
+            || matches!(self, Self::Avx2)
     }
 
     // -- aarch64 helpers --
 
-    /// Returns whether the tier has NEON, as every tier but `Scalar` does.
+    /// Returns whether the target or the tier has NEON.
     #[cfg(target_arch = "aarch64")]
     #[inline]
     #[must_use]
     pub fn has_neon(self) -> bool {
-        matches!(self, Self::Neon | Self::DotProd)
+        includes(cfg!(target_feature = "neon")) || matches!(self, Self::Neon | Self::DotProd)
     }
 
     /// Returns whether the tier has NEON.

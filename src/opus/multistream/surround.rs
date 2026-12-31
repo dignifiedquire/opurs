@@ -2,14 +2,13 @@
 // Upstream C: `src/opus_multistream_encoder.c`
 
 use crate::{
-    arch::Arch,
     celt::{
         bands::compute_band_energies,
         encoder::{InputClipping, preemphasis},
         energy_quantizer::amp2_log2,
         math::log2,
         mode::{CustomMode, resampling_factor},
-        pitch::{inner_prod, max32},
+        pitch::{inner_prod_scalar, max32},
     },
     error::Error,
     float,
@@ -120,7 +119,7 @@ impl Encoder {
                 InputClipping::Pass,
             );
             // Upstream passes arch 0 here, selecting the C kernel on every target.
-            let sum = inner_prod(input, input, frame_len + overlap, Arch::Scalar);
+            let sum = inner_prod_scalar(input, input, frame_len + overlap);
             // NaNs and signals large enough to cause them further down are dropped.
             if sum.is_nan() || sum >= 1e18 {
                 input.fill(0.0);

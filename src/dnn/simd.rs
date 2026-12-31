@@ -107,8 +107,9 @@ pub(crate) fn sgemv(
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if _arch.has_avx2() {
-            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-            // crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+            // runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe { x86::sgemv_avx2(out, weights, rows, cols, col_stride, x) };
             return;
         }
@@ -148,8 +149,9 @@ pub(crate) fn sparse_sgemv8x4(
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
+                // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+                // runtime detection found them, because other crates cannot construct a SIMD tier
+                // of `Arch`.
                 unsafe { x86::sparse_sgemv8x4_avx2(out, w, idx, rows, x) };
                 return;
             }
@@ -208,8 +210,9 @@ pub(crate) fn cgemv8x4(
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if _arch.has_avx2() {
-            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-            // crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+            // runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
             return;
         }
@@ -277,8 +280,9 @@ pub(crate) fn sparse_cgemv8x4(
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if _arch.has_avx2() {
-            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-            // crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+            // runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe { x86::sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) };
             return;
         }
@@ -322,8 +326,9 @@ pub(crate) fn vec_tanh(x: &mut [f32], _arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if _arch.has_avx2() {
-            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-            // crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+            // runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe { x86::vec_tanh_avx2(x) };
             return;
         }
@@ -358,8 +363,9 @@ pub(crate) fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if _arch.has_avx2() {
-            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-            // crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+            // runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe { x86::vec_sigmoid_avx2(x) };
             return;
         }
@@ -424,8 +430,9 @@ pub(crate) fn softmax(x: &mut [f32], _arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if _arch.has_avx2() {
-            // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-            // crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or
+            // runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe { x86::softmax_avx2(x) };
             return;
         }
@@ -446,8 +453,8 @@ pub(crate) fn softmax(x: &mut [f32], _arch: Arch) {
 pub(crate) fn add_assign(out: &mut [f32], x: &[f32], _arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if _arch.has_avx2() {
-        // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
-        // other crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
         unsafe { x86::add_assign_avx2(out, x) };
         return;
     }
@@ -470,8 +477,8 @@ pub(crate) fn conv2d_3x3(
 ) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if _arch.has_avx2() {
-        // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
-        // other crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `_arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
         unsafe {
             x86::conv2d_3x3_avx2(
                 out,
