@@ -1,11 +1,19 @@
-//! Inspects `.opus` files.
+//! Inspects and decodes `.opus` files.
 
+mod decode;
+mod dither;
+mod downmix;
 mod error;
 mod headers;
 mod info;
-mod ogg;
+mod output;
 mod picture;
+mod position;
 mod reader;
+mod resample;
+#[cfg(test)]
+mod test_signal;
+mod wav;
 
 use std::{
     fs::File,
@@ -21,7 +29,7 @@ use crate::error::Error;
 /// The exit code if a file has problems. `clap` would use it for a wrong command line.
 const HAS_PROBLEMS: u8 = 2;
 
-/// Inspects .opus files
+/// Inspects and decodes .opus files
 #[derive(Debug, Parser)]
 #[command(name = "opurs", version)]
 struct Cli {
@@ -39,6 +47,13 @@ enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Decodes a file to WAV or to raw samples
+    ///
+    /// The output is WAV if its file ends with .wav, or with --force-wav. Otherwise it has only the
+    /// samples: little endian, 16 bits, and the channels of a surround file in the order of Vorbis.
+    ///
+    /// The exit code is 0 if the file is intact, 1 after an error, and 2 if audio is lost.
+    Decode(decode::Options),
 }
 
 fn main() -> ExitCode {
@@ -46,6 +61,9 @@ fn main() -> ExitCode {
         Ok(Cli {
             command: Command::Info { files },
         }) => info_all(&files),
+        Ok(Cli {
+            command: Command::Decode(options),
+        }) => decode_file(&options),
         Err(error) => {
             let is_error = error.use_stderr();
             // Without a terminal to print to, only the exit code is left.
@@ -55,6 +73,19 @@ fn main() -> ExitCode {
             } else {
                 ExitCode::SUCCESS
             }
+        }
+    }
+}
+
+fn decode_file(options: &decode::Options) -> ExitCode {
+    match decode::decode(options) {
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::from(HAS_PROBLEMS),
+        // Programs such as `head` close the pipe when they have enough.
+        Err(Error::Write(error)) if error.kind() == ErrorKind::BrokenPipe => ExitCode::FAILURE,
+        Err(error) => {
+            print_message(&options.input, &error.to_string());
+            ExitCode::FAILURE
         }
     }
 }
@@ -71,8 +102,7 @@ fn info_all(files: &[PathBuf]) -> ExitCode {
                 return ExitCode::FAILURE;
             }
             Err(error) => {
-                // `eprintln` panics if the terminal is gone.
-                let _ = writeln!(io::stderr(), "opurs: {label}: {error}");
+                print_message(file, &error.to_string());
                 errors += 1;
                 if matches!(error, Error::Write(_)) {
                     break;
@@ -94,6 +124,13 @@ fn info_file(file: &Path, label: &str, out: &mut impl Write) -> Result<u64, Erro
     } else {
         info::info(File::open(file)?, out)
     }
+}
+
+/// Writes a message about `file` to the terminal.
+fn print_message(file: &Path, message: &str) {
+    let label = terminal_text(file.as_os_str().as_encoded_bytes());
+    // `eprintln` panics if the terminal is gone.
+    let _ = writeln!(io::stderr(), "opurs: {label}: {message}");
 }
 
 /// Converts text for the terminal, without its control characters.

@@ -125,8 +125,9 @@ impl StreamEncoder {
     /// After this is called, more packets can be submitted, or pages can be
     /// written out.
     ///
-    /// A page gets the position of the last packet that ends on it. The first
-    /// page always gets the position 0.
+    /// A page gets the position of the last packet that ends on it. If that is
+    /// `None`, the page gets -1, which tells a reader that no packet ends on it.
+    /// The first page always gets the position 0.
     ///
     /// # Errors
     ///
@@ -206,8 +207,11 @@ impl StreamEncoder {
     ///
     /// The first packet gets a page of its own at once. After the last packet of
     /// the stream, this returns all remaining data.
+    ///
+    /// The page is removed from the stream.
     // Upstream C: libogg/src/framing.c:ogg_stream_pageout
     #[doc(alias = "ogg_stream_pageout")]
+    #[must_use = "the page is removed from the stream"]
     pub fn next_page(&mut self) -> Option<Page<'_>> {
         self.next_page_with_fill(NOMINAL_FILL)
     }
@@ -220,6 +224,7 @@ impl StreamEncoder {
     /// rest is as described there.
     // Upstream C: libogg/src/framing.c:ogg_stream_pageout_fill
     #[doc(alias = "ogg_stream_pageout_fill")]
+    #[must_use = "the page is removed from the stream"]
     pub fn next_page_with_fill(&mut self, fill: usize) -> Option<Page<'_>> {
         // The first is the 'were done, now flush' case, the second the 'initial header page' case.
         let flush = if self.has_last_packet || !self.has_first_page {
@@ -241,6 +246,7 @@ impl StreamEncoder {
     /// have been placed into a page.
     // Upstream C: libogg/src/framing.c:ogg_stream_flush
     #[doc(alias = "ogg_stream_flush")]
+    #[must_use = "the page is removed from the stream"]
     pub fn flush_page(&mut self) -> Option<Page<'_>> {
         self.flush_page_with_fill(NOMINAL_FILL)
     }
@@ -251,6 +257,7 @@ impl StreamEncoder {
     /// described for [`next_page_with_fill`](Self::next_page_with_fill).
     // Upstream C: libogg/src/framing.c:ogg_stream_flush_fill
     #[doc(alias = "ogg_stream_flush_fill")]
+    #[must_use = "the page is removed from the stream"]
     pub fn flush_page_with_fill(&mut self, fill: usize) -> Option<Page<'_>> {
         self.build_page(Flush::Force, fill)
     }

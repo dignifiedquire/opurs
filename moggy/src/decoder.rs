@@ -119,6 +119,29 @@ impl StreamDecoder {
         self.body_data.len() - self.body_returned
     }
 
+    /// Gives back the memory that the buffered data does not need.
+    ///
+    /// Packets that were not returned yet stay, and so does the start of an unfinished
+    /// packet. This limits the memory of a program that reads many streams at the same
+    /// time.
+    ///
+    /// libogg does not have this function.
+    pub fn shrink_to_fit(&mut self) {
+        self.drop_returned_data();
+        self.body_data.shrink_to_fit();
+        self.segments.shrink_to_fit();
+    }
+
+    /// Cleans up 'returned data'.
+    // Upstream C: libogg/src/framing.c:ogg_stream_pagein
+    fn drop_returned_data(&mut self) {
+        self.body_data.drain(..self.body_returned);
+        self.body_returned = 0;
+        self.segments.drain(..self.segments_returned);
+        self.segments_complete -= self.segments_returned;
+        self.segments_returned = 0;
+    }
+
     /// Adds a complete page to the bitstream.
     ///
     /// This breaks the page into packet segments in preparation for outputting a
@@ -131,12 +154,7 @@ impl StreamDecoder {
     // Upstream C: libogg/src/framing.c:ogg_stream_pagein
     #[doc(alias = "ogg_stream_pagein")]
     pub fn push_page(&mut self, page: &Page<'_>) -> Result<(), PushPageError> {
-        // Clean up 'returned data'.
-        self.body_data.drain(..self.body_returned);
-        self.body_returned = 0;
-        self.segments.drain(..self.segments_returned);
-        self.segments_complete -= self.segments_returned;
-        self.segments_returned = 0;
+        self.drop_returned_data();
 
         // Check the serial number.
         if page.serial() != self.serial {
@@ -298,5 +316,57 @@ impl StreamDecoder {
             granule_position: granule_position(span.granule_position),
             packet_number,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+
+    const SERIAL: u32 = 7;
+
+    fn push(stream: &mut StreamDecoder, page_number: u8, segment_table: &[u8]) {
+        let mut header = [&b"OggS"[..], &[0; 22]].concat();
+        header[14..18].copy_from_slice(&SERIAL.to_le_bytes());
+        header[18] = page_number;
+        header.push(segment_table.len().try_into().unwrap());
+        header.extend(segment_table);
+        let len = segment_table.iter().copied().map(usize::from).sum();
+        let body = vec![page_number; len];
+        stream
+            .push_page(&Page::new(&header, &body).unwrap())
+            .unwrap();
+    }
+
+    fn capacity(stream: &StreamDecoder) -> [usize; 2] {
+        [stream.body_data.capacity(), stream.segments.capacity()]
+    }
+
+    #[test]
+    fn a_stream_without_data_needs_no_memory() {
+        let mut stream = StreamDecoder::new(SERIAL);
+        push(&mut stream, 0, &[200; 255]);
+        while stream.next_packet().unwrap().is_some() {}
+        assert!(capacity(&stream)[0] >= 200 * 255);
+        stream.shrink_to_fit();
+        assert_eq!(capacity(&stream), [0, 0]);
+    }
+
+    #[test]
+    fn packets_that_were_not_returned_stay() {
+        let mut stream = StreamDecoder::new(SERIAL);
+        push(&mut stream, 0, &[200, 10, 255]);
+        assert_eq!(stream.next_packet().unwrap().unwrap().data.len(), 200);
+        stream.shrink_to_fit();
+        assert_eq!(stream.buffered_len(), 10 + 255);
+        let [body_data, segments] = capacity(&stream);
+        assert!(body_data < 200 + 10 + 255 && segments < 255);
+        assert_eq!(stream.next_packet().unwrap().unwrap().data, [0; 10]);
+        push(&mut stream, 1, &[5]);
+        let packet = stream.next_packet().unwrap().unwrap();
+        assert_eq!(packet.data, [&[0; 255][..], &[1; 5]].concat());
+        assert_eq!(packet.packet_number, 2);
     }
 }

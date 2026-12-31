@@ -1,7 +1,8 @@
 //! Safe wrappers for the vendored libogg.
 
 use std::{
-    ffi::{c_char, c_int, c_long, c_uchar, c_void},
+    ffi::{c_char, c_int, c_long, c_uchar, c_ulong, c_void},
+    marker::PhantomData,
     mem, ptr, slice,
 };
 
@@ -64,6 +65,16 @@ struct RawSync {
     bodybytes: c_int,
 }
 
+#[repr(C)]
+#[derive(Debug)]
+struct RawBits {
+    endbyte: c_long,
+    endbit: c_int,
+    buffer: *mut c_uchar,
+    ptr: *mut c_uchar,
+    storage: c_long,
+}
+
 unsafe extern "C" {
     fn ogg_sync_init(oy: *mut RawSync) -> c_int;
     fn ogg_sync_clear(oy: *mut RawSync) -> c_int;
@@ -103,10 +114,93 @@ unsafe extern "C" {
     fn ogg_page_serialno(og: *const RawPage) -> c_int;
     fn ogg_page_pageno(og: *const RawPage) -> c_long;
     fn ogg_page_packets(og: *const RawPage) -> c_int;
+
+    fn oggpack_writeinit(b: *mut RawBits);
+    fn oggpack_writecheck(b: *mut RawBits) -> c_int;
+    fn oggpack_writetrunc(b: *mut RawBits, bits: c_long);
+    fn oggpack_writealign(b: *mut RawBits);
+    fn oggpack_writecopy(b: *mut RawBits, source: *mut c_void, bits: c_long);
+    fn oggpack_reset(b: *mut RawBits);
+    fn oggpack_writeclear(b: *mut RawBits);
+    fn oggpack_readinit(b: *mut RawBits, buf: *mut c_uchar, bytes: c_int);
+    fn oggpack_write(b: *mut RawBits, value: c_ulong, bits: c_int);
+    fn oggpack_look(b: *mut RawBits, bits: c_int) -> c_long;
+    fn oggpack_look1(b: *mut RawBits) -> c_long;
+    fn oggpack_adv(b: *mut RawBits, bits: c_int);
+    fn oggpack_adv1(b: *mut RawBits);
+    fn oggpack_read(b: *mut RawBits, bits: c_int) -> c_long;
+    fn oggpack_read1(b: *mut RawBits) -> c_long;
+    fn oggpack_bytes(b: *mut RawBits) -> c_long;
+    fn oggpack_bits(b: *mut RawBits) -> c_long;
+    fn oggpack_get_buffer(b: *mut RawBits) -> *mut c_uchar;
+
+    fn oggpackB_writeinit(b: *mut RawBits);
+    fn oggpackB_writecheck(b: *mut RawBits) -> c_int;
+    fn oggpackB_writetrunc(b: *mut RawBits, bits: c_long);
+    fn oggpackB_writealign(b: *mut RawBits);
+    fn oggpackB_writecopy(b: *mut RawBits, source: *mut c_void, bits: c_long);
+    fn oggpackB_reset(b: *mut RawBits);
+    fn oggpackB_writeclear(b: *mut RawBits);
+    fn oggpackB_readinit(b: *mut RawBits, buf: *mut c_uchar, bytes: c_int);
+    fn oggpackB_write(b: *mut RawBits, value: c_ulong, bits: c_int);
+    fn oggpackB_look(b: *mut RawBits, bits: c_int) -> c_long;
+    fn oggpackB_look1(b: *mut RawBits) -> c_long;
+    fn oggpackB_adv(b: *mut RawBits, bits: c_int);
+    fn oggpackB_adv1(b: *mut RawBits);
+    fn oggpackB_read(b: *mut RawBits, bits: c_int) -> c_long;
+    fn oggpackB_read1(b: *mut RawBits) -> c_long;
+    fn oggpackB_bytes(b: *mut RawBits) -> c_long;
+    fn oggpackB_bits(b: *mut RawBits) -> c_long;
+    fn oggpackB_get_buffer(b: *mut RawBits) -> *mut c_uchar;
 }
 
 /// C casts the length of a packet to an `int`.
 const MAX_PACKET_LEN: usize = c_int::MAX as usize;
+
+/// `oggpack_adv` adds up to 14 to the number of bits, which is an `int`.
+pub const MAX_SKIP: u32 = c_int::MAX as u32 - 14;
+
+pub const LSB: BitFunctions = BitFunctions {
+    writeinit: oggpack_writeinit,
+    writecheck: oggpack_writecheck,
+    writetrunc: oggpack_writetrunc,
+    writealign: oggpack_writealign,
+    writecopy: oggpack_writecopy,
+    reset: oggpack_reset,
+    writeclear: oggpack_writeclear,
+    readinit: oggpack_readinit,
+    write: oggpack_write,
+    look: oggpack_look,
+    look1: oggpack_look1,
+    adv: oggpack_adv,
+    adv1: oggpack_adv1,
+    read: oggpack_read,
+    read1: oggpack_read1,
+    bytes: oggpack_bytes,
+    bits: oggpack_bits,
+    get_buffer: oggpack_get_buffer,
+};
+
+pub const MSB: BitFunctions = BitFunctions {
+    writeinit: oggpackB_writeinit,
+    writecheck: oggpackB_writecheck,
+    writetrunc: oggpackB_writetrunc,
+    writealign: oggpackB_writealign,
+    writecopy: oggpackB_writecopy,
+    reset: oggpackB_reset,
+    writeclear: oggpackB_writeclear,
+    readinit: oggpackB_readinit,
+    write: oggpackB_write,
+    look: oggpackB_look,
+    look1: oggpackB_look1,
+    adv: oggpackB_adv,
+    adv1: oggpackB_adv1,
+    read: oggpackB_read,
+    read1: oggpackB_read1,
+    bytes: oggpackB_bytes,
+    bits: oggpackB_bits,
+    get_buffer: oggpackB_get_buffer,
+};
 
 /// What the functions of libogg return for a page.
 #[derive(Clone, derive_more::Debug, PartialEq, Eq)]
@@ -224,12 +318,15 @@ impl Sync {
         let len = bytes.len().try_into().unwrap();
         // SAFETY: `default` initialized the state.
         let buffer = unsafe { ogg_sync_buffer(&raw mut self.0, len) };
-        if buffer.is_null() {
+        // A new state has no memory, and C returns its null pointer for 0 bytes without an error.
+        if buffer.is_null() && len > 0 {
             return -1;
         }
-        // SAFETY: C returned at least `len` writable bytes of its own memory, so they do not overlap
-        // with `bytes`, which has `len` bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.cast(), bytes.len()) };
+        if len > 0 {
+            // SAFETY: C returned at least `len` writable bytes of its own memory, so they do not
+            // overlap with `bytes`, which has `len` bytes.
+            unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.cast(), bytes.len()) };
+        }
         // SAFETY: `default` initialized the state, and the copy initialized the `len` bytes that C
         // now adds.
         unsafe { ogg_sync_wrote(&raw mut self.0, len) }
@@ -456,5 +553,200 @@ impl EncodeStream {
         let ret = unsafe { next(&raw mut self.0.0, &raw mut page, nfill) };
         // SAFETY: Another value than 0 means that C just filled in the page.
         (ret != 0).then(|| unsafe { page_facts(&page) })
+    }
+}
+
+/// The functions of libogg for one order of the bits.
+#[derive(Clone, Copy, Debug)]
+pub struct BitFunctions {
+    writeinit: unsafe extern "C" fn(*mut RawBits),
+    writecheck: unsafe extern "C" fn(*mut RawBits) -> c_int,
+    writetrunc: unsafe extern "C" fn(*mut RawBits, c_long),
+    writealign: unsafe extern "C" fn(*mut RawBits),
+    writecopy: unsafe extern "C" fn(*mut RawBits, *mut c_void, c_long),
+    reset: unsafe extern "C" fn(*mut RawBits),
+    writeclear: unsafe extern "C" fn(*mut RawBits),
+    readinit: unsafe extern "C" fn(*mut RawBits, *mut c_uchar, c_int),
+    write: unsafe extern "C" fn(*mut RawBits, c_ulong, c_int),
+    look: unsafe extern "C" fn(*mut RawBits, c_int) -> c_long,
+    look1: unsafe extern "C" fn(*mut RawBits) -> c_long,
+    adv: unsafe extern "C" fn(*mut RawBits, c_int),
+    adv1: unsafe extern "C" fn(*mut RawBits),
+    read: unsafe extern "C" fn(*mut RawBits, c_int) -> c_long,
+    read1: unsafe extern "C" fn(*mut RawBits) -> c_long,
+    bytes: unsafe extern "C" fn(*mut RawBits) -> c_long,
+    bits: unsafe extern "C" fn(*mut RawBits) -> c_long,
+    get_buffer: unsafe extern "C" fn(*mut RawBits) -> *mut c_uchar,
+}
+
+/// An `oggpack_buffer` for writing.
+#[derive(Debug)]
+pub struct BitWriter {
+    raw: RawBits,
+    c: BitFunctions,
+    /// The index of the last byte that C has written so far. The bytes behind it are uninitialized.
+    last_written: usize,
+}
+
+impl BitWriter {
+    #[must_use]
+    pub fn new(c: BitFunctions) -> Self {
+        // SAFETY: All fields are integers and raw pointers, so zeros are a valid value.
+        let mut raw = unsafe { mem::zeroed() };
+        // SAFETY: `raw` is a writable `oggpack_buffer`, which the call initializes.
+        unsafe { (c.writeinit)(&raw mut raw) };
+        Self {
+            raw,
+            c,
+            last_written: 0,
+        }
+    }
+
+    pub fn check(&mut self) -> c_int {
+        // SAFETY: `new` initialized the state for writing.
+        unsafe { (self.c.writecheck)(&raw mut self.raw) }
+    }
+
+    pub fn write(&mut self, value: u32, bits: c_int) {
+        // SAFETY: `new` initialized the state for writing. C checks the number of bits, and grows its
+        // buffer before it writes.
+        unsafe { (self.c.write)(&raw mut self.raw, value.into(), bits) }
+        self.count_written();
+    }
+
+    pub fn writealign(&mut self) {
+        // SAFETY: `new` initialized the state for writing. C grows its buffer before it writes.
+        unsafe { (self.c.writealign)(&raw mut self.raw) }
+        self.count_written();
+    }
+
+    /// Copies all bits of `source` except the last `spare_bits`.
+    pub fn writecopy(&mut self, source: &[u8], spare_bits: usize) {
+        let bits = (source.len() * 8 - spare_bits).try_into().unwrap();
+        let source = source.as_ptr().cast_mut().cast();
+        // SAFETY: `new` initialized the state for writing. C only reads the source, which has at least
+        // `bits` bits and does not overlap with the buffer of C. C grows its buffer before it writes.
+        unsafe { (self.c.writecopy)(&raw mut self.raw, source, bits) }
+        self.count_written();
+    }
+
+    /// Returns the number of bits to which C can cut without uninitialized bytes.
+    #[must_use]
+    pub const fn max_trunc(&self) -> usize {
+        self.last_written * 8 + 7
+    }
+
+    pub fn writetrunc(&mut self, bits: usize) {
+        assert!(bits <= self.max_trunc());
+        let bits = bits.try_into().unwrap();
+        // SAFETY: `new` initialized the state for writing. The last remaining byte is in the buffer and
+        // initialized, as just checked.
+        unsafe { (self.c.writetrunc)(&raw mut self.raw, bits) }
+    }
+
+    pub fn reset(&mut self) {
+        // SAFETY: `new` initialized the state for writing.
+        unsafe { (self.c.reset)(&raw mut self.raw) }
+    }
+
+    /// Returns the bytes and the number of bits.
+    pub fn content(&mut self) -> (Vec<u8>, c_long) {
+        let b = &raw mut self.raw;
+        // SAFETY: `new` initialized the state for writing, and these functions only read it.
+        let (buffer, bytes, bits) =
+            unsafe { ((self.c.get_buffer)(b), (self.c.bytes)(b), (self.c.bits)(b)) };
+        // SAFETY: C has written all bytes up to its end, or `writetrunc` has checked that. They are
+        // still allocated, and without a buffer the number is 0.
+        (unsafe { copy(buffer, bytes) }, bits)
+    }
+
+    /// Each call of C that writes also initializes the byte at the new end.
+    fn count_written(&mut self) {
+        let endbyte = self.raw.endbyte.try_into().unwrap();
+        self.last_written = self.last_written.max(endbyte);
+    }
+}
+
+impl Drop for BitWriter {
+    fn drop(&mut self) {
+        // SAFETY: `new` initialized the state for writing, and nothing uses it after the drop.
+        unsafe { (self.c.writeclear)(&raw mut self.raw) }
+    }
+}
+
+/// Returns `None` for -1. A `long` of 32 bits is -1 for the word 0xffffffff too.
+fn word(ret: c_long) -> Option<u32> {
+    (ret != -1).then_some(ret as u32)
+}
+
+/// An `oggpack_buffer` for reading.
+#[derive(Debug)]
+pub struct BitReader<'a> {
+    raw: RawBits,
+    c: BitFunctions,
+    buffer: PhantomData<&'a [u8]>,
+}
+
+impl<'a> BitReader<'a> {
+    #[must_use]
+    pub fn new(c: BitFunctions, buffer: &'a [u8]) -> Self {
+        let len = buffer.len().try_into().unwrap();
+        // SAFETY: All fields are integers and raw pointers, so zeros are a valid value.
+        let mut raw = unsafe { mem::zeroed() };
+        // SAFETY: `raw` is a writable `oggpack_buffer`, which the call initializes. The functions for
+        // reading never write to the buffer, and the lifetime keeps it alive.
+        unsafe { (c.readinit)(&raw mut raw, buffer.as_ptr().cast_mut(), len) };
+        Self {
+            raw,
+            c,
+            buffer: PhantomData,
+        }
+    }
+
+    pub fn look(&mut self, bits: c_int) -> Option<u32> {
+        // SAFETY: `new` initialized the state for reading. C checks the number of bits and the end of
+        // the buffer before it reads.
+        word(unsafe { (self.c.look)(&raw mut self.raw, bits) })
+    }
+
+    pub fn look1(&mut self) -> Option<u32> {
+        // SAFETY: `new` initialized the state for reading. C checks the end of the buffer before it
+        // reads.
+        word(unsafe { (self.c.look1)(&raw mut self.raw) })
+    }
+
+    pub fn adv(&mut self, bits: u32) {
+        assert!(bits <= MAX_SKIP);
+        let bits = bits.try_into().unwrap();
+        // SAFETY: `new` initialized the state for reading. C stops at the end of the buffer, because its
+        // sum of bits does not overflow, as just checked.
+        unsafe { (self.c.adv)(&raw mut self.raw, bits) }
+    }
+
+    /// Advances by one bit. C does not check the end here, so a bit has to be left.
+    pub fn adv1(&mut self) {
+        assert!(self.raw.endbyte < self.raw.storage);
+        // SAFETY: `new` initialized the state for reading. The location stays in the buffer or at its
+        // end, as just checked.
+        unsafe { (self.c.adv1)(&raw mut self.raw) }
+    }
+
+    pub fn read(&mut self, bits: c_int) -> Option<u32> {
+        // SAFETY: `new` initialized the state for reading. C checks the number of bits and the end of
+        // the buffer before it reads.
+        word(unsafe { (self.c.read)(&raw mut self.raw, bits) })
+    }
+
+    pub fn read1(&mut self) -> Option<u32> {
+        // SAFETY: `new` initialized the state for reading. C checks the end of the buffer before it
+        // reads.
+        word(unsafe { (self.c.read1)(&raw mut self.raw) })
+    }
+
+    /// Returns the number of bytes and of bits up to the current location.
+    pub fn position(&mut self) -> (c_long, c_long) {
+        let b = &raw mut self.raw;
+        // SAFETY: `new` initialized the state for reading, and these functions only read it.
+        unsafe { ((self.c.bytes)(b), (self.c.bits)(b)) }
     }
 }

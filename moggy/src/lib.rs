@@ -11,6 +11,9 @@
 //! [`StreamEncoder`], and a [`Page`] is output when enough packets have been
 //! written to create a full page.
 //!
+//! [`BitWriter`] and [`BitReader`] are a basic bitpacking library that is useful
+//! for manipulating data within a buffer.
+//!
 //! # Example
 //!
 //! ```
@@ -49,7 +52,7 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-mod crc;
+mod bits;
 mod decoder;
 mod encoder;
 mod error;
@@ -60,9 +63,10 @@ mod page;
 mod segment;
 mod sync;
 
+pub use bits::{BitOrder, BitReader, BitWriter, Lsb, Msb};
 pub use decoder::StreamDecoder;
 pub use encoder::{EndOfStream, StreamEncoder};
-pub use error::{BufferFull, Hole, InvalidPage, OutOfMemory, PushPageError};
+pub use error::{BitWriteError, BufferFull, Hole, InvalidPage, OutOfMemory, PushPageError};
 #[cfg(feature = "std")]
 pub use io::{PageReader, ReadPageError};
 pub use packet::Packet;

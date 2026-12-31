@@ -1,13 +1,15 @@
 //! Compares random calls with libogg.
 
 use std::ffi::c_long;
-#[cfg(feature = "std")]
-use std::io::{self, Read};
 
-use moggy::{EndOfStream, Page, PageSeek, PageSync, StreamDecoder};
+use moggy::{EndOfStream, Lsb, Msb, Page, StreamDecoder};
 use moggy_tools::{
-    libogg,
-    lockstep::{Call, Coverage, EncodeCall, Lockstep, encode},
+    libogg::{self, MAX_SKIP},
+    lockstep::{
+        self, BitReadCall, BitWriteCall, Call, Coverage, EncodeCall, Lockstep, encode, read_bits,
+        write_bits,
+    },
+    page::{TestPage, pattern},
 };
 use proptest::{
     collection::vec,
@@ -19,49 +21,6 @@ use proptest::{
 
 const SERIAL: u32 = 7;
 const HAS_LONG_OF_32_BITS: bool = size_of::<c_long>() == 4;
-/// The longest page.
-const MAX_PAGE_LEN: usize = 27 + 255 + 255 * 255;
-
-#[derive(Clone, Debug)]
-struct TestPage {
-    flags: u8,
-    version: u8,
-    granule_position: i64,
-    serial: u32,
-    page_number: u32,
-    segment_table: Vec<u8>,
-    fill: u8,
-}
-
-impl TestPage {
-    fn encode(&self) -> (Vec<u8>, Vec<u8>) {
-        let mut header = b"OggS".to_vec();
-        header.extend([self.version, self.flags]);
-        header.extend(self.granule_position.to_le_bytes());
-        header.extend(self.serial.to_le_bytes());
-        header.extend(self.page_number.to_le_bytes());
-        header.extend([0; 4]);
-        header.push(self.segment_table.len().try_into().unwrap());
-        header.extend(&self.segment_table);
-        let len = self.segment_table.iter().copied().map(usize::from).sum();
-        // Some bodies contain capture patterns.
-        let body: Vec<u8> = (0..=255_u8)
-            .cycle()
-            .map(|i| match self.fill {
-                0 => b"OggS"[usize::from(i % 4)],
-                fill => fill.wrapping_mul(i),
-            })
-            .take(len)
-            .collect();
-        libogg::checksum_set(&mut header, &body);
-        (header, body)
-    }
-
-    fn push(&self) -> Call {
-        let (header, body) = self.encode();
-        Call::PushPage { header, body }
-    }
-}
 
 fn numbered_page(page_number: u32) -> TestPage {
     TestPage {
@@ -230,6 +189,7 @@ fn calls() -> impl Strategy<Value = Vec<Call>> {
         1 => Just(Call::Reset),
         1 => serial().prop_map(Call::ResetWithSerial),
         1 => next_page_number.prop_map(Call::SetNextPageNumber),
+        4 => Just(Call::ShrinkToFit),
     ];
     (blocks(), pages(), vec(vec(call, 0..8), 1..40)).prop_map(|(blocks, pages, others)| {
         let mut pages = pages.iter().map(TestPage::push);
@@ -273,10 +233,7 @@ fn packet_data() -> impl Strategy<Value = Vec<u8>> {
         1 => Just(65_025),
         1 => 0..200_000_usize,
     ];
-    (len, any::<u8>()).prop_map(|(len, step)| {
-        let bytes = (0..=255_u8).cycle().map(|i| step.wrapping_mul(i));
-        bytes.take(len).collect()
-    })
+    (any::<u8>(), len).prop_map(|(fill, len)| pattern(fill, len))
 }
 
 fn packet(end: impl Strategy<Value = EndOfStream>) -> impl Strategy<Value = EncodeCall> {
@@ -322,45 +279,32 @@ fn encode_calls() -> impl Strategy<Value = Vec<EncodeCall>> {
     vec(call, 0..120)
 }
 
-/// Returns the pages that C finds, also behind a damaged header at the end.
-///
-/// C finds those only if as many bytes follow as the header announces. So many zeros also complete a
-/// last page that lost only zeros, and `len` tells whether it counts.
-fn all_pages(stream: &[u8], len: usize) -> Vec<Vec<u8>> {
-    let mut sync = libogg::Sync::default();
-    sync.push_bytes(stream);
-    sync.push_bytes(&[0; MAX_PAGE_LEN]);
-    let mut pages = Vec::new();
-    loop {
-        match sync.pageseek() {
-            (_, Some(page)) => pages.push([page.header, page.body].concat()),
-            (0, None) => break,
-            _ => {}
-        }
-    }
-    if pages.len() == len + 1 {
-        pages.pop();
-    }
-    pages
+fn bit_write_calls() -> impl Strategy<Value = Vec<BitWriteCall>> {
+    let bits = prop_oneof![300 => 0..=32_u32, 1 => 33..100_u32];
+    let source = prop_oneof![vec(any::<u8>(), 0..20), vec(any::<u8>(), 0..700)];
+    let call = prop_oneof![
+        40 => (any::<u32>(), bits).prop_map(|(value, bits)| BitWriteCall::Write { value, bits }),
+        3 => Just(BitWriteCall::Align),
+        6 => (source, 0..8_usize)
+            .prop_map(|(source, spare_bits)| BitWriteCall::Copy { source, spare_bits }),
+        3 => any::<u16>().prop_map(BitWriteCall::Truncate),
+        1 => Just(BitWriteCall::Clear),
+    ];
+    vec(call, 0..200)
 }
 
-/// Returns blocks of the given lengths, and `Interrupted` for a length of 0.
-#[cfg(feature = "std")]
-struct Blocks<'a, I> {
-    rest: &'a [u8],
-    lens: I,
-}
-
-#[cfg(feature = "std")]
-impl<I: Iterator<Item = usize>> Read for Blocks<'_, I> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let len = self.lens.next().unwrap();
-        if len == 0 && !self.rest.is_empty() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        let len = len.min(buffer.len());
-        self.rest.read(&mut buffer[..len])
-    }
+fn bit_read_calls() -> impl Strategy<Value = Vec<BitReadCall>> {
+    let bits = || prop_oneof![100 => 0..=32_u32, 1 => 33..100_u32];
+    let skip = prop_oneof![100 => 0..50_u32, 1 => 0..=MAX_SKIP];
+    let call = prop_oneof![
+        4 => bits().prop_map(BitReadCall::Peek),
+        2 => Just(BitReadCall::PeekOne),
+        2 => skip.prop_map(BitReadCall::Skip),
+        2 => Just(BitReadCall::SkipOne),
+        8 => bits().prop_map(BitReadCall::Read),
+        2 => Just(BitReadCall::ReadOne),
+    ];
+    vec(call, 0..100)
 }
 
 proptest! {
@@ -420,6 +364,18 @@ proptest! {
     }
 
     #[test]
+    fn writing_bits(calls in bit_write_calls()) {
+        let _ = write_bits::<Lsb>(&calls);
+        let _ = write_bits::<Msb>(&calls);
+    }
+
+    #[test]
+    fn reading_bits(buffer in vec(any::<u8>(), 0..100), calls in bit_read_calls()) {
+        read_bits::<Lsb>(&buffer, &calls);
+        read_bits::<Msb>(&buffer, &calls);
+    }
+
+    #[test]
     fn set_checksum(mut header in vec(any::<u8>(), 26..400), body in vec(any::<u8>(), 0..900)) {
         let mut theirs = header.clone();
         libogg::checksum_set(&mut theirs, &body);
@@ -429,40 +385,13 @@ proptest! {
 
     #[test]
     fn skip_incomplete_page(stream in stream()) {
-        let mut sync = PageSync::new();
-        sync.push_bytes(&stream).unwrap();
-        let mut ours = Vec::new();
-        loop {
-            match sync.seek_page() {
-                PageSeek::Page(page) => ours.push([page.header(), page.body()].concat()),
-                PageSeek::Skipped(_) => {}
-                PageSeek::NeedMoreData => {
-                    if sync.skip_incomplete_page() == 0 {
-                        break;
-                    }
-                }
-            }
-        }
-        prop_assert_eq!(&ours, &all_pages(&stream, ours.len()));
+        lockstep::skip_incomplete_page(&stream);
     }
 
     #[cfg(feature = "std")]
     #[test]
     fn page_reader(stream in stream(), lens in vec(0..5000_usize, 1..40)) {
-        let mut reader = moggy::PageReader::new(Blocks {
-            rest: &stream,
-            // Without the 1, a list of zeros would never return a byte.
-            lens: lens.into_iter().chain([1]).cycle(),
-        });
-        let mut ours = Vec::new();
-        loop {
-            match reader.next_page() {
-                Ok(Some(page)) => ours.push([page.header(), page.body()].concat()),
-                Ok(None) => break,
-                Err(error) => prop_assert!(matches!(error, moggy::ReadPageError::Hole(_))),
-            }
-        }
-        prop_assert_eq!(&ours, &all_pages(&stream, ours.len()));
+        lockstep::page_reader(&stream, &lens);
     }
 }
 
@@ -470,7 +399,7 @@ proptest! {
 fn the_calls_reach_every_result() {
     let mut runner = TestRunner::deterministic();
     let mut sum = Coverage::default();
-    for _ in 0..100 {
+    for _ in 0..300 {
         let calls = calls().new_tree(&mut runner).unwrap().current();
         let coverage = Lockstep::new(SERIAL).run(&calls);
         sum.pages += coverage.pages;
