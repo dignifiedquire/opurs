@@ -27,6 +27,7 @@ default = ["std"]
 std = []
 
 [dependencies]
+crc = "3.2.1"
 derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
 thiserror = { version = "2", default-features = false }
 
