@@ -438,9 +438,10 @@ pub(super) fn sgemv_avx2(
         let mut vy8 = _mm256_setzero_ps();
         for (c, &xj) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
             let vxj = _mm256_set1_ps(xj);
-            let w = &c[i..i + 16];
-            vy0 = _mm256_fmadd_ps(loadu_ps256(w, 0), vxj, vy0);
-            vy8 = _mm256_fmadd_ps(loadu_ps256(w, 8), vxj, vy8);
+            // With two loads and several codegen units, LLVM does not always unroll this loop.
+            let [w0, w8]: [__m256; 2] = must_cast(*lanes::<_, 16>(c, i));
+            vy0 = _mm256_fmadd_ps(w0, vxj, vy0);
+            vy8 = _mm256_fmadd_ps(w8, vxj, vy8);
         }
         storeu_ps256(out, i, vy0);
         storeu_ps256(out, i + 8, vy8);
