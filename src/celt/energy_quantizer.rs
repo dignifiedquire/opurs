@@ -96,7 +96,7 @@ const BETA_INTRA: f32 = (4915_f64 / 32768.0f64) as f32;
 /// (inter/intra), and band number. The first number of each pair is the
 /// probability of 0, and the second is the decay rate, both in Q8 precision.
 // Upstream C: celt/quant_bands.c:e_prob_model
-pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
+pub static E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
     [
         [
             72, 127, 65, 129, 66, 128, 65, 128, 64, 128, 62, 128, 64, 128, 64, 128, 92, 78, 92, 79,
