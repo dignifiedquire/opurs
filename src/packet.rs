@@ -13,6 +13,7 @@
 //! | Remove padding and extensions | [`unpad`] |
 //! | List the extensions of a packet, such as DRED | [`Packet::extensions`] |
 //! | Add extensions to a packet, or keep only some of them | [`add_extensions`] |
+//! | Get the packets of the single streams of a multistream packet | [`split_multistream`] |
 //! | Bring decoded `f32` audio into the range of integers | [`SoftClip`] |
 //!
 //! # Example
@@ -83,10 +84,15 @@
 //!
 //! - [`count_samples`]
 //! - [`pad_multistream`] and [`unpad_multistream`]
+//! - [`split_multistream`]
+//!
+//! [`split_multistream`] returns a [`Packet`] for each stream.
+//! [`Repacketizer::push_packet`] takes it, and [`Repacketizer::emit`] then writes a
+//! normal packet of a single stream.
 
 pub use crate::opus::{
     extensions::Extension,
-    packet::{Packet, count_samples},
+    packet::{Packet, count_samples, split_multistream},
     repacketizer::{Repacketizer, add_extensions, pad, pad_multistream, unpad, unpad_multistream},
     soft_clip::SoftClip,
 };
@@ -281,6 +287,118 @@ mod tests {
         ];
         assert_eq!(extensions, expected);
         assert_eq!(decode(&[merged]), decode(&packets));
+    }
+
+    #[test]
+    fn split_streams_decode_to_the_channels_of_the_multistream_decoder() {
+        let layout = multistream::Layout::new(3, 1, &[0, 1, 2, 3]).unwrap();
+        for (application, bitrate, samples) in [
+            (Application::Audio, 400_000, 120),
+            (Application::Voip, 40_000, 960),
+            (Application::Voip, 90_000, 960),
+            (Application::Audio, 300_000, 960),
+            (Application::Voip, 60_000, 5760),
+        ] {
+            let mut encoder = multistream::Encoder::new(RATE, &layout, application).unwrap();
+            encoder.set_bitrate(Bitrate::try_from(bitrate).unwrap());
+            let mut decoder = multistream::Decoder::new(RATE, &layout).unwrap();
+            let mut decoders = [Channels::Stereo, Channels::Mono, Channels::Mono]
+                .map(|channels| (channels as usize, Decoder::new(RATE, channels).unwrap()));
+            let mut repacketizer = Repacketizer::new();
+            for frame in 0..6 {
+                let pcm: Vec<i16> = (0..4 * samples)
+                    .map(|i| {
+                        let (t, channel) = (frame * samples + i / 4, i % 4);
+                        ((t % (150 + 40 * channel)) * 60) as i16
+                    })
+                    .collect();
+                let mut packet = vec![0; 8000];
+                let len = encoder.encode(&pcm, &mut packet).unwrap();
+                packet.truncate(len);
+                // The conversions to `i16` of the two decoders round ties differently on Arm, as in C.
+                let mut expected = vec![0.0f32; 4 * samples];
+                decoder
+                    .decode_float(Input::Packet(&packet), &mut expected)
+                    .unwrap();
+
+                let mut first_channel = 0;
+                let streams = split_multistream(&packet, 3).unwrap();
+                for (stream, (channels, decoder)) in streams.zip(&mut decoders) {
+                    repacketizer.clear();
+                    repacketizer.push_packet(&stream).unwrap();
+                    let mut single = vec![0; len];
+                    let frames = 0..repacketizer.frame_count();
+                    let len = repacketizer.emit(frames, &mut single).unwrap();
+                    let mut pcm = vec![0.0f32; *channels * samples];
+                    let decoded = decoder.decode_float(Input::Packet(&single[..len]), &mut pcm);
+                    assert_eq!(decoded, Ok(samples));
+                    let expected = expected
+                        .chunks(4)
+                        .flat_map(|samples| &samples[first_channel..first_channel + *channels]);
+                    assert!(
+                        pcm.iter().eq(expected),
+                        "{bitrate} {samples} {first_channel}"
+                    );
+                    first_channel += *channels;
+                }
+                assert_eq!(first_channel, 4);
+            }
+        }
+    }
+
+    #[test]
+    fn split_multistream_checks_all_streams_before_the_first_one() {
+        let (delimited, last) = ([0xf8, 2, 1, 2], [0xf8, 3, 4]);
+        let packet = [&delimited[..], &delimited, &last].concat();
+        let split = |packet: &[u8], streams| {
+            split_multistream(packet, streams).map(|streams| {
+                let frames = streams.map(|stream| stream.frames().flatten().sum::<u8>());
+                frames.collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(split(&packet, 3), Ok(vec![3, 3, 7]));
+        assert_eq!(split(&packet, 0), Err(Error::BadArg));
+        assert_eq!(split(&packet, 4), Err(Error::InvalidPacket));
+        assert_eq!(split(&packet[..8], 3), Err(Error::InvalidPacket));
+        assert_eq!(split(&[], 1), Err(Error::InvalidPacket));
+        let ms10 = [&delimited[..], &[0xf0, 3, 4]].concat();
+        assert_eq!(split(&ms10, 2), Err(Error::InvalidPacket));
+    }
+
+    #[test]
+    fn push_packet_merges_the_packets_of_a_stream() {
+        let first = [0xf8, 2, 1, 2, 0xf8, 3, 4];
+        let second = [0xf8, 3, 5, 6, 7, 0xf8, 8];
+        let mut repacketizer = Repacketizer::new();
+        for packet in [first, second] {
+            let stream = split_multistream(&packet, 2).unwrap().next().unwrap();
+            repacketizer.push_packet(&stream).unwrap();
+        }
+        let mut out = [0; 20];
+        let len = repacketizer.emit(0..2, &mut out).unwrap();
+        assert_eq!(out[..len], [0xfa, 2, 1, 2, 5, 6, 7]);
+    }
+
+    #[test]
+    fn unpad_multistream_removes_invalid_extensions_before_a_split() {
+        // The length of the extension in the first stream exceeds its padding.
+        let mut packet = [0xfb, 0x41, 2, 1, 7, 33 << 1 | 1, 9, 0xf8, 5];
+        let layout = multistream::Layout::new(2, 0, &[0, 1]).unwrap();
+        let mut decoder = multistream::Decoder::new(RATE, &layout).unwrap();
+        let decoded = decoder.decode(Input::Packet(&packet), &mut [0; 2 * 960]);
+        assert_eq!(decoded, Ok(960));
+
+        let convert_first = |packet: &[u8]| {
+            let mut repacketizer = Repacketizer::new();
+            let stream = split_multistream(packet, 2).unwrap().next().unwrap();
+            repacketizer.push_packet(&stream).unwrap();
+            let mut out = [0; 9];
+            let len = repacketizer.emit(0..1, &mut out)?;
+            Ok(out[..len].to_vec())
+        };
+        assert_eq!(convert_first(&packet), Err(Error::InvalidPacket));
+        let len = unpad_multistream(&mut packet, 2).unwrap();
+        assert_eq!(convert_first(&packet[..len]), Ok(vec![0xf8, 7]));
     }
 
     #[test]

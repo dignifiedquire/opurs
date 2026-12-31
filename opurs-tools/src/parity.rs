@@ -29,15 +29,16 @@ use libopus_sys::{
     OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST, OPUS_GET_MAX_BANDWIDTH_REQUEST,
     OPUS_GET_PACKET_LOSS_PERC_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
     OPUS_GET_PITCH_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
-    OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST, OPUS_GET_VBR_REQUEST, OPUS_OK,
-    OPUS_RESET_STATE, OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BANDWIDTH_REQUEST,
-    OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
-    OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST,
-    OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_MAX_BANDWIDTH_REQUEST,
-    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
-    OPUS_SET_PREDICTION_DISABLED_REQUEST, OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST,
-    OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST,
+    OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST, OPUS_GET_VBR_REQUEST,
+    OPUS_INVALID_PACKET, OPUS_OK, OPUS_RESET_STATE, OPUS_SET_APPLICATION_REQUEST,
+    OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
+    OPUS_SET_DRED_DURATION_REQUEST, OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST,
+    OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_GAIN_REQUEST,
+    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
+    OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
+    OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
+    OPUS_SET_VBR_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST,
 };
 #[cfg(feature = "osce")]
 use libopus_sys::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
@@ -62,7 +63,7 @@ use opurs::{
     },
     packet::{
         Extension, Packet, Repacketizer, add_extensions, count_samples, pad, pad_multistream,
-        unpad, unpad_multistream,
+        split_multistream, unpad, unpad_multistream,
     },
 };
 
@@ -1835,8 +1836,13 @@ impl CRepacketizer {
         }
     }
 
-    /// Writes every queued frame with `extensions` in its padding.
-    fn out_with_extensions(&mut self, output: &mut [u8], extensions: &[ExtensionData]) -> i32 {
+    /// Writes every queued frame with `framing`, and with `extensions` in the padding.
+    fn out_impl(
+        &mut self,
+        output: &mut [u8],
+        framing: Framing,
+        extensions: &[ExtensionData],
+    ) -> i32 {
         let extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
         let nb_frames = self.nb_frames();
         // SAFETY: the repacketizer lives until drop, every queued frame points into a packet
@@ -1849,7 +1855,7 @@ impl CRepacketizer {
                 nb_frames,
                 output.as_mut_ptr(),
                 c_len(output),
-                0,
+                i32::from(framing == Framing::SelfDelimited),
                 0,
                 extensions.as_ptr(),
                 c_len(&extensions),
@@ -2217,7 +2223,7 @@ pub fn compare_add_extensions(
     })?;
     let mut c_ret = repacketizer.cat(packet);
     if c_ret == OPUS_OK {
-        c_ret = repacketizer.out_with_extensions(&mut c, extensions);
+        c_ret = repacketizer.out_impl(&mut c, Framing::Standard, extensions);
     }
     let valid: Result<Vec<Extension<'_>>, Error> = extensions
         .iter()
@@ -2289,6 +2295,134 @@ pub fn compare_multistream_unpad(packet: &[u8], streams: usize) -> Result<(), Di
     let c_ret = unsafe { c::opus_multistream_packet_unpad(c.as_mut_ptr(), len, c_streams) };
     compare_codes(rust_ret, c_ret)?;
     compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+}
+
+/// Compares `split_multistream` with the checks of C's multistream decoder, and the packets that
+/// both repacketizers write from the streams.
+pub fn compare_multistream_split(packet: &[u8], streams: usize) -> Result<(), Divergence> {
+    // C cannot create a decoder for a packet without streams.
+    if streams == 0 {
+        return Ok(());
+    }
+    let rust = split_multistream(packet, streams).map_err(i32::from);
+    let c = c_split(packet, streams);
+    let (rust, c) = match (rust, c) {
+        (Ok(rust), Ok(c)) => (rust.collect::<Vec<_>>(), c),
+        (rust, c) => {
+            let status = |error: Option<i32>| error.unwrap_or(OPUS_OK);
+            return compare_codes(status(rust.err()), status(c.err()));
+        }
+    };
+    compare_codes(c_len(&rust), c_len(&c))?;
+    let mut pair = RepacketizerPair::new()?;
+    for (rust, stream) in rust.iter().zip(&c) {
+        let layout = &stream.layout;
+        let offset = |bytes: &[u8]| bytes.as_ptr().addr() - stream.data.as_ptr().addr();
+        let padding = rust.padding();
+        // `Packet` reports no TOC byte or payload offset.
+        let rust_layout = PacketLayout {
+            frames: rust.frames().map(|f| (offset(f), c_len(f))).collect(),
+            packet_offset: c_count(offset(padding) + padding.len()),
+            padding_len: c_len(padding),
+            ..*layout
+        };
+        if rust_layout != *layout {
+            return Err(Divergence::Parse {
+                parser: stream.parser,
+                rust: Ok(rust_layout),
+                c: Ok(layout.clone()),
+            });
+        }
+
+        let single = match stream.parser {
+            Parser::SelfDelimited => without_last_size(stream.data, layout),
+            Parser::Public | Parser::Undelimited => stream.data.to_vec(),
+        };
+        let push = |pair: &mut RepacketizerPair| {
+            let c = pair.c.cat(&single);
+            compare_codes(to_status(pair.rust.push_packet(rust).map(|()| OPUS_OK)), c)?;
+            Ok(c)
+        };
+        // Streams with the same configuration merge.
+        if push(&mut pair)? != OPUS_OK {
+            pair.apply(&RepacketizerOp::Init)?;
+            compare_codes(push(&mut pair)?, OPUS_OK)?;
+        }
+        pair.apply(&RepacketizerOp::Out { max_len: u16::MAX })?;
+    }
+    Ok(())
+}
+
+/// The packet of a single stream in a multistream packet, as C parses it.
+struct CStream<'a> {
+    data: &'a [u8],
+    parser: Parser,
+    layout: PacketLayout,
+}
+
+/// Returns the packets of the streams, with the checks of C's internal
+/// `opus_multistream_packet_validate`.
+fn c_split(packet: &[u8], streams: usize) -> Result<Vec<CStream<'_>>, i32> {
+    let mut split = Vec::new();
+    let mut rest = packet;
+    let mut samples = 0;
+    for stream in 1..=streams {
+        if rest.is_empty() {
+            return Err(OPUS_INVALID_PACKET);
+        }
+        let parser = if stream == streams {
+            Parser::Undelimited
+        } else {
+            Parser::SelfDelimited
+        };
+        let layout = c_layout(rest, parser)?;
+        let (data, after) = rest.split_at(usize::try_from(layout.packet_offset).unwrap_or(0));
+        // SAFETY: `data` holds the `c_len(data)` bytes C reads.
+        let stream_samples =
+            unsafe { c::opus_packet_get_nb_samples(data.as_ptr(), c_len(data), 48_000) };
+        if stream > 1 && stream_samples != samples {
+            return Err(OPUS_INVALID_PACKET);
+        }
+        samples = stream_samples;
+        split.push(CStream {
+            data,
+            parser,
+            layout,
+        });
+        rest = after;
+    }
+    Ok(split)
+}
+
+/// Converts a self-delimited packet to a normal one, by removing the size of its last frame.
+fn without_last_size(packet: &[u8], layout: &PacketLayout) -> Vec<u8> {
+    let last = layout.frames.last().map_or(0, |&(_, size)| size);
+    let size_len = if last < 252 { 1 } else { 2 };
+    let (header, frames) = packet.split_at(usize::try_from(layout.payload_offset).unwrap_or(0));
+    [&header[..header.len() - size_len], frames].concat()
+}
+
+/// Joins a packet for each stream to a multistream packet, as C's multistream encoder does, or
+/// returns C's error code.
+pub fn join_streams(packets: &[Vec<u8>]) -> Result<Vec<u8>, i32> {
+    let mut joined = Vec::new();
+    for (index, packet) in packets.iter().enumerate() {
+        let framing = if index + 1 == packets.len() {
+            Framing::Standard
+        } else {
+            Framing::SelfDelimited
+        };
+        let mut repacketizer = CRepacketizer::new().ok_or(OPUS_ALLOC_FAIL)?;
+        let ret = repacketizer.cat(packet);
+        if ret != OPUS_OK {
+            return Err(ret);
+        }
+        let mut output = vec![0; packet.len() + 2];
+        let ret = repacketizer.out_impl(&mut output, framing, &[]);
+        output.truncate(usize::try_from(ret).map_err(|_| ret)?);
+        joined.extend(output);
+    }
+    Ok(joined)
 }
 
 fn rust_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {

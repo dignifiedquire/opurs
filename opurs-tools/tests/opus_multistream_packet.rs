@@ -7,9 +7,10 @@ use libopus_sys::{
     opus_multistream_packet_unpad as c_multistream_packet_unpad,
 };
 use opurs::{
-    Application, Channels, Encoder, Error, SampleRate,
-    packet::{Packet, pad_multistream, unpad_multistream},
+    Application, Bitrate, Channels, Encoder, Error, SampleRate, multistream,
+    packet::{Packet, Repacketizer, pad_multistream, split_multistream, unpad_multistream},
 };
+use opurs_tools::parity;
 
 fn encode_size(size: i32, out: &mut [u8]) -> usize {
     if size < 252 {
@@ -133,4 +134,43 @@ fn multistream_packet_pad_rejects_a_packet_without_its_last_stream() {
 
     assert_eq!(rust_ret, Err(Error::BadArg));
     assert_eq!(c_ret, i32::from(Error::BadArg));
+}
+
+#[test]
+fn split_streams_join_to_the_same_packet() {
+    let family = multistream::MappingFamily::Vorbis;
+    for (samples, bitrate) in [
+        (120, 600_000),
+        (960, 60_000),
+        (960, 400_000),
+        (5760, 120_000),
+    ] {
+        let rate = SampleRate::Hz48000;
+        let mut encoder =
+            multistream::Encoder::surround(rate, 6, family, Application::Audio).unwrap();
+        encoder.set_bitrate(Bitrate::try_from(bitrate).unwrap());
+        for frame in 1..=8 {
+            let pcm: Vec<i16> = (0..6 * samples)
+                .map(|i| (i * frame % 997 * 20) as i16)
+                .collect();
+            let mut packet = vec![0; 20_000];
+            let len = encoder.encode(&pcm, &mut packet).unwrap();
+            packet.truncate(len);
+
+            let mut repacketizer = Repacketizer::new();
+            let streams: Vec<Vec<u8>> = split_multistream(&packet, 4)
+                .unwrap()
+                .map(|stream| {
+                    repacketizer.clear();
+                    repacketizer.push_packet(&stream).unwrap();
+                    let mut single = vec![0; len];
+                    let frames = 0..repacketizer.frame_count();
+                    let len = repacketizer.emit(frames, &mut single).unwrap();
+                    single.truncate(len);
+                    single
+                })
+                .collect();
+            assert_eq!(parity::join_streams(&streams).as_ref(), Ok(&packet));
+        }
+    }
 }

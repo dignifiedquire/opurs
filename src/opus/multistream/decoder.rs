@@ -442,7 +442,11 @@ fn max_frame_size(sample_rate: SampleRate) -> usize {
 ///
 /// Returns [`Error::InvalidPacket`] if a stream is malformed or the streams differ in duration.
 // Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
-fn validate_packet(data: &[u8], nb_streams: usize, rate: SampleRate) -> Result<usize, Error> {
+pub(crate) fn validate_packet(
+    data: &[u8],
+    nb_streams: usize,
+    rate: SampleRate,
+) -> Result<usize, Error> {
     let mut payload = data;
     let mut samples = 0;
 
