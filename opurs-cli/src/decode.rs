@@ -5,7 +5,7 @@ use std::os::fd::AsFd;
 #[cfg(windows)]
 use std::os::windows::io::AsHandle;
 use std::{
-    fs::File,
+    fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     ops::RangeInclusive,
     path::{Path, PathBuf},
@@ -16,6 +16,7 @@ use opurs::{
     multistream::{Decoder, Layout},
     packet::count_samples,
 };
+use same_file::Handle;
 
 use crate::{
     downmix::mix_to_stereo,
@@ -73,6 +74,9 @@ pub(crate) fn decode(options: &Options) -> Result<u64, Error> {
     } else {
         File::open(&options.input)?
     };
+    if is_output(&input, &options.output)? {
+        return Err(Error::SameFile);
+    }
     let mut job = Job::new(options);
     // The output depends on all links, but a pipe can only show the first one.
     if is_regular_file(&input) {
@@ -111,6 +115,27 @@ fn clone_handle(stream: &impl AsFd) -> io::Result<File> {
 fn clone_handle(stream: &impl AsHandle) -> io::Result<File> {
     let handle = stream.as_handle().try_clone_to_owned()?;
     Ok(handle.into())
+}
+
+/// Returns whether the output would overwrite the input. `opusdec` does not check it, and destroys
+/// the file.
+fn is_output(input: &File, output: &Path) -> io::Result<bool> {
+    // Two pipes or terminals can be the same without a loss.
+    if !is_regular_file(input) {
+        return Ok(false);
+    }
+    let output = if is_standard(output) {
+        clone_handle(&io::stdout())
+    } else if fs::metadata(output).is_ok_and(|metadata| metadata.is_file()) {
+        File::open(output)
+    } else {
+        return Ok(false);
+    };
+    // The input can be read, so another output is a different file.
+    let Ok(output) = output.and_then(Handle::from_file) else {
+        return Ok(false);
+    };
+    Ok(Handle::from_file(input.try_clone()?)? == output)
 }
 
 /// The headers that decide about the output.
@@ -184,6 +209,7 @@ struct Job<'a> {
     gaps: u64,
     invalid_packets: u64,
     skipped_bytes: u64,
+    lost_pages: u64,
 }
 
 impl<'a> Job<'a> {
@@ -198,6 +224,7 @@ impl<'a> Job<'a> {
             gaps: 0,
             invalid_packets: 0,
             skipped_bytes: 0,
+            lost_pages: 0,
         }
     }
 
@@ -253,6 +280,8 @@ impl<'a> Job<'a> {
         loop {
             let event = reader.next_event();
             self.skipped_bytes = reader.pages().skipped_bytes();
+            // Refused streams are no loss, because only the first one of a link is played.
+            self.lost_pages = reader.problems().lost_pages;
             match event? {
                 None => break,
                 Some(Event::Link) => {
@@ -399,6 +428,7 @@ impl<'a> Job<'a> {
         for (count, problem) in [
             (self.gaps, "gaps in the audio"),
             (self.invalid_packets, "invalid packets"),
+            (self.lost_pages, "pages of a stream without a start"),
             (self.skipped_bytes, "bytes outside of intact pages"),
         ] {
             if count > 0 {

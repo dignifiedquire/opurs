@@ -8,6 +8,8 @@ pub(crate) enum Error {
     Read(#[from] io::Error),
     #[error("cannot write the output: {0}")]
     Write(#[source] io::Error),
+    #[error("the input and the output are the same file")]
+    SameFile,
     #[error("no Opus stream found")]
     NoStream,
     #[error("the identification header is invalid")]

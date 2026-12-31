@@ -108,8 +108,8 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The resampler in src is ported from resample.c and resample_sse.h of opus-tools.
-The second file has the license of opusfile above, and resample.c has this
-license:
+Both have these copyrights. The second file has the license of opusfile above, and
+resample.c has this license:
 
 Copyright (C) 2007-2008 Jean-Marc Valin
 Copyright (C) 2008      Thorvald Natvig

@@ -54,10 +54,10 @@ impl Position {
             self.end = None;
             self.gaps += 1;
         }
+        self.last_granule = page.granule.or(self.last_granule);
         if samples == 0 {
             return Ok(false);
         }
-        self.last_granule = page.granule.or(self.last_granule);
         let start_of_page = page
             .granule
             .and_then(|granule| granule.checked_sub(samples));
@@ -162,6 +162,15 @@ mod tests {
     #[test]
     fn without_a_position_a_gap_counts_from_the_start() {
         assert_eq!(skipped_after_gap(None), 10_000);
+    }
+
+    #[test]
+    fn the_last_position_counts_on_a_page_without_packets_too() {
+        let mut position = Position::new(312);
+        assert!(position.start_page(&page(Some(960)), 960).unwrap());
+        assert!(!position.ends_too_early());
+        assert!(!position.start_page(&page(Some(311)), 0).unwrap());
+        assert!(position.ends_too_early());
     }
 
     #[test]

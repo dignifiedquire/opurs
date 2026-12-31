@@ -1,6 +1,9 @@
 //! Tests `opurs decode`.
 
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::{
+    ffi::OsStr,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
@@ -463,6 +466,69 @@ fn an_output_that_cannot_be_written_is_an_error() {
         "{}",
         decoded.errors
     );
+}
+
+/// Runs `opurs decode`, and checks that it refuses to write over the input.
+#[track_caller]
+fn assert_same_file(command: &mut Command, input: &Path) {
+    let before = fs::read(input).unwrap();
+    let result = command.output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let errors = String::from_utf8(result.stderr).unwrap();
+    assert!(errors.contains("the same file"), "{errors}");
+    assert!(fs::read(input).unwrap() == before);
+}
+
+#[test]
+fn the_output_cannot_be_the_input() {
+    let (input, link) = (setup_path("input.opus"), setup_path("link.opus"));
+    fs::write(&input, stream(SERIAL).concat()).unwrap();
+    let _ = fs::remove_file(&link);
+    fs::hard_link(&input, &link).unwrap();
+    let decode = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_opurs"));
+        command.arg("decode");
+        command
+    };
+    let (path, standard) = (input.as_os_str(), OsStr::new("-"));
+    assert_same_file(decode().args([path, path]), &input);
+    assert_same_file(decode().args([path, link.as_os_str()]), &input);
+    let redirected = File::open(&input).unwrap();
+    assert_same_file(decode().args([standard, path]).stdin(redirected), &input);
+    let end = File::options().append(true).open(&input).unwrap();
+    assert_same_file(decode().args([path, standard]).stdout(end), &input);
+}
+
+#[test]
+#[cfg(unix)]
+fn the_output_cannot_be_a_symbolic_link_to_the_input() {
+    let (input, link) = (setup_path("input.opus"), setup_path("link.opus"));
+    fs::write(&input, stream(SERIAL).concat()).unwrap();
+    let _ = fs::remove_file(&link);
+    symlink(&input, &link).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_opurs"));
+    assert_same_file(command.arg("decode").args([&input, &link]), &input);
+}
+
+#[test]
+fn a_link_without_its_start_is_a_loss() {
+    let pages = [stream(1), stream(2)[1..].to_vec()].concat();
+    let decoded = decode(&pages, &EXACT);
+    assert_eq!(decoded.code, 2);
+    let problem = "pages of a stream without a start (5)";
+    assert!(decoded.errors.contains(problem), "{}", decoded.errors);
+    assert_eq!(decoded.samples(), decode(&stream(1), &EXACT).samples());
+}
+
+#[test]
+fn streams_that_are_not_played_cannot_be_a_loss() {
+    let refused = stream_with_head(2, &head(3, 0, &[]));
+    let mut pages = stream(1);
+    pages.insert(1, refused[0].clone());
+    pages.extend_from_slice(&refused[1..]);
+    let decoded = decode(&pages, &EXACT);
+    assert_eq!((decoded.code, &*decoded.errors), (0, ""));
+    assert_eq!(decoded.samples(), decode(&stream(1), &EXACT).samples());
 }
 
 #[test]
