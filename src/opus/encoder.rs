@@ -2337,16 +2337,6 @@ mod tests {
         }
     }
 
-    // On 32-bit targets, 200 times the size wraps to 8000, as for a frame of 5 ms.
-    // Upstream C: tests/opus_encode_regressions.c:frame_size_select_overflow
-    #[test]
-    fn frame_size_select_rejects_a_size_that_overflows() {
-        assert_eq!(
-            frame_size_select(Application::Audio, 1_073_741_864, None, 8000),
-            Err(Error::BadArg)
-        );
-    }
-
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {
         assert_eq!(

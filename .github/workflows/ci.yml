@@ -950,7 +950,7 @@ jobs:
       - name: Run the C parity harnesses and the demo without std and built-in weights
         if: matrix.name == 'linux-x86_64' || matrix.name == 'windows-x86_64' || (matrix.name == 'macos-arm64' && github.event_name != 'pull_request')
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --no-default-features --features libm,simd,dred,osce,hot-functions --lib --test "*c_parity*" --test opus_demo_backends
-      # The other jobs compare OSCE alone, and both together.
+      # The steps above have OSCE too, and test-dnn-weights has OSCE alone.
       - name: Run the C parity harnesses with deep PLC and DRED but without OSCE
         if: matrix.name == 'linux-x86_64' && github.event_name == 'schedule'
         env:
