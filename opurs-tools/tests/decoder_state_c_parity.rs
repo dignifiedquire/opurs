@@ -3,6 +3,7 @@
 mod test_common;
 
 use std::{
+    array,
     ffi::{c_int, c_void},
     ptr::NonNull,
 };
@@ -102,6 +103,16 @@ const LIMIT_PACKETS: [(SampleRate, SignalType, [&str; 3]); 6] = [
 ];
 /// The number of variants of each run of packets, with up to two changed bytes.
 const LIMIT_VARIANTS: usize = 8;
+/// Whether C multiplies two values of 32 bits in 64 bits.
+///
+/// Where it does not, the products of a filter state at the limits overflow in C.
+// Upstream C: celt/arch.h:OPUS_FAST_INT64
+const C_MULTIPLIES_IN_64_BITS: bool = cfg!(any(
+    target_arch = "x86_64",
+    target_pointer_width = "64",
+    target_arch = "mips",
+    target_arch = "mips32r6",
+));
 
 // Upstream C: silk/structs.h:silk_CNG_struct
 #[repr(C)]
@@ -370,7 +381,8 @@ fn read_hex(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Decodes `packets` of 20 ms in opurs and in C, and compares the samples and the SILK state.
+/// Decodes `packets` of 20 ms in opurs, and compares the results, the samples and the SILK state
+/// with C where [`C_MULTIPLIES_IN_64_BITS`] holds.
 ///
 /// Returns whether the state of the synthesis filter reached its lowest and its highest value
 /// after a voiced frame if `signal_type` is voiced, and after another frame if not.
@@ -381,42 +393,45 @@ fn compare_synthesis(
     context: &str,
 ) -> [bool; 2] {
     let mut decoder = Decoder::new(sample_rate, Channels::Mono).unwrap();
-    let mut error = 0;
-    // SAFETY: `error` is a live `i32` that the call writes its status into.
-    let c_decoder = unsafe { c::opus_decoder_create(sample_rate as i32, 1, &raw mut error) };
-    let c_decoder = NonNull::new(c_decoder).expect("a decoder of C");
+    let c_decoder = C_MULTIPLIES_IN_64_BITS.then(|| {
+        let mut error = 0;
+        // SAFETY: `error` is a live `i32` that the call writes its status into.
+        let decoder = unsafe { c::opus_decoder_create(sample_rate as i32, 1, &raw mut error) };
+        NonNull::new(decoder).expect("a decoder of C")
+    });
     let frame_size = sample_rate as usize / 50;
     let mut pcm = vec![0; frame_size];
     let mut c_pcm = vec![0; frame_size];
     let mut reached = [false; 2];
     for (index, packet) in packets.iter().enumerate() {
-        let samples = decoder.decode(Input::Packet(packet), &mut pcm).ok();
-        // SAFETY: the decoder is initialized, `packet` has the given length, and `c_pcm` has room
-        // for `frame_size` samples of the single channel.
-        let c_samples = unsafe {
-            c::opus_decode(
-                c_decoder.as_ptr(),
-                packet.as_ptr(),
-                packet.len() as i32,
-                c_pcm.as_mut_ptr(),
-                frame_size as i32,
-                0,
-            )
+        let result = match decoder.decode(Input::Packet(packet), &mut pcm) {
+            Ok(samples) => samples as i32,
+            Err(error) => i32::from(error),
         };
-        assert_eq!(
-            samples,
-            usize::try_from(c_samples).ok(),
-            "{context}, packet {index}"
-        );
-        assert!(pcm == c_pcm, "{context}, packet {index}: samples differ");
-        // SAFETY: `opus_decoder_create` returned the decoder.
-        let c_channels = unsafe { read_c_channels(c_decoder) };
-        for (state, c_state) in read_channels(&decoder).iter().zip(&c_channels) {
-            assert_eq!(
-                state.find_difference(c_state),
-                None,
-                "{context}, packet {index}"
-            );
+        if let Some(c_decoder) = c_decoder {
+            // SAFETY: the decoder is initialized, `packet` has the given length, and `c_pcm` has
+            // room for `frame_size` samples of the single channel.
+            let c_result = unsafe {
+                c::opus_decode(
+                    c_decoder.as_ptr(),
+                    packet.as_ptr(),
+                    packet.len() as i32,
+                    c_pcm.as_mut_ptr(),
+                    frame_size as i32,
+                    0,
+                )
+            };
+            assert_eq!(result, c_result, "{context}, packet {index}");
+            assert!(pcm == c_pcm, "{context}, packet {index}: samples differ");
+            // SAFETY: `opus_decoder_create` returned the decoder.
+            let c_channels = unsafe { read_c_channels(c_decoder) };
+            for (state, c_state) in read_channels(&decoder).iter().zip(&c_channels) {
+                assert_eq!(
+                    state.find_difference(c_state),
+                    None,
+                    "{context}, packet {index}"
+                );
+            }
         }
         let state = &silk_decoder(&decoder).channel_state[0];
         let is_voiced = state.indices.signal_type == SignalType::Voiced;
@@ -425,8 +440,10 @@ fn compare_synthesis(
             reached[1] |= state.s_lpc_q14_buf.contains(&i32::MAX);
         }
     }
-    // SAFETY: `opus_decoder_create` returned the decoder, and nothing uses it after this.
-    unsafe { c::opus_decoder_destroy(c_decoder.as_ptr()) };
+    if let Some(c_decoder) = c_decoder {
+        // SAFETY: `opus_decoder_create` returned the decoder, and nothing uses it after this.
+        unsafe { c::opus_decoder_destroy(c_decoder.as_ptr()) };
+    }
     reached
 }
 
@@ -435,20 +452,23 @@ fn synthesis_at_the_limits_of_the_filter_state_matches_c() {
     let mut rng = TestRng::from_iseed(2);
     for (sample_rate, signal_type, packets) in LIMIT_PACKETS {
         let packets = packets.map(read_hex);
+        let variants: [_; LIMIT_VARIANTS] = array::from_fn(|_| {
+            let mut packets = packets.clone();
+            for _ in 0..=rng.next_u32() % 2 {
+                let packet = &mut packets[rng.next_u32() as usize % 3];
+                let byte = 1 + rng.next_u32() as usize % (packet.len() - 1);
+                packet[byte] = rng.next_u32() as u8;
+            }
+            packets
+        });
         for level in parity::arch_levels() {
             parity::set_arch_cap(level);
             let context = format!("{sample_rate:?}, {signal_type:?}, tier {level}");
             let reached = compare_synthesis(sample_rate, signal_type, &packets, &context);
             assert_eq!(reached, [true; 2], "{context}: limits reached");
-            for variant in 0..LIMIT_VARIANTS {
-                let mut packets = packets.clone();
-                for _ in 0..=rng.next_u32() % 2 {
-                    let packet = &mut packets[rng.next_u32() as usize % 3];
-                    let byte = 1 + rng.next_u32() as usize % (packet.len() - 1);
-                    packet[byte] = rng.next_u32() as u8;
-                }
+            for (variant, packets) in variants.iter().enumerate() {
                 let context = format!("{context}, variant {variant}");
-                compare_synthesis(sample_rate, signal_type, &packets, &context);
+                compare_synthesis(sample_rate, signal_type, packets, &context);
             }
         }
     }
