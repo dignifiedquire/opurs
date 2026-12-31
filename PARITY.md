@@ -114,8 +114,9 @@ in CI.
     sample inside the adaptive convolution makes up to 16 more samples before it
     NaN in C, which pads its kernels of 16 values with zeros to 32. Only weights
     that overflow can produce such a sample. **none**
-  - Deviation in the softmax activation: for an input with a NaN, the bits of the
-    NaN in the output can differ from those in C, but no model uses it. **none**
+  - Deviation in the softmax activation, and in Swish on 32-bit ARM: for an input
+    with a NaN, the bits of the NaN in the output can differ from those in C, but
+    no model uses them. **none**
   - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
     payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does

@@ -355,6 +355,10 @@ impl Damage {
             Self::DuplicateBefore => drop(blob.splice(..0, duplicate)),
             Self::DuplicateAfter => blob.extend(duplicate),
         }
+        if cfg!(target_arch = "arm") && matches!(self, Self::Header(..) | Self::Bit(_)) {
+            // C reads the next record in place, and these CPUs fault at an unaligned address.
+            blob[start + BLOCK_SIZE] &= !3;
+        }
         blob
     }
 }

@@ -1041,6 +1041,11 @@ fn activations_match_c_for_numbers_of_every_size_and_nan_at_every_tier() {
                 };
                 let mut rust_out = input.to_vec();
                 compute_activation(&mut rust_out, activation, arch);
+                if cfg!(target_arch = "arm") {
+                    // The bits of a NaN can differ from those in C here.
+                    let outputs = rust_out.iter_mut().chain(&mut c_out);
+                    outputs.filter(|x| x.is_nan()).for_each(|x| *x = f32::NAN);
+                }
                 compare_outputs(&format!("{activation:?}, tier {name}"), &rust_out, &c_out);
             }
         }
