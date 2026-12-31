@@ -1,13 +1,20 @@
 //! Runs the same calls in moggy and in libogg, and compares every result.
 
 use std::ffi::{c_int, c_long};
+#[cfg(feature = "std")]
+use std::io::{self, Read};
 
 use moggy::{
     BitOrder, BitReader, BitWriter, BufferFull, EndOfStream, Hole, Lsb, Msb, Packet, Page,
     PageSeek, PageSync, PushPageError, StreamDecoder, StreamEncoder,
 };
+#[cfg(feature = "std")]
+use moggy::{PageReader, ReadPageError};
 
 use crate::libogg::{self, BitFunctions, PacketFacts, PageFacts};
+
+/// The longest page.
+const MAX_PAGE_LEN: usize = 27 + 255 + 255 * 255;
 
 /// A call of the sync state or of the stream.
 #[derive(Clone, derive_more::Debug)]
@@ -245,6 +252,96 @@ impl Coverage {
     }
 }
 
+/// Returns the pages that C finds, also behind a damaged header at the end.
+///
+/// C finds those only if as many bytes follow as the header announces. So many zeros also complete a
+/// last page that lost only zeros, and `len` tells whether it counts.
+#[must_use]
+pub fn all_pages(stream: &[u8], len: usize) -> Vec<Vec<u8>> {
+    let mut sync = libogg::Sync::default();
+    sync.push_bytes(stream);
+    sync.push_bytes(&[0; MAX_PAGE_LEN]);
+    let mut pages = Vec::new();
+    loop {
+        match sync.pageseek() {
+            (_, Some(page)) => pages.push([page.header, page.body].concat()),
+            (0, None) => break,
+            _ => {}
+        }
+    }
+    if pages.len() == len + 1 {
+        pages.pop();
+    }
+    pages
+}
+
+/// Compares the pages that `skip_incomplete_page` finds at the end of the input with those of C.
+pub fn skip_incomplete_page(stream: &[u8]) {
+    let mut sync = PageSync::new();
+    sync.push_bytes(stream).unwrap();
+    let mut ours = Vec::new();
+    loop {
+        match sync.seek_page() {
+            PageSeek::Page(page) => ours.push([page.header(), page.body()].concat()),
+            PageSeek::Skipped(_) => {}
+            PageSeek::NeedMoreData => {
+                if sync.skip_incomplete_page() == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(
+        ours == all_pages(stream, ours.len()),
+        "{} pages",
+        ours.len()
+    );
+}
+
+/// Compares the pages that `PageReader` reads with those of C.
+///
+/// The reader returns blocks of the given lengths in turn, and `Interrupted` for a length of 0.
+#[cfg(feature = "std")]
+pub fn page_reader(stream: &[u8], lens: &[usize]) {
+    let mut reader = PageReader::new(Blocks {
+        rest: stream,
+        // Without the 1, a list of zeros would never return a byte.
+        lens: lens.iter().copied().chain([1]).cycle(),
+    });
+    let mut ours = Vec::new();
+    loop {
+        match reader.next_page() {
+            Ok(Some(page)) => ours.push([page.header(), page.body()].concat()),
+            Ok(None) => break,
+            Err(error) => assert!(matches!(error, ReadPageError::Hole(_)), "{error}"),
+        }
+    }
+    assert!(
+        ours == all_pages(stream, ours.len()),
+        "{} pages",
+        ours.len()
+    );
+}
+
+/// Returns blocks of the given lengths, and `Interrupted` for a length of 0.
+#[cfg(feature = "std")]
+struct Blocks<'a, I> {
+    rest: &'a [u8],
+    lens: I,
+}
+
+#[cfg(feature = "std")]
+impl<I: Iterator<Item = usize>> Read for Blocks<'_, I> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let len = self.lens.next().unwrap();
+        if len == 0 && !self.rest.is_empty() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let len = len.min(buffer.len());
+        self.rest.read(&mut buffer[..len])
+    }
+}
+
 /// Runs the calls and returns the bytes of each page.
 #[must_use]
 pub fn encode(serial: u32, calls: &[EncodeCall]) -> Vec<Vec<u8>> {
@@ -315,8 +412,9 @@ fn encode_call(
     ours
 }
 
-/// Runs calls that pack bits.
-pub fn write_bits<O: Order>(calls: &[BitWriteCall]) {
+/// Runs calls that pack bits, and returns the bytes at the end.
+#[must_use]
+pub fn write_bits<O: Order>(calls: &[BitWriteCall]) -> Vec<u8> {
     let mut writer = BitWriter::<O>::new();
     let mut c_writer = libogg::BitWriter::new(O::C);
     for call in calls {
@@ -354,6 +452,7 @@ pub fn write_bits<O: Order>(calls: &[BitWriteCall]) {
         let ours = (writer.as_bytes().to_vec(), writer.bit_len() as c_long);
         assert_eq!(ours, c_writer.content(), "{call:?}");
     }
+    writer.as_bytes().to_vec()
 }
 
 /// Runs calls that read bits.
@@ -374,6 +473,7 @@ pub fn read_bits<O: Order>(buffer: &[u8], calls: &[BitReadCall]) {
                 if reader.peek_bits(1).is_some() {
                     c_reader.adv1();
                 } else {
+                    // `oggpack_adv1` does not check the end and counts on.
                     c_reader.adv(1);
                 }
                 reader.skip_bits(1);
