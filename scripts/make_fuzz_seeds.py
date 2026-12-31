@@ -531,6 +531,9 @@ def cli_seeds(streams):
         late = opus_pages(packets, 1, 5, 2, family, 2**64 - 8000)
         # Two frames cannot have an odd length in total.
         damaged = opus_pages([*packets[:-1], b"\xfd\1\2\3"], 1, 5, 2, family)
+        # The end of this stream is before its first sample to play, on the first or second page.
+        early = opus_pages(packets[: 1 + i % 2], 1, 1, 2, family)
+        early[-1] = early[-1][:6] + (100).to_bytes(8, "little") + early[-1][14:]
         for kind, pages in enumerate(
             [
                 first,
@@ -541,11 +544,12 @@ def cli_seeds(streams):
                 [*first[:3], *first[4:], *second],
                 late,
                 damaged,
+                early,
             ]
         ):
-            # A quarter of the files also comes through a pipe, in pieces of up to 241 bytes. Two of
+            # A quarter of the files also comes through a pipe, in pieces of up to 239 bytes. Two of
             # five have another sample rate.
-            start = bytes([0, i % 2, i // 2 % 2, i % 5, (i + kind) % 4, 40 * kind, 0, 0, 0])
+            start = bytes([0, i % 2, i // 2 % 2, i % 5, (i + kind) % 4, 34 * kind, 0, 0, 0])
             yield start + b"".join(pages)
     # Every byte string is a list of options and samples in the second part.
     for i in range(60):

@@ -19,6 +19,7 @@
 ```bash
 cargo nextest run --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
 ./scripts/check_internal_lints.sh
 cargo make format                   # `cargo fmt` does not have the options of the project
 ```

@@ -282,6 +282,16 @@ fn an_invalid_packet_is_a_loss_only_before_the_end() {
 }
 
 #[test]
+fn a_packet_without_a_duration_is_reported_behind_the_end_too() {
+    let mut pages = stream(SERIAL);
+    pages[5] = page(LAST, 14_399, SERIAL, 5, &[&PACKET, b""]);
+    let decoded = decode(&pages, &EXACT);
+    assert_eq!(decoded.code, 2);
+    let message = "invalid packets (1)";
+    assert!(decoded.errors.contains(message), "{}", decoded.errors);
+}
+
+#[test]
 fn a_packet_without_a_duration_is_left_out() {
     let mut pages = stream(SERIAL);
     let packets = [&PACKET[..], &PACKET, b"", &PACKET, &PACKET, &PACKET];

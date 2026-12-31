@@ -234,7 +234,7 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
     if !cfg!(target_arch = "x86_64") {
         return inputs;
     }
-    // The comparison starts at 200 Hz.
+    // Below 200 Hz, `opusenc` ends with an error for some lengths of the packets.
     for rate in [
         200, 8000, 11_025, 16_000, 22_050, 44_099, 44_100, 47_999, 88_200, 96_000, 192_000, 768_000,
     ] {

@@ -37,7 +37,7 @@ opurs = { path = ".." }
 same-file = "1.0.6"
 thiserror = "2"
 
-# The targets compare opurs with C. The `fuzzing` feature of libopus-sys randomizes C's arch and
+# Most targets compare opurs with C. The `fuzzing` feature of libopus-sys randomizes C's arch and
 # encoder decisions, so it must stay off.
 [dependencies.opurs-tools]
 path = "../opurs-tools"

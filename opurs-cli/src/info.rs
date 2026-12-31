@@ -140,6 +140,10 @@ struct Summary {
     missing_samples: u64,
     /// The position at the end of the last page.
     granule: Option<u64>,
+    /// The start of the first page with audio.
+    first_granule: Option<u64>,
+    /// The last position in a page header.
+    last_granule: Option<u64>,
     has_end: bool,
     gaps: u64,
     invalid_packets: u64,
@@ -164,6 +168,8 @@ impl Summary {
             samples: 0,
             missing_samples: 0,
             granule: None,
+            first_granule: None,
+            last_granule: None,
             has_end: false,
             gaps: 0,
             invalid_packets: 0,
@@ -181,6 +187,7 @@ impl Summary {
         self.gaps += u64::from(page.has_gap);
         self.pages_after_end += u64::from(self.has_end);
         self.has_end |= page.is_last;
+        self.last_granule = page.granule.or(self.last_granule);
         let invalid_packets = self.invalid_packets;
         let packets = page.packets.iter();
         let samples = packets
@@ -238,6 +245,10 @@ impl Summary {
             .granule
             .replace(end)
             .unwrap_or_else(|| end.saturating_sub(samples));
+        if samples > 0 {
+            self.first_granule
+                .get_or_insert_with(|| end.saturating_sub(samples));
+        }
         let len = end.saturating_sub(start);
         let kept = if page.is_last {
             samples.min(len)
@@ -259,8 +270,9 @@ impl Summary {
     /// Returns whether the stream ends before its first sample to play.
     // Upstream C: opusfile/src/opusfile.c:op_find_final_pcm_offset
     fn ends_too_early(&self) -> bool {
-        let len = self.samples.saturating_add(self.missing_samples);
-        self.packets > 0 && len < self.start.head.pre_skip.into()
+        let len = self.last_granule.zip(self.first_granule);
+        let len = len.map(|(end, start)| end.saturating_sub(start));
+        len.is_some_and(|len| len < self.start.head.pre_skip.into())
     }
 
     /// Writes the report and returns the number of problems.

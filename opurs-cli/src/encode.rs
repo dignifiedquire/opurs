@@ -205,7 +205,7 @@ impl Options {
     }
 
     /// Returns the tags, with those of the same option together.
-    // `opusenc` has the order of the command line, which `clap` does not pass on.
+    // `opusenc` has the order of the command line, which the fields of this structure do not keep.
     // Upstream C: opus-tools/src/opusenc.c:main
     fn comments(&self) -> Vec<String> {
         let mut comments = vec![concat!("ENCODER=opurs-cli ", env!("CARGO_PKG_VERSION")).into()];
@@ -228,7 +228,7 @@ impl Options {
     }
 
     /// Returns the options that change the audio or the pages, first those without a value.
-    // `opusenc` has the order of the command line, which `clap` does not pass on.
+    // `opusenc` has the order of the command line, which the fields of this structure do not keep.
     fn settings(&self) -> Vec<String> {
         let flags = [
             ("--vbr", self.vbr),
@@ -484,6 +484,7 @@ struct RateChange {
 }
 
 impl RateChange {
+    // Upstream C: libopusenc/src/opusenc.c:ope_encoder_create_callbacks_impl
     fn new(channels: usize, rate: u32) -> Self {
         Self {
             resampler: Resampler::new(channels as u8, rate, ENCODER_RATE),
@@ -491,6 +492,7 @@ impl RateChange {
         }
     }
 
+    // Upstream C: libopusenc/src/opusenc.c:ope_encoder_write_float
     fn resample(&mut self, pcm: &[f32]) -> Vec<f32> {
         let len = self.history.len();
         self.history.extend(pcm);

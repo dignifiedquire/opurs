@@ -529,6 +529,32 @@ fn an_end_before_the_first_sample_is_a_problem() {
 }
 
 #[test]
+fn an_end_that_jumps_back_is_before_the_first_sample() {
+    let without_packet = "pages with a position but no end of a packet (1)";
+    for (packets, problem) in [
+        (&[&PACKET[..]][..], "pages with a wrong position (1)"),
+        (&[], without_packet),
+    ] {
+        let mut pages = stream(SERIAL);
+        pages.truncate(2);
+        pages.push(page(0, 1920, SERIAL, 2, &[&PACKET, &PACKET]));
+        pages.push(page(LAST, 100, SERIAL, 3, packets));
+        let problems = [problem, "end before the first sample to play (1)"];
+        let duration = "0:00.034 (1608 samples at 48 kHz)";
+        assert_problems(&pages.concat(), &problems, duration);
+    }
+}
+
+#[test]
+fn a_stream_without_a_valid_packet_has_no_end() {
+    let mut pages = stream(SERIAL);
+    pages.truncate(2);
+    pages.push(page(LAST, 960, SERIAL, 2, &[b""]));
+    let duration = "0:00.000 (0 samples at 48 kHz)";
+    assert_problems(&pages.concat(), &["invalid packets (1)"], duration);
+}
+
+#[test]
 fn a_packet_can_have_several_pages() {
     let packet = [0xfc; 1000];
     let mut pages = stream(SERIAL);
@@ -707,7 +733,7 @@ fn wrong_positions_are_problems() {
     );
     assert_problems(
         &set_position(5, 0),
-        &one,
+        &[one[0], "end before the first sample to play (1)"],
         "0:00.294 (14088 samples at 48 kHz)",
     );
 }
