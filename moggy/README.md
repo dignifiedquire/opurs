@@ -40,7 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut file = BufWriter::new(File::create("packets.ogg")?);
     let mut stream = StreamEncoder::new(1);
     for (packet, position, end) in [
-        (&b"first"[..], 960, EndOfStream::No),
+        (&b"header"[..], 0, EndOfStream::No),
+        (b"first", 960, EndOfStream::No),
         (b"second", 1920, EndOfStream::Yes),
     ] {
         stream.push_packet(packet, Some(position), end)?;

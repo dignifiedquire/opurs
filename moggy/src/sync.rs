@@ -149,6 +149,7 @@ impl PageSync {
     /// about how many bytes we skipped in order to do so.
     // Upstream C: libogg/src/framing.c:ogg_sync_pageseek
     #[doc(alias = "ogg_sync_pageseek")]
+    #[must_use = "the page is removed from the buffer"]
     pub fn seek_page(&mut self) -> PageSeek<'_> {
         match self.search() {
             Search::Page(located) => self
@@ -181,6 +182,7 @@ impl PageSync {
     /// `seek_page` again, until this returns 0.
     ///
     /// libogg does not have this function.
+    #[must_use = "0 means that no bytes are left"]
     pub fn skip_incomplete_page(&mut self) -> usize {
         self.skip()
     }

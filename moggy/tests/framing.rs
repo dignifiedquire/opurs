@@ -539,6 +539,7 @@ fn pages_in_different_buffers() {
     header[22] ^= 1;
     body[0] ^= 1;
     assert_ne!(Page::new(&header, &body), Ok(page));
+    assert_ne!(PageSeek::Skipped(1), PageSeek::Skipped(2));
 }
 
 #[test]
