@@ -31,7 +31,7 @@ const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
 const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 /// Bytes of the largest output buffer.
 const MAX_PACKET: u16 = 4000;
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 const TONE: Signal = Signal::Sine {
     hz: 440,
     amplitude: 8000,
@@ -93,7 +93,7 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
         flag().prop_map(EncoderControl::Dtx),
     ];
     // DRED needs a duration and a loss rate, so it gets a larger share of the controls.
-    #[cfg(feature = "dnn")]
+    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     let rate = prop_oneof![
         3 => rate,
         2 => prop_oneof![-1..=105i32, 1..=104i32].prop_map(EncoderControl::DredDuration),
@@ -207,7 +207,7 @@ fn scenario() -> impl Strategy<Value = Scenario> {
 }
 
 /// Returns controls that enable DRED from the first frame in half the scenarios.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
     prop_oneof![
         Just(Vec::new()),
@@ -218,7 +218,7 @@ fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
     ]
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
 fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
     Just(Vec::new())
 }
@@ -525,7 +525,7 @@ fn longer_frames_after_shorter_ones_match_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_after_long_silence_matches_c() {
     let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
@@ -556,7 +556,7 @@ fn dred_after_long_silence_matches_c() {
 }
 
 /// Encodes `steps` with the longest DRED at each arch level and compares the packets with C.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn assert_dred_matches_c(
     sample_rate: i32,
     channels: i32,
@@ -584,7 +584,7 @@ fn assert_dred_matches_c(
 }
 
 /// Returns `count` steps that encode `signal` in frames of `units` times 2.5 ms.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn repeat_frame(signal: &Signal, units: usize, count: usize) -> Vec<Step> {
     let step = Step {
         before: Vec::new(),
@@ -598,7 +598,7 @@ fn repeat_frame(signal: &Signal, units: usize, count: usize) -> Vec<Step> {
     vec![step; count]
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_of_loud_input_matches_c() {
     let loud = Signal::Sine {
@@ -618,7 +618,7 @@ fn dred_of_loud_input_matches_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_with_few_latents_matches_c() {
     assert_dred_matches_c(
@@ -630,7 +630,7 @@ fn dred_with_few_latents_matches_c() {
     );
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_of_long_stereo_frames_matches_c() {
     for units in [16, 24] {
@@ -644,7 +644,7 @@ fn dred_of_long_stereo_frames_matches_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_after_a_silent_first_frame_matches_c() {
     let mut steps = repeat_frame(&Signal::Silence, 8, 1);
@@ -652,7 +652,7 @@ fn dred_after_a_silent_first_frame_matches_c() {
     assert_dred_matches_c(48000, 1, OPUS_APPLICATION_VOIP, OPUS_AUTO, steps);
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_of_the_oldest_latent_matches_c() {
     let mut steps = repeat_frame(&Signal::Silence, 8, 40);
@@ -662,7 +662,7 @@ fn dred_of_the_oldest_latent_matches_c() {
     assert_dred_matches_c(48000, 1, OPUS_APPLICATION_AUDIO, MODE_CELT_ONLY, steps);
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_restarted_after_silence_matches_c() {
     for units in [1, 4, 8] {
@@ -679,7 +679,7 @@ fn dred_restarted_after_silence_matches_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_after_a_reset_matches_c() {
     for before in [0, 1, 10] {
