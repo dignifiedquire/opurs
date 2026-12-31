@@ -1,7 +1,7 @@
 //! Conversions between floating-point samples and integers.
 // Upstream C: `celt/float_cast.h`
 
-use crate::arch::Arch;
+use crate::{arch::Arch, float};
 
 /// Ratio of the 16-bit range used internally to the range of -1 to 1 used by the API.
 // Upstream C: celt/arch.h:CELT_SIG_SCALE
@@ -78,6 +78,29 @@ pub(crate) fn double_to_int(x: f64) -> i32 {
     }
 }
 
+/// Rounds down to an integer, and saturates.
+///
+/// NaN becomes 0.
+#[inline]
+#[must_use]
+pub(crate) fn floor_to_int(x: f32) -> i32 {
+    // Without SSE4.1, x86 has no instruction for `floor`, and a call takes longer than this.
+    if cfg!(all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse",
+        not(target_feature = "sse4.1")
+    )) {
+        let nearest = float2int(x);
+        if nearest == i32::MIN {
+            // `x` is NaN, out of range or `i32::MIN`.
+            return x as i32;
+        }
+        nearest - i32::from(nearest as f32 > x)
+    } else {
+        float::floorf(x) as i32
+    }
+}
+
 /// Rounds to the nearest integer, with ties to even.
 ///
 /// x86 gives `i32::MIN` for NaN and values out of range. Other targets
@@ -132,8 +155,6 @@ fn float2int_impl(x: f32) -> i32 {
 )))]
 #[inline]
 fn float2int_impl(x: f32) -> i32 {
-    use crate::float;
-
     float::roundevenf(x) as i32
 }
 
@@ -153,5 +174,23 @@ mod tests {
         assert_eq!(float2int16(f32::INFINITY), i16::MAX);
         assert_eq!(float2int16(f32::NEG_INFINITY), i16::MIN);
         assert_eq!(float2int16(f32::NAN), i16::MIN);
+    }
+
+    #[test]
+    fn floor_to_int_equals_floor() {
+        let limits = [
+            i32::MIN as f32,
+            i32::MAX as f32,
+            f32::INFINITY,
+            f32::NAN,
+            0.0,
+        ];
+        let halves = (-1000..1000).map(|n| n as f32 / 2.0);
+        let edges = limits.into_iter().chain(limits.map(|x| -x)).chain(halves);
+        let neighbors = edges.flat_map(|x| [x.next_down(), x, x.next_up()]);
+        let all_exponents = (0..=u32::MAX).step_by(1021).map(f32::from_bits);
+        for x in neighbors.chain(all_exponents) {
+            assert_eq!(floor_to_int(x), float::floorf(x) as i32, "{x:e}");
+        }
     }
 }
