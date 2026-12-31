@@ -1493,6 +1493,7 @@ jobs:
         run: |
           rustup toolchain install nightly --profile minimal
           cargo +nightly doc --no-deps -p opurs --features dnn,builtin-weights,qext
+          cargo +nightly doc --no-deps -p moggy
       - name: Doctests
         run: |
           cargo test --doc -p opurs --features dnn,builtin-weights
