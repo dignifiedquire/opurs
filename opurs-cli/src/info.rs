@@ -188,6 +188,12 @@ impl Summary {
         self.pages_after_end += u64::from(self.has_end);
         self.has_end |= page.is_last;
         self.last_granule = page.granule.or(self.last_granule);
+        // A player counts invalid packets too.
+        let len = page.packets.iter().map(|packet| packet_samples(packet));
+        let len = len.sum::<u64>();
+        if len > 0 && self.first_granule.is_none() {
+            self.first_granule = page.granule.map(|end| end.saturating_sub(len));
+        }
         let invalid_packets = self.invalid_packets;
         let packets = page.packets.iter();
         let samples = packets
@@ -206,12 +212,11 @@ impl Summary {
     }
 
     /// Counts a packet and returns its samples at 48 kHz.
-    // Upstream C: opusfile/src/opusfile.c:op_get_packet_duration
     fn add_packet(&mut self, packet: &[u8]) -> u64 {
         self.packets += 1;
         self.bytes += packet.len() as u64;
         self.packet_len.add(packet.len() as u64);
-        let samples = count_samples(packet, SampleRate::Hz48000).unwrap_or(0) as u64;
+        let samples = packet_samples(packet);
         // The first stream of several has a framing of its own, so only its first byte is read. A
         // packet with this byte and the frame count 1 is always valid.
         let toc = [packet.first().copied().unwrap_or_default() & !3];
@@ -245,10 +250,6 @@ impl Summary {
             .granule
             .replace(end)
             .unwrap_or_else(|| end.saturating_sub(samples));
-        if samples > 0 {
-            self.first_granule
-                .get_or_insert_with(|| end.saturating_sub(samples));
-        }
         let len = end.saturating_sub(start);
         let kept = if page.is_last {
             samples.min(len)
@@ -480,6 +481,12 @@ fn short_text(text: &[u8]) -> String {
     } else {
         terminal_text(text)
     }
+}
+
+/// Returns the samples of a packet at 48 kHz, 0 if its first bytes are invalid.
+// Upstream C: opusfile/src/opusfile.c:op_get_packet_duration
+fn packet_samples(packet: &[u8]) -> u64 {
+    count_samples(packet, SampleRate::Hz48000).unwrap_or(0) as u64
 }
 
 fn duration_text(samples: u64) -> String {

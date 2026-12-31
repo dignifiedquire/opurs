@@ -79,9 +79,9 @@ const CAPTURE_PATTERN: &[u8] = b"OggS";
 const MAX_CHANGES: usize = 4;
 /// The most samples of each channel for `encode`.
 const MAX_FRAMES: usize = 3000;
-/// The most samples of each channel for `decode`, which are 2 minutes. A few bytes can be a packet
-/// of 120 ms.
-const MAX_DECODED_FRAMES: u64 = 120 * 48_000;
+/// The most samples of all channels for `decode`, for 2 minutes of stereo. A few bytes can be a
+/// packet of 120 ms.
+const MAX_DECODED_SAMPLES: u64 = 2 * 120 * 48_000;
 /// The texts in the report of `info` that mean lost audio, without invalid packets.
 ///
 /// `Missing` leaves out the start and the end of a stream. Recorded streams often lack them, and
@@ -119,6 +119,8 @@ struct Outcome {
 #[derive(Debug, Default)]
 struct Streams {
     links: usize,
+    /// The samples of all packets and channels at 48 kHz. `info` does not count all of them.
+    samples: u64,
     /// A link has more than one stream, and `decode` plays only the first one.
     has_parallel: bool,
     /// The invalid packets on last pages that end before their start. `decode` plays nothing of
@@ -169,7 +171,8 @@ fn read_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     let file = pages.concat();
 
     let (problems, report) = report(&file);
-    if durations(&report).sum::<u64>() > MAX_DECODED_FRAMES {
+    let streams = find_streams(&file);
+    if streams.samples > MAX_DECODED_SAMPLES {
         return Ok(());
     }
     let mut args = vec!["--rate", rate];
@@ -181,7 +184,6 @@ fn read_file(u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
     }
     let path = write_input(&file);
     let decoded = decode_file(&path, &args);
-    let streams = find_streams(&file);
     if decoded.problems == Ok(0) && !streams.has_parallel {
         assert!(problems.is_ok(), "{problems:?}");
         for loss in LOSSES {
@@ -291,13 +293,16 @@ fn find_streams(file: &[u8]) -> Streams {
     let mut reader = Reader::new(file);
     let mut found = Streams::default();
     let mut streams = 0;
+    let mut channels = 0;
     // The end of the last page in samples.
     let mut end = None;
     while let Ok(Some(event)) = reader.next_event() {
         match event {
             Event::Link => (streams, end) = (0, None),
-            Event::Start(_) => {
+            Event::Start(start) => {
                 streams += 1;
+                // `--force-stereo` writes mono with 2 channels.
+                channels = u64::from(start.head.channels.max(2));
                 found.links += usize::from(streams == 1);
                 found.has_parallel |= streams > 1;
             }
@@ -306,6 +311,7 @@ fn find_streams(file: &[u8]) -> Streams {
                 let samples = packets.map(|packet| count_samples(packet, SampleRate::Hz48000));
                 let samples = samples.map(|samples| samples.unwrap_or(0) as u64);
                 let samples = samples.sum::<u64>();
+                found.samples += samples * channels;
                 if samples == 0 {
                     continue;
                 }
