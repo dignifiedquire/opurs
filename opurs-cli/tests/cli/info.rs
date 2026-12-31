@@ -512,6 +512,23 @@ fn a_file_without_opus_is_refused() {
 }
 
 #[test]
+fn an_end_before_the_first_sample_is_a_problem() {
+    let mut pages = stream(SERIAL);
+    pages.truncate(2);
+    let duration = "0:00.000 (0 samples at 48 kHz)";
+    let end = PRE_SKIP.into();
+    pages.push(page(LAST, end, SERIAL, 2, &[&PACKET]));
+    let report = info(&pages.concat());
+    assert_eq!(
+        (report.values("Duration"), report.code),
+        (vec![duration], 0)
+    );
+    pages[2] = page(LAST, end - 1, SERIAL, 2, &[&PACKET]);
+    let problems = ["end before the first sample to play (1)"];
+    assert_problems(&pages.concat(), &problems, duration);
+}
+
+#[test]
 fn a_packet_can_have_several_pages() {
     let packet = [0xfc; 1000];
     let mut pages = stream(SERIAL);

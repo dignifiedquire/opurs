@@ -256,6 +256,13 @@ impl Summary {
         }
     }
 
+    /// Returns whether the stream ends before its first sample to play.
+    // Upstream C: opusfile/src/opusfile.c:op_find_final_pcm_offset
+    fn ends_too_early(&self) -> bool {
+        let len = self.samples.saturating_add(self.missing_samples);
+        self.packets > 0 && len < self.start.head.pre_skip.into()
+    }
+
     /// Writes the report and returns the number of problems.
     fn write(&self, out: &mut impl Write) -> io::Result<u64> {
         let Start {
@@ -306,6 +313,10 @@ impl Summary {
                 "pages with a position but no end of a packet",
             ),
             (self.long_trims, "more than one packet cut off at the end"),
+            (
+                u64::from(self.ends_too_early()),
+                "end before the first sample to play",
+            ),
             (self.pages_after_end, "pages after the end of the stream"),
             (u64::from(!self.has_end), "end of the stream is missing"),
             (u64::from(self.packets == 0), "no audio packets"),
