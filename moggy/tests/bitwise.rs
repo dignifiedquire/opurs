@@ -271,6 +271,13 @@ fn truncating() {
 }
 
 #[test]
+fn readers_and_writers_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<(BitWriter<Lsb>, BitWriter<Msb>, BitWriteError)>();
+    assert_send_sync::<(BitReader<'_, Lsb>, BitReader<'_, Msb>)>();
+}
+
+#[test]
 fn an_error_stays() {
     type Call = fn(&mut BitWriter<Lsb>) -> Result<(), BitWriteError>;
     let calls: [Call; 6] = [

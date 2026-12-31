@@ -1,6 +1,9 @@
 //! The self tests of libogg for pages and packets.
 
-use moggy::{EndOfStream, Hole, Page, PageSync, PushPageError, StreamDecoder, StreamEncoder};
+use moggy::{
+    BufferFull, EndOfStream, Hole, InvalidPage, OutOfMemory, Packet, Page, PageSeek, PageSync,
+    PushPageError, StreamDecoder, StreamEncoder,
+};
 
 const SERIAL: u32 = 0x0403_0201;
 
@@ -486,6 +489,14 @@ fn recapture() {
     sync.push_bytes(&pages[3].concat()).unwrap();
     assert!(!has_page(&mut sync, &pages[3]));
     assert!(has_page(&mut sync, &pages[3]));
+}
+
+#[test]
+fn pages_and_streams_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<(Page<'_>, PageSeek<'_>, PageSync)>();
+    assert_send_sync::<(StreamDecoder, StreamEncoder, EndOfStream, Packet<'_>)>();
+    assert_send_sync::<(Hole, OutOfMemory, BufferFull, InvalidPage, PushPageError)>();
 }
 
 #[test]

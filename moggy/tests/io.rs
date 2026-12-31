@@ -4,6 +4,7 @@
 use std::{
     collections::VecDeque,
     error::Error,
+    fs::File,
     io::{self, ErrorKind, Read},
 };
 
@@ -196,6 +197,12 @@ fn the_reader_can_be_taken_back() {
     assert_eq!(reader.get_ref().0.len(), 1);
     reader.get_mut().0.clear();
     assert!(reader.into_inner().0.is_empty());
+}
+
+#[test]
+fn the_reader_is_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<(PageReader<File>, ReadPageError)>();
 }
 
 #[test]
