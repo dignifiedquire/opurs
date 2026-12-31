@@ -1,6 +1,6 @@
 # Parity with libogg
 
-moggy aims to match libogg 1.3.6 exactly: the same pages, packets, bits and errors for every sequence of calls. The C code is in `tools/libogg`, unchanged from the release.
+moggy aims to match libogg 1.3.6 exactly: the same pages, packets, bits and errors for every sequence of calls. The C code is in [`tools/libogg`](https://github.com/dignifiedquire/opurs/tree/main/moggy/tools/libogg), unchanged from the release.
 
 ## Functions
 
@@ -31,8 +31,8 @@ moggy aims to match libogg 1.3.6 exactly: the same pages, packets, bits and erro
 
 ## Comparison
 
-- `tools/tests/lockstep.rs` makes the same random calls in moggy and in libogg, and compares every result. The input is a stream of pages with damaged, missing and inserted bytes, in blocks of any length. For writing, it is packets of up to 200000 bytes with random limits for the pages. Both sides also read back what they have written. The calls that pack bits run in both orders.
-- `../fuzz/fuzz_targets/ogg_fuzzer.rs` does the same with inputs from libFuzzer, on Linux x86-64: files, calls that read, calls that write, and calls that pack bits. It starts from Ogg files with packets of the Opus test vectors. CI runs it for 60 s for each pull request, and for 10 minutes each night.
+- [`tools/tests/lockstep.rs`](https://github.com/dignifiedquire/opurs/blob/main/moggy/tools/tests/lockstep.rs) makes the same random calls in moggy and in libogg, and compares every result. The input is a stream of pages with damaged, missing and inserted bytes, in blocks of any length. For writing, it is packets of up to 200000 bytes with random limits for the pages. Both sides also read back what they have written. The calls that pack bits run in both orders.
+- [`ogg_fuzzer.rs`](https://github.com/dignifiedquire/opurs/blob/main/fuzz/fuzz_targets/ogg_fuzzer.rs) does the same with inputs from libFuzzer, on Linux x86-64: files, calls that read, calls that write, and calls that pack bits. It starts from Ogg files with packets of the Opus test vectors. CI runs it for 60 s for each pull request, and for 10 minutes each night.
 - `tests/framing.rs` has the self tests of libogg for pages and packets, with the pages that libogg expects.
 - `tests/bitwise.rs` has the self tests of libogg for packing bits, with the bytes that libogg expects.
 - `tests/io.rs` reads and writes with `std::io`, with errors, short reads and damaged data.
