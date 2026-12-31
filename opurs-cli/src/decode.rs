@@ -127,11 +127,12 @@ fn is_output(input: &File, output: &Path) -> io::Result<bool> {
     let output = if is_standard(output) {
         clone_handle(&io::stdout())
     } else if fs::metadata(output).is_ok_and(|metadata| metadata.is_file()) {
-        File::open(output)
+        // On macOS, `/dev/stdout` has only the access that the redirect gave.
+        File::open(output).or_else(|_| File::options().append(true).open(output))
     } else {
         return Ok(false);
     };
-    // The input can be read, so another output is a different file.
+    // An output without any access cannot be written either.
     let Ok(output) = output.and_then(Handle::from_file) else {
         return Ok(false);
     };

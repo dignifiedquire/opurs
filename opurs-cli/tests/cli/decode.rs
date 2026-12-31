@@ -532,6 +532,18 @@ fn the_output_cannot_be_a_symbolic_link_to_the_input() {
 }
 
 #[test]
+#[cfg(unix)]
+fn the_output_cannot_be_a_device_for_the_input() {
+    let input = setup_path("input.opus");
+    fs::write(&input, stream(SERIAL).concat()).unwrap();
+    let end = File::options().append(true).open(&input).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_opurs"));
+    let output = Path::new("/dev/stdout");
+    command.arg("decode").args([&*input, output]).stdout(end);
+    assert_same_file(&mut command, &input);
+}
+
+#[test]
 fn a_link_without_its_start_is_a_loss() {
     let pages = [stream(1), stream(2)[1..].to_vec()].concat();
     let decoded = decode(&pages, &EXACT);
