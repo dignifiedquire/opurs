@@ -20,8 +20,8 @@ use crate::silk::{
 };
 
 /// The number of outputs to interpolate at a time.
-// LLVM rounds a block of outputs with vectors. WebAssembly and 32-bit x86 lose with a block of 32,
-// without SIMD or at `opt-level = "s"`.
+// LLVM rounds a block of outputs with vectors. A block of 32 is slower on WebAssembly without SIMD,
+// and on 32-bit x86 at `opt-level = "s"`. Other targets are not measured.
 const INTERPOLATION_BLOCK: usize = if cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
     32
 } else {
