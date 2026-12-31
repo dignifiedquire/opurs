@@ -44,7 +44,6 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-mod crc;
 mod decoder;
 mod error;
 #[cfg(feature = "std")]

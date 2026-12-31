@@ -1,12 +1,30 @@
 //! Pages of an Ogg bitstream.
 
-use crate::{InvalidPage, crc::update_crc, packet::granule_position};
+use crc::{Algorithm, Crc, Table};
+
+use crate::{InvalidPage, packet::granule_position};
 
 pub(crate) const FIXED_LEN: usize = 27;
 
 const CONTINUED: u8 = 0x01;
 const FIRST: u8 = 0x02;
 const LAST: u8 = 0x04;
+
+// The same as the ethernet generator polynomial, although we use an unreflected alg and an
+// init/final of 0, not 0xffffffff.
+const OGG_CRC: Algorithm<u32> = Algorithm {
+    width: 32,
+    poly: 0x04c1_1db7,
+    init: 0,
+    refin: false,
+    refout: false,
+    xorout: 0,
+    check: 0x89a1_897f,
+    residue: 0,
+};
+/// `Table<1>`, the default of the crate, is 5 to 10 times slower.
+// Upstream C: libogg/src/framing.c:_ogg_crc_init
+static CRC: Crc<u32, Table<16>> = Crc::<u32, Table<16>>::new(&OGG_CRC);
 
 /// The data for an Ogg page.
 ///
@@ -165,7 +183,7 @@ impl<'a> Page<'a> {
     #[doc(alias = "ogg_page_checksum_set")]
     pub fn set_checksum(header: &mut [u8], body: &[u8]) -> Result<(), InvalidPage> {
         header.get_mut(22..26).ok_or(InvalidPage)?.fill(0);
-        let crc = update_crc(update_crc(0, header), body);
+        let crc = checksum(&[header, body]);
         if let Some(field) = header.get_mut(22..26) {
             field.copy_from_slice(&crc.to_le_bytes());
         }
@@ -176,9 +194,20 @@ impl<'a> Page<'a> {
     pub(crate) fn has_valid_checksum(&self) -> bool {
         let mut fixed = *self.fixed;
         fixed[22..26].fill(0);
-        let crc = update_crc(update_crc(0, &fixed), self.segment_table());
-        self.fixed[22..26] == update_crc(crc, self.body).to_le_bytes()
+        let crc = checksum(&[&fixed, self.segment_table(), self.body]);
+        self.fixed[22..26] == crc.to_le_bytes()
     }
+}
+
+/// Returns the checksum of all parts as if they were one buffer.
+// Upstream C: libogg/src/framing.c:_os_update_crc
+#[must_use]
+fn checksum(parts: &[&[u8]]) -> u32 {
+    let mut digest = CRC.digest();
+    for part in parts {
+        digest.update(part);
+    }
+    digest.finalize()
 }
 
 /// Counts up the body length in the segment table.
