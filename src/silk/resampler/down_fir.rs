@@ -254,6 +254,7 @@ mod tests {
                     _ => next(1 << 12) as i32 - (1 << 11),
                 });
                 let max_index_q16 = (state.params.batch_size as i32) << 16;
+                // Without AVX2, both runs are the same function.
                 let run = |arch| {
                     let mut out = [0; RESAMPLER_MAX_BATCH_SIZE_IN];
                     let increment = state.params.inv_ratio_q16;
