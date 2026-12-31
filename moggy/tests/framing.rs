@@ -1,6 +1,6 @@
-//! The self tests of libogg for reading. The pages come from the expected headers.
+//! The self tests of libogg for pages and packets.
 
-use moggy::{Hole, Page, PageSync, PushPageError, StreamDecoder};
+use moggy::{EndOfStream, Hole, Page, PageSync, PushPageError, StreamDecoder, StreamEncoder};
 
 const SERIAL: u32 = 0x0403_0201;
 
@@ -113,6 +113,24 @@ fn encode_pages(packets: &[usize], headers: &[Header]) -> Vec<[Vec<u8>; 2]> {
     pages
 }
 
+fn push_packet(stream: &mut StreamEncoder, packets: &[usize], number: usize, position: usize) {
+    let end = if number + 1 == packets.len() {
+        EndOfStream::Yes
+    } else {
+        EndOfStream::No
+    };
+    let data = packet_data(number, packets[number]);
+    let position = position.try_into().unwrap();
+    stream.push_packet(&data, Some(position), end).unwrap();
+}
+
+/// Moves the finished pages of the stream to `pages`.
+fn take_pages(stream: &mut StreamEncoder, pages: &mut Vec<[Vec<u8>; 2]>) {
+    while let Some(page) = stream.next_page() {
+        pages.push([page.header().to_vec(), page.body().to_vec()]);
+    }
+}
+
 fn sync_pages() -> Vec<[Vec<u8>; 2]> {
     encode_pages(&PAGE_PACKETS, &PAGES)
 }
@@ -126,6 +144,14 @@ fn test_pack(
     packet_skip: usize,
 ) {
     let pages = encode_pages(packets, headers);
+    let mut stream = StreamEncoder::new(SERIAL);
+    let mut written = Vec::new();
+    for number in 0..packets.len() {
+        push_packet(&mut stream, packets, number, 7 + 1024 * number);
+        take_pages(&mut stream, &mut written);
+    }
+    assert!(written == pages);
+
     let mut expected_pages = pages.iter().skip(page_skip);
     let mut expected_packets = packets.iter().enumerate().skip(packet_skip);
     let mut sync = PageSync::new();
@@ -316,6 +342,17 @@ fn a_page_without_data() {
         header(5, 2055, 2, 0xe560_e0d4, &[(0, 1)]),
     ];
     test_pack(&[0, 100, 64_770], &headers, 0, 0, 0);
+}
+
+#[test]
+fn pages_of_buffered_packets() {
+    let mut stream = StreamEncoder::new(SERIAL);
+    for number in 0..PAGE_PACKETS.len() {
+        push_packet(&mut stream, &PAGE_PACKETS, number, 1000 * (number + 1));
+    }
+    let mut pages = Vec::new();
+    take_pages(&mut stream, &mut pages);
+    assert!(pages == sync_pages());
 }
 
 /// Reads all pages and returns those with these numbers to a stream.

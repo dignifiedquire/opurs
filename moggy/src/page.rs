@@ -3,10 +3,11 @@
 use crate::{InvalidPage, crc::update_crc, packet::granule_position};
 
 pub(crate) const FIXED_LEN: usize = 27;
+pub(crate) const MAX_HEADER_LEN: usize = FIXED_LEN + 255;
 
-const CONTINUED: u8 = 0x01;
-const FIRST: u8 = 0x02;
-const LAST: u8 = 0x04;
+pub(crate) const CONTINUED: u8 = 0x01;
+pub(crate) const FIRST: u8 = 0x02;
+pub(crate) const LAST: u8 = 0x04;
 
 /// The data for an Ogg page.
 ///

@@ -4,10 +4,10 @@ use std::ffi::c_long;
 #[cfg(feature = "std")]
 use std::io::{self, Read};
 
-use moggy::{Page, PageSeek, PageSync, StreamDecoder};
+use moggy::{EndOfStream, Page, PageSeek, PageSync, StreamDecoder};
 use moggy_tools::{
     libogg,
-    lockstep::{Call, Coverage, Lockstep},
+    lockstep::{Call, Coverage, EncodeCall, Lockstep, encode},
 };
 use proptest::{
     collection::vec,
@@ -265,6 +265,63 @@ fn plain_calls() -> impl Strategy<Value = Vec<Call>> {
     })
 }
 
+fn packet_data() -> impl Strategy<Value = Vec<u8>> {
+    let len = prop_oneof![
+        3 => 0..4_usize,
+        3 => 250..260_usize,
+        3 => 0..1500_usize,
+        1 => Just(65_025),
+        1 => 0..200_000_usize,
+    ];
+    (len, any::<u8>()).prop_map(|(len, step)| {
+        let bytes = (0..=255_u8).cycle().map(|i| step.wrapping_mul(i));
+        bytes.take(len).collect()
+    })
+}
+
+fn packet(end: impl Strategy<Value = EndOfStream>) -> impl Strategy<Value = EncodeCall> {
+    let parts = prop_oneof![
+        4 => packet_data().prop_map(|data| vec![data]),
+        1 => vec(packet_data(), 0..4),
+    ];
+    (parts, any::<Option<i64>>(), end).prop_map(|(mut parts, granule_position, end)| {
+        if parts.len() == 1 {
+            EncodeCall::PushPacket {
+                data: parts.remove(0),
+                granule_position,
+                end,
+            }
+        } else {
+            EncodeCall::PushPacketParts {
+                parts,
+                granule_position,
+                end,
+            }
+        }
+    })
+}
+
+fn next_page() -> impl Strategy<Value = EncodeCall> {
+    let fill = || prop_oneof![0..3_usize, 0..70_000_usize, any::<usize>()];
+    prop_oneof![
+        6 => Just(EncodeCall::NextPage),
+        3 => fill().prop_map(EncodeCall::NextPageWithFill),
+        1 => Just(EncodeCall::FlushPage),
+        1 => fill().prop_map(EncodeCall::FlushPageWithFill),
+    ]
+}
+
+fn encode_calls() -> impl Strategy<Value = Vec<EncodeCall>> {
+    let end = prop_oneof![30 => Just(EndOfStream::No), 1 => Just(EndOfStream::Yes)];
+    let call = prop_oneof![
+        80 => packet(end),
+        60 => next_page(),
+        1 => Just(EncodeCall::Reset),
+        1 => any::<u32>().prop_map(EncodeCall::ResetWithSerial),
+    ];
+    vec(call, 0..120)
+}
+
 /// Returns the pages that C finds, also behind a damaged header at the end.
 ///
 /// C finds those only if as many bytes follow as the header announces. So many zeros also complete a
@@ -315,6 +372,51 @@ proptest! {
     #[test]
     fn reading_to_the_end(calls in plain_calls()) {
         Lockstep::new(SERIAL).run(&calls);
+    }
+
+    #[test]
+    fn encoding_in_any_order(serial: u32, calls in encode_calls()) {
+        let _ = encode(serial, &calls);
+    }
+
+    #[test]
+    fn written_packets_are_read_back(
+        calls in vec((packet(Just(EndOfStream::No)), vec(next_page(), 0..3)), 0..40),
+        last in packet(Just(EndOfStream::Yes)),
+    ) {
+        let mut calls = calls.into_iter().flat_map(|(packet, pages)| {
+            [vec![packet], pages].concat()
+        }).collect::<Vec<_>>();
+        calls.push(last);
+        let written = calls.iter().filter_map(|call| match call {
+            EncodeCall::PushPacket { data, .. } => Some(data.clone()),
+            EncodeCall::PushPacketParts { parts, .. } => Some(parts.concat()),
+            _ => None,
+        });
+        let written = written.collect::<Vec<_>>();
+        let len = written.iter().map(Vec::len).sum::<usize>();
+        calls.extend(vec![EncodeCall::NextPage; written.len() + len / 60_000 + 1]);
+        let pages = encode(SERIAL, &calls);
+
+        let mut stream = StreamDecoder::new(SERIAL);
+        let mut read = Vec::new();
+        for page in &pages {
+            let (header, body) = page.split_at(27 + usize::from(page[26]));
+            stream.push_page(&Page::new(header, body).unwrap()).unwrap();
+            while let Some(packet) = stream.next_packet().unwrap() {
+                prop_assert_eq!(packet.is_first, read.is_empty());
+                prop_assert_eq!(packet.is_last, read.len() + 1 == written.len());
+                read.push(packet.data.to_vec());
+            }
+        }
+        prop_assert!(read == written, "{} of {} packets", read.len(), written.len());
+
+        let calls = pages.into_iter().flat_map(|page| {
+            let packets = vec![Call::NextPacket; usize::from(page[26]) + 1];
+            [vec![Call::PushBytes(page), Call::NextPage], packets].concat()
+        });
+        let coverage = Lockstep::new(SERIAL).run(&calls.collect::<Vec<_>>());
+        prop_assert_eq!(coverage.packets, written.len());
     }
 
     #[test]
@@ -382,6 +484,26 @@ fn the_calls_reach_every_result() {
         "{sum:?}"
     );
     assert!(sum.packets > 300 && sum.holes > 100, "{sum:?}");
+}
+
+#[test]
+fn a_page_needs_four_packets_with_more_than_4096_bytes() {
+    let packet = |len| EncodeCall::PushPacket {
+        data: vec![1; len],
+        granule_position: Some(1),
+        end: EndOfStream::No,
+    };
+    for (lens, pages) in [
+        (&[1024, 1024, 1024, 1024, 1][..], 0),
+        (&[1024, 1024, 1024, 1025, 1], 1),
+        (&[1024, 1024, 1024, 1025], 0),
+        (&[2048, 2048, 2048, 1], 0),
+    ] {
+        let mut calls = vec![packet(1), EncodeCall::NextPage];
+        calls.extend(lens.iter().copied().map(packet));
+        calls.push(EncodeCall::NextPage);
+        assert_eq!(encode(SERIAL, &calls).len(), 1 + pages, "{lens:?}");
+    }
 }
 
 // The system hands out the memory of the zeros only when something writes to it, and nothing does.

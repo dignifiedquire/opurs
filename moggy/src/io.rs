@@ -107,6 +107,21 @@ impl<R: Read> PageReader<R> {
     }
 }
 
+impl Page<'_> {
+    /// Writes the header and the body.
+    ///
+    /// Each is a write of its own, so a file is best wrapped in a
+    /// [`BufWriter`](std::io::BufWriter).
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the writer. A part of the page can be written then.
+    pub fn write_to(&self, mut writer: impl Write) -> io::Result<()> {
+        writer.write_all(self.header())?;
+        writer.write_all(self.body())
+    }
+}
+
 impl PageSync {
     /// Reads new input behind the buffered bytes, and returns their number. It is 0 at the end of the
     /// input.
