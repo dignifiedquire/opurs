@@ -365,32 +365,29 @@ fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
             specs
         },
     );
-    (
-        specs,
-        prop_oneof![1 => Just(-1i32), 4 => Just(0), 1 => Just(1)],
-    )
-        .prop_map(|(specs, miscount)| {
-            let last = specs.len() - 1;
-            let packet = specs
-                .iter()
-                .enumerate()
-                .flat_map(|(index, spec)| {
-                    let delimiter = if index == last {
-                        Delimiter::BufferEnd
-                    } else {
-                        Delimiter::LastFrameSize
-                    };
-                    build(spec, delimiter)
-                })
-                .collect();
-            let streams = specs.len() as i32;
-            let streams = if miscount == 0 || streams + miscount < 1 {
-                streams
-            } else {
-                streams + miscount
-            };
-            (packet, streams as usize)
-        })
+    let miscount = prop_oneof![1 => Just(-1i32), 4 => Just(0), 1 => Just(1)];
+    (specs, miscount).prop_map(|(specs, miscount)| {
+        let last = specs.len() - 1;
+        let packet = specs
+            .iter()
+            .enumerate()
+            .flat_map(|(index, spec)| {
+                let delimiter = if index == last {
+                    Delimiter::BufferEnd
+                } else {
+                    Delimiter::LastFrameSize
+                };
+                build(spec, delimiter)
+            })
+            .collect();
+        let streams = specs.len() as i32;
+        let streams = if miscount == 0 || streams + miscount < 1 {
+            streams
+        } else {
+            streams + miscount
+        };
+        (packet, streams as usize)
+    })
 }
 
 fn extensions() -> impl Strategy<Value = Vec<ExtensionData>> {
