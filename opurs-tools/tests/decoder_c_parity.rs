@@ -1,10 +1,10 @@
 mod test_common;
 
 use std::ops::Range;
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use std::{iter, sync::mpsc, thread, time::Duration};
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use libopus_sys::OPUS_SET_DRED_DURATION_REQUEST;
 #[cfg(feature = "qext")]
 use libopus_sys::OPUS_SET_QEXT_REQUEST;
@@ -20,7 +20,7 @@ use libopus_sys::{
     OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
 use opurs::{Channels, SampleRate, packet::Packet};
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use opurs::{
     dred::{Dred, DredDecoder, Processing},
     internals::{
@@ -84,12 +84,12 @@ enum Reception {
     Lost,
     LostWithFec,
     /// The packet is lost and concealed from the DRED data of a later packet.
-    #[cfg(feature = "dnn")]
+    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     LostWithDred(DredRecovery),
 }
 
 /// The recovery of a lost packet from the DRED data `ahead` packets later.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[derive(Clone, Debug)]
 struct DredRecovery {
     ahead: usize,
@@ -101,7 +101,7 @@ struct DredRecovery {
 }
 
 /// What happens to the packet carrying the DRED data.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[derive(Clone, Copy, Debug)]
 enum DredDamage {
     Intact,
@@ -111,7 +111,7 @@ enum DredDamage {
 }
 
 /// The `max_dred_samples` of a DRED parse.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[derive(Clone, Copy, Debug)]
 enum DredSamples {
     /// Enough to reach back to the start of the lost packet.
@@ -120,7 +120,7 @@ enum DredSamples {
 }
 
 /// The step decoding the DRED features of a parse.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[derive(Clone, Copy, Debug)]
 enum DredDecodeStep {
     AtParse,
@@ -130,7 +130,7 @@ enum DredDecodeStep {
 }
 
 /// The `dred_offset` of a DRED decode.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[derive(Clone, Copy, Debug)]
 enum DredOffset {
     /// The audio between the lost packet and the DRED packet.
@@ -188,7 +188,7 @@ fn encoder_control() -> impl Strategy<Value = (i32, i32)> {
         (0..=100).prop_map(|v| (OPUS_SET_PACKET_LOSS_PERC_REQUEST, v)),
         (0..=1).prop_map(|v| (OPUS_SET_DTX_REQUEST, v)),
     ];
-    #[cfg(feature = "dnn")]
+    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     let rate = prop_oneof![
         4 => rate,
         1 => (0..=104).prop_map(|v| (OPUS_SET_DRED_DURATION_REQUEST, v)),
@@ -261,7 +261,7 @@ fn stream() -> impl Strategy<Value = Stream> {
 }
 
 /// Returns encoder controls that enable DRED from the first frame in half the streams.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
     prop_oneof![
         Just(Vec::new()),
@@ -272,7 +272,7 @@ fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
     ]
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
 fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
     Just(Vec::new())
 }
@@ -372,17 +372,17 @@ fn reception(network: Network) -> BoxedStrategy<Reception> {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_weight() -> u32 {
     2
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
 fn dred_weight() -> u32 {
     0
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_recovery() -> BoxedStrategy<Reception> {
     (
         1..=4usize,
@@ -431,7 +431,7 @@ fn dred_recovery() -> BoxedStrategy<Reception> {
         .boxed()
 }
 
-#[cfg(not(feature = "dnn"))]
+#[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
 fn dred_recovery() -> BoxedStrategy<Reception> {
     Just(Reception::Lost).boxed()
 }
@@ -548,7 +548,7 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
 
 /// Returns the DRED operations recovering the packet at `index` with `recovery`, or `None`
 /// if no packet follows far enough.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_ops(
     recovery: &DredRecovery,
     packets: &[Vec<u8>],
@@ -644,7 +644,7 @@ fn build_decoder_ops(scenario: &Scenario, packets: &[Vec<u8>], network: Network)
                 Some(next) => (next.clone(), PacketPart::Fec),
                 None => (Vec::new(), PacketPart::Audio),
             },
-            #[cfg(feature = "dnn")]
+            #[cfg(all(feature = "dred", feature = "builtin-weights"))]
             Reception::LostWithDred(ref recovery) => {
                 match dred_ops(recovery, packets, index, rate, step.format, frame_size) {
                     Some(dred) if network == Network::Lossy => {
@@ -681,7 +681,7 @@ fn format_op(op: &DecoderOp) -> String {
             packet.len(),
             packet.first()
         ),
-        #[cfg(feature = "dnn")]
+        #[cfg(all(feature = "dred", feature = "builtin-weights"))]
         DecoderOp::DredParse {
             packet,
             max_dred_samples,
@@ -974,7 +974,7 @@ fn mode_changes_at_96_khz_match_c() {
 }
 
 /// Returns operations that conceal `frames` lost packets of 20 ms at 48 kHz.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn lost_frames(frames: usize) -> Vec<DecoderOp> {
     let op = DecoderOp::Decode {
         packet: Vec::new(),
@@ -985,7 +985,7 @@ fn lost_frames(frames: usize) -> Vec<DecoderOp> {
     vec![op; frames]
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn changes_of_the_concealment_within_a_loss_match_c() {
     let square = |amplitude| Signal::Square { hz: 150, amplitude };
@@ -1054,7 +1054,7 @@ fn changes_of_the_concealment_within_a_loss_match_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_decode_at_extreme_offsets_matches_c() {
     let stream = Stream {
@@ -1096,7 +1096,7 @@ fn dred_decode_at_extreme_offsets_matches_c() {
 }
 
 /// Returns a packet of one empty 20 ms CELT frame with the DRED `payload`.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_packet(payload: &[u8]) -> Vec<u8> {
     let mut data = vec![b'D', DRED_EXPERIMENTAL_VERSION as u8];
     data.extend(payload);
@@ -1114,7 +1114,7 @@ fn dred_packet(payload: &[u8]) -> Vec<u8> {
 }
 
 /// Returns 400 ms of `signal` at `sample_rate` in packets of 20 ms.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn voice_packets(signal: &Signal, sample_rate: i32) -> Vec<Vec<u8>> {
     encode(&Stream {
         sample_rate,
@@ -1130,7 +1130,7 @@ fn voice_packets(signal: &Signal, sample_rate: i32) -> Vec<Vec<u8>> {
 }
 
 /// Returns a DRED encoder with the latent vectors of 1.2 s of `signal`.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_encoder(signal: &Signal) -> DredEncoder {
     let mut encoder = DredEncoder::new();
     encoder.init(16_000, 1);
@@ -1145,7 +1145,7 @@ fn dred_encoder(signal: &Signal) -> DredEncoder {
 
 /// Returns a packet with the latent vectors of `encoder`, coded with the quantizers from `q0` to
 /// `qmax`.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_encoder_packet(encoder: &mut DredEncoder, q0: usize, qmax: usize) -> Vec<u8> {
     let mut payload = [0; 1000];
     let active = [1; 512];
@@ -1154,7 +1154,7 @@ fn dred_encoder_packet(encoder: &mut DredEncoder, q0: usize, qmax: usize) -> Vec
 }
 
 /// Returns an operation that decodes a 20 ms `packet` at 16 kHz.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn decode_20_ms_op(packet: &[u8], format: SampleFormat) -> DecoderOp {
     DecoderOp::Decode {
         packet: packet.to_vec(),
@@ -1165,7 +1165,7 @@ fn decode_20_ms_op(packet: &[u8], format: SampleFormat) -> DecoderOp {
 }
 
 /// Returns operations that conceal all the audio that the DRED data of `packet` covers.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_concealment_ops(packet: Vec<u8>, format: SampleFormat) -> Vec<DecoderOp> {
     let rate = SampleRate::Hz16000;
     let decoder = DredDecoder::new().expect("built-in model");
@@ -1189,7 +1189,7 @@ fn dred_concealment_ops(packet: Vec<u8>, format: SampleFormat) -> Vec<DecoderOp>
 }
 
 /// Applies `ops` to a mono decoder at 16 kHz and fails on the first difference from C.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn compare_with_c(context: &str, ops: &[DecoderOp]) {
     let mut pair = DecoderPair::new(SampleRate::Hz16000, Channels::Mono).expect("valid decoder");
     for (index, op) in ops.iter().enumerate() {
@@ -1199,7 +1199,7 @@ fn compare_with_c(context: &str, ops: &[DecoderOp]) {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn every_dred_quantizer_limit_decodes_like_c() {
     let signal = Signal::Noise { amplitude: 8000 };
@@ -1222,7 +1222,7 @@ fn every_dred_quantizer_limit_decodes_like_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_latents_beyond_the_range_of_the_encoder_decode_like_c() {
     let signal = Signal::Noise { amplitude: 8000 };
@@ -1247,7 +1247,7 @@ fn dred_latents_beyond_the_range_of_the_encoder_decode_like_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_parse_covers_the_requested_audio_as_c_does() {
     let mut encoder = dred_encoder(&Signal::Noise { amplitude: 8000 });
@@ -1269,7 +1269,7 @@ fn dred_parse_covers_the_requested_audio_as_c_does() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn unused_dred_features_do_not_change_a_later_loss() {
     let signal = Signal::Sine {
@@ -1297,7 +1297,7 @@ fn unused_dred_features_do_not_change_a_later_loss() {
     compare_with_c("loss without DRED", &ops);
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_concealment_past_the_end_of_the_features_matches_c() {
     let signal = Signal::Sine {
@@ -1327,14 +1327,14 @@ fn dred_concealment_past_the_end_of_the_features_matches_c() {
     compare_with_c("60 ms from 20 ms of features", &ops);
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 const SQUARE_WAVE: Signal = Signal::Square {
     hz: 150,
     amplitude: 9_000,
 };
 
 /// Returns 400 ms of [`SQUARE_WAVE`] at 16 kHz in packets of 20 ms, coded with SILK and with CELT.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn silk_and_celt_packets() -> [(&'static str, Vec<Vec<u8>>); 2] {
     [
         ("SILK", MODE_SILK_ONLY, OPUS_APPLICATION_VOIP),
@@ -1357,7 +1357,7 @@ fn silk_and_celt_packets() -> [(&'static str, Vec<Vec<u8>>); 2] {
 }
 
 /// Returns operations that decode the first `received` of `packets`, and conceal `lost` more.
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn run_ops(packets: &[Vec<u8>], received: usize, lost: usize) -> Vec<DecoderOp> {
     packets[..received]
         .iter()
@@ -1367,7 +1367,7 @@ fn run_ops(packets: &[Vec<u8>], received: usize, lost: usize) -> Vec<DecoderOp> 
         .collect()
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn a_neural_concealment_after_earlier_losses_matches_c() {
     for (context, packets) in silk_and_celt_packets() {
@@ -1386,7 +1386,7 @@ fn a_neural_concealment_after_earlier_losses_matches_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn a_neural_concealment_after_a_reset_matches_c() {
     for (context, packets) in silk_and_celt_packets() {
@@ -1407,7 +1407,7 @@ fn a_neural_concealment_after_a_reset_matches_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn complexity_changes_within_a_loss_match_c() {
     for (context, packets) in silk_and_celt_packets() {
@@ -1430,7 +1430,7 @@ fn complexity_changes_within_a_loss_match_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn changes_between_dred_and_the_neural_concealment_match_c() {
     let packet = dred_encoder_packet(&mut dred_encoder(&SQUARE_WAVE), 8, 15);
@@ -1460,7 +1460,7 @@ fn changes_between_dred_and_the_neural_concealment_match_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_output_above_twice_full_scale_matches_c_in_24_bits() {
     let signal = Signal::Noise { amplitude: 30_000 };
@@ -1476,7 +1476,7 @@ fn dred_output_above_twice_full_scale_matches_c_in_24_bits() {
     compare_with_c("24-bit output", &ops);
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn unprocessed_dred_is_rejected_as_in_c() {
     let signal = Signal::Noise { amplitude: 8000 };
@@ -1509,7 +1509,7 @@ fn unprocessed_dred_is_rejected_as_in_c() {
     }
 }
 
-#[cfg(feature = "dnn")]
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
     let packet = dred_packet(&[0xFF; 1000]);
