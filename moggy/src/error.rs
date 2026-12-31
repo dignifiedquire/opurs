@@ -12,7 +12,7 @@ pub struct Hole;
 #[error("out of memory")]
 pub struct OutOfMemory;
 
-/// More bytes than a [`PageSync`](crate::PageSync) can hold.
+/// More bytes than a [`PageSync`](crate::PageSync) can hold, or too little memory for them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[error("the buffer is full")]
 pub struct BufferFull;

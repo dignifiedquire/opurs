@@ -90,6 +90,10 @@ impl StreamDecoder {
     }
 
     /// Returns whether we have buffered the last packet in the logical bitstream.
+    ///
+    /// This stays true until a reset, also after
+    /// [`next_packet`](Self::next_packet) has returned the packet. So take out
+    /// packets until there are no more, whatever this returns.
     // Upstream C: libogg/src/framing.c:ogg_stream_eos
     #[doc(alias = "ogg_stream_eos")]
     #[must_use]
