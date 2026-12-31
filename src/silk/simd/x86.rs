@@ -11,9 +11,10 @@ use core::{iter, ops::Range};
 use crate::silk::{
     constants::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
-        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
-        SHAPE_LPC_WIN_MAX,
+        MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
+        QUANT_LEVEL_ADJUST_Q10, SHAPE_LPC_WIN_MAX,
     },
+    decoder_state::{DecoderFrameParams, DecoderState, synthesize_speech_scalar},
     fixed_point::{
         RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, fix_const, inverse32_varq, lin2log, rand,
         rshift_round, smlawb, smlawt, smulbb, smulwb, smulww,
@@ -516,6 +517,32 @@ pub(crate) fn down_fir_interpol_avx2<'a>(
             out
         }
     }
+}
+
+/// Runs [`DecoderState::synthesize_scalar`], compiled for AVX2.
+#[target_feature(enable = "avx2")]
+pub(crate) fn synthesize_avx2(
+    state: &mut DecoderState,
+    params: &mut DecoderFrameParams,
+    xq: &mut [i16],
+    pulses: &[i16],
+) {
+    state.synthesize_scalar(params, xq, pulses);
+}
+
+/// Runs [`synthesize_speech_scalar`], compiled for AVX2.
+// Inlined into `synthesize_avx2`, LLVM computes a part of the filter in scalar code, and voice takes
+// longer than without AVX2.
+#[target_feature(enable = "avx2")]
+#[inline(never)]
+pub(crate) fn synthesize_speech_avx2<const ORDER: usize>(
+    s_lpc_q14: &mut [i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER],
+    res_q14: &[i32],
+    a_q12: &[i16],
+    gain_q10: i32,
+    xq: &mut [i16],
+) {
+    synthesize_speech_scalar::<ORDER>(s_lpc_q14, res_q14, a_q12, gain_q10, xq);
 }
 
 /// Returns `smulww(v, gain)` per lane, with one gain for all lanes.

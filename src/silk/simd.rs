@@ -15,7 +15,8 @@ use core::iter;
 use crate::{
     arch::Arch,
     silk::{
-        constants::{MAX_SHAPE_LPC_ORDER, SHAPE_LPC_WIN_MAX},
+        constants::{MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, SHAPE_LPC_WIN_MAX},
+        decoder_state::{DecoderFrameParams, DecoderState, synthesize_speech_scalar},
         ltp::{VqWmatEcParams, VqWmatEcResult},
         nsq::PredictionCoefs,
         resampler::down_fir::{ResamplerDownFirParams, down_fir_interpol_scalar},
@@ -159,6 +160,45 @@ pub(crate) fn down_fir_interpol<'a>(
 
     let _ = arch;
     down_fir_interpol_scalar(out, buf, params, max_index_q16, index_increment_q16)
+}
+
+/// Runs [`DecoderState::synthesize_scalar`], compiled for AVX2 if the CPU has it.
+pub(crate) fn synthesize(
+    state: &mut DecoderState,
+    params: &mut DecoderFrameParams,
+    xq: &mut [i16],
+    pulses: &[i16],
+) {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if state.arch.has_avx2() {
+        // SAFETY: `has_avx2()` holds only when the target includes AVX2 and FMA or runtime detection
+        // found them, because other crates cannot construct a SIMD tier of `Arch`.
+        unsafe { x86::synthesize_avx2(state, params, xq, pulses) };
+        return;
+    }
+
+    state.synthesize_scalar(params, xq, pulses);
+}
+
+/// Runs [`synthesize_speech_scalar`], compiled for AVX2 if the CPU has it.
+pub(crate) fn synthesize_speech<const ORDER: usize>(
+    s_lpc_q14: &mut [i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER],
+    res_q14: &[i32],
+    a_q12: &[i16],
+    gain_q10: i32,
+    xq: &mut [i16],
+    arch: Arch,
+) {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if arch.has_avx2() {
+        // SAFETY: `arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
+        unsafe { x86::synthesize_speech_avx2::<ORDER>(s_lpc_q14, res_q14, a_q12, gain_q10, xq) };
+        return;
+    }
+
+    let _ = arch;
+    synthesize_speech_scalar::<ORDER>(s_lpc_q14, res_q14, a_q12, gain_q10, xq);
 }
 
 /// Computes LPC coefficients with Burg's method, compiled for NEON if the CPU has it.

@@ -17,6 +17,8 @@ use crate::dnn::osce::OsceModel;
 use crate::dnn::osce::OsceState;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
+#[cfg(feature = "simd")]
+use crate::silk::simd::{synthesize, synthesize_speech};
 use crate::{
     arch::{Arch, select_arch},
     celt::range_coder::RangeCoder,
@@ -198,7 +200,8 @@ impl DecoderState {
                 self.indices.quant_offset_type,
             );
             self.decode_parameters(&mut ps_dec_ctrl, cond_coding);
-            self.synthesize(
+            synthesize(
+                self,
                 &mut ps_dec_ctrl,
                 &mut p_out_slice[..self.frame_length],
                 &pulses[..self.frame_length],
@@ -382,8 +385,13 @@ impl DecoderState {
 
     /// Performs inverse NSQ operation LTP + LPC, from `pulses` to the speech `xq`.
     // Upstream C: silk/decode_core.c:silk_decode_core
-    #[inline]
-    fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {
+    #[inline(always)]
+    pub(crate) fn synthesize_scalar(
+        &mut self,
+        ps_dec_ctrl: &mut DecoderFrameParams,
+        xq: &mut [i16],
+        pulses: &[i16],
+    ) {
         // Only voiced subframes use the long-term prediction buffers, including the first two after a
         // loss in voiced speech.
         let is_voiced = self.indices.signal_type == SignalType::Voiced
@@ -550,6 +558,7 @@ impl DecoderState {
                 a_q12,
                 gain_q10,
                 &mut xq[k * self.subfr_length..][..self.subfr_length],
+                self.arch,
             );
 
             /* Update LPC filter state */
@@ -578,11 +587,36 @@ pub(crate) struct DecoderFrameParams {
     pub ltp_scale_q14: i32,
 }
 
+/// Calls [`DecoderState::synthesize_scalar`], in a build without SIMD.
+#[cfg(not(feature = "simd"))]
+fn synthesize(
+    state: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
+    xq: &mut [i16],
+    pulses: &[i16],
+) {
+    state.synthesize_scalar(ps_dec_ctrl, xq, pulses);
+}
+
+/// Calls [`synthesize_speech_scalar`], in a build without SIMD.
+#[cfg(not(feature = "simd"))]
+fn synthesize_speech<const ORDER: usize>(
+    s_lpc_q14: &mut [i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER],
+    res_q14: &[i32],
+    a_q12: &[i16],
+    gain_q10: i32,
+    xq: &mut [i16],
+    _arch: Arch,
+) {
+    synthesize_speech_scalar::<ORDER>(s_lpc_q14, res_q14, a_q12, gain_q10, xq);
+}
+
 /// Filters the residual of a subframe with the LPC synthesis filter, and scales it to speech.
 ///
 /// `s_lpc_q14` starts with the last `MAX_LPC_ORDER` samples and receives the new ones after them.
-#[inline]
-fn synthesize_speech<const ORDER: usize>(
+// Only code inlined into an AVX2 function is compiled for AVX2.
+#[inline(always)]
+pub(crate) fn synthesize_speech_scalar<const ORDER: usize>(
     s_lpc_q14: &mut [i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER],
     res_q14: &[i32],
     a_q12: &[i16],
