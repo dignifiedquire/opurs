@@ -42,6 +42,8 @@ flags+=(-DHAVE_FMINF -DHAVE_FMAXF -DVAR_ARRAYS -ffp-contract=off)
 flags+=(-I"$headers" -Isrc/libogg/include -Isrc/libopusenc/include -Isrc/opusfile/include)
 flags+=(-Isrc/opus-tools/win32 -Isrc/flac/include -Isrc/flac/src/libFLAC/include)
 flags+=(-DHAVE_LIBFLAC -DFLAC__HAS_OGG=1 -DFLAC__NO_ASM -DFLAC__NO_DLL -DHAVE_LROUND -DHAVE_FSEEKO)
+# Without this, libFLAC prints a line for each damaged frame.
+flags+=(-DNDEBUG)
 
 # Arguments: the project and its version, then its files without the ending.
 compile() {

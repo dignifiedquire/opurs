@@ -5,9 +5,9 @@ use std::{f64::consts::TAU, fs, process::Command};
 use crate::{
     encode::{Wav, split_tags, to_16_bits},
     files::{CONTINUED, split_pages},
-    flac::{Flac, tag_block, to_integers},
+    flac::{Coding, Flac, tag_block, to_integers},
     opusinfo::{Tools, setup_tools},
-    pictures::{COVER, Picture, png},
+    pictures::{COVER, JPEG, Picture, png},
 };
 
 /// 3 seconds and a part of a frame.
@@ -122,6 +122,16 @@ fn setup_flac_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
     loud[5000] = 32_768;
     let loud = Flac::new(2, 16, &loud).build();
     inputs.push(("FLAC with too few bits".into(), loud, Vec::new()));
+    let flac = Flac::new(2, 16, &samples);
+    let invalid = Flac {
+        coding: Coding::NegativeShift,
+        ..Flac::new(2, 16, &samples)
+    };
+    let invalid = flac.build_with(&invalid, 2);
+    inputs.push(("FLAC with a negative shift".into(), invalid, Vec::new()));
+    let metadata = Flac::new(2, 17, &samples).metadata().concat();
+    let damaged = [metadata, flac.frames().concat()].concat();
+    inputs.push(("FLAC with damaged bits".into(), damaged, Vec::new()));
     let gains = tag_block(&[
         b"TITLE=\xc3\xa9",
         b"replaygain_reference_loudness=88 dB",
@@ -138,7 +148,17 @@ fn setup_flac_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
         description: "Front",
         ..COVER
     };
-    let pictures = [picture(3, &cover), picture(1, &icon), picture(3, b"text")];
+    let address = Picture {
+        mime_type: "-->\0hidden",
+        ..picture(3, &cover)
+    };
+    let pictures = [
+        picture(3, &cover),
+        picture(1, &icon),
+        picture(3, b"text"),
+        picture(21, JPEG),
+        address,
+    ];
     let mut blocks = pictures.map(|picture| (6, picture.encode())).to_vec();
     blocks.insert(1, gains);
     blocks.push(tag_block(&[b"REPLAYGAIN_TRACK_GAIN=2"]));

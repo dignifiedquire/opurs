@@ -16,9 +16,10 @@ use crc::{CRC_16_UMTS, Crc};
 use crate::{
     error::Error,
     headers::{Comments, split_string, until_nul},
+    info::short_text,
     input::{read_up_to, skip},
     ogg_flac::OggFlac,
-    picture, print_message, terminal_text,
+    picture, print_message,
 };
 
 pub(crate) const FLAC_START: &[u8] = b"fLaC";
@@ -37,6 +38,10 @@ const PIECE_LEN: u64 = 1 << 15;
 
 /// How often the search for an intact frame can go over the whole file.
 const MAX_SEARCHES: u64 = 16;
+
+/// The length of the input buffer of libFLAC. After a damaged frame, it can go back only within it.
+// Upstream C: flac/src/libFLAC/bitreader.c:FLAC__bitreader_rewind_to_after_last_seen_framesync
+const LIBFLAC_BUFFER_LEN: usize = 1 << 13;
 
 // Upstream C: flac/src/libFLAC/crc.c:FLAC__crc16
 static FRAME_CHECKSUM: Crc<u16> = Crc::<u16>::new(&CRC_16_UMTS);
@@ -73,6 +78,23 @@ impl StreamInfo {
     }
 }
 
+/// The metadata of one kind that is left out.
+#[derive(Debug, Default)]
+struct LeftOut {
+    count: u64,
+    /// A description of the first case.
+    first: String,
+}
+
+impl LeftOut {
+    fn add(&mut self, describe: impl FnOnce() -> String) {
+        if self.count == 0 {
+            self.first = describe();
+        }
+        self.count += 1;
+    }
+}
+
 /// Converts the metadata for the output.
 #[derive(Debug)]
 pub(crate) struct Metadata<'a> {
@@ -84,6 +106,9 @@ pub(crate) struct Metadata<'a> {
     pub(crate) gain: i16,
     /// A bit for each of the two icons, because a file can have only one of each.
     icons: u32,
+    invalid_tags: LeftOut,
+    invalid_gains: LeftOut,
+    invalid_pictures: LeftOut,
 }
 
 impl<'a> Metadata<'a> {
@@ -94,11 +119,28 @@ impl<'a> Metadata<'a> {
             comments,
             gain: 0,
             icons: 0,
+            invalid_tags: LeftOut::default(),
+            invalid_gains: LeftOut::default(),
+            invalid_pictures: LeftOut::default(),
         }
     }
 
-    fn warn(&self, message: &str) {
-        print_message(self.file, &format!("warning: {message}"));
+    /// Prints a single warning for each kind, because a file can have millions of cases.
+    fn warn(&self) {
+        for (left_out, label) in [
+            (&self.invalid_tags, "tags without a value"),
+            (&self.invalid_gains, "invalid gains"),
+            (
+                &self.invalid_pictures,
+                "pictures that Opus files cannot have",
+            ),
+        ] {
+            let LeftOut { count, first } = left_out;
+            if *count > 0 {
+                let message = format!("warning: {label} are left out ({count}), first: {first}");
+                print_message(self.file, &message);
+            }
+        }
     }
 
     /// Reads all blocks in front of the audio.
@@ -135,6 +177,7 @@ impl<'a> Metadata<'a> {
                 return Err(Error::FlacMetadata);
             }
             if is_last {
+                self.warn();
                 return info.ok_or(Error::FlacMetadata);
             }
         }
@@ -156,11 +199,13 @@ impl<'a> Metadata<'a> {
             }
             let comment = split_string(&mut rest).ok_or(Error::FlacMetadata)?;
             let comment = until_nul(comment);
+            if comment.is_empty() {
+                continue;
+            }
             let mut parts = comment.splitn(2, |&byte| byte == b'=');
             let key = parts.next().unwrap_or_default();
             let Some(value) = parts.next() else {
-                let text = terminal_text(comment);
-                self.warn(&format!("the tag `{text}` has no value, so it is left out"));
+                self.invalid_tags.add(|| short_text(comment));
                 continue;
             };
             // Opus has another form for the gains, and none for the peaks.
@@ -177,8 +222,7 @@ impl<'a> Metadata<'a> {
             let number = parse_gain(value);
             if number.is_none() {
                 // `opusenc` uses 0 for an invalid gain of the track.
-                let text = terminal_text(comment);
-                self.warn(&format!("the gain `{text}` is invalid, so it is left out"));
+                self.invalid_gains.add(|| short_text(comment));
             }
             *gain = number.or(*gain);
         }
@@ -200,16 +244,19 @@ impl<'a> Metadata<'a> {
     // Upstream C: opus-tools/src/flac.c:metadata_callback, flac/src/libFLAC/stream_decoder.c:read_metadata_picture_
     fn add_picture(&mut self, block: &[u8]) -> Result<(), Error> {
         let mut rest = block;
-        let fields = picture::Fields::split(&mut rest).ok_or(Error::FlacMetadata)?;
+        let mut fields = picture::Fields::split(&mut rest).ok_or(Error::FlacMetadata)?;
         if !rest.is_empty() {
             return Err(Error::FlacMetadata);
+        }
+        // libFLAC also replaces an unknown type by the one for other pictures.
+        if fields.kind > 20 {
+            fields.kind = 0;
         }
         let kind = fields.kind;
         let is_repeated_icon = matches!(kind, 1 | 2) && self.icons & kind != 0;
         let comment = picture::encode_comment(&fields).filter(|_| !is_repeated_icon);
         let Some(comment) = comment else {
-            let message = "is not valid in Opus files, so it is left out";
-            self.warn(&format!("a picture of type {kind} {message}"));
+            self.invalid_pictures.add(|| format!("type {kind}"));
             return Ok(());
         };
         if matches!(kind, 1 | 2) {
@@ -255,9 +302,6 @@ impl<R: Read> FlacReader<R> {
         metadata: &mut Metadata<'_>,
     ) -> Result<Self, Error> {
         let info = metadata.read(&mut reader)?;
-        if ![8, 12, 16, 20, 24].contains(&info.bits) {
-            return Err(Error::FlacBits(info.bits));
-        }
         let mut reader = Self {
             frames: Frames::new(reader),
             info,
@@ -265,7 +309,13 @@ impl<R: Read> FlacReader<R> {
             is_damaged: false,
             buffer: Vec::new(),
         };
-        reader.next = reader.decode_block()?;
+        // Each frame states its bits too, so damage in this field does no harm.
+        let has_other_bits = ![8, 12, 16, 20, 24].contains(&info.bits);
+        reader.next = match reader.decode_block() {
+            Err(Error::FlacFeature(_)) if has_other_bits => Err(Error::FlacBits(info.bits)),
+            Ok(samples) if has_other_bits && samples.is_empty() => Err(Error::FlacBits(info.bits)),
+            result => result,
+        }?;
         Ok(reader)
     }
 
@@ -311,9 +361,12 @@ impl<R: Read> FlacReader<R> {
                 }
                 Ok(None) => return Ok(Vec::new()),
                 Err(FrameError::IoError(error)) if !is_damage(&error) => return Err(error.into()),
-                // Damaged data can look like this too.
-                Err(FrameError::Unsupported(feature)) if self.frames.is_intact() => {
-                    return Err(Error::FlacFeature(describe(feature)));
+                Err(FrameError::Unsupported(feature)) => {
+                    // Damaged data can look like this too, and a negative shift is never valid.
+                    if !feature.contains("coefficient shift") && self.frames.is_intact() {
+                        return Err(Error::FlacFeature(describe(feature)));
+                    }
+                    self.is_damaged = true;
                 }
                 Err(_) => {}
             }
@@ -365,16 +418,42 @@ impl<R: Read> Frames<R> {
         }
     }
 
+    /// Returns more bytes than the current frame can have.
+    // Upstream C: flac/src/libFLAC/stream_decoder.c:read_frame_header_
+    fn max_len(&self) -> usize {
+        let byte = |i| self.buffer.get(self.start + i).copied().unwrap_or_default();
+        // The leading ones of a frame number are its length, as in UTF-8.
+        let at = 4 + byte(4).leading_ones().max(1) as usize;
+        let block_len = match byte(2) >> 4 {
+            0..=1 => 192,
+            code @ 2..=5 => 576 << (code - 2),
+            6 => usize::from(byte(at)) + 1,
+            7 => usize::from(u16::from_be_bytes([byte(at), byte(at + 1)])) + 1,
+            code => 256 << (code - 8),
+        };
+        // This is one more than most frames have, because the codes from 8 stand for 2 channels.
+        let channels = usize::from(byte(3) >> 4 & 7) + 2;
+        // A sample has less than 8 bytes, and the headers have less than 32 samples.
+        8 * (block_len + 32) * channels
+    }
+
+    /// Returns whether the search has read enough. Without this limit, the time is quadratic if each
+    /// header is damaged.
+    fn is_search_limited(&self) -> bool {
+        self.searched_len > MAX_SEARCHES * self.len
+    }
+
     /// Goes to the next bytes that look like a frame. Returns `false` if there are none.
-    // `opusenc` loses more frames, because libFLAC cannot go back behind its input buffer there.
-    // Upstream C: flac/src/libFLAC/stream_decoder.c:frame_sync_
+    // `opusenc` loses more frames, because libFLAC skips almost all of a long damaged frame.
+    // Upstream C: flac/src/libFLAC/stream_decoder.c:frame_sync_, flac/src/libFLAC/stream_decoder.c:read_frame_
     fn find_next(&mut self) -> io::Result<bool> {
-        self.searched_len += (self.at - self.start) as u64;
-        // Without this limit, the time is quadratic if each header is damaged.
-        self.start = if self.searched_len > MAX_SEARCHES * self.len {
-            self.buffer.len()
+        let len = self.at - self.start;
+        self.searched_len += len as u64;
+        // At the limit, the search passes a long frame in 16 steps, so the time stays linear.
+        self.start += if self.is_search_limited() && len > LIBFLAC_BUFFER_LEN {
+            len / 16
         } else {
-            self.start + 1
+            1
         };
         self.at = self.start;
         let mut last = 0;
@@ -391,11 +470,27 @@ impl<R: Read> Frames<R> {
 
     /// Returns whether the checksum of the current frame is right.
     fn is_intact(&mut self) -> bool {
+        if self.is_search_limited() {
+            return false;
+        }
+        let len = self.at - self.start;
         self.at = self.start;
+        let is_intact = self.has_checksum();
+        self.searched_len += (self.at - self.start) as u64;
+        self.at = self.start + len;
+        is_intact
+    }
+
+    /// Reads up to the first place where the checksum of the current frame is right. In a longer part
+    /// of the file, one would be right by chance.
+    fn has_checksum(&mut self) -> bool {
         // The checksum of a frame with its checksum at the end is 0.
         let mut digest = FRAME_CHECKSUM.digest();
         let mut last = None;
-        while let Ok(Some(byte)) = self.read_u8_or_eof() {
+        let max_len = self.max_len();
+        while self.at - self.start < max_len
+            && let Ok(Some(byte)) = self.read_u8_or_eof()
+        {
             // The length is unknown, but the next frame starts behind the checksum.
             let is_next = self.at - self.start > 2 && last.is_some_and(|last| is_sync(last, byte));
             if is_next && digest.clone().finalize() == 0 {
@@ -495,6 +590,7 @@ fn describe(feature: &'static str) -> &'static str {
 }
 
 /// Returns the number at the start of a gain such as `-7.89 dB`.
+// `strtod` also reads hexadecimal numbers, `inf` and `nan`, but no program writes such a gain.
 fn parse_gain(text: &[u8]) -> Option<f64> {
     let text = text.trim_ascii_start();
     let is_number = |byte: &&u8| b"0123456789+-.eE".contains(byte);
@@ -509,4 +605,92 @@ fn parse_gain(text: &[u8]) -> Option<f64> {
 /// Converts a gain from dB to 1/256 dB, within the limits of the type.
 fn to_q8(gain: f64) -> i16 {
     (256.0 * gain + 0.5).floor() as i16
+}
+
+#[cfg(test)]
+mod tests {
+    use crc::CRC_8_SMBUS;
+
+    use super::*;
+
+    /// The header of a frame with 3 MiB, without its checksum.
+    const LONG: &[u8] = &[0xff, 0xf8, 0x70, 0x78, 0, 0xff, 0xfe];
+
+    fn start_frame(header: &[u8], subframe: &[u8]) -> Vec<u8> {
+        let mut frame = header.to_vec();
+        frame.push(Crc::<u8>::new(&CRC_8_SMBUS).checksum(header));
+        frame.extend(subframe);
+        frame
+    }
+
+    /// The start of an escaped partition, which `claxon` refuses.
+    const ESCAPED: &[u8] = &[0x10, 0x03, 0xc0];
+
+    #[test]
+    fn many_false_headers_are_read_a_limited_number_of_times() {
+        let verbatim = &[2];
+        for subframe in [verbatim, ESCAPED] {
+            let file = start_frame(LONG, subframe).repeat(10_000);
+            let mut reader = FlacReader {
+                frames: Frames::new(Container::Flac(&*file)),
+                info: StreamInfo {
+                    rate: 48_000,
+                    channels: 8,
+                    bits: 16,
+                    len: 0,
+                },
+                next: Vec::new(),
+                is_damaged: false,
+                buffer: Vec::new(),
+            };
+            assert!(reader.decode_block().unwrap().is_empty());
+            // The end is read more often, because its frames are short.
+            let count = reader.frames.searched_len / file.len() as u64;
+            assert!((16..100).contains(&count), "{count}");
+        }
+    }
+
+    #[test]
+    fn a_check_does_not_move_the_decoder() {
+        let file = start_frame(LONG, ESCAPED).repeat(10);
+        let mut frames = Frames::new(&*file);
+        frames.skip(11).unwrap();
+        assert!(!frames.is_intact());
+        assert_eq!((frames.start, frames.at), (0, 11));
+    }
+
+    #[test]
+    fn a_checksum_counts_only_within_the_longest_frame() {
+        // Each header states 16 samples for a channel in another way.
+        for header in [
+            &[0xff, 0xf8, 0x60, 0x08, 0, 15][..],
+            &[0xff, 0xf8, 0x70, 0x08, 0, 0, 15],
+            &[0xff, 0xf8, 0x70, 0x08, 0xc2, 0x80, 0, 15],
+        ] {
+            for (len, is_intact) in [(100, true), (2000, false)] {
+                let mut file = start_frame(header, ESCAPED);
+                file.resize(len, 0);
+                file.extend(FRAME_CHECKSUM.checksum(&file).to_be_bytes());
+                file.extend([0xff, 0xf8]);
+                let mut frames = Frames::new(&*file);
+                frames.skip(1).unwrap();
+                assert_eq!(frames.is_intact(), is_intact, "{len} bytes");
+            }
+        }
+    }
+
+    #[test]
+    fn the_longest_frame_follows_the_header() {
+        for (code, len, layout, channels) in [
+            (1, 192, 0x08, 2),
+            (2, 576, 0x18, 3),
+            (5, 4608, 0x78, 9),
+            (8, 256, 0x88, 2),
+            (15, 32_768, 0xa8, 4),
+        ] {
+            let mut frames = Frames::new(io::empty());
+            frames.buffer = vec![0xff, 0xf8, code << 4, layout, 0];
+            assert_eq!(frames.max_len(), 8 * (len + 32) * channels);
+        }
+    }
 }

@@ -171,8 +171,8 @@ pub(crate) fn encode_comment(picture: &Fields<'_>) -> Option<Vec<u8>> {
     let is_known = |size: &Size| ![size.width, size.height, size.depth].contains(&0);
     let size = size.filter(is_known).unwrap_or_default();
     let is_icon = mime_type == "image/png" && (size.width, size.height) == (32, 32);
-    let is_valid = picture.kind <= 20 && (picture.kind != 1 || is_icon);
-    if !is_valid || picture.mime_type == ADDRESS_TYPE {
+    let is_address = until_nul(picture.mime_type) == ADDRESS_TYPE;
+    if is_address || picture.kind == 1 && !is_icon {
         return None;
     }
     let mut block = picture.kind.to_be_bytes().to_vec();

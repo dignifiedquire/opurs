@@ -5,6 +5,14 @@ use crate::{
 
 const PNG: &str = "image/png";
 
+/// 11x9 pixels. A segment, a marker without a length, a fill byte, and a table are in front of the
+/// frame.
+pub(crate) const JPEG: &[u8] =
+    b"\xff\xd8\xff\xe0\0\x04ab\xff\xd0\xff\xff\xc4\0\x02\xff\xc2\0\x0b\x08\0\x09\0\x0b\x03abc";
+
+/// 7x261 pixels with 2 colors.
+pub(crate) const GIF: &[u8] = b"GIF87a\x07\0\x05\x01\0\0\0;";
+
 pub(crate) fn encode_base64(data: &[u8]) -> Vec<u8> {
     const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let chunks = data.chunks(3).flat_map(|chunk| {
@@ -88,26 +96,19 @@ fn assert_invalid(picture: &Picture<'_>) {
 #[test]
 fn the_size_comes_from_the_image() {
     let palette = b"\0\0\0\x04tRNSabcd\0\0\0\0\0\0\0\x0cPLTE0123456789ab\0\0\0\0";
-    // A segment, a marker without a length, a fill byte, and a table, all in front of the frame.
-    let jpeg =
-        b"\xff\xd8\xff\xe0\0\x04ab\xff\xd0\xff\xff\xc4\0\x02\xff\xc2\0\x0b\x08\0\x09\0\x0b\x03abc";
     for (mime_type, data, size) in [
         (PNG, &png([20, 10], 8, 2, b"")[..], "20x10, 24 bits"),
         (PNG, &png([20, 10], 16, 0, b""), "20x10, 16 bits"),
         (PNG, &png([20, 10], 8, 4, b""), "20x10, 16 bits"),
         (PNG, &png([20, 10], 8, 6, b""), "20x10, 32 bits"),
         (PNG, &png([7, 5], 4, 3, palette), "7x5, 24 bits, 4 colors"),
-        ("image/jpeg", jpeg, "11x9, 24 bits"),
+        ("image/jpeg", JPEG, "11x9, 24 bits"),
         (
             "image/gif",
             b"GIF89a\x07\0\x05\0\x82\0\0;",
             "7x5, 24 bits, 8 colors",
         ),
-        (
-            "IMAGE/",
-            b"GIF87a\x07\0\x05\x01\0\0\0;",
-            "7x261, 24 bits, 2 colors",
-        ),
+        ("IMAGE/", GIF, "7x261, 24 bits, 2 colors"),
     ] {
         let picture = Picture {
             mime_type,

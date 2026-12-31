@@ -5,7 +5,7 @@ use std::iter;
 use crate::{
     encode::{EncodedFile, Wav, assert_intact, assert_refused, encode, tones},
     files::{FIRST, LAST, SERIAL, page, set_checksum},
-    pictures::{COVER, Picture, encode_base64, png},
+    pictures::{COVER, GIF, JPEG, Picture, encode_base64, png},
 };
 
 const FRAMES: usize = 5000;
@@ -27,6 +27,8 @@ pub(crate) enum Coding {
     Rice,
     /// The differences without a code.
     Escaped,
+    /// The start of a prediction that the format does not allow.
+    NegativeShift,
 }
 
 pub(crate) struct Flac<'a> {
@@ -57,7 +59,7 @@ impl<'a> Flac<'a> {
     }
 
     /// Returns STREAMINFO with `fLaC` in front, and the other blocks.
-    fn metadata(&self) -> Vec<Vec<u8>> {
+    pub(crate) fn metadata(&self) -> Vec<Vec<u8>> {
         let mut info = vec![0; 34];
         info[2..4].copy_from_slice(&u16::try_from(BLOCK_LEN).unwrap().to_be_bytes());
         let packed = u64::from(self.rate) << 44
@@ -79,7 +81,7 @@ impl<'a> Flac<'a> {
         blocks
     }
 
-    fn frames(&self) -> Vec<Vec<u8>> {
+    pub(crate) fn frames(&self) -> Vec<Vec<u8>> {
         let blocks = self.samples.chunks(BLOCK_LEN * usize::from(self.channels));
         blocks
             .zip(0..)
@@ -96,7 +98,9 @@ impl<'a> Flac<'a> {
             16 => 4,
             20 => 5,
             24 => 6,
-            _ => 7,
+            32 => 7,
+            // Only STREAMINFO has them.
+            _ => 0,
         };
         let mut frame = vec![0xff, 0xf8, 0x70, (self.channels - 1) << 4 | bits << 1];
         frame.push(number);
@@ -113,12 +117,23 @@ impl<'a> Flac<'a> {
 
     fn add_channel(&self, body: &mut Bits, samples: &[i32]) {
         let bits = u32::from(self.bits);
-        if matches!(self.coding, Coding::Verbatim) {
-            body.push(0b0000_0010, 8);
-            for &sample in samples {
-                body.push(sample, bits);
+        match self.coding {
+            Coding::Verbatim => {
+                body.push(0b0000_0010, 8);
+                for &sample in samples {
+                    body.push(sample, bits);
+                }
+                return;
             }
-            return;
+            Coding::NegativeShift => {
+                body.push(0b0100_0000, 8);
+                body.push(samples[0], bits);
+                // The coefficient has 2 bits.
+                body.push(1, 4);
+                body.push(-1, 5);
+                return;
+            }
+            Coding::Rice | Coding::Escaped => {}
         }
         // The first sample is as it is, and the others are the difference to the one before.
         body.push(0b0001_0010, 8);
@@ -151,6 +166,13 @@ impl<'a> Flac<'a> {
 
     pub(crate) fn build(&self) -> Vec<u8> {
         [self.metadata().concat(), self.frames().concat()].concat()
+    }
+
+    /// Returns the file with a single frame from `other`.
+    pub(crate) fn build_with(&self, other: &Self, at: usize) -> Vec<u8> {
+        let mut frames = self.frames();
+        frames[at] = other.frames().swap_remove(at);
+        [self.metadata().concat(), frames.concat()].concat()
     }
 
     /// Returns the pages of an Ogg file, with a packet on each.
@@ -361,12 +383,22 @@ fn tags_follow_those_of_the_options() {
 
 #[test]
 fn invalid_tags_are_left_out() {
-    let blocks = vec![tag_block(&[b"no value", b"A=1\0hidden", b""])];
-    let encoded = encode_with(blocks, &[]);
-    assert_eq!(copied(&encoded).1, ["A=1"]);
-    let warnings = encoded.errors.lines().collect::<Vec<_>>();
-    assert_eq!(warnings.len(), 2, "{warnings:?}");
-    assert!(warnings[0].contains("`no value` has no value"));
+    let long = [b'x'; 1001];
+    for (tags, warning) in [
+        (&[&b""[..], b"A=1\0hidden"][..], None),
+        (&[b"A=1", b"no value"], Some("(1), first: no value")),
+        (
+            &[&long, b"A=1", b"no value"],
+            Some("(2), first: 1001 bytes"),
+        ),
+    ] {
+        let encoded = encode_with(vec![tag_block(tags)], &[]);
+        assert_eq!(copied(&encoded).1, ["A=1"]);
+        let warnings = encoded.errors.lines().collect::<Vec<_>>();
+        let expected = warning.map(|end| format!("tags without a value are left out {end}"));
+        assert_eq!(warnings.len(), expected.iter().len(), "{warnings:?}");
+        assert!(iter::zip(warnings, expected).all(|(line, end)| line.ends_with(&end)));
+    }
 }
 
 #[test]
@@ -377,6 +409,7 @@ fn replay_gain_becomes_the_gain_of_opus() {
         // This is -3300.352 before it is rounded.
         (&[b"REPLAYGAIN_ALBUM_GAIN=-7.892 dB"], -3300, None),
         (&[b"replaygain_track_gain=+1.5 dB"], 0, Some(384)),
+        (&[b"REPLAYGAIN_TRACK_GAIN=1.5e"], 0, Some(384)),
         (
             &[
                 b"REPLAYGAIN_TRACK_GAIN=-6 dB",
@@ -406,11 +439,23 @@ fn replay_gain_becomes_the_gain_of_opus() {
         let track_gain = track_gain.map(|gain| format!("R128_TRACK_GAIN={gain}"));
         assert_eq!(copied(&encoded), (gain, track_gain.into_iter().collect()));
     }
-    let tags = [&b"REPLAYGAIN_ALBUM_GAIN=dB"[..], b"REPLAYGAIN_TRACK_GAIN=-"];
-    let encoded = encode_with(vec![tag_block(&tags)], &[]);
-    assert_eq!(copied(&encoded), (0, Vec::new()));
-    let warnings = encoded.errors.matches("is invalid, so it is left out");
-    assert_eq!(warnings.count(), 2);
+    let invalid = [&b"REPLAYGAIN_ALBUM_GAIN=dB"[..], b"REPLAYGAIN_TRACK_GAIN=-"];
+    let valid = b"REPLAYGAIN_ALBUM_GAIN=-3 dB";
+    for (tags, gain) in [(&invalid[..], 0), (&[valid, invalid[0], invalid[1]], -2048)] {
+        let encoded = encode_with(vec![tag_block(tags)], &[]);
+        assert_eq!(copied(&encoded), (gain, Vec::new()));
+        let warning = "invalid gains are left out (2), first: REPLAYGAIN_ALBUM_GAIN=dB\n";
+        assert!(encoded.errors.ends_with(warning), "{}", encoded.errors);
+    }
+}
+
+/// Returns the tag with this picture.
+fn picture_tag(picture: &Picture<'_>) -> String {
+    let value = encode_base64(&picture.encode());
+    format!(
+        "METADATA_BLOCK_PICTURE={}",
+        String::from_utf8(value).unwrap()
+    )
 }
 
 #[test]
@@ -431,11 +476,7 @@ fn pictures_get_the_size_of_the_image() {
         description: "Front",
         ..cover
     };
-    let expected = encode_base64(&expected.encode());
-    let expected = format!(
-        "METADATA_BLOCK_PICTURE={}",
-        String::from_utf8(expected).unwrap()
-    );
+    let expected = picture_tag(&expected);
     let blocks = || vec![(6, cover.encode()), tag_block(&[b"A=1"])];
     let encoded = encode_with(blocks(), &[]);
     assert_eq!(encoded.errors, "");
@@ -444,19 +485,37 @@ fn pictures_get_the_size_of_the_image() {
     assert_eq!(copied(&encoded).1, ["A=1"]);
     let encoded = encode_with(blocks(), &["--discard-comments"]);
     assert!(copied(&encoded).1.is_empty());
-    let unknown = Picture {
-        data: &png([0, 480], 8, 2, b""),
-        ..cover
+    for (mime_type, data, size) in [
+        ("image/png", &png([0, 480], 8, 2, b"")[..], [0; 4]),
+        ("image/jpeg", JPEG, [11, 9, 24, 0]),
+        ("image/gif", GIF, [7, 261, 24, 2]),
+    ] {
+        let picture = Picture { data, ..cover };
+        let expected = Picture {
+            mime_type,
+            size,
+            description: "Front",
+            ..picture
+        };
+        let encoded = encode_with(vec![(6, picture.encode())], &[]);
+        assert_eq!(copied(&encoded).1, [picture_tag(&expected)]);
+    }
+}
+
+#[test]
+fn an_unknown_type_of_picture_becomes_another_picture() {
+    let image = png([33, 32], 8, 2, b"");
+    let picture = |kind| Picture {
+        kind,
+        data: &image,
+        size: [33, 32, 24, 0],
+        ..COVER
     };
-    let expected = Picture {
-        mime_type: "image/png",
-        size: [0; 4],
-        description: "Front",
-        ..unknown
-    };
-    let encoded = encode_with(vec![(6, unknown.encode())], &[]);
-    let expected = String::from_utf8(encode_base64(&expected.encode())).unwrap();
-    assert!(copied(&encoded).1[0].ends_with(&format!("={expected}")));
+    for (kind, expected) in [(20, 20), (21, 0), (u32::MAX, 0)] {
+        let encoded = encode_with(vec![(6, picture(kind).encode())], &[]);
+        assert_eq!(copied(&encoded).1, [picture_tag(&picture(expected))]);
+        assert_eq!(encoded.errors, "");
+    }
 }
 
 #[test]
@@ -467,24 +526,25 @@ fn invalid_pictures_are_left_out() {
         data,
         ..COVER
     };
-    let address = Picture {
-        mime_type: "-->",
+    let address = |mime_type| Picture {
+        mime_type,
         ..picture(3, &icon)
     };
     for (picture, count) in [
         (picture(1, &icon), 1),
         (picture(1, &large), 0),
         (picture(2, &large), 1),
-        (picture(21, &large), 0),
         (picture(3, b"RIFF"), 0),
-        (address, 0),
+        (address("-->"), 0),
+        (address("-->\0hidden"), 0),
     ] {
         // There can only be one of each icon.
         let blocks = vec![(6, picture.encode()), (6, picture.encode())];
         let encoded = encode_with(blocks, &[]);
         assert_eq!(copied(&encoded).1.len(), count, "{}", encoded.errors);
-        let warnings = encoded.errors.matches("is not valid in Opus files");
-        assert_eq!(warnings.count(), 2 - count);
+        let (left_out, kind) = (2 - count, picture.kind);
+        let end = format!("cannot have are left out ({left_out}), first: type {kind}\n");
+        assert!(encoded.errors.ends_with(&end), "{}", encoded.errors);
     }
 }
 
@@ -538,6 +598,38 @@ fn unsupported_flac_has_no_output() {
     frame[7] = crc(8, 0x07, &frame[..7]).try_into().unwrap();
     let input = [flac.metadata().concat(), set_frame_checksum(frame)].concat();
     assert_refused(&input, &[], "do not state their bits");
+}
+
+#[test]
+fn each_frame_states_its_bits() {
+    let samples = stereo();
+    let flac = Flac::new(2, 16, &samples);
+    let expected = encode_fixed(&flac.build());
+    let precise = samples.iter().map(|sample| sample << 8);
+    let precise = precise.collect::<Vec<_>>();
+    let mixed = flac.build_with(&Flac::new(2, 24, &precise), 2);
+    let damaged = [15, 17, 32].map(|bits| {
+        let metadata = Flac::new(2, bits, &samples).metadata();
+        [metadata.concat(), flac.frames().concat()].concat()
+    });
+    for input in damaged.into_iter().chain([mixed]) {
+        let encoded = encode_fixed(&input);
+        assert_eq!((encoded.code, &*encoded.errors), (0, ""));
+        assert!(encoded.data == expected.data);
+    }
+}
+
+#[test]
+fn a_negative_shift_is_damage() {
+    let samples = stereo();
+    let flac = Flac::new(2, 16, &samples);
+    let invalid = Flac {
+        coding: Coding::NegativeShift,
+        ..Flac::new(2, 16, &samples)
+    };
+    for lost in 0..flac.frames().len() {
+        assert_lost(&flac.build_with(&invalid, lost), &flac, lost, "missing");
+    }
 }
 
 #[test]
@@ -627,6 +719,19 @@ fn samples_that_need_more_bits_are_damage() {
 }
 
 #[test]
+fn a_length_can_have_36_bits() {
+    let samples = stereo();
+    let flac = Flac::new(2, 16, &samples);
+    let mut input = flac.build();
+    input[21] |= 1;
+    let encoded = encode_fixed(&input);
+    assert_eq!(encoded.code, 2);
+    let missing = "missing (4294967296 for each channel)";
+    assert!(encoded.errors.contains(missing), "{}", encoded.errors);
+    assert!(encoded.data == encode_fixed(&flac.build()).data);
+}
+
+#[test]
 fn damage_is_found_without_a_known_length() {
     let samples = stereo();
     let flac = Flac::new(2, 16, &samples);
@@ -644,6 +749,20 @@ fn damage_is_found_without_a_known_length() {
             let input = [&metadata[..], &frames.concat()].concat();
             assert_lost(&input, &flac, lost, "the input is damaged");
         }
+    }
+    let mut frames = frames;
+    let last = frames.len() - 1;
+    // The header is intact, and little follows it.
+    frames[last].truncate(17);
+    let cut = frames.concat();
+    let invalid = Flac {
+        coding: Coding::NegativeShift,
+        ..Flac::new(2, 16, &samples)
+    };
+    frames[last] = invalid.frames().swap_remove(last);
+    for frames in [cut, frames.concat()] {
+        let input = [&metadata[..], &frames].concat();
+        assert_lost(&input, &flac, last, "the input is damaged");
     }
 }
 
@@ -713,6 +832,19 @@ fn only_the_first_of_two_files_in_ogg_is_read() {
 }
 
 #[test]
+fn flac_in_ogg_can_follow_another_stream() {
+    let samples = stereo();
+    let pages = Flac::new(2, 16, &samples).pages();
+    // The file starts with FLAC, but this page is damaged.
+    let mut damaged = pages[0].clone();
+    damaged[40] ^= 1;
+    let other = page(FIRST, 0, SERIAL + 1, 0, &[b"other"]);
+    let encoded = encode_fixed(&[damaged, other, pages.concat()].concat());
+    assert_eq!(encoded.code, 2);
+    assert!(encoded.data == encode_fixed(&pages.concat()).data);
+}
+
+#[test]
 fn unknown_flac_in_ogg_has_no_output() {
     let samples = stereo();
     let mut pages = Flac::new(2, 16, &samples).pages();
@@ -726,16 +858,41 @@ fn unknown_flac_in_ogg_has_no_output() {
     );
 }
 
-#[test]
-fn many_false_headers_take_little_time() {
-    // Each of them promises a frame that is longer than the file.
-    let mut header = vec![0xff, 0xf8, 0x70, 0x78, 0, 0xff, 0xfe];
+/// Returns the header of a frame that promises `len` samples for each channel without compression.
+fn false_header(channels: u8, len: u16) -> Vec<u8> {
+    let mut header = vec![0xff, 0xf8, 0x70, (channels - 1) << 4 | 0b1000, 0];
+    header.extend((len - 1).to_be_bytes());
     header.push(crc(8, 0x07, &header).try_into().unwrap());
     header.push(0b0000_0010);
+    header
+}
+
+#[test]
+fn audio_behind_false_headers_is_found() {
     let samples = stereo();
-    let flac = Flac::new(8, 16, &samples);
-    let input = [flac.build(), header.repeat(40_000)].concat();
-    let encoded = encode_fixed(&input);
+    let flac = Flac::new(2, 16, &samples);
+    let (metadata, frames) = (flac.metadata().concat(), flac.frames().concat());
+    // Each of them promises 10 kB, so the last ones reach into the audio.
+    for count in (1500..=6000).step_by(500) {
+        let false_headers = false_header(1, 5000).repeat(count);
+        let input = [&metadata[..], &false_headers, &frames].concat();
+        // The search does not try every place, and passes the start of the first frame.
+        assert_lost(&input, &flac, 0, "missing (1024 for each channel)");
+    }
+    // Shorter ones are all tried.
+    let false_headers = false_header(1, 2000).repeat(5000);
+    let encoded = encode_fixed(&[&metadata[..], &false_headers, &frames].concat());
     assert_eq!(encoded.code, 2);
     assert!(encoded.data == encode_fixed(&flac.build()).data);
+}
+
+#[test]
+fn audio_in_front_of_false_headers_is_kept() {
+    let samples = stereo();
+    let flac = Flac::new(8, 16, &samples);
+    let expected = encode_fixed(&flac.build());
+    // Each of them promises a frame that is longer than the file.
+    let encoded = encode_fixed(&[flac.build(), false_header(8, 65_535).repeat(5000)].concat());
+    assert_eq!(encoded.code, 2);
+    assert!(encoded.data == expected.data);
 }

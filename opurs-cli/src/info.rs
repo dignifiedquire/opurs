@@ -475,7 +475,7 @@ impl CommentProblems {
 }
 
 /// Converts text for the terminal, or only its length if it is long.
-fn short_text(text: &[u8]) -> String {
+pub(crate) fn short_text(text: &[u8]) -> String {
     if text.len() > MAX_VALUE_LEN {
         format!("{} bytes", text.len())
     } else {
