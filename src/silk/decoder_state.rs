@@ -18,7 +18,7 @@ use crate::dnn::osce::OsceState;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 #[cfg(feature = "simd")]
-use crate::silk::simd::{synthesize, synthesize_speech};
+use crate::silk::simd::synthesize_speech;
 use crate::{
     arch::{Arch, select_arch},
     celt::range_coder::RangeCoder,
@@ -200,8 +200,7 @@ impl DecoderState {
                 self.indices.quant_offset_type,
             );
             self.decode_parameters(&mut ps_dec_ctrl, cond_coding);
-            synthesize(
-                self,
+            self.synthesize(
                 &mut ps_dec_ctrl,
                 &mut p_out_slice[..self.frame_length],
                 &pulses[..self.frame_length],
@@ -385,13 +384,8 @@ impl DecoderState {
 
     /// Performs inverse NSQ operation LTP + LPC, from `pulses` to the speech `xq`.
     // Upstream C: silk/decode_core.c:silk_decode_core
-    #[inline(always)]
-    pub(crate) fn synthesize_scalar(
-        &mut self,
-        ps_dec_ctrl: &mut DecoderFrameParams,
-        xq: &mut [i16],
-        pulses: &[i16],
-    ) {
+    #[inline]
+    fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {
         // Only voiced subframes use the long-term prediction buffers, including the first two after a
         // loss in voiced speech.
         let is_voiced = self.indices.signal_type == SignalType::Voiced
@@ -585,17 +579,6 @@ pub(crate) struct DecoderFrameParams {
     #[debug(skip)]
     pub ltp_coef_q14: [i16; LTP_ORDER * MAX_NB_SUBFR],
     pub ltp_scale_q14: i32,
-}
-
-/// Calls [`DecoderState::synthesize_scalar`], in a build without SIMD.
-#[cfg(not(feature = "simd"))]
-fn synthesize(
-    state: &mut DecoderState,
-    ps_dec_ctrl: &mut DecoderFrameParams,
-    xq: &mut [i16],
-    pulses: &[i16],
-) {
-    state.synthesize_scalar(ps_dec_ctrl, xq, pulses);
 }
 
 /// Calls [`synthesize_speech_scalar`], in a build without SIMD.
