@@ -3,6 +3,7 @@ name = "opurs-cli"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.89"
+repository = "https://github.com/dignifiedquire/opurs"
 publish = false
 
 [package.metadata.release]

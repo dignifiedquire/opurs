@@ -43,6 +43,9 @@ const MAX_SEARCHES: u64 = 16;
 // Upstream C: flac/src/libFLAC/bitreader.c:FLAC__bitreader_rewind_to_after_last_seen_framesync
 const LIBFLAC_BUFFER_LEN: usize = 1 << 13;
 
+/// The message of `claxon` for a frame with the bits of STREAMINFO.
+const NO_BITS: &str = "header without bits per sample info";
+
 // Upstream C: flac/src/libFLAC/crc.c:FLAC__crc16
 static FRAME_CHECKSUM: Crc<u16> = Crc::<u16>::new(&CRC_16_UMTS);
 
@@ -309,13 +312,9 @@ impl<R: Read> FlacReader<R> {
             is_damaged: false,
             buffer: Vec::new(),
         };
-        // Each frame states its bits too, so damage in this field does no harm.
-        let has_other_bits = ![8, 12, 16, 20, 24].contains(&info.bits);
-        reader.next = match reader.decode_block() {
-            Err(Error::FlacFeature(_)) if has_other_bits => Err(Error::FlacBits(info.bits)),
-            Ok(samples) if has_other_bits && samples.is_empty() => Err(Error::FlacBits(info.bits)),
-            result => result,
-        }?;
+        reader.next = reader.decode_block()?;
+        // Other data can follow the audio, but here it stands in its place.
+        reader.is_damaged |= reader.next.is_empty() && reader.frames.len > 0;
         Ok(reader)
     }
 
@@ -361,14 +360,15 @@ impl<R: Read> FlacReader<R> {
                 }
                 Ok(None) => return Ok(Vec::new()),
                 Err(FrameError::IoError(error)) if !is_damage(&error) => return Err(error.into()),
-                Err(FrameError::Unsupported(feature)) => {
-                    // Damaged data can look like this too, and a negative shift is never valid.
-                    if !feature.contains("coefficient shift") && self.frames.is_intact() {
-                        return Err(Error::FlacFeature(describe(feature)));
+                Err(error) => {
+                    self.is_damaged |= matches!(error, FrameError::Unsupported(_));
+                    // Damaged data can look like this too.
+                    if let Some(unsupported) = self.find_unsupported(&error)
+                        && self.frames.is_intact()
+                    {
+                        return Err(unsupported);
                     }
-                    self.is_damaged = true;
                 }
-                Err(_) => {}
             }
             has_skipped = true;
             // Other data can follow the last frame, but it rarely has the header of a frame.
@@ -376,6 +376,22 @@ impl<R: Read> FlacReader<R> {
             if !self.frames.find_next()? {
                 return Ok(Vec::new());
             }
+        }
+    }
+
+    /// Returns what the current frame uses, if it can be intact after this error.
+    // Each frame states its bits too, so damage of the bits in STREAMINFO does no harm.
+    fn find_unsupported(&self, error: &FrameError) -> Option<Error> {
+        let has_other_bits = ![8, 12, 16, 20, 24].contains(&self.info.bits);
+        match error {
+            FrameError::Unsupported(NO_BITS) if has_other_bits => {
+                Some(Error::FlacBits(self.info.bits))
+            }
+            // This is never valid.
+            FrameError::Unsupported(feature) if feature.contains("coefficient shift") => None,
+            FrameError::Unsupported(feature) => Some(Error::FlacFeature(describe(feature))),
+            // `claxon` returns the same error for these bits and for damage.
+            _ => (has_other_bits && self.frames.bits() == 32).then_some(Error::FlacBits(32)),
         }
     }
 }
@@ -414,6 +430,7 @@ impl<R: Read> Frames<R> {
             Some(2) => 12,
             Some(4) => 16,
             Some(5) => 20,
+            Some(7) => 32,
             _ => 24,
         }
     }
@@ -470,6 +487,7 @@ impl<R: Read> Frames<R> {
 
     /// Returns whether the checksum of the current frame is right.
     fn is_intact(&mut self) -> bool {
+        // An intact frame counts as damaged here, because each check can read 4 MiB.
         if self.is_search_limited() {
             return false;
         }
@@ -488,9 +506,12 @@ impl<R: Read> Frames<R> {
         let mut digest = FRAME_CHECKSUM.digest();
         let mut last = None;
         let max_len = self.max_len();
-        while self.at - self.start < max_len
-            && let Ok(Some(byte)) = self.read_u8_or_eof()
-        {
+        loop {
+            let byte = match self.read_u8_or_eof() {
+                Ok(Some(byte)) if self.at - self.start <= max_len => byte,
+                Ok(None) => break,
+                _ => return false,
+            };
             // The length is unknown, but the next frame starts behind the checksum.
             let is_next = self.at - self.start > 2 && last.is_some_and(|last| is_sync(last, byte));
             if is_next && digest.clone().finalize() == 0 {
@@ -584,7 +605,7 @@ fn interleave(block: &Block, bits: u32) -> Vec<f32> {
 fn describe(feature: &'static str) -> &'static str {
     match feature {
         "unencoded binary is not yet implemented" => "escaped partitions",
-        "header without bits per sample info" => "frames that do not state their bits",
+        NO_BITS => "frames that do not state their bits",
         _ => feature,
     }
 }
@@ -616,15 +637,15 @@ mod tests {
     /// The header of a frame with 3 MiB, without its checksum.
     const LONG: &[u8] = &[0xff, 0xf8, 0x70, 0x78, 0, 0xff, 0xfe];
 
+    /// The start of an escaped partition, which `claxon` refuses.
+    const ESCAPED: &[u8] = &[0x10, 0x03, 0xc0];
+
     fn start_frame(header: &[u8], subframe: &[u8]) -> Vec<u8> {
         let mut frame = header.to_vec();
         frame.push(Crc::<u8>::new(&CRC_8_SMBUS).checksum(header));
         frame.extend(subframe);
         frame
     }
-
-    /// The start of an escaped partition, which `claxon` refuses.
-    const ESCAPED: &[u8] = &[0x10, 0x03, 0xc0];
 
     #[test]
     fn many_false_headers_are_read_a_limited_number_of_times() {
@@ -677,6 +698,22 @@ mod tests {
                 assert_eq!(frames.is_intact(), is_intact, "{len} bytes");
             }
         }
+    }
+
+    #[test]
+    fn a_checksum_at_the_length_limit_does_not_count() {
+        let mut file = start_frame(&[0xff, 0xf8, 0x60, 0x08, 0, 15], ESCAPED);
+        let max_len = Frames {
+            buffer: file.clone(),
+            ..Frames::new(io::empty())
+        }
+        .max_len();
+        file.resize(max_len - 2, 0);
+        file.extend(FRAME_CHECKSUM.checksum(&file).to_be_bytes());
+        file.extend([0; 10]);
+        let mut frames = Frames::new(&*file);
+        frames.skip(1).unwrap();
+        assert!(!frames.is_intact());
     }
 
     #[test]
