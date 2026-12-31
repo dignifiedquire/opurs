@@ -23,9 +23,37 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-`StreamEncoder` builds pages from packets, and `Page::write_to` writes them to any `std::io::Write`.
+`PageReader` takes any `std::io::Read`. For input from elsewhere, `PageSync` takes the bytes.
 
-`PageReader` takes any `std::io::Read`. For input from elsewhere, `PageSync` takes the bytes. Without the default feature `std`, moggy needs only `alloc`, and has no `PageReader` and no `write_to`.
+`StreamEncoder` builds pages from packets:
+
+```rust,no_run
+use std::{
+    error::Error,
+    fs::File,
+    io::{BufWriter, Write},
+};
+
+use moggy::{EndOfStream, StreamEncoder};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut file = BufWriter::new(File::create("packets.ogg")?);
+    let mut stream = StreamEncoder::new(1);
+    for (packet, position, end) in [
+        (&b"first"[..], 960, EndOfStream::No),
+        (b"second", 1920, EndOfStream::Yes),
+    ] {
+        stream.push_packet(packet, Some(position), end)?;
+        while let Some(page) = stream.next_page() {
+            page.write_to(&mut file)?;
+        }
+    }
+    file.flush()?;
+    Ok(())
+}
+```
+
+Without the default feature `std`, moggy needs only `alloc`, and has no `PageReader` and no `write_to`.
 
 `BitWriter` and `BitReader` pack words of up to 32 bits, in the order of Vorbis or in that of Theora.
 
