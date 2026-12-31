@@ -9,10 +9,26 @@ use proptest::{prelude::*, sample::Index};
 #[derive(Clone, Debug)]
 pub(crate) enum Signal {
     Silence,
-    Sine { hz: u16, amplitude: i16 },
-    Square { hz: u16, amplitude: i16 },
-    Noise { amplitude: i16 },
-    Impulses { period: u16, amplitude: i16 },
+    Sine {
+        hz: u16,
+        amplitude: i16,
+    },
+    Square {
+        hz: u16,
+        amplitude: i16,
+    },
+    Noise {
+        amplitude: i16,
+    },
+    Impulses {
+        period: u16,
+        amplitude: i16,
+    },
+    /// Harmonics of a pitch with vibrato, on for 60 ms and off for 40 ms, like syllables.
+    Voice {
+        hz: u16,
+        amplitude: i16,
+    },
 }
 
 impl Signal {
@@ -21,7 +37,8 @@ impl Signal {
         if let Self::Sine { amplitude, .. }
         | Self::Square { amplitude, .. }
         | Self::Noise { amplitude }
-        | Self::Impulses { amplitude, .. } = self
+        | Self::Impulses { amplitude, .. }
+        | Self::Voice { amplitude, .. } = self
         {
             *amplitude = (f32::from(*amplitude) * 10f32.powf(-decibels / 20.0)) as i16;
         }
@@ -117,6 +134,7 @@ pub(crate) fn signal() -> impl Strategy<Value = Signal> {
         any::<i16>().prop_map(|amplitude| Signal::Noise { amplitude }),
         (1..2_000u16, any::<i16>())
             .prop_map(|(period, amplitude)| Signal::Impulses { period, amplitude }),
+        (60..450u16, any::<i16>()).prop_map(|(hz, amplitude)| Signal::Voice { hz, amplitude }),
     ]
 }
 
@@ -152,6 +170,22 @@ pub(crate) fn render(
                 Signal::Impulses { period, amplitude } => {
                     if *t % u64::from(period) == channel as u64 {
                         f64::from(amplitude)
+                    } else {
+                        0.0
+                    }
+                }
+                Signal::Voice { hz, amplitude } => {
+                    let is_voiced = *t * 100 / rate as u64 % 10 < 6;
+                    let pitch = f64::from(hz) * hz_scale * phase + 0.8 * (TAU * 5.0 * phase).sin();
+                    // The harmonics fall by 1/k, with a peak at the fifth, like the resonance of a vowel.
+                    let wave: f64 = (1..=8)
+                        .map(|k| {
+                            let weight = if k == 5 { 0.6 } else { 0.4 / f64::from(k) };
+                            weight * (TAU * f64::from(k) * pitch).sin()
+                        })
+                        .sum();
+                    if is_voiced {
+                        f64::from(amplitude) * wave
                     } else {
                         0.0
                     }

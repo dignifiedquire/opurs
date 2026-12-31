@@ -28,7 +28,12 @@ use opurs::{
         pad_with_extensions, select_arch,
     },
 };
-use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+#[cfg(feature = "qext")]
+use opurs_tools::packet_parts::encode_lacing_length;
+use opurs_tools::{
+    packet_parts::{Delimiter, FrameCode, PacketParts},
+    parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat},
+};
 use proptest::{prelude::*, test_runner::TestCaseError};
 #[cfg(feature = "qext")]
 use test_common::qext_packet;
@@ -1835,4 +1840,242 @@ fn typed_complexity_rejects_the_values_c_rejects() {
             panic!("{op:?}: {divergence:?}");
         }
     }
+}
+
+/// The counters of the concealment stop at 10000 units of 2.5 ms.
+#[test]
+fn losses_longer_than_the_counters_of_the_concealment_match_c() {
+    for mode in [MODE_CELT_ONLY, MODE_HYBRID] {
+        let packets = encode(&Stream {
+            sample_rate: 48000,
+            channels: 2,
+            application: OPUS_APPLICATION_AUDIO,
+            segments: vec![Segment {
+                controls: vec![(OPUS_SET_FORCE_MODE_REQUEST, mode)],
+                signal: Signal::Square {
+                    hz: 220,
+                    amplitude: 20000,
+                },
+                frame_units: 8,
+                frames: 12,
+            }],
+        });
+        let (before, after) = packets.split_at(8);
+        // The shortest frames matter only for CELT, which conceals them one by one.
+        let short: &[(u16, usize)] = if mode == MODE_CELT_ONLY {
+            &[(1, 10_100)]
+        } else {
+            &[]
+        };
+        for &(units, losses) in [(8, 1_300)].iter().chain(short) {
+            let decode = |packet: &Vec<u8>, frame_size| DecoderOp::Decode {
+                packet: packet.clone(),
+                part: PacketPart::Audio,
+                format: SampleFormat::F32,
+                frame_size,
+            };
+            let mut ops: Vec<_> = before.iter().map(|packet| decode(packet, 960)).collect();
+            ops.resize(ops.len() + losses, decode(&Vec::new(), 120 * units));
+            ops.extend(after.iter().map(|packet| decode(packet, 960)));
+            let context = format!("mode {mode}, losses of {units} units");
+            compare_at_every_tier(&context, SampleRate::Hz48000, &ops);
+        }
+    }
+}
+
+/// Generates the bytes of a frame, with runs of one value in a part of them.
+fn arbitrary_frame() -> impl Strategy<Value = Vec<u8>> {
+    let byte = || prop_oneof![4 => any::<u8>(), 1 => Just(0u8), 1 => Just(255u8)];
+    prop_oneof![
+        6 => prop::collection::vec(byte(), 0..=40),
+        3 => prop::collection::vec(byte(), 40..=300),
+        1 => prop::collection::vec(byte(), 300..=1275),
+        1 => (any::<u8>(), 0..=400usize).prop_map(|(value, len)| vec![value; len]),
+    ]
+}
+
+/// Generates a packet of arbitrary frames with any configuration and frame count code.
+fn arbitrary_packet() -> impl Strategy<Value = Vec<u8>> {
+    let code = prop_oneof![
+        6 => Just(FrameCode::Single),
+        1 => Just(FrameCode::EqualPair),
+        1 => Just(FrameCode::Pair),
+        1 => Just(FrameCode::Equal),
+        1 => Just(FrameCode::Varied),
+    ];
+    let frames = prop::collection::vec(arbitrary_frame(), 1..=4);
+    let padding = prop::option::weighted(0.2, prop::collection::vec(any::<u8>(), 0..=40));
+    (0..64u8, code, frames, padding).prop_map(|(config, code, frames, padding)| {
+        let parts = PacketParts {
+            config,
+            code,
+            frames,
+            padding,
+        };
+        parts.encode(Delimiter::BufferEnd)
+    })
+}
+
+/// Generates decodes of arbitrary packets, losses and controls for a decoder at `sample_rate`.
+///
+/// Most packets have one frame of `config`, so that frames of one mode follow each other.
+fn arbitrary_ops(sample_rate: i32, config: u8) -> impl Strategy<Value = Vec<DecoderOp>> {
+    let packet = prop_oneof![
+        4 => arbitrary_packet(),
+        6 => arbitrary_frame().prop_map(move |mut frame| {
+            frame.insert(0, config << 2);
+            frame
+        }),
+        2 => Just(Vec::new()),
+    ];
+    let part = prop_oneof![5 => Just(PacketPart::Audio), 1 => Just(PacketPart::Fec)];
+    let format = prop_oneof![
+        Just(SampleFormat::I16),
+        Just(SampleFormat::I24),
+        Just(SampleFormat::F32)
+    ];
+    let unit = u16::try_from(sample_rate / 400).expect("at most 240");
+    // The last range has sizes that are no multiple of 2.5 ms.
+    let frame_size = prop_oneof![
+        6 => Just(48 * unit),
+        2 => (1..=48u16).prop_map(move |units| units * unit),
+        1 => 1..=48 * unit,
+    ];
+    let decode =
+        (packet, part, format, frame_size).prop_map(|(packet, part, format, frame_size)| {
+            DecoderOp::Decode {
+                packet,
+                part,
+                format,
+                frame_size,
+            }
+        });
+    let op = prop_oneof![12 => decode, 1 => decoder_control()];
+    prop::collection::vec(op, 1..24)
+}
+
+proptest! {
+    // No encoder writes most of these packets, for example the energies far above full scale.
+    #[test]
+    fn decoder_matches_c_for_arbitrary_packets(
+        (sample_rate, ops) in (prop::sample::select(SAMPLE_RATES), 0..64u8)
+            .prop_flat_map(|(rate, config)| (Just(rate), arbitrary_ops(rate, config))),
+        channels in prop_oneof![Just(Channels::Mono), Just(Channels::Stereo)],
+        level in arch_level(),
+    ) {
+        parity::set_arch_cap(level);
+        let sample_rate = SampleRate::try_from(sample_rate).expect("valid rate");
+        let mut pair = DecoderPair::new(sample_rate, channels).expect("valid decoder");
+        for (index, op) in ops.iter().enumerate() {
+            let result = pair.apply(op);
+            prop_assert!(result.is_ok(), "op {index} {}: {result:?}", format_op(op));
+        }
+    }
+}
+
+/// Returns a packet of CELT frames with the extensions that give `payloads` to its frames.
+///
+/// `other` is the payload of another extension before each QEXT payload, if it is not empty.
+#[cfg(feature = "qext")]
+fn qext_frames_packet(
+    config: u8,
+    code: FrameCode,
+    frames: &[Vec<u8>],
+    payloads: &[Option<Vec<u8>>],
+    other: &[u8],
+) -> Vec<u8> {
+    const QEXT_EXTENSION_ID: u8 = 124;
+    const OTHER_EXTENSION_ID: u8 = 40;
+    let last = payloads.iter().rposition(Option::is_some);
+    let mut extensions = Vec::new();
+    for (frame, payload) in payloads.iter().enumerate() {
+        if frame > 0 {
+            // A separator that moves to the next frame.
+            extensions.push(0x02);
+        }
+        let Some(payload) = payload else { continue };
+        if let Ok(len @ 1..) = u8::try_from(other.len()) {
+            extensions.extend([OTHER_EXTENSION_ID << 1 | 1, len]);
+            extensions.extend_from_slice(other);
+        }
+        // Only the last extension of the packet can end with the padding, without a length.
+        if Some(frame) == last && frame + 1 == payloads.len() {
+            extensions.push(QEXT_EXTENSION_ID << 1);
+        } else {
+            extensions.push(QEXT_EXTENSION_ID << 1 | 1);
+            encode_lacing_length(payload.len(), 255, &mut extensions);
+        }
+        extensions.extend_from_slice(payload);
+    }
+    let parts = PacketParts {
+        config,
+        code,
+        frames: frames.to_vec(),
+        padding: Some(extensions),
+    };
+    parts.encode(Delimiter::BufferEnd)
+}
+
+#[cfg(feature = "qext")]
+proptest! {
+    #[test]
+    fn qext_payloads_of_any_frame_decode_like_c(
+        frames in prop::collection::vec(prop::collection::vec(any::<u8>(), 20..=200), 2..=6),
+        payloads in prop::collection::vec(
+            prop::option::weighted(0.6, prop::collection::vec(any::<u8>(), 0..=600)),
+            6,
+        ),
+        other in prop::collection::vec(any::<u8>(), 0..=3),
+        lm in 0..=3u8,
+        is_stereo in any::<bool>(),
+        code in prop_oneof![Just(FrameCode::Equal), Just(FrameCode::Varied)],
+        sample_rate in prop_oneof![Just(SampleRate::Hz48000), Just(SampleRate::Hz96000)],
+        level in arch_level(),
+    ) {
+        parity::set_arch_cap(level);
+        let config = (28 + lm) << 1 | u8::from(is_stereo);
+        let payloads = &payloads[..frames.len()];
+        let packet = qext_frames_packet(config, code, &frames, payloads, &other);
+        let channels = if is_stereo { Channels::Stereo } else { Channels::Mono };
+        let mut pair = DecoderPair::new(sample_rate, channels).expect("valid decoder");
+        let op = DecoderOp::Decode {
+            packet,
+            part: PacketPart::Audio,
+            format: SampleFormat::F32,
+            frame_size: u16::try_from(i32::from(sample_rate) * 3 / 25).expect("120 ms"),
+        };
+        for round in 0..2 {
+            let result = pair.apply(&op);
+            prop_assert!(result.is_ok(), "round {round}: {result:?}");
+        }
+    }
+}
+
+/// The decoder reads a QEXT payload of a frame after one without a payload.
+#[cfg(feature = "qext")]
+#[test]
+fn qext_payload_of_a_later_frame_changes_its_audio() {
+    use opurs::{Decoder, Extensions, Input};
+    use rand_core::Rng;
+    use test_common::TestRng;
+
+    let mut rng = TestRng::from_iseed(7);
+    let mut random_bytes = |len| -> Vec<u8> { (0..len).map(|_| rng.next_u32() as u8).collect() };
+    let frames = [random_bytes(120), random_bytes(120), random_bytes(120)];
+    let payloads = [None, Some(random_bytes(300)), Some(random_bytes(50))];
+    let packet = qext_frames_packet(31 << 1 | 1, FrameCode::Equal, &frames, &payloads, &[]);
+    let decode = |extensions| {
+        let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("valid");
+        decoder.set_extensions(extensions);
+        let mut pcm = vec![0f32; 2 * 2880];
+        let samples = decoder.decode_float(Input::Packet(&packet), &mut pcm);
+        assert_eq!(samples, Ok(2880));
+        pcm
+    };
+    let with_payloads = decode(Extensions::Enabled);
+    let without = decode(Extensions::Disabled);
+    let frame = |pcm: &[f32], index: usize| pcm[index * 1920..(index + 1) * 1920].to_vec();
+    assert_eq!(frame(&with_payloads, 0), frame(&without, 0));
+    assert_ne!(frame(&with_payloads, 1), frame(&without, 1));
+    assert_ne!(frame(&with_payloads, 2), frame(&without, 2));
 }
