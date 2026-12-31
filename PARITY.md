@@ -201,7 +201,8 @@ use random audio at one level, and keep a state of their own on each side:
 - `opurs-tools/tests/tonality_c_parity.rs`: the state and the result of the tonality analysis after
   every call.
 - `opurs-tools/tests/silk_frame_c_parity.rs`: the pitch lags, noise shaping filters, prediction
-  coefficients and gains of every SILK frame, one step at a time.
+  coefficients and gains of every SILK frame, one step at a time. It also compares the warped
+  autocorrelation at every level, with windows whose sums show the order of the additions.
 
 With the feature `hot-functions`, which these tests need, the encoder and multistream harnesses also
 compare the state that each encoder keeps between packets. It holds the memories of the filters, the
