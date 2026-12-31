@@ -53,10 +53,11 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
         all(target_arch = "arm", target_feature = "v7", feature = "nightly")
     ))]
     if arch.has_neon() {
-        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
-        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
-        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
-        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when the target
+        // includes it or detection found it. Other crates cannot construct a NEON tier of `Arch`,
+        // and `Arch::capped` never raises one. Detection returns it if the target includes NEON,
+        // and on 32-bit ARM also if Linux reports NEON for this CPU. Only CPUs with ARMv7 or later
+        // have it, so `v7` holds too.
         return unsafe {
             neon::noise_shape_quantizer_short_prediction_neon(buf32, &coefs.reversed_q27, order)
         };
@@ -64,8 +65,8 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse4_1() {
-        // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-        // crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_sse4_1()` holds only when the target includes SSE4.1 or runtime
+        // detection found it, because other crates cannot construct a SIMD tier of `Arch`.
         return unsafe {
             x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coefs.a_q12, order as i32)
         };
@@ -85,8 +86,8 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
 pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
-        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
-        // other crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
         return unsafe { x86::inner_product_avx2(data1, data2) };
     }
 
@@ -122,8 +123,8 @@ pub fn warped_autocorrelation(
     if arch.has_avx2()
         && let (Ok(corr), Ok(windows)) = (corr.try_into(), windows.try_into())
     {
-        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
-        // other crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
         unsafe { x86::warped_autocorrelation_avx2(corr, windows, warping, length, order) };
         return;
     }
@@ -149,8 +150,8 @@ pub(crate) fn down_fir_interpol<'a>(
 ) -> &'a mut [i16] {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
-        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
-        // other crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
         return unsafe {
             x86::down_fir_interpol_avx2(out, buf, params, max_index_q16, index_increment_q16)
         };
@@ -192,8 +193,8 @@ pub fn burg_modified(
 pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
-        // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
-        // crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_sse2()` holds only when the target includes SSE2 or runtime detection
+        // found it, because other crates cannot construct a SIMD tier of `Arch`.
         return unsafe { x86::vad_energy_sse2(x) };
     }
 
@@ -216,10 +217,11 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
         all(target_arch = "arm", target_feature = "v7", feature = "nightly")
     ))]
     if arch.has_neon() {
-        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when detection found it.
-        // Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped` never raises one.
-        // Detection returns it if the target includes NEON, and on 32-bit ARM also if Linux reports
-        // NEON for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+        // SAFETY: the function needs NEON, and `arch.has_neon()` holds only when the target
+        // includes it or detection found it. Other crates cannot construct a NEON tier of `Arch`,
+        // and `Arch::capped` never raises one. Detection returns it if the target includes NEON,
+        // and on 32-bit ARM also if Linux reports NEON for this CPU. Only CPUs with ARMv7 or later
+        // have it, so `v7` holds too.
         return unsafe { neon::nsq_noise_shape_feedback_loop_neon(data0, data1, coef, order) };
     }
 
@@ -234,8 +236,8 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
 pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse4_1() {
-        // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-        // crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_sse4_1()` holds only when the target includes SSE4.1 or runtime
+        // detection found it, because other crates cannot construct a SIMD tier of `Arch`.
         return unsafe { x86::vq_wmat_ec_sse4_1(params) };
     }
 
@@ -251,8 +253,8 @@ pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     // On 32-bit ARM, voice decoding takes 1 percent more cycles with the NEON kernel.
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
+        // SAFETY: `arch.has_neon()` holds only when the target includes NEON, because detection
+        // finds it only then and other crates cannot construct a NEON tier of `Arch`.
         return unsafe { aarch64::lpc_inverse_pred_gain_neon(a_q12) };
     }
 
@@ -304,8 +306,9 @@ pub(crate) fn nsq_del_dec(
         if ps_enc_c.arch.has_avx2()
             && use_nsq_del_dec_avx2(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision)
         {
-            // SAFETY: `ps_enc_c.arch.has_avx2()` holds only when runtime detection found AVX2 and
-            // FMA, because other crates cannot construct a SIMD tier of `Arch`.
+            // SAFETY: `ps_enc_c.arch.has_avx2()` holds only when the target includes AVX2 and FMA
+            // or runtime detection found them, because other crates cannot construct a SIMD tier of
+            // `Arch`.
             unsafe {
                 x86::nsq_del_dec_avx2(
                     ps_enc_c,
@@ -336,10 +339,11 @@ pub(crate) fn nsq_del_dec(
     {
         if use_neon_nsq_del_dec(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
             // SAFETY: the function needs NEON, and `use_neon_nsq_del_dec` returns true only when
-            // `arch.has_neon()` does, which needs a detection that found it. Other crates cannot
-            // construct a NEON tier of `Arch`, and `Arch::capped` never raises one. Detection
-            // returns it if the target includes NEON, and on 32-bit ARM also if Linux reports NEON
-            // for this CPU. Only CPUs with ARMv7 or later have it, so `v7` holds too.
+            // `arch.has_neon()` does, which needs a target that includes it or a detection that
+            // found it. Other crates cannot construct a NEON tier of `Arch`, and `Arch::capped`
+            // never raises one. Detection returns it if the target includes NEON, and on 32-bit ARM
+            // also if Linux reports NEON for this CPU. Only CPUs with ARMv7 or later have it, so
+            // `v7` holds too.
             unsafe {
                 neon::nsq_del_dec_neon(
                     ps_enc_c,
@@ -424,7 +428,8 @@ pub(crate) fn nsq_scale_states_sse4_1(
 ) {
     assert!(ps_enc_c.arch.has_sse4_1());
     // SAFETY: the callee has no precondition besides SSE4.1. The assertion above holds only when
-    // runtime detection found it, because other crates cannot construct a SIMD tier of `Arch`.
+    // the target includes it or runtime detection found it, because other crates cannot construct a
+    // SIMD tier of `Arch`.
     unsafe {
         x86::nsq_scale_states_sse4_1(
             ps_enc_c,
@@ -464,8 +469,8 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     decision_delay: usize,
 ) {
     assert!(ps_enc_c.arch.has_sse4_1());
-    // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-    // crates cannot construct a SIMD tier of `Arch`.
+    // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when the target includes SSE4.1 or runtime
+    // detection found it, because other crates cannot construct a SIMD tier of `Arch`.
     unsafe {
         x86::nsq_del_dec_scale_states_sse4_1(
             ps_enc_c,
@@ -531,8 +536,8 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     arch: Arch,
 ) {
     assert!(arch.has_sse4_1());
-    // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-    // crates cannot construct a SIMD tier of `Arch`.
+    // SAFETY: `arch.has_sse4_1()` holds only when the target includes SSE4.1 or runtime detection
+    // found it, because other crates cannot construct a SIMD tier of `Arch`.
     unsafe {
         x86::noise_shape_quantizer_del_dec_sse4_1(
             nsq,

@@ -173,7 +173,7 @@ compared on one machine.
 | Architecture | C arch levels | Compared |
 |---|---|---|
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
-| aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
+| aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always selects it, so levels 0 to 2 never run on aarch64. The scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
 | 32-bit ARM | 0 scalar, 1 EDSP, 2 MEDIA, 3 NEON, 4 DOTPROD | lockstep at levels 0 to 2, which run the scalar code, and at level 3 with the feature `nightly`. opurs has no level 4 and gives the output of level 3 on CPUs with DOTPROD |
 | WebAssembly | none | libopus has no kernels for `simd128`. Those of opurs return the scalar results, and the [digests](#webassembly) are the same with and without them |
@@ -184,7 +184,8 @@ build has only one inverse. On aarch64, `opurs-tools/tests/celt_neon_c_parity.rs
 kernels of the pitch filter and the de-emphasis with C directly, with both sides at every level.
 `opurs-tools/tests/silk_resampler_c_parity.rs` does so for the resampler of SILK, at all its rates.
 
-The harnesses build opurs with the feature `__internals`, which can cap the level.
+The harnesses build opurs with the feature `__internals`, which can cap the level and has the kernels
+of every level. Other builds leave out the kernels that no CPU of the target needs.
 `opurs-tools/tests/shipped_c_parity.rs` also codes fixed streams with the build that users get, and
 compares the output with that of C at the highest level of the machine. On aarch64 this test cannot
 see a wrong choice between NEON and DOTPROD, because both have the same output without DNN features.

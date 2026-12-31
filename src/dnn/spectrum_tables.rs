@@ -9,7 +9,7 @@ use crate::celt::fft::FftState;
 
 /// Bit-reversal table for the 320-point FFT.
 // Upstream C: dnn/lpcnet_tables.c:fft_bitrev
-const FFT_BITREV: [i16; 320] = [
+static FFT_BITREV: [i16; 320] = [
     0, 64, 128, 192, 256, 16, 80, 144, 208, 272, 32, 96, 160, 224, 288, 48, 112, 176, 240, 304, 4,
     68, 132, 196, 260, 20, 84, 148, 212, 276, 36, 100, 164, 228, 292, 52, 116, 180, 244, 308, 8,
     72, 136, 200, 264, 24, 88, 152, 216, 280, 40, 104, 168, 232, 296, 56, 120, 184, 248, 312, 12,
@@ -30,7 +30,7 @@ const FFT_BITREV: [i16; 320] = [
 
 /// Twiddle factors of the 320-point FFT.
 // Upstream C: dnn/lpcnet_tables.c:fft_twiddles
-const FFT_TWIDDLES: [Complex32; 320] = {
+static FFT_TWIDDLES: [Complex32; 320] = {
     let mut t = [Complex32 { re: 0.0, im: 0.0 }; 320];
     let src: [(f32, f32); 320] = [
         (1.00000000, -0.00000000),
@@ -561,7 +561,7 @@ pub(crate) const HALF_WINDOW: [f32; 160] = [
 /// `j` is the band and `i` the coefficient. The values for `i == 0` are scaled
 /// by `sqrt(0.5)`.
 // Upstream C: dnn/lpcnet_tables.c:dct_table
-pub(crate) const DCT_TABLE: [f32; 18 * 18] = [
+pub(crate) static DCT_TABLE: [f32; 18 * 18] = [
     0.707106769,
     0.996194720,
     0.984807730,
