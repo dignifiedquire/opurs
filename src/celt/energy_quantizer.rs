@@ -6,12 +6,12 @@ use core::ops::Range;
 use crate::{
     celt::{
         allocation::{Allocation, MAX_FINE_BITS},
+        float_cast::floor_to_int,
         math::log2,
         mode::{BandRange, CustomMode},
         range_coder::RangeCoder,
     },
     enums::Lfe,
-    float,
 };
 
 /// Prediction of the coarse energy of a frame.
@@ -234,7 +234,7 @@ fn quant_coarse_energy_impl(
             let old_e = (-9.0f32).max(old_ebands[band]);
             let f = x - coef * old_e - prev[ch];
             // This has to be the nearest step, because the fine energy covers half a step at most.
-            let mut qi = float::floorf(0.5f32 + f) as i32;
+            let mut qi = floor_to_int(0.5f32 + f);
             // An energy falls by no more than about `max_decay`, for example in a band of one bin.
             let decay_bound = (-28.0f32).max(old_ebands[band]) - max_decay;
             if qi < 0 && x < decay_bound {
@@ -442,8 +442,7 @@ pub(crate) fn quant_fine_energy(
         }
         for ch in 0..channels {
             let band = i + ch * nb_ebands;
-            let mut q2 =
-                float::floorf((error[band] * (1 << prev) as f32 + 0.5f32) * extra as f32) as i32;
+            let mut q2 = floor_to_int((error[band] * (1 << prev) as f32 + 0.5f32) * extra as f32);
             if q2 > extra - 1 {
                 q2 = extra - 1;
             }

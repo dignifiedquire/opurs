@@ -1,16 +1,18 @@
 //! Vector quantization and PVQ rotation.
 // Upstream C: `celt/vq.c`
 
+#[cfg(feature = "qext")]
+use crate::float;
 use crate::{
     arch::Arch,
     celt::{
         bands::Spread,
+        float_cast::floor_to_int,
         math::{EPSILON, atan2p_norm, cold_path, cos_norm, rsqrt, sqrt, udiv},
         pitch::inner_prod,
         pulses::{decode_pulses, encode_pulses},
         range_coder::RangeCoder,
     },
-    float,
 };
 
 /// Values each PVQ search scratch array holds: the largest CELT band plus the SSE2 padding.
@@ -261,7 +263,7 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
         // An offset below 1 never gives more than `k` pulses.
         let rcp: f32 = (k as f32 + 0.8f32) * (1.0f32 / sum);
         for j in 0..n {
-            iy[j] = float::floorf(rcp * x[j]) as i32;
+            iy[j] = floor_to_int(rcp * x[j]);
             y[j] = iy[j] as f32;
             yy += y[j] * y[j];
             xy += x[j] * y[j];
@@ -333,8 +335,8 @@ fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) 
         return (k as f32 * k as f32 * up as f32 * up as f32, 0);
     }
     let rcp_sum = 1.0f32 / sum;
-    iy[0] = float::floorf(0.5 + k as f32 * x[0] * rcp_sum) as i32;
-    up_iy[0] = float::floorf(0.5 + (up * k) as f32 * x[0] * rcp_sum) as i32;
+    iy[0] = floor_to_int(0.5 + k as f32 * x[0] * rcp_sum);
+    up_iy[0] = floor_to_int(0.5 + (up * k) as f32 * x[0] * rcp_sum);
     // The refinement is coded as one of `up` values, so its magnitude is at most `(up - 1) / 2`.
     up_iy[0] = (up * iy[0] - (up - 1) / 2).max((up * iy[0] + (up - 1) / 2).min(up_iy[0]));
     let offset = up_iy[0] - up * iy[0];
@@ -566,7 +568,7 @@ pub(crate) fn cubic_quant(
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
     let iy = &mut iy[..n];
     for (iy_i, &x_i) in iy.iter_mut().zip(x.iter()) {
-        *iy_i = (k - 1).min(float::floorf((x_i + faceval) * norm) as i32);
+        *iy_i = (k - 1).min(floor_to_int((x_i + faceval) * norm));
     }
     for (i, &iy_i) in iy.iter().enumerate() {
         if i != face {
@@ -836,7 +838,7 @@ pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], split: Split, _arch: Arch) -> 
     }
     let mid = sqrt(emid);
     let side = sqrt(eside);
-    float::floorf(0.5f32 + 65536.0 * 16384.0 * atan2p_norm(side, mid)) as i32
+    floor_to_int(0.5f32 + 65536.0 * 16384.0 * atan2p_norm(side, mid))
 }
 
 #[cfg(all(test, feature = "qext"))]

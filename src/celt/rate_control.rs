@@ -8,6 +8,7 @@ use crate::{
         band_quantizer::StereoCoding,
         encoder::{Encoder, MAX_BANDS},
         energy_quantizer::E_MEANS,
+        float_cast::floor_to_int,
         math::{EPSILON, exp2, log2, median_of_5},
         mode::{BandRange, CustomMode},
         pitch::{inner_prod, max32, min32},
@@ -220,7 +221,7 @@ impl Encoder {
                 2.0f32 * (analysis.tonality_slope + 0.05f32)
             };
         }
-        trim_index = float::floorf(0.5f32 + trim) as i32;
+        trim_index = floor_to_int(0.5f32 + trim);
         trim_index = if 0 > (if (10) < trim_index { 10 } else { trim_index }) {
             0
         } else if (10) < trim_index {
@@ -326,18 +327,7 @@ impl Encoder {
                 } else {
                     mask[i]
                 });
-            let shift: i32 = if (5)
-                < (if 0 > -(float::floorf(0.5f32 + smr) as i32) {
-                    0
-                } else {
-                    -(float::floorf(0.5f32 + smr) as i32)
-                }) {
-                5
-            } else if 0 > -(float::floorf(0.5f32 + smr) as i32) {
-                0
-            } else {
-                -(float::floorf(0.5f32 + smr) as i32)
-            };
+            let shift = (-floor_to_int(0.5 + smr)).clamp(0, 5);
             spread_weight[i] = 32 >> shift;
         }
         // There are at most 21 bands, so the buffer is on the stack.
@@ -460,7 +450,7 @@ impl Encoder {
                 };
             }
             for i in start..end {
-                importance[i] = float::floorf(
+                importance[i] = floor_to_int(
                     0.5f32
                         + 13.0
                             * exp2(if follower[i] < 4.0f32 {
@@ -468,7 +458,7 @@ impl Encoder {
                             } else {
                                 4.0f32
                             }),
-                ) as i32;
+                );
             }
             if (!self.vbr || self.constrained_vbr) && !is_transient {
                 for i in start..end {
