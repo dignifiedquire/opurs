@@ -4,10 +4,13 @@ use std::ffi::c_long;
 #[cfg(feature = "std")]
 use std::io::{self, Read};
 
-use moggy::{EndOfStream, Page, PageSeek, PageSync, StreamDecoder};
+use moggy::{EndOfStream, Lsb, Msb, Page, PageSeek, PageSync, StreamDecoder};
 use moggy_tools::{
-    libogg,
-    lockstep::{Call, Coverage, EncodeCall, Lockstep, encode},
+    libogg::{self, MAX_SKIP},
+    lockstep::{
+        BitReadCall, BitWriteCall, Call, Coverage, EncodeCall, Lockstep, encode, read_bits,
+        write_bits,
+    },
 };
 use proptest::{
     collection::vec,
@@ -363,6 +366,34 @@ impl<I: Iterator<Item = usize>> Read for Blocks<'_, I> {
     }
 }
 
+fn bit_write_calls() -> impl Strategy<Value = Vec<BitWriteCall>> {
+    let bits = prop_oneof![300 => 0..=32_u32, 1 => 33..100_u32];
+    let source = prop_oneof![vec(any::<u8>(), 0..20), vec(any::<u8>(), 0..700)];
+    let call = prop_oneof![
+        40 => (any::<u32>(), bits).prop_map(|(value, bits)| BitWriteCall::Write { value, bits }),
+        3 => Just(BitWriteCall::Align),
+        6 => (source, 0..8_usize)
+            .prop_map(|(source, spare_bits)| BitWriteCall::Copy { source, spare_bits }),
+        3 => any::<u16>().prop_map(BitWriteCall::Truncate),
+        1 => Just(BitWriteCall::Clear),
+    ];
+    vec(call, 0..200)
+}
+
+fn bit_read_calls() -> impl Strategy<Value = Vec<BitReadCall>> {
+    let bits = || prop_oneof![100 => 0..=32_u32, 1 => 33..100_u32];
+    let skip = prop_oneof![100 => 0..50_u32, 1 => 0..=MAX_SKIP];
+    let call = prop_oneof![
+        4 => bits().prop_map(BitReadCall::Peek),
+        2 => Just(BitReadCall::PeekOne),
+        2 => skip.prop_map(BitReadCall::Skip),
+        2 => Just(BitReadCall::SkipOne),
+        8 => bits().prop_map(BitReadCall::Read),
+        2 => Just(BitReadCall::ReadOne),
+    ];
+    vec(call, 0..100)
+}
+
 proptest! {
     #[test]
     fn calls_in_any_order(calls in calls()) {
@@ -417,6 +448,18 @@ proptest! {
         });
         let coverage = Lockstep::new(SERIAL).run(&calls.collect::<Vec<_>>());
         prop_assert_eq!(coverage.packets, written.len());
+    }
+
+    #[test]
+    fn writing_bits(calls in bit_write_calls()) {
+        write_bits::<Lsb>(&calls);
+        write_bits::<Msb>(&calls);
+    }
+
+    #[test]
+    fn reading_bits(buffer in vec(any::<u8>(), 0..100), calls in bit_read_calls()) {
+        read_bits::<Lsb>(&buffer, &calls);
+        read_bits::<Msb>(&buffer, &calls);
     }
 
     #[test]
