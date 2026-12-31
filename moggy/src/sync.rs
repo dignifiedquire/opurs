@@ -10,7 +10,7 @@ use crate::{
 const MAX_STORAGE: usize = i32::MAX as usize;
 
 /// The result of [`PageSync::seek_page`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageSeek<'a> {
     /// The page was synced at the current location.
     Page(Page<'a>),

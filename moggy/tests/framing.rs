@@ -516,6 +516,21 @@ fn a_page_with_other_lengths() {
 }
 
 #[test]
+fn pages_in_different_buffers() {
+    let [mut header, mut body] = sync_pages().swap_remove(1);
+    let mut sync = PageSync::new();
+    sync.push_bytes(&header).unwrap();
+    sync.push_bytes(&body).unwrap();
+    let page = sync.next_page().unwrap().unwrap();
+    assert_eq!(Page::new(&header, &body), Ok(page));
+    header[22] ^= 1;
+    assert_ne!(Page::new(&header, &body), Ok(page));
+    header[22] ^= 1;
+    body[0] ^= 1;
+    assert_ne!(Page::new(&header, &body), Ok(page));
+}
+
+#[test]
 fn pages_behind_a_damaged_header() {
     let pages = sync_pages();
     let [mut header, body] = pages[3].clone();

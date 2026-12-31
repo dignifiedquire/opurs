@@ -35,7 +35,7 @@ static CRC: Crc<u32, Table<16>> = Crc::<u32, Table<16>>::new(&OGG_CRC);
 /// little under 64 kB. This is not a practical limitation as the segments can be
 /// joined across page boundaries allowing packets of arbitrary size.
 // Upstream C: libogg/include/ogg/ogg.h:ogg_page
-#[derive(Clone, Copy, derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug, PartialEq, Eq)]
 #[doc(alias = "ogg_page")]
 pub struct Page<'a> {
     #[debug(skip)]
