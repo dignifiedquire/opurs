@@ -212,7 +212,7 @@ These are 32-bit programs on the same AMD EPYC 7302P as for x86_64.
 - Each time is the median of 16 runs in separate processes. The [95 percent ranges](opurs-tools/benchmarks/ranges.md), the compilers and all runs are in [`opurs-tools/benchmarks`](opurs-tools/benchmarks).
 - `opurs` has Cargo's default release profile. On x86, both sides select their SIMD code at run time. On aarch64, both always use NEON.
 - All decoders get the same packets. Encoders of another libopus version make other decisions, so they do not do exactly the same work as `opurs`.
-- The binary size of libopus on x86_64 is from commit `54f1a811`, and the other sizes are from the last commit that changed their rows, with Rust 1.100.0. The memory is from the last commit that changed its tables, with Rust 1.100.0 on aarch64 and Rust 1.99.0 on x86_64.
+- The binary sizes are from the last commit that changed their rows, with Rust 1.100.0 and without the path of the build folder. The memory is from the last commit that changed its tables, with Rust 1.100.0 on aarch64 and Rust 1.99.0 on x86_64.
 
 [opurs-tools/benchmarks](opurs-tools/benchmarks/README.md) explains the details and how to repeat the measurement.
 
@@ -247,9 +247,10 @@ What the codec adds to a stripped program:
 | Program | aarch64 | aarch64, small | x86_64 | x86_64, small |
 |---|---|---|---|---|
 | opurs, encode and decode | 614 kB | 369 kB | 743 kB | 473 kB |
-| libopus, encode and decode | 387 kB | 278 kB | 370 kB | 285 kB |
+| libopus, encode and decode | 380 kB | 270 kB | 360 kB | 275 kB |
 | opurs, decode only | 261 kB | 168 kB | 307 kB | 203 kB |
-| libopus, decode only | 171 kB | 129 kB | 154 kB | 122 kB |
+| libopus, decode only | 167 kB | 125 kB | 149 kB | 117 kB |
 
+With `opurs` from crates.io a program is 3 to 7 kB larger, because its panics contain the paths of the source files in the Cargo registry.
 The small programs have `opt-level = "s"`, fat LTO, one codegen unit and `panic = "abort"`, and libopus has `-Os`.
 The aarch64 numbers are the sum of the sections, because files on macOS grow in steps of 16 kB, and the x86_64 numbers are file sizes.
