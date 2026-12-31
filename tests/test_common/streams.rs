@@ -168,7 +168,7 @@ pub(crate) struct Stream {
     pub(crate) output_rate: SampleRate,
     /// The channels of the decoder of a single stream.
     pub(crate) output_channels: Channels,
-    /// The complexity of the decoder of a single stream, which selects its neural features.
+    /// The complexity of the decoder of a single stream. Its neural features depend on it.
     pub(crate) decoder_complexity: u8,
     #[cfg(feature = "osce")]
     pub(crate) osce_bwe: OsceBwe,

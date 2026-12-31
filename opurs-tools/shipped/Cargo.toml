@@ -24,7 +24,7 @@ unexpected_cfgs = "allow"
 [lints.clippy]
 all = { level = "allow", priority = -1 }
 
-# `opurs-tools/tests/shipped_c_parity.rs` checks that `opurs` has each of the lines below.
+# `opurs-tools/tests/shipped_c_parity.rs` compares the features and dependencies with `opurs`.
 [features]
 default = ["simd", "std"]
 std = []
