@@ -85,6 +85,7 @@ These calls access memory outside of the buffer in libogg, and are errors of `Bi
 - **More bytes in `ogg_sync_wrote` than were written:** `push_bytes` does both steps. libogg returns the content of uninitialized memory.
 - **Reading and writing with the same stream state:** `StreamDecoder` only reads, and `StreamEncoder` only writes. libogg writes outside of its memory.
 - **Writing to a buffer for reading:** `BitReader` only reads. libogg calls `realloc` with the memory of the caller.
+- **A negative size at which a page is full:** the size is unsigned. With a negative `nfill`, libogg ends a page after four packets, even if they have 0 bytes.
 - **Negative numbers of bits:** all numbers are unsigned. After `oggpack_adv` with -8, libogg reads before its buffer.
 - **Both orders of bits in one buffer:** the order is a part of the type. In libogg, the bits overlap.
 
