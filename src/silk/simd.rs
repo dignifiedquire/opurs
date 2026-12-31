@@ -150,8 +150,8 @@ pub(crate) fn down_fir_interpol<'a>(
 ) -> &'a mut [i16] {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
-        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
-        // other crates cannot construct a SIMD tier of `Arch`.
+        // SAFETY: `arch.has_avx2()` holds only when the target includes AVX2 and FMA or runtime
+        // detection found them, because other crates cannot construct a SIMD tier of `Arch`.
         return unsafe {
             x86::down_fir_interpol_avx2(out, buf, params, max_index_q16, index_increment_q16)
         };
