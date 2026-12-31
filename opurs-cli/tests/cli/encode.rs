@@ -301,6 +301,15 @@ fn tags_keep_their_text() {
 }
 
 #[test]
+fn the_last_of_repeated_options_counts() {
+    let args = ["--bitrate", "0", "--vbr", "--bitrate", "64", "--vbr"];
+    let encoded = encode(&stereo(1000), &args);
+    assert_intact(&encoded, 1000);
+    let options = "ENCODER_OPTIONS=--vbr --bitrate 64";
+    assert_eq!(encoded.tags().1.last().unwrap(), options);
+}
+
+#[test]
 fn the_padding_fills_the_last_segment() {
     for bytes in ["1", "300"] {
         let encoded = encode(&stereo(1000), &["--padding", bytes]);
