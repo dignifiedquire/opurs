@@ -141,7 +141,9 @@ impl<R: Read> Reader<R> {
         loop {
             let skipped = match self.sync.seek_page() {
                 PageSeek::Page(page) if page.version() == 0 => {
-                    if let Some(event) = self.streams.read(&page)? {
+                    let event = self.streams.read(&page)?;
+                    debug_assert!(self.streams.len <= MAX_LINK_LEN);
+                    if let Some(event) = event {
                         return Ok(Some(event));
                     }
                     0
@@ -295,6 +297,7 @@ impl Streams {
     }
 
     fn end_link(&mut self) -> Result<(), Error> {
+        debug_assert_eq!(self.len, self.opus.values().map(Stream::len).sum());
         let streams = self.opus.iter();
         let unfinished = streams.filter(|(_, stream)| stream.number.is_none());
         let unfinished = unfinished.map(|(&serial, _)| serial).collect::<Vec<_>>();

@@ -11,8 +11,8 @@ use std::{
 
 use crate::{
     files::{
-        CONTINUED, FIRST, LAST, NO_POSITION, head, page, page_of_segments, renumber, set_checksum,
-        set_position, split_pages, tags,
+        CONTINUED, FIRST, LAST, NO_POSITION, PRE_SKIP, head, page, page_of_segments, renumber,
+        set_checksum, set_position, split_pages, tags,
     },
     info::info_of_files,
 };
@@ -51,7 +51,7 @@ const ALL: &[&str] = &[
 
 const KNOWN: &[Known] = &[
     Known {
-        files: &["0 samples"],
+        files: &["0 samples", "end before the first sample"],
         labels: &["Bitrate", "Bitrate with overhead", "Constant bitrate"],
         reason: "there is no bitrate without audio",
     },
@@ -148,6 +148,11 @@ const KNOWN: &[Known] = &[
             "Packet durations",
             "Page durations",
         ],
+        reason: "opusinfo checks only the first byte and the number of frames, not the lengths",
+    },
+    Known {
+        files: &["invalid packet on a page that ends before its start"],
+        labels: &["Packet durations", "Page durations"],
         reason: "opusinfo checks only the first byte and the number of frames, not the lengths",
     },
     Known {
@@ -308,6 +313,7 @@ fn opusinfo_values(text: &str) -> Values {
                     insert("Bitrate with overhead", joined(&all[..1]));
                     insert("Constant bitrate", line.contains("hard-CBR").to_string())
                 }
+                "ERROR" => None,
                 _ if line.contains('=') => {
                     let comments = values.get_mut(&(place, "Comments")).unwrap();
                     comments.push_str(&comment_text(line));
@@ -563,6 +569,15 @@ pub(crate) fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
         let new = page(0, position, SERIAL, 3, &packets);
         add(label, &[&stereo[..3], &[new]].concat());
     }
+    let packets = [packet, &[0xfd, 1, 2, 3], packet, packet, packet];
+    let new = page(LAST, position(&stereo[2]) - 1, SERIAL, 3, &packets);
+    add(
+        "invalid packet on a page that ends before its start",
+        &[&stereo[..3], &[new]].concat(),
+    );
+    let new = page(LAST, (PRE_SKIP - 1).into(), SERIAL, 2, &[packet]);
+    let pages = [&stereo[..2], &[new]].concat();
+    add("end before the first sample", &pages);
     let end_of_long_page = position(&stereo[2]) + 60 * 960;
     let new = page(LAST, end_of_long_page, SERIAL, 3, &[packet; 60]);
     add("page of 1.2 seconds", &[&stereo[..3], &[new]].concat());

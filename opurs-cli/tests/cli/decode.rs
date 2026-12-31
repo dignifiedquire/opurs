@@ -263,6 +263,25 @@ fn an_invalid_packet_does_not_end_the_audio() {
 }
 
 #[test]
+fn an_invalid_packet_is_a_loss_only_before_the_end() {
+    let mut invalid = [0xf4; 100];
+    invalid[0] = 0xf5;
+    let packets = [&PACKET[..], &invalid, &PACKET, &PACKET, &PACKET];
+    let mut pages = stream(SERIAL);
+    for (end, code) in [(END, 2), (14_400, 2), (14_399, 0)] {
+        pages[5] = page(LAST, end, SERIAL, 5, &packets);
+        let decoded = decode(&pages, &EXACT);
+        let is_reported = decoded.errors.contains("invalid packets (1)");
+        assert_eq!((decoded.code, is_reported), (code, code == 2), "{end}");
+        if end < END {
+            // `opusdec` plays nothing of this page either.
+            let len = 2 * (14_400 - usize::from(PRE_SKIP));
+            assert_eq!(decoded.samples().len(), len);
+        }
+    }
+}
+
+#[test]
 fn a_packet_without_a_duration_is_left_out() {
     let mut pages = stream(SERIAL);
     let packets = [&PACKET[..], &PACKET, b"", &PACKET, &PACKET, &PACKET];

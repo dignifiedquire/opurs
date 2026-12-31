@@ -475,6 +475,93 @@ def ogg_seeds(streams):
         yield bytes([1 + i % 3]) + rng.randbytes(rng.randrange(50, 1500))
 
 
+def packet_samples(packet):
+    """Returns the samples of a packet at 48 kHz, or 0 if it is empty."""
+    if not packet:
+        return 0
+    config = packet[0] >> 3
+    if config < 12:
+        frame = (480, 960, 1920, 2880)[config & 3]
+    elif config < 16:
+        frame = (480, 960)[config & 1]
+    else:
+        frame = 120 << (config & 3)
+    count = (1, 2, 2, packet[1] & 63 if len(packet) > 1 else 0)[packet[0] & 3]
+    return frame * count
+
+
+def opus_pages(packets, serial, packets_per_page, channels, family, position=0):
+    """Returns the pages of an Ogg Opus stream that starts at `position`, without checksums."""
+    head = b"OpusHead\1" + bytes([channels]) + b"\x38\1\x80\xbb\0\0\0\0" + bytes([family])
+    if family > 0:
+        head += bytes([1, channels - 1, *range(channels)])
+
+    def page(flags, position, number, packets):
+        table = b"".join(b"\xff" * (len(p) // 255) + bytes([len(p) % 255]) for p in packets)
+        header = b"OggS\0" + bytes([flags]) + position.to_bytes(8, "little")
+        header += serial.to_bytes(4, "little") + number.to_bytes(4, "little") + bytes(4)
+        return header + bytes([len(table)]) + table + b"".join(packets)
+
+    pages = [page(2, 0, 0, [head])]
+    pages.append(page(0, 0, 1, [b"OpusTags" + bytes(8)]))
+    for i in range(0, len(packets), packets_per_page):
+        group = packets[i : i + packets_per_page]
+        # The highest value means that the page has no position.
+        position = min(position + sum(map(packet_samples, group)), 2**64 - 1)
+        is_last = i + packets_per_page >= len(packets)
+        if is_last:
+            # The page cuts off 88 samples.
+            position = max(position - 88, 0)
+        pages.append(page(4 * is_last, position, len(pages), group))
+    return pages
+
+
+def cli_seeds(streams):
+    for i, records in enumerate(streams):
+        packets, size = [], 0
+        for record in records[len(records) // 2 :]:
+            size += len(record)
+            if size > 3000:
+                break
+            # An empty packet stands for a lost one.
+            packets.append(record[8:])
+        family = (0, 0, 1, 255)[i % 4]
+        first = opus_pages(packets, 1, 5, 2, family)
+        second = opus_pages(packets[:4], 2, 2, 1 + i // 4 % 2, family)
+        late = opus_pages(packets, 1, 5, 2, family, 2**64 - 8000)
+        # Two frames cannot have an odd length in total.
+        damaged = opus_pages([*packets[:-1], b"\xfd\1\2\3"], 1, 5, 2, family)
+        for kind, pages in enumerate(
+            [
+                first,
+                first + second,
+                # Both streams play at the same time.
+                [first[0], second[0], *first[1:3], *second[1:], *first[3:]],
+                [*first[:3], *first[4:]],
+                [*first[:3], *first[4:], *second],
+                late,
+                damaged,
+            ]
+        ):
+            # A quarter of the files also comes through a pipe, in pieces of up to 241 bytes. Two of
+            # five have another sample rate.
+            start = bytes([0, i % 2, i // 2 % 2, i % 5, (i + kind) % 4, 40 * kind, 0, 0, 0])
+            yield start + b"".join(pages)
+    # Every byte string is a list of options and samples in the second part.
+    for i in range(60):
+        rng = random.Random(i)
+        yield b"\1" + rng.randbytes(rng.randrange(50, 1500))
+    for i in range(6):
+        rng = random.Random(i)
+        code, bits = ((1, 16), (1, 8), (1, 24), (3, 32), (1, 16), (1, 32))[i]
+        channels = (2, 1, 3, 2, 0, 6)[i]
+        align = channels * bits // 8
+        wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0" + bytes([code, 0, channels, 0])
+        wav += b"\x80\xbb\0\0"
+        wav += (48_000 * align).to_bytes(4, "little") + bytes([align, 0, bits, 0]) + b"data"
+        yield b"\2" + wav + (300 * align).to_bytes(4, "little") + rng.randbytes(300 * align + 10)
+
+
 def main():
     streams = [read_records(path) for path in sorted(VECTORS.glob("*.bit"))]
     recordings = sorted(VECTORS.glob("*.sw")) + sorted(VECTORS.glob("testvector??.dec"))
@@ -489,6 +576,7 @@ def main():
         "repacketizer": repacketizer_seeds(streams),
         "custom": custom_seeds(streams, recordings),
         "ogg": ogg_seeds(streams),
+        "cli": cli_seeds(streams),
     }
     for target, seeds in targets.items():
         folder = ROOT / "fuzz" / "corpus" / f"{target}_fuzzer"
