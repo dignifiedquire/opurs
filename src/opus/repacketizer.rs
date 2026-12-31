@@ -217,13 +217,20 @@ impl Repacketizer {
     /// This also takes a packet of a single stream from
     /// [`split_multistream`](crate::packet::split_multistream). [`Repacketizer::emit`]
     /// always writes normal Opus packets, so it converts such a packet for a
-    /// [`Decoder`](crate::Decoder), or merges multiple packets of the stream.
+    /// [`Decoder`](crate::Decoder), or merges multiple packets of the stream. Call
+    /// [`Repacketizer::clear`] before the packet of another stream. Without this call,
+    /// two streams with the same configuration merge without an error.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidPacket`] if the packet is not compatible with previously
     /// submitted packets, or adding it would increase the total amount of audio stored
     /// in the repacketizer state to more than 120 ms, as [`Repacketizer::push`] does.
+    ///
+    /// A decoder plays a packet with invalid extensions in its padding, but
+    /// [`Repacketizer::emit`] returns [`Error::InvalidPacket`] for it.
+    /// [`unpad_multistream`] before the split avoids this error, and removes the
+    /// extensions of all streams.
     ///
     /// # Examples
     ///

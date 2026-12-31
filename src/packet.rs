@@ -87,8 +87,8 @@
 //! - [`split_multistream`]
 //!
 //! [`split_multistream`] returns a [`Packet`] for each stream.
-//! [`Repacketizer::push_packet`] converts it for everything that expects a packet
-//! of a single stream.
+//! [`Repacketizer::push_packet`] takes it, and [`Repacketizer::emit`] then writes a
+//! normal packet of a single stream.
 
 pub use crate::opus::{
     extensions::Extension,
@@ -377,6 +377,28 @@ mod tests {
         let mut out = [0; 20];
         let len = repacketizer.emit(0..2, &mut out).unwrap();
         assert_eq!(out[..len], [0xfa, 2, 1, 2, 5, 6, 7]);
+    }
+
+    #[test]
+    fn unpad_multistream_removes_invalid_extensions_before_a_split() {
+        // The length of the extension in the first stream exceeds its padding.
+        let mut packet = [0xfb, 0x41, 2, 1, 7, 33 << 1 | 1, 9, 0xf8, 5];
+        let layout = multistream::Layout::new(2, 0, &[0, 1]).unwrap();
+        let mut decoder = multistream::Decoder::new(RATE, &layout).unwrap();
+        let decoded = decoder.decode(Input::Packet(&packet), &mut [0; 2 * 960]);
+        assert_eq!(decoded, Ok(960));
+
+        let convert_first = |packet: &[u8]| {
+            let mut repacketizer = Repacketizer::new();
+            let stream = split_multistream(packet, 2).unwrap().next().unwrap();
+            repacketizer.push_packet(&stream).unwrap();
+            let mut out = [0; 9];
+            let len = repacketizer.emit(0..1, &mut out)?;
+            Ok(out[..len].to_vec())
+        };
+        assert_eq!(convert_first(&packet), Err(Error::InvalidPacket));
+        let len = unpad_multistream(&mut packet, 2).unwrap();
+        assert_eq!(convert_first(&packet[..len]), Ok(vec![0xf8, 7]));
     }
 
     #[test]

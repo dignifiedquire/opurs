@@ -404,7 +404,8 @@ impl<'a> Packet<'a> {
 /// - `packet`: Opus multistream packet to be split. It has to end with the packet,
 ///   because the last frame has no coded length.
 /// - `streams`: The number of streams (not channels) in the packet. This must be at
-///   least 1. [`Layout::streams`](crate::multistream::Layout::streams) returns it.
+///   least 1. [`Layout::streams`](crate::multistream::Layout::streams) returns it. A
+///   wrong number often gives no error.
 ///
 /// The iterator returns the packets in the order of the streams, with all coupled
 /// streams at the beginning. It does not allocate memory.

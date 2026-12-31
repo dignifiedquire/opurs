@@ -208,7 +208,8 @@
 //! - The copy is mono, so restored speech loses most of its stereo image.
 //! - [`crate::multistream`] and [`crate::projection`] cannot restore audio from
 //!   DRED data. For this, split their packets into single streams with
-//!   [`split_multistream`](crate::packet::split_multistream).
+//!   [`split_multistream`](crate::packet::split_multistream). With projection, the
+//!   program then also has to apply the demixing matrix.
 //!
 //! [`Decoder`]: crate::Decoder
 //! [`Decoder::decode_dred`]: crate::Decoder::decode_dred
