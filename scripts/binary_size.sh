@@ -52,8 +52,10 @@ program_size() {
 }
 
 # Panics contain the paths of the source files. Relative paths make the sizes independent of the
-# folder of this repository, as `OPUS_SYS_STOCK_FLAGS` does for the assertions of libopus.
+# folders of this repository and of Cargo, as `OPUS_SYS_STOCK_FLAGS` does for the assertions of
+# libopus.
 relative_paths="--remap-path-prefix=$PWD/="
+relative_paths+=" --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src/="
 
 measure() {
     local name=$1
