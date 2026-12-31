@@ -279,7 +279,7 @@ impl<'a> Job<'a> {
         let mut streams = 0;
         loop {
             let event = reader.next_event();
-            self.skipped_bytes = reader.pages().skipped_bytes();
+            self.skipped_bytes = reader.skipped_bytes();
             // Refused streams are no loss, because only the first one of a link is played.
             self.lost_pages = reader.problems().lost_pages;
             match event? {

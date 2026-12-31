@@ -12,8 +12,8 @@ use std::{
 };
 
 use crate::files::{
-    END, FIRST, LAST, NO_POSITION, PACKET, PRE_SKIP, SERIAL, head, page, renumber, set_position,
-    stream, stream_with, tags,
+    CONTINUED, END, FIRST, LAST, NO_POSITION, PACKET, PRE_SKIP, SERIAL, head, page,
+    page_of_segments, renumber, set_checksum, set_position, stream, stream_with, tags,
 };
 
 /// The options for samples that change only if the decoder does.
@@ -217,6 +217,27 @@ fn a_gap_before_the_first_audio_is_no_loss() {
     let decoded = decode(&pages, &EXACT);
     assert_eq!((decoded.code, &*decoded.errors), (0, ""));
     assert_eq!(decoded.samples().len(), 2 * 18_800);
+}
+
+#[test]
+fn the_end_of_a_lost_packet_is_dropped() {
+    let mut pages = stream(SERIAL);
+    pages[3][5] |= CONTINUED;
+    set_checksum(&mut pages[3]);
+    let decoded = decode(&pages, &EXACT);
+    // libogg drops the packet without a hole, so the decoder does not have to settle.
+    assert_eq!((decoded.code, &*decoded.errors), (0, ""));
+    assert_eq!(decoded.samples().len(), 2 * (18_800 - 960));
+}
+
+#[test]
+fn an_open_packet_goes_on_without_the_flag() {
+    let mut pages = stream(SERIAL);
+    pages[3] = page_of_segments(0, 4800 + 960, SERIAL, 3, &[&PACKET, &[0xfc; 255]]);
+    let decoded = decode(&pages, &EXACT);
+    assert_eq!((decoded.code, &*decoded.errors), (0, ""));
+    // The first packet of the next page belongs to the open one.
+    assert_eq!(decoded.samples().len(), 2 * (18_800 - 4 * 960));
 }
 
 #[test]

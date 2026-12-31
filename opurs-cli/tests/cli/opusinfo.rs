@@ -11,8 +11,8 @@ use std::{
 
 use crate::{
     files::{
-        FIRST, LAST, NO_POSITION, head, page, renumber, set_checksum, set_position, split_pages,
-        tags,
+        CONTINUED, FIRST, LAST, NO_POSITION, head, page, page_of_segments, renumber, set_checksum,
+        set_position, split_pages, tags,
     },
     info::info_of_files,
 };
@@ -67,9 +67,18 @@ const KNOWN: &[Known] = &[
         reason: "opusinfo also divides by the time without audio",
     },
     Known {
-        files: &["small first position", "end too late"],
+        files: &[
+            "small first position",
+            "end too late",
+            "open packet without the continued flag",
+        ],
         labels: &["Length", "Bitrate", "Bitrate with overhead"],
         reason: "opusinfo takes the length from the wrong position, not from the packets",
+    },
+    Known {
+        files: &["continued flag without an open packet"],
+        labels: &["Length", "Bitrate with overhead", "Overhead"],
+        reason: "opusinfo counts neither the time nor the bytes of the dropped packet as missing",
     },
     Known {
         files: &["page after the end"],
@@ -82,6 +91,17 @@ const KNOWN: &[Known] = &[
             "Page durations",
         ],
         reason: "opusinfo leaves the page out, but players play it",
+    },
+    Known {
+        files: &["page of another version"],
+        labels: &[
+            "Bitrate",
+            "Bitrate with overhead",
+            "Size",
+            "Overhead",
+            "Page durations",
+        ],
+        reason: "opusinfo counts the page, but does not read its packets",
     },
     Known {
         files: &["repeated start"],
@@ -478,6 +498,30 @@ pub(crate) fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
     add(
         "gap in the numbers",
         &stereo_with(&|pages| renumber(9, &mut pages[3..])),
+    );
+    add(
+        "numbers that wrap around",
+        &stereo_with(&|pages| renumber(u32::MAX - 1, &mut pages[3..])),
+    );
+    add(
+        "page of another version",
+        &stereo_with(&|pages| {
+            pages[3][4] = 1;
+            set_checksum(&mut pages[3]);
+        }),
+    );
+    add(
+        "continued flag without an open packet",
+        &stereo_with(&|pages| {
+            pages[3][5] |= CONTINUED;
+            set_checksum(&mut pages[3]);
+        }),
+    );
+    let segments = [packet, &[0xfc; 255]];
+    let open = page_of_segments(0, position(&stereo[2]) + 960, SERIAL, 3, &segments);
+    add(
+        "open packet without the continued flag",
+        &stereo_with(&|pages| pages[3] = open.clone()),
     );
     add("cut end", &stereo[..last]);
     add(
