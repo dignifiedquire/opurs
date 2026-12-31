@@ -20,7 +20,12 @@ moggy = { path = "..", version = "0.0.0", default-features = false }
 cc = "1.2"
 
 [dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+
+[[bench]]
+name = "ogg"
+harness = false
 
 [lints]
 workspace = true

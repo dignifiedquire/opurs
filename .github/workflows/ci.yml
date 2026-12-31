@@ -493,6 +493,8 @@ jobs:
         run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection -- --test
       - name: Test the benchmark of the hot functions
         run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions -- --test
+      - name: Test the benchmark of moggy
+        run: cargo bench -p moggy-tools --bench ogg -- --test
       - name: Test DNN function-level bench
         run: cargo bench --features __internals,deep-plc --bench dnn -- --test
       - name: Test DNN codec end-to-end bench
