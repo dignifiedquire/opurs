@@ -17,12 +17,12 @@ use crate::files::{
 };
 
 /// The options for samples that change only if the decoder does.
-const EXACT: [&str; 3] = ["--float", "--rate", "48000"];
+pub(crate) const EXACT: [&str; 3] = ["--float", "--rate", "48000"];
 
 /// 80 ms at 48 kHz.
 const GAP_SKIP: usize = 3840;
 
-struct Decoded {
+pub(crate) struct Decoded {
     code: i32,
     /// `None` if the program did not create the output.
     data: Option<Vec<u8>>,
@@ -31,7 +31,7 @@ struct Decoded {
 
 impl Decoded {
     /// Returns the samples of [`EXACT`].
-    fn samples(&self) -> Vec<f32> {
+    pub(crate) fn samples(&self) -> Vec<f32> {
         let data = self.data.as_deref().unwrap_or_default();
         let samples = data.as_chunks().0.iter().copied();
         samples.map(f32::from_le_bytes).collect()
@@ -39,7 +39,7 @@ impl Decoded {
 }
 
 /// Returns a path that no other test has.
-fn setup_path(file: &str) -> PathBuf {
+pub(crate) fn setup_path(file: &str) -> PathBuf {
     let test = thread::current();
     let folder =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(test.name().unwrap().replace(':', "-"));
@@ -48,7 +48,7 @@ fn setup_path(file: &str) -> PathBuf {
 }
 
 /// Decodes `pages` from a file to a file.
-fn decode_to(output: &str, pages: &[Vec<u8>], args: &[&str]) -> Decoded {
+pub(crate) fn decode_to(output: &str, pages: &[Vec<u8>], args: &[&str]) -> Decoded {
     let (input, output) = (setup_path("input.opus"), setup_path(output));
     fs::write(&input, pages.concat()).unwrap();
     let _ = fs::remove_file(&output);
@@ -489,9 +489,9 @@ fn an_output_that_cannot_be_written_is_an_error() {
     );
 }
 
-/// Runs `opurs decode`, and checks that it refuses to write over the input.
+/// Runs `opurs`, and checks that it refuses to write over the input.
 #[track_caller]
-fn assert_same_file(command: &mut Command, input: &Path) {
+pub(crate) fn assert_same_file(command: &mut Command, input: &Path) {
     let before = fs::read(input).unwrap();
     let result = command.output().unwrap();
     assert_eq!(result.status.code(), Some(1));
