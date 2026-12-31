@@ -24,6 +24,7 @@ use crate::{
     input::{Format, Input, WavLength},
     pages::PageWriter,
     print_message,
+    resample::Resampler,
 };
 
 /// The sample rate of the encoder.
@@ -31,6 +32,9 @@ const ENCODER_RATE: u32 = 48_000;
 
 /// The samples after a frame that the encoder gets for its decisions, 2 s.
 const LOOKAHEAD: usize = 96_000;
+
+/// The samples of the input that decide about the ones after its end.
+const HISTORY: usize = 480;
 
 /// The channel masks of WAV files with the speakers of Opus, and those without speakers.
 // `opusenc` warns about 0x7, although Opus has these speakers for three channels.
@@ -403,9 +407,6 @@ pub(crate) fn encode(options: &Options) -> Result<u64, Error> {
     if !(100..=768_000).contains(&rate) {
         return Err(Error::InputRate(rate));
     }
-    if rate != ENCODER_RATE {
-        return Err(Error::NoResampler(rate));
-    }
     if !(1..=255).contains(&input.channels) {
         return Err(Error::InputChannels(input.channels));
     }
@@ -438,8 +439,13 @@ pub(crate) fn encode(options: &Options) -> Result<u64, Error> {
         File::create(&options.output)
     };
     let output = BufWriter::new(output.map_err(Error::Write)?);
-    let mut stream = Stream::new(encoder, frame, PageWriter::new(output, serial, max_delay));
-    stream.write_headers(rate, &tags)?;
+    let mut stream = Stream::new(
+        encoder,
+        rate,
+        frame,
+        PageWriter::new(output, serial, max_delay),
+    );
+    stream.write_headers(&tags)?;
     loop {
         // For `opusenc` an error is the end of the input.
         let pcm = input.read(frame.samples(SampleRate::Hz48000))?;
@@ -469,10 +475,49 @@ fn random_serial() -> u32 {
     RandomState::new().build_hasher().finish() as u32
 }
 
+/// Brings the input to the rate of the encoder.
+#[derive(Debug)]
+struct RateChange {
+    resampler: Resampler,
+    /// The last [`HISTORY`] samples of the input, for the extrapolation.
+    history: Vec<f32>,
+}
+
+impl RateChange {
+    fn new(channels: usize, rate: u32) -> Self {
+        Self {
+            resampler: Resampler::new(channels as u8, rate, ENCODER_RATE),
+            history: vec![0.0; HISTORY * channels],
+        }
+    }
+
+    fn resample(&mut self, pcm: &[f32]) -> Vec<f32> {
+        let len = self.history.len();
+        self.history.extend(pcm);
+        self.history.drain(..self.history.len() - len);
+        self.resampler.resample(pcm)
+    }
+
+    /// Adds the rest of the audio and at least `len` samples to `buffer`.
+    // Upstream C: libopusenc/src/opusenc.c:ope_encoder_drain
+    fn finish(mut self, buffer: &mut Vec<f32>, len: usize, channels: usize) {
+        let needed = buffer.len() + (len + self.resampler.output_latency()) * channels;
+        extrapolate(&mut self.history, channels);
+        let mut added = self.history.split_off(HISTORY * channels);
+        while buffer.len() < needed {
+            buffer.extend(self.resampler.resample(&added));
+            added.fill(0.0);
+        }
+        buffer.truncate(needed);
+    }
+}
+
 /// Encodes audio into the pages of a file.
 #[derive(Debug)]
 struct Stream<W> {
     encoder: Encoder,
+    input_rate: u32,
+    rate_change: Option<RateChange>,
     channels: usize,
     frame: FrameDuration,
     pre_skip: u16,
@@ -480,7 +525,7 @@ struct Stream<W> {
     buffer: Vec<f32>,
     /// The first sample in `buffer` that is not encoded yet.
     start: usize,
-    /// The samples of the input and of all packets.
+    /// The samples of the input at its own rate, and those of all packets.
     input_len: u64,
     position: u64,
     packet: Vec<u8>,
@@ -488,11 +533,20 @@ struct Stream<W> {
 
 impl<W: Write> Stream<W> {
     // Upstream C: libopusenc/src/opusenc.c:ope_encoder_create_callbacks_impl
-    fn new(mut encoder: Encoder, frame: FrameDuration, pages: PageWriter<W>) -> Self {
+    fn new(
+        mut encoder: Encoder,
+        input_rate: u32,
+        frame: FrameDuration,
+        pages: PageWriter<W>,
+    ) -> Self {
         encoder.set_frame_duration(Some(frame));
         let max_packet_len = (1277 * 6 + 2) * usize::from(encoder.layout().streams());
+        let channels = encoder.layout().channels();
         Self {
-            channels: encoder.layout().channels(),
+            channels,
+            input_rate,
+            rate_change: (input_rate != ENCODER_RATE)
+                .then(|| RateChange::new(channels, input_rate)),
             pre_skip: encoder.lookahead() as u16,
             encoder,
             frame,
@@ -506,12 +560,12 @@ impl<W: Write> Stream<W> {
     }
 
     // Upstream C: libopusenc/src/opusenc.c:init_stream
-    fn write_headers(&mut self, input_rate: u32, tags: &[u8]) -> Result<(), Error> {
+    fn write_headers(&mut self, tags: &[u8]) -> Result<(), Error> {
         let layout = self.encoder.layout();
         let head = Head {
             channels: self.channels as u8,
             pre_skip: self.pre_skip,
-            input_rate,
+            input_rate: self.input_rate,
             gain: 0,
             family: u8::from(self.channels > 2),
             streams: layout.streams(),
@@ -527,7 +581,10 @@ impl<W: Write> Stream<W> {
     /// Adds samples, and encodes the frames with enough samples after them.
     // Upstream C: libopusenc/src/opusenc.c:ope_encoder_write_float
     fn write(&mut self, pcm: &[f32]) -> Result<(), Error> {
-        self.buffer.extend(pcm);
+        match &mut self.rate_change {
+            Some(change) => self.buffer.extend(change.resample(pcm)),
+            None => self.buffer.extend(pcm),
+        }
         self.input_len += (pcm.len() / self.channels) as u64;
         while self.buffer.len() / self.channels - self.start > self.frame_len() + LOOKAHEAD {
             let len = self.encode_frame()?;
@@ -546,12 +603,17 @@ impl<W: Write> Stream<W> {
     /// Encodes the rest of the audio.
     // Upstream C: libopusenc/src/opusenc.c:ope_encoder_drain, libopusenc/src/opusenc.c:encode_buffer
     fn finish(mut self) -> Result<(), Error> {
-        let end = self.input_len + u64::from(self.pre_skip);
-        let len = self.buffer.len() / self.channels;
-        extrapolate(&mut self.buffer, self.channels);
+        let samples = self.input_len * u64::from(ENCODER_RATE);
+        let end = samples.div_ceil(self.input_rate.into()) + u64::from(self.pre_skip);
         // The last frame can start just before the end.
-        let needed = len + usize::from(self.pre_skip) + self.frame_len() + 1;
-        self.buffer.resize(needed * self.channels, 0.0);
+        let len = usize::from(self.pre_skip) + self.frame_len() + 1;
+        if let Some(change) = self.rate_change.take() {
+            change.finish(&mut self.buffer, len, self.channels);
+        } else {
+            let needed = self.buffer.len() + len * self.channels;
+            extrapolate(&mut self.buffer, self.channels);
+            self.buffer.resize(needed, 0.0);
+        }
         loop {
             self.shorten_last_frame(end);
             let len = self.encode_frame()?;
@@ -591,5 +653,28 @@ impl<W: Write> Stream<W> {
         self.start += self.frame_len();
         self.position += self.frame_len() as u64;
         Ok(len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_signal::{hash, noise};
+
+    #[test]
+    fn the_samples_equal_those_of_libopusenc() {
+        for (rate, frames, expected) in [
+            (8000, 5000, 0xb712_5752_33e8_3739),
+            (44_100, 300, 0x55ab_c8be_2332_36db),
+            (44_100, 5000, 0x5882_c017_a2d0_940b),
+            (192_000, 5000, 0xba0e_ff27_e3bd_bfd2),
+        ] {
+            let mut change = RateChange::new(2, rate);
+            let mut buffer = change.resample(&noise(&mut 1, 0.5, 2 * frames));
+            change.finish(&mut buffer, 312 + 960 + 1, 2);
+            let bytes = buffer.into_iter().flat_map(f32::to_le_bytes);
+            let hash = hash(&bytes.collect::<Vec<_>>());
+            assert_eq!(hash, expected, "{frames} frames at {rate} Hz");
+        }
     }
 }

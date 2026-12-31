@@ -40,8 +40,6 @@ pub(crate) enum Error {
     SampleFormat(u16, u16),
     #[error("a sample rate of {0} Hz is not supported")]
     InputRate(u32),
-    #[error("only input at 48000 Hz is supported so far, not at {0} Hz")]
-    NoResampler(u32),
     #[error("the input has {0} channels, but it needs 1 to 255")]
     InputChannels(u16),
     #[error("{0} channels need `--downmix-mono`, because only up to 8 have known speakers")]

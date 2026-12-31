@@ -82,6 +82,12 @@ impl Resampler {
         self.filter_len / 2
     }
 
+    /// Returns how many samples at the end of the output come from input after the last one.
+    // Upstream C: opus-tools/src/resample.c:speex_resampler_get_output_latency
+    pub(crate) fn output_latency(&self) -> usize {
+        (self.filter_len / 2 * self.to + self.from / 2) / self.from
+    }
+
     // Upstream C: opus-tools/src/resample.c:speex_resampler_process_interleaved_float
     pub(crate) fn resample(&mut self, pcm: &[f32]) -> Vec<f32> {
         let channels = self.inputs.len();
@@ -185,6 +191,25 @@ mod tests {
             let mut seed = 1;
             let packets = (0..10).flat_map(|_| resampler.resample(&noise(&mut seed, 0.5, 2 * 960)));
             let out = packets.collect::<Vec<_>>();
+            assert_eq!(out.len(), 2 * frames, "{rate} Hz");
+            let bytes = out.into_iter().flat_map(f32::to_le_bytes);
+            assert_eq!(hash(&bytes.collect::<Vec<_>>()), expected, "{rate} Hz");
+        }
+    }
+
+    #[test]
+    fn the_samples_equal_those_of_libopusenc() {
+        for (rate, frames, latency, expected) in [
+            (8000, 57_360, 240, 0xc627_d35c_ffbd_6f42),
+            (11_025, 41_622, 174, 0xc0b9_e597_c3b4_3616),
+            (44_100, 10_406, 44, 0x7dc4_1af6_e494_8b3a),
+            (88_200, 5184, 41, 0x8f0a_7949_96c1_f121),
+            (192_000, 2360, 40, 0x8f8b_aaf4_9276_ae73),
+            (768_000, 560, 40, 0xb46b_fcb1_d079_e232),
+        ] {
+            let mut resampler = Resampler::new(2, rate, 48_000);
+            assert_eq!(resampler.output_latency(), latency, "{rate} Hz");
+            let out = resampler.resample(&noise(&mut 1, 0.5, 2 * 9600));
             assert_eq!(out.len(), 2 * frames, "{rate} Hz");
             let bytes = out.into_iter().flat_map(f32::to_le_bytes);
             assert_eq!(hash(&bytes.collect::<Vec<_>>()), expected, "{rate} Hz");

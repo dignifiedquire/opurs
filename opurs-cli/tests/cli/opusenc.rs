@@ -230,6 +230,26 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
         add(format!("length {len}"), wav.clone(), &[]);
         add(format!("length {len}"), wav, &["--ignorelength"]);
     }
+    // Only the SSE code of libopusenc adds the products of the resampler in the same order as ours.
+    if !cfg!(target_arch = "x86_64") {
+        return inputs;
+    }
+    // The comparison starts at 200 Hz.
+    for rate in [
+        200, 8000, 11_025, 16_000, 22_050, 44_099, 44_100, 47_999, 88_200, 96_000, 192_000, 768_000,
+    ] {
+        for (frames, channels) in [(0, 1), (1, 2), (479, 1), (480, 2), (5000, 1), (10_007, 2)] {
+            let data = to_16_bits(&audio(channels.into(), frames));
+            let wav = Wav {
+                rate,
+                ..Wav::new(channels, &data)
+            };
+            let label = format!("{frames} frames at {rate} Hz");
+            add(label, wav.build(), &["--framesize", "60"]);
+        }
+    }
+    let raw = ["--raw", "--raw-rate", "32000", "--downmix-mono"];
+    add("raw samples at 32000 Hz".into(), bits_16, &raw);
     inputs
 }
 

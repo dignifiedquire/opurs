@@ -310,6 +310,41 @@ fn every_option_reaches_the_encoder() {
 }
 
 #[test]
+fn every_sample_rate_comes_back() {
+    for rate in [100, 8000, 11_025, 44_100, 47_999, 96_000, 768_000] {
+        for frames in [0, 1, 479, 480, 5000] {
+            let data = to_16_bits(&tones(1, frames));
+            let wav = Wav {
+                rate,
+                ..Wav::new(1, &data)
+            };
+            let encoded = encode(&wav.build(), &[]);
+            assert_intact(&encoded, (frames * 48_000).div_ceil(rate as usize));
+            let report = info(encoded.data.as_deref().unwrap());
+            assert_eq!(report.values("Original rate"), [format!("{rate} Hz")]);
+        }
+    }
+}
+
+#[test]
+fn a_tone_goes_on_to_the_last_sample() {
+    // At 8 kHz, the resampler needs 5 ms of audio after the end. This tone ends at its peak.
+    let tone = |rate: f64, i: usize| (0.5 * (i as f64 / rate * 200.25 * TAU).sin()) as f32;
+    let pcm = (0..8000).map(|i| tone(8000.0, i)).collect::<Vec<_>>();
+    let data = to_16_bits(&pcm);
+    let wav = Wav {
+        rate: 8000,
+        ..Wav::new(1, &data)
+    };
+    let encoded = encode(&wav.build(), &["--bitrate", "128"]);
+    let decoded = decode_to("output.wav", &encoded.pages(), &EXACT).samples();
+    let end = decoded.iter().rev().zip((0..48_000).rev()).take(240);
+    let errors = end.map(|(sample, i)| (sample - tone(48_000.0, i)).abs());
+    let largest = errors.fold(0.0, f32::max);
+    assert!(largest < 0.02, "{largest}");
+}
+
+#[test]
 fn the_last_packet_is_as_short_as_possible() {
     for (frames, expected) in [
         (2568, "60 ms 100.0%"),
@@ -548,12 +583,12 @@ fn input_that_cannot_be_encoded_has_no_output() {
     assert_refused(&Wav { rate: 99, ..wav() }.build(), &[], "99 Hz");
     assert_refused(
         &Wav {
-            rate: 44_100,
+            rate: 768_001,
             ..wav()
         }
         .build(),
         &[],
-        "44100 Hz",
+        "768001 Hz",
     );
     for bitrate in ["0.4", "2049", "nan"] {
         assert_refused(
