@@ -1,8 +1,4 @@
-//! Runs `opurs info` on files made here, page by page.
-
-mod files;
-mod opusinfo;
-mod pictures;
+//! Tests `opurs info`.
 
 use std::{
     fs,
@@ -11,14 +7,14 @@ use std::{
     process::{Child, Command, Output, Stdio},
 };
 
-use files::{
+use crate::files::{
     CONTINUED, DURATION, END, FIRST, LAST, NO_POSITION, PACKET, PRE_SKIP, SERIAL, head, page,
     page_of_segments, renumber, set_checksum, set_position, stream, stream_with, tags,
 };
 
-struct Report {
-    code: i32,
-    text: String,
+pub(crate) struct Report {
+    pub(crate) code: i32,
+    pub(crate) text: String,
     errors: String,
 }
 
@@ -31,7 +27,7 @@ impl Report {
         }
     }
 
-    fn values(&self, label: &str) -> Vec<&str> {
+    pub(crate) fn values(&self, label: &str) -> Vec<&str> {
         let lines = self
             .text
             .lines()
@@ -59,24 +55,24 @@ fn finish(mut child: Child, file: &[u8]) -> Report {
     Report::new(child.wait_with_output().unwrap())
 }
 
-fn info(file: &[u8]) -> Report {
+pub(crate) fn info(file: &[u8]) -> Report {
     finish(spawn_info(), file)
 }
 
-fn info_of_files(files: &[&Path]) -> Report {
+pub(crate) fn info_of_files(files: &[&Path]) -> Report {
     let mut command = Command::new(env!("CARGO_BIN_EXE_opurs"));
     Report::new(command.arg("info").args(files).output().unwrap())
 }
 
 #[track_caller]
-fn assert_refused(file: &[u8], message: &str) {
+pub(crate) fn assert_refused(file: &[u8], message: &str) {
     let report = info(file);
     assert_eq!(report.code, 1, "{}", report.text);
     assert!(report.errors.contains(message), "{}", report.errors);
 }
 
 #[track_caller]
-fn assert_problems(file: &[u8], problems: &[&str], duration: &str) {
+pub(crate) fn assert_problems(file: &[u8], problems: &[&str], duration: &str) {
     let report = info(file);
     assert_eq!(report.values("Problem"), problems);
     assert_eq!(report.values("Duration"), [duration]);

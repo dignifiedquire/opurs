@@ -14,7 +14,7 @@ use crate::{
         FIRST, LAST, NO_POSITION, head, page, renumber, set_checksum, set_position, split_pages,
         tags,
     },
-    info_of_files,
+    info::info_of_files,
 };
 
 const RATE: usize = 48_000;
@@ -140,14 +140,15 @@ const KNOWN: &[Known] = &[
 /// The values of a report by the place of the stream in the file and a label.
 type Values = BTreeMap<(usize, &'static str), String>;
 
-struct Tools {
-    programs: PathBuf,
-    files: PathBuf,
+pub(crate) struct Tools {
+    pub(crate) programs: PathBuf,
+    /// A folder for the files of a single test.
+    pub(crate) files: PathBuf,
 }
 
-fn setup_tools() -> Tools {
+pub(crate) fn setup_tools(folder: &str) -> Tools {
     let programs = env::var_os("OPUS_TOOLS").expect("OPUS_TOOLS is the folder of opus-tools");
-    let files = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("opusinfo");
+    let files = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(folder);
     fs::create_dir_all(&files).unwrap();
     Tools {
         programs: programs.into(),
@@ -396,7 +397,7 @@ fn is_equal(label: &str, theirs: &str, ours: &str) -> bool {
 }
 
 /// Returns files of opusenc and damaged variants of them.
-fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn setup_files(tools: &Tools) -> Vec<(String, Vec<u8>)> {
     let mut files = Vec::new();
     let mut add = |label: &str, pages: &[Vec<u8>]| files.push((label.to_owned(), pages.concat()));
     let stereo = tools.encode(2, &[]);
@@ -598,7 +599,7 @@ fn position(page: &[u8]) -> u64 {
 #[test]
 #[ignore = "needs the programs of opus-tools in the folder OPUS_TOOLS"]
 fn the_values_equal_those_of_opusinfo() {
-    let tools = setup_tools();
+    let tools = setup_tools("opusinfo");
     let (mut compared, mut differences, mut used) = (0, Vec::new(), BTreeSet::new());
     for (file, content) in setup_files(&tools) {
         let [theirs, ours] = tools.info(&content);
