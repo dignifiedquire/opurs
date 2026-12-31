@@ -1,0 +1,40 @@
+# Cargo builds each package with one set of features, and `opurs-tools` needs `__internals` in `opurs`.
+# This package has the source of `opurs` with only the default features, so a test can use both.
+[package]
+name = "opurs-shipped"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "The library opurs as users get it, for the comparison with C"
+publish = false
+
+[package.metadata.release]
+release = false
+
+[lib]
+path = "../../src/lib.rs"
+test = false
+bench = false
+doctest = false
+
+# `opurs` has the lints for this source.
+[lints.rust]
+unexpected_cfgs = "allow"
+
+[lints.clippy]
+all = { level = "allow", priority = -1 }
+
+# `opurs-tools/tests/shipped_c_parity.rs` checks that `opurs` has each of the lines below.
+[features]
+default = ["simd", "std"]
+std = []
+simd = ["dep:cpufeatures"]
+
+[dependencies]
+num-complex = { version = "0.4.6", default-features = false, features = ["bytemuck"] }
+bytemuck = { version = "1.23.2", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
+thiserror = { version = "2", default-features = false }
+derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
+
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
+cpufeatures = { version = "0.3.2", optional = true }

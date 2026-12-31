@@ -1,7 +1,11 @@
-//! Fixed streams, and digests of the packets and samples that C returns for them at arch level 0.
+//! Fixed streams, and digests of the packets and samples that C returns for them.
 //!
 //! `tests/output_digests.rs` codes them with opurs, and
-//! `opurs-tools/tests/output_digests_c_parity.rs` also with C.
+//! `opurs-tools/tests/output_digests_c_parity.rs` also with C, both at arch level 0.
+//! `opurs-tools/tests/shipped_c_parity.rs` compares streams at the highest level.
+//!
+//! The including module has the library as `codec`, and the function `force_mode`, because the public
+//! API cannot force a mode.
 
 #![allow(
     dead_code,
@@ -9,12 +13,15 @@
 )]
 
 #[cfg(feature = "qext")]
-use opurs::Qext;
-use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec, Input,
-    Mode, PacketLoss, RateControl, SampleRate, internals,
-    multistream::{self, MappingFamily},
-    projection,
+use super::codec::Qext;
+use super::{
+    codec::{
+        Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec,
+        Input, Mode, PacketLoss, RateControl, SampleRate, custom,
+        multistream::{self, MappingFamily},
+        projection,
+    },
+    force_mode,
 };
 
 /// Room for the largest packet of the streams.
@@ -406,7 +413,7 @@ impl AnyEncoder {
                 on_each!(self, Self, encoder => encoder.set_max_bandwidth(bandwidth));
             }
             Setting::Mode(mode) => match self {
-                Self::Single(encoder) => internals::set_force_mode(encoder, Some(mode)),
+                Self::Single(encoder) => force_mode(encoder, mode),
                 _ => panic!("only a single stream can have a forced mode"),
             },
             #[cfg(feature = "qext")]
@@ -584,6 +591,43 @@ fn application_streams() -> Vec<Stream> {
         .collect()
 }
 
+/// Returns a stream in each mode for each complexity, without forcing the mode.
+fn complexity_streams() -> Vec<Stream> {
+    // The restricted applications have a single mode, and most speech at 36 kb/s is hybrid.
+    let modes = [
+        (
+            Application::RestrictedSilk,
+            [8, 4, 16],
+            [12_000, 24_000, 40_000],
+        ),
+        (Application::Voip, [8, 4, 16], [36_000; 3]),
+        (
+            Application::RestrictedCelt,
+            [8, 1, 4],
+            [48_000, 96_000, 160_000],
+        ),
+    ];
+    modes
+        .into_iter()
+        .flat_map(|(application, frame_units, bitrates)| {
+            (0..=10).map(move |complexity| {
+                let index = usize::from(complexity);
+                let channels = [Channels::Stereo, Channels::Mono][index % 2];
+                let mut stream = Stream::new(application, Coding::Single(channels), index);
+                stream.input_rate = SampleRate::Hz48000;
+                stream.frame_units = frame_units[index % 3];
+                stream.set(Setting::Complexity(complexity));
+                stream.set(Setting::Bitrate(bitrates[index / 3 % 3]));
+                if index.is_multiple_of(2) {
+                    stream.set(Setting::InbandFec(InbandFec::Enabled));
+                    stream.set(Setting::PacketLoss(20));
+                }
+                stream
+            })
+        })
+        .collect()
+}
+
 /// Returns multistream and projection streams.
 fn multichannel_streams() -> Vec<Stream> {
     let layouts = [
@@ -705,6 +749,45 @@ pub(crate) fn multichannel() -> Group {
             &[1074278111, 465030417, 295296100, 3265051593, 1482331380]
         },
     }
+}
+
+/// Codes the audio of the first stream with the encoder and decoder of the custom modes.
+pub(crate) fn run_custom() -> Vec<Call> {
+    let mut encoder = custom::Encoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+    let mut decoder = custom::Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+    let mut calls = Vec::new();
+    for pcm in public_api()[0].render() {
+        let Pcm::I16(input) = &pcm else {
+            unreachable!("the first stream has 16-bit samples");
+        };
+        let mut packet = vec![0; 160];
+        let len = encoder.encode(input, &mut packet).unwrap();
+        packet.truncate(len);
+        let mut output = vec![0.0; input.len()];
+        let frame_len = decoder
+            .decode_float(Input::Packet(&packet), &mut output)
+            .unwrap();
+        calls.push(Call::Encode {
+            pcm,
+            packet: packet.clone(),
+        });
+        calls.push(Call::Decode {
+            packet,
+            part: Part::Audio,
+            format: Format::F32,
+            frame_len,
+            pcm: Pcm::F32(output),
+        });
+    }
+    calls
+}
+
+/// Returns the streams that need only the public API.
+pub(crate) fn public_api() -> Vec<Stream> {
+    let mut streams = application_streams();
+    streams.extend(multichannel_streams());
+    streams.extend(complexity_streams());
+    streams
 }
 
 #[cfg(feature = "qext")]
