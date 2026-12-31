@@ -638,8 +638,10 @@ pub(crate) fn synthesize_speech_scalar<const ORDER: usize>(
 mod tests {
     #[cfg(feature = "osce")]
     use alloc::vec::Vec;
+    use core::array;
 
     use super::*;
+    use crate::silk::fixed_point::rand;
 
     #[test]
     fn reset_decoder_returns_success_and_sets_defaults() {
@@ -683,5 +685,53 @@ mod tests {
         assert_eq!(dec.prev_signal_type, SignalType::NoVoiceActivity);
         assert_eq!(dec.prev_gain_q16, 65536);
         assert!(dec.first_frame_after_reset);
+    }
+
+    fn compare_synthesis<const ORDER: usize>() {
+        let mut seed = 0;
+        let mut next = || {
+            seed = rand(seed);
+            seed
+        };
+        for case in 0..500 {
+            let mut value = || {
+                let limits = [
+                    i32::MIN,
+                    i32::MIN + 1,
+                    i32::MAX,
+                    0x7fff_8000,
+                    1 << 30,
+                    -1,
+                    0,
+                    next(),
+                ];
+                limits[(next() >> 29) as usize & 7]
+            };
+            let state = array::from_fn(|_| value());
+            let res_q14: [i32; MAX_SUB_FRAME_LENGTH] = array::from_fn(|_| value());
+            let a_q12: [i16; ORDER] = array::from_fn(|_| (value() >> 16) as i16);
+            let gain_q10 = value();
+            // Without AVX2, both runs are the same function.
+            let run = |arch| {
+                let mut s_lpc_q14 = state;
+                let mut xq = [0; MAX_SUB_FRAME_LENGTH];
+                synthesize_speech::<ORDER>(
+                    &mut s_lpc_q14,
+                    &res_q14,
+                    &a_q12,
+                    gain_q10,
+                    &mut xq,
+                    arch,
+                );
+                (s_lpc_q14, xq)
+            };
+            assert_eq!(run(select_arch()), run(Arch::Scalar), "case {case}");
+        }
+    }
+
+    #[test]
+    fn synthesis_filter_at_the_limits_matches_scalar() {
+        compare_synthesis::<10>();
+        compare_synthesis::<16>();
     }
 }
