@@ -14,7 +14,7 @@ use crate::silk::{
         MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
         QUANT_LEVEL_ADJUST_Q10, SHAPE_LPC_WIN_MAX,
     },
-    decoder_state::{DecoderFrameParams, DecoderState, synthesize_speech_scalar},
+    decoder_state::synthesize_speech_scalar,
     fixed_point::{
         RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, fix_const, inverse32_varq, lin2log, rand,
         rshift_round, smlawb, smlawt, smulbb, smulwb, smulww,
@@ -519,22 +519,8 @@ pub(crate) fn down_fir_interpol_avx2<'a>(
     }
 }
 
-/// Runs [`DecoderState::synthesize_scalar`], compiled for AVX2.
-#[target_feature(enable = "avx2")]
-pub(crate) fn synthesize_avx2(
-    state: &mut DecoderState,
-    params: &mut DecoderFrameParams,
-    xq: &mut [i16],
-    pulses: &[i16],
-) {
-    state.synthesize_scalar(params, xq, pulses);
-}
-
 /// Runs [`synthesize_speech_scalar`], compiled for AVX2.
-// Inlined into `synthesize_avx2`, LLVM computes a part of the filter in scalar code, and voice takes
-// longer than without AVX2.
 #[target_feature(enable = "avx2")]
-#[inline(never)]
 pub(crate) fn synthesize_speech_avx2<const ORDER: usize>(
     s_lpc_q14: &mut [i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER],
     res_q14: &[i32],

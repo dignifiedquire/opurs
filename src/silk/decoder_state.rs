@@ -18,7 +18,7 @@ use crate::dnn::osce::OsceState;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 #[cfg(feature = "simd")]
-use crate::silk::simd::{synthesize, synthesize_speech};
+use crate::silk::simd::synthesize_speech;
 use crate::{
     arch::{Arch, select_arch},
     celt::range_coder::RangeCoder,
@@ -200,8 +200,7 @@ impl DecoderState {
                 self.indices.quant_offset_type,
             );
             self.decode_parameters(&mut ps_dec_ctrl, cond_coding);
-            synthesize(
-                self,
+            self.synthesize(
                 &mut ps_dec_ctrl,
                 &mut p_out_slice[..self.frame_length],
                 &pulses[..self.frame_length],
@@ -385,13 +384,8 @@ impl DecoderState {
 
     /// Performs inverse NSQ operation LTP + LPC, from `pulses` to the speech `xq`.
     // Upstream C: silk/decode_core.c:silk_decode_core
-    #[inline(always)]
-    pub(crate) fn synthesize_scalar(
-        &mut self,
-        ps_dec_ctrl: &mut DecoderFrameParams,
-        xq: &mut [i16],
-        pulses: &[i16],
-    ) {
+    #[inline]
+    fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {
         // Only voiced subframes use the long-term prediction buffers, including the first two after a
         // loss in voiced speech.
         let is_voiced = self.indices.signal_type == SignalType::Voiced
@@ -587,17 +581,6 @@ pub(crate) struct DecoderFrameParams {
     pub ltp_scale_q14: i32,
 }
 
-/// Calls [`DecoderState::synthesize_scalar`], in a build without SIMD.
-#[cfg(not(feature = "simd"))]
-fn synthesize(
-    state: &mut DecoderState,
-    ps_dec_ctrl: &mut DecoderFrameParams,
-    xq: &mut [i16],
-    pulses: &[i16],
-) {
-    state.synthesize_scalar(ps_dec_ctrl, xq, pulses);
-}
-
 /// Calls [`synthesize_speech_scalar`], in a build without SIMD.
 #[cfg(not(feature = "simd"))]
 fn synthesize_speech<const ORDER: usize>(
@@ -655,8 +638,10 @@ pub(crate) fn synthesize_speech_scalar<const ORDER: usize>(
 mod tests {
     #[cfg(feature = "osce")]
     use alloc::vec::Vec;
+    use core::array;
 
     use super::*;
+    use crate::silk::fixed_point::rand;
 
     #[test]
     fn reset_decoder_returns_success_and_sets_defaults() {
@@ -700,5 +685,53 @@ mod tests {
         assert_eq!(dec.prev_signal_type, SignalType::NoVoiceActivity);
         assert_eq!(dec.prev_gain_q16, 65536);
         assert!(dec.first_frame_after_reset);
+    }
+
+    fn compare_synthesis<const ORDER: usize>() {
+        let mut seed = 0;
+        let mut next = || {
+            seed = rand(seed);
+            seed
+        };
+        for case in 0..500 {
+            let mut value = || {
+                let limits = [
+                    i32::MIN,
+                    i32::MIN + 1,
+                    i32::MAX,
+                    0x7fff_8000,
+                    1 << 30,
+                    -1,
+                    0,
+                    next(),
+                ];
+                limits[(next() >> 29) as usize & 7]
+            };
+            let state = array::from_fn(|_| value());
+            let res_q14: [i32; MAX_SUB_FRAME_LENGTH] = array::from_fn(|_| value());
+            let a_q12: [i16; ORDER] = array::from_fn(|_| (value() >> 16) as i16);
+            let gain_q10 = value();
+            // Without AVX2, both runs are the same function.
+            let run = |arch| {
+                let mut s_lpc_q14 = state;
+                let mut xq = [0; MAX_SUB_FRAME_LENGTH];
+                synthesize_speech::<ORDER>(
+                    &mut s_lpc_q14,
+                    &res_q14,
+                    &a_q12,
+                    gain_q10,
+                    &mut xq,
+                    arch,
+                );
+                (s_lpc_q14, xq)
+            };
+            assert_eq!(run(select_arch()), run(Arch::Scalar), "case {case}");
+        }
+    }
+
+    #[test]
+    fn synthesis_filter_at_the_limits_matches_scalar() {
+        compare_synthesis::<10>();
+        compare_synthesis::<16>();
     }
 }

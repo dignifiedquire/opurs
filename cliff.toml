@@ -53,6 +53,8 @@ postprocessors = [
 tag_pattern = "^v[0-9]"
 # regex for parsing and grouping commits
 commit_parsers = [
+  # A later commit has the final numbers of this change.
+  { sha = "95b9b63dea2d7f71a33d87c6b580654335fc33cc", skip = true },
   # The program and moggy have releases of their own.
   { message = "^[a-z]+\\((cli|moggy)\\)", skip = true },
   { message = "^feat", group = "<!-- 0 -->Features" },
