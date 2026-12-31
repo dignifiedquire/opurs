@@ -114,6 +114,8 @@ in CI.
     sample inside the adaptive convolution makes up to 16 more samples before it
     NaN in C, which pads its kernels of 16 values with zeros to 32. Only weights
     that overflow can produce such a sample. **none**
+  - Deviation in the softmax activation: for an input with a NaN, the bits of the
+    NaN in the output can differ from those in C, but no model uses it. **none**
   - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
     payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does
@@ -242,7 +244,7 @@ On 32-bit ARM, the compiler decides which output of C opurs matches:
 | stable compiler | C with NEON hidden, on every CPU |
 | nightly compiler with the feature `nightly`, on a CPU with NEON | C with NEON, on a CPU with DOTPROD too |
 
-On 32-bit ARM, opurs matches the DNN features of C built for NEON without an FMA unit. With one, as for VFPv4, ARMv8 or DOTPROD, C fuses the multiply-adds of float layers, and with DOTPROD built by clang it also rounds 8-bit inputs to the nearest, ties to even. Such builds return slightly different samples.
+On 32-bit ARM, opurs matches the DNN features of C built for NEON without an FMA unit. With one, as for VFPv4, ARMv8 or DOTPROD, C fuses the multiply-adds of float layers, and with DOTPROD built by clang it also rounds 8-bit inputs to the nearest, ties to even. Such builds return slightly different samples. Without NEON, C rounds a positive input of an 8-bit layer that overflows 32 bits to -1, and opurs to 0, but only huge weights can produce such an input.
 
 With a flag such as `-C target-cpu=cortex-a9`, opurs can return 0 for a subnormal sample that C keeps.
 

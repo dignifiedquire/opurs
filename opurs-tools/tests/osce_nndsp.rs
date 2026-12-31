@@ -925,7 +925,7 @@ fn quantized_inputs_round_like_c_at_every_tier() {
     const COLS: usize = 12;
     // The kernels multiply an input by 127 and round it. These are all ties and integers, and
     // values close to them on both sides.
-    let values: Vec<f32> = (-254..=254)
+    let mut values: Vec<f32> = (-254..=254)
         .flat_map(|i| {
             let x = i as f32 / 254.0;
             let step = 1.0 / (127.0 * 256.0);
@@ -939,6 +939,23 @@ fn quantized_inputs_round_like_c_at_every_tier() {
             ]
         })
         .collect();
+    // These do not fit into 8 bits, and those from 2^31 / 127 on not into 32 bits either.
+    let i32_limit = 2_147_483_648.0f32 / 127.0;
+    for x in [
+        127.5 / 127.0,
+        128.0 / 127.0,
+        2.0,
+        32768.5 / 127.0,
+        1.0e6,
+        i32_limit.next_down(),
+        i32_limit,
+        1.0e10,
+        f32::MAX,
+        f32::INFINITY,
+        f32::NAN,
+    ] {
+        values.extend([x, 0.25, -x, -0.5].map(|x| [x; 3]).concat());
+    }
     let mut prng = Prng::new(SEED);
     let weights: Vec<i8> = (0..ROWS * COLS)
         .map(|_| (prng.next_float() * 127.0) as i8)
@@ -958,8 +975,12 @@ fn quantized_inputs_round_like_c_at_every_tier() {
     };
 
     for (arch, c_arch, name) in detected_tiers() {
+        // For a positive input beyond 32 bits, the scalar code of C for 32-bit ARM stores -1, not 0.
+        let is_scalar_arm = cfg!(target_arch = "arm") && c_arch == 0;
+        let is_comparable = |x: &f32| !(is_scalar_arm && 127.0 * x >= 2_147_483_648.0);
         // C's AVX2 and NEON kernels read the inputs in blocks of 8.
-        for input in values.windows(COLS.next_multiple_of(8)) {
+        let inputs = values.windows(COLS.next_multiple_of(8));
+        for input in inputs.filter(|input| input.iter().all(is_comparable)) {
             for (layer, c_idx) in [(&dense, ptr::null()), (&sparse, idx.as_ptr())] {
                 let mut c_out = [0.0f32; ROWS];
                 // SAFETY: C reads the 32 weights of each of the 3 blocks, ROWS scales, the inputs
@@ -986,15 +1007,23 @@ fn quantized_inputs_round_like_c_at_every_tier() {
 }
 
 #[test]
-fn activations_match_c_for_tiny_to_large_inputs_at_every_tier() {
+fn activations_match_c_for_numbers_of_every_size_and_nan_at_every_tier() {
     use opurs::internals::compute_activation;
 
-    // Steps through all exponents below 2^20, subnormal numbers included.
-    let input: Vec<f32> = (0..=1.0e6f32.to_bits())
+    // Steps through all exponents, from those of subnormal numbers to those of NaN.
+    let input: Vec<f32> = (0..=f32::NAN.to_bits())
         .step_by(19_997)
+        .chain([f32::MAX, f32::INFINITY, f32::NAN].map(f32::to_bits))
         .flat_map(|bits| [f32::from_bits(bits), -f32::from_bits(bits)])
         .collect();
-    for activation in [Activation::Sigmoid, Activation::Tanh, Activation::Exp] {
+    for activation in [
+        Activation::Linear,
+        Activation::Sigmoid,
+        Activation::Tanh,
+        Activation::Relu,
+        Activation::Swish,
+        Activation::Exp,
+    ] {
         for (arch, c_arch, name) in detected_tiers() {
             // Each length puts other values into the scalar tail.
             for input in input.chunks(37).chain(input.chunks(8)) {

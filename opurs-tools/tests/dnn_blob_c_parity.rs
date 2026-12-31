@@ -7,12 +7,14 @@ use std::{
     array,
     f32::consts::{LOG2_E, TAU},
     iter, ptr,
+    sync::LazyLock,
 };
 
 use opurs::internals::{
     Arch, FARGAN_CONT_SAMPLES, FarganState, LinearLayer, NB_FEATURES, PlcState, SparseIndex,
     WEIGHT_TYPE_FLOAT, WeightArray, parse_weights, select_arch, softmax_scalar, write_weights,
 };
+use proptest::{prelude::*, sample::Index};
 use rand_core::Rng;
 use test_common::{TestRng, read_c_weights};
 
@@ -44,6 +46,11 @@ mod c {
 /// 10 ms at 16 kHz, the frame of the PLC models.
 const FRAME_SIZE: usize = 160;
 const FRAMES: usize = 60;
+/// The length of the header of a blob's record, and the offsets of fields in it.
+const HEADER_LEN: usize = 64;
+const SIZE: usize = 12;
+const BLOCK_SIZE: usize = 16;
+const TEXT: usize = 20;
 
 /// An operation on a PLC. `Receive` and `Lose` take the next frame of the signal.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +60,19 @@ enum Step {
     Receive,
     Lose,
 }
+
+/// The weights of the deep PLC, and none of the other models.
+static PLC_WEIGHTS: LazyLock<Vec<WeightArray>> = LazyLock::new(|| {
+    let other_models = ["enc_", "gdense", "dec_", "lace_", "nolace_", "bbwenet_"];
+    let mut arrays = read_c_weights();
+    arrays.retain(|array| {
+        !other_models
+            .iter()
+            .any(|model| array.name.starts_with(model))
+    });
+    assert!(PlcState::new().load_model(&arrays));
+    arrays
+});
 
 fn is_lost(frame: usize) -> bool {
     frame % 20 >= 14
@@ -267,6 +287,143 @@ fn loading_weights_keeps_the_concealment_state_like_c() {
             expected,
             "built-in weights before frames {loads:?}"
         );
+    }
+}
+
+/// A change of a field of 32 bits.
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    Add(i32),
+    Set(i32),
+}
+
+impl Change {
+    fn apply(self, field: &mut [u8]) {
+        let old = i32::from_le_bytes(field.try_into().expect("4 bytes"));
+        let new = match self {
+            Self::Add(value) => old.wrapping_add(value),
+            Self::Set(value) => value,
+        };
+        field.copy_from_slice(&new.to_le_bytes());
+    }
+}
+
+/// A single damage to a blob, for most kinds in one of its records.
+#[derive(Clone, Debug)]
+enum Damage {
+    /// Changes the size or the block size in the header, by its offset.
+    Header(usize, Change),
+    /// Flips a bit of the header.
+    Bit(Index),
+    /// Fills the rest of the text field, so that it has no end.
+    EndlessText,
+    Cut(Index),
+    Append(usize),
+    Remove,
+    /// Adds a record with the same text and other data at the start.
+    DuplicateBefore,
+    /// Adds a record with the same text and other data at the end.
+    DuplicateAfter,
+}
+
+impl Damage {
+    /// Returns a blob of [`PLC_WEIGHTS`] with the damage, in the record that `record` selects.
+    fn apply(&self, record: Index) -> Vec<u8> {
+        let arrays = &*PLC_WEIGHTS;
+        let damaged = record.index(arrays.len());
+        let start = write_weights(&arrays[..damaged]).len();
+        let end = start + write_weights(&arrays[damaged..=damaged]).len();
+        let duplicate = write_weights(&[WeightArray {
+            size: 4,
+            ..arrays[damaged].clone()
+        }]);
+        let mut blob = write_weights(arrays);
+        match self {
+            Self::Header(field, change) => change.apply(&mut blob[start + field..][..4]),
+            Self::Bit(bit) => {
+                let bit = bit.index(8 * HEADER_LEN);
+                blob[start + bit / 8] ^= 1 << (bit % 8);
+            }
+            Self::EndlessText => {
+                let text = blob[start + TEXT..start + HEADER_LEN].iter_mut();
+                text.filter(|byte| **byte == 0)
+                    .for_each(|byte| *byte = b'x');
+            }
+            Self::Cut(len) => blob.truncate(len.index(blob.len())),
+            Self::Append(len) => blob.resize(blob.len() + len, 0),
+            Self::Remove => drop(blob.drain(start..end)),
+            Self::DuplicateBefore => drop(blob.splice(..0, duplicate)),
+            Self::DuplicateAfter => blob.extend(duplicate),
+        }
+        blob
+    }
+}
+
+fn change() -> impl Strategy<Value = Change> {
+    prop_oneof![
+        prop::sample::select(&[-64, -8, -4, -2, -1, 1, 2, 4, 8, 64]).prop_map(Change::Add),
+        prop::sample::select(&[i32::MIN, -64, -4, -1, 0, 1, 4, 64, i32::MAX]).prop_map(Change::Set),
+        (0..5000i32).prop_map(Change::Set),
+    ]
+}
+
+fn damage() -> impl Strategy<Value = Damage> {
+    prop_oneof![
+        3 => (prop::sample::select(&[SIZE, BLOCK_SIZE]), change())
+            .prop_map(|(field, change)| Damage::Header(field, change)),
+        1 => any::<Index>().prop_map(Damage::Bit),
+        1 => Just(Damage::EndlessText),
+        1 => any::<Index>().prop_map(Damage::Cut),
+        1 => prop::sample::select(&[1, 63, 64, 65, 128]).prop_map(Damage::Append),
+        3 => prop::sample::select(&[
+            Damage::Remove,
+            Damage::DuplicateBefore,
+            Damage::DuplicateAfter,
+        ]),
+    ]
+}
+
+/// Returns whether `blob` lacks the float weights of a layer without quantized ones.
+///
+/// C loads such a blob, and opurs rejects it.
+fn lacks_float_weights(blob: &[u8]) -> bool {
+    let is_float = |name: &str| name.ends_with("_weights_float") || name.ends_with("_weight_float");
+    let loaded = parse_weights(blob).unwrap_or_default();
+    PLC_WEIGHTS
+        .iter()
+        .filter(|array| is_float(&array.name))
+        .any(|array| loaded.iter().all(|loaded| loaded.name != array.name))
+}
+
+/// Returns whether C loads the models of the deep PLC from `blob`.
+fn loads_in_c(blob: &[u8]) -> bool {
+    assert!(blob.as_ptr().cast::<f32>().is_aligned());
+    // SAFETY: the function takes no arguments.
+    let size = unsafe { c::opus_dnn_plc_state_size() } as usize;
+    let mut state = vec![0u64; size.div_ceil(8)];
+    let st = state.as_mut_ptr().cast();
+    // SAFETY: `st` points to a live allocation of at least the size of C's PLC state, aligned for
+    // its pointers. `blob` holds the length passed and outlives the state.
+    unsafe {
+        assert_eq!(c::lpcnet_plc_init(st), 0);
+        c::lpcnet_plc_load_model(st, blob.as_ptr().cast(), blob.len() as i32) == 0
+    }
+}
+
+proptest! {
+    #[test]
+    fn damaged_blobs_load_and_conceal_like_c(damage in damage(), record in any::<Index>()) {
+        let blob = damage.apply(record);
+        let loads = parse_weights(&blob)
+            .is_some_and(|arrays| PlcState::new().load_model(&arrays));
+        prop_assert_eq!(loads, loads_in_c(&blob) && !lacks_float_weights(&blob));
+        if loads {
+            let steps = steps_with_runs(&[(0, 3)]);
+            prop_assert_eq!(
+                conceal_with_rust(Weights::Blob(&blob), &steps),
+                conceal_with_c(&blob, &steps)
+            );
+        }
     }
 }
 
@@ -616,6 +773,59 @@ mod dred {
             encode_with_rust(Weights::Blob(&blob), &[0], quantizer),
             expected
         );
+    }
+
+    /// The weights of the DRED encoder and of the deep PLC.
+    static ENCODER_WEIGHTS: LazyLock<Vec<WeightArray>> = LazyLock::new(|| {
+        let other_models = ["dec_", "lace_", "nolace_", "bbwenet_"];
+        let mut arrays = read_c_weights();
+        arrays.retain(|array| {
+            !other_models
+                .iter()
+                .any(|model| array.name.starts_with(model))
+        });
+        arrays
+    });
+
+    /// Returns whether C loads the models of the DRED encoder from `blob`.
+    fn loads_in_c(blob: &[u8]) -> bool {
+        assert!(blob.as_ptr().cast::<f32>().is_aligned());
+        // SAFETY: the function takes no arguments.
+        let size = unsafe { opus_dnn_dred_encoder_size() } as usize;
+        let mut state = vec![0u64; size.div_ceil(8)];
+        let enc = state.as_mut_ptr().cast();
+        // SAFETY: `enc` points to a live allocation of at least the size of C's DRED encoder,
+        // aligned for its pointers. `blob` holds the length passed and outlives the encoder.
+        unsafe {
+            dred_encoder_init(enc, 16000, 1);
+            dred_encoder_load_model(enc, blob.as_ptr().cast(), blob.len() as i32) == 0
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn changed_sparse_indices_load_and_encode_like_c(
+            record in any::<Index>(),
+            at in any::<Index>(),
+            change in change(),
+        ) {
+            let mut arrays = ENCODER_WEIGHTS.clone();
+            let mut indices: Vec<_> =
+                arrays.iter_mut().filter(|array| array.name.ends_with("_idx")).collect();
+            let index = &mut record.get_mut(&mut indices).data;
+            let at = 4 * at.index(index.len() / 4);
+            change.apply(&mut index[at..at + 4]);
+            let blob = write_weights(&arrays);
+            let loads = DredEncoder::new().load_model(&arrays);
+            prop_assert_eq!(loads, loads_in_c(&blob));
+            if loads {
+                let quantizer = Quantizer { q0: 4, dq: 3, qmax: 15 };
+                prop_assert_eq!(
+                    encode_with_rust(Weights::Blob(&blob), &[0], quantizer),
+                    encode_with_c(&blob, &[0], quantizer)
+                );
+            }
+        }
     }
 
     fn setup_encoder() -> Encoder {
