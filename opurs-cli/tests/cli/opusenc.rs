@@ -163,6 +163,8 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
     let bits_24 = to_24_bits(&float, 8_388_608.0);
     // In loud audio, the number of valid bits has no effect.
     let quiet = to_24_bits(&float, 32_768.0);
+    let quiet_float = float.iter().map(|sample| sample / 256.0);
+    let quiet_float = quiet_float.flat_map(f32::to_le_bytes).collect::<Vec<_>>();
     let float = float
         .iter()
         .flat_map(|sample| sample.to_le_bytes())
@@ -188,6 +190,14 @@ fn setup_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
         };
         add(format!("{valid_bits} valid bits"), wav.build(), &[]);
     }
+    let wav = Wav {
+        code: 3,
+        bits: 32,
+        valid_bits: Some(8),
+        speakers: Some(3),
+        ..Wav::new(2, &quiet_float)
+    };
+    add("8 valid bits of float samples".into(), wav.build(), &[]);
     let bits_16 = to_16_bits(&audio(2, 5000));
     for (data, args) in [
         (&bits_8, &["--raw-bits", "8"][..]),

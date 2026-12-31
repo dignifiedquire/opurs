@@ -384,6 +384,27 @@ fn the_format_of_the_samples_does_not_matter() {
 }
 
 #[test]
+fn the_valid_bits_count_only_for_integers() {
+    let quiet = tones(2, 5000).into_iter().map(|sample| sample / 256.0);
+    let quiet = quiet.collect::<Vec<_>>();
+    let float = quiet.iter().flat_map(|sample| sample.to_le_bytes());
+    let float = float.collect::<Vec<_>>();
+    let integers = to_16_bits(&quiet);
+    let file = |code, bits, valid_bits, data| {
+        let wav = Wav {
+            code,
+            bits,
+            valid_bits: Some(valid_bits),
+            speakers: Some(3),
+            ..Wav::new(2, data)
+        };
+        encode(&wav.build(), &["--serial", "1"]).data
+    };
+    assert!(file(1, 16, 8, &integers) != file(1, 16, 16, &integers));
+    assert!(file(3, 32, 8, &float) == file(3, 32, 32, &float));
+}
+
+#[test]
 fn raw_input_has_16_bits_by_default() {
     let data = to_16_bits(&tones(2, 5000));
     let args = ["--serial", "1"];

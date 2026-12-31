@@ -120,6 +120,10 @@ impl<R: Read> Input<R> {
             (3, 32) => Format::Float32,
             _ => return Err(Error::SampleFormat(code, bits)),
         };
+        // `opusenc` ignores the valid bits of float samples too.
+        if format == Format::Float32 {
+            depth = 24;
+        }
         let len = find_chunk(&mut reader, b"data")?.ok_or(Error::WavData)?;
         let frame_len = u32::from(channels) * u32::from(format.sample_len());
         // Programs that write to a pipe do not know the length, and use 0 or a very large one.
