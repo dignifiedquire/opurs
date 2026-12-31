@@ -2,9 +2,9 @@ use std::{cell::Cell, fmt::Debug};
 
 use libopus_sys::{OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET, OPUS_OK};
 use opurs::{
-    Error,
+    Error, SampleRate,
     internals::ExtensionData,
-    packet::{Packet, SoftClip},
+    packet::{Packet, SoftClip, count_samples},
 };
 use opurs_tools::{
     packet_parts::{Delimiter, FrameCode, PacketParts, encode_lacing_length},
@@ -387,6 +387,47 @@ fn extensions() -> impl Strategy<Value = Vec<ExtensionData>> {
     )
 }
 
+/// A packet and extensions to add to it. Most packets are valid and have the frames of all the
+/// extensions.
+fn packet_and_extensions() -> impl Strategy<Value = (Vec<u8>, Vec<ExtensionData>)> {
+    let padding = prop_oneof![
+        1 => Just(Padding::None),
+        1 => vec(Just(0u8), 0..=300).prop_map(Padding::Bytes),
+        3 => extension_list().prop_map(|list| {
+            Padding::Extensions(ExtensionList { damage: Damage::None, ..list })
+        }),
+    ];
+    let id = prop_oneof![1 => 3u8..=31, 3 => 32u8..=127];
+    let data = prop_oneof![4 => vec(any::<u8>(), 0..=4), 1 => vec(any::<u8>(), 0..=150)];
+    let additions = vec((id, any::<Index>(), data), 1..=6);
+    let valid =
+        (packet_spec(0u8..64), padding, additions).prop_map(|(spec, padding, additions)| {
+            let mut frames = spec.frames;
+            let samples = count_samples(&[spec.config << 2], SampleRate::Hz48000).unwrap();
+            frames.truncate(5760 / samples);
+            let spec = PacketSpec {
+                frames,
+                padding,
+                damage: Damage::None,
+                ..spec
+            };
+            let packet = build(&spec, Delimiter::BufferEnd);
+            let nb_frames = Packet::parse(&packet).map_or(1, |packet| packet.frames().len());
+            let extensions = additions
+                .into_iter()
+                .map(|(id, frame, mut data)| {
+                    if id < 32 {
+                        data.truncate(1);
+                    }
+                    let frame = frame.index(nb_frames);
+                    ExtensionData { id, frame, data }
+                })
+                .collect();
+            (packet, extensions)
+        });
+    prop_oneof![4 => valid, 1 => (packet(), extensions())]
+}
+
 fn pad_mode() -> impl Strategy<Value = PadMode> {
     prop_oneof![Just(PadMode::Fill), Just(PadMode::Extensions)]
 }
@@ -635,6 +676,24 @@ proptest! {
             for new_len in [ret, ret - 1] {
                 parity::compare_pad_with_extensions(&packet, new_len, mode, &extensions)
                     .map_err(|d| failure(&format!("pad with extensions to {new_len}"), d))?;
+            }
+        }
+    }
+
+    #[test]
+    fn added_extensions_match_c(
+        (packet, extensions) in packet_and_extensions(),
+        growth in 0i32..=600,
+    ) {
+        let max_len = grown(&packet, growth);
+        let add = |max_len| {
+            parity::compare_add_extensions(&packet, max_len, &extensions)
+                .map_err(|d| failure(&format!("extensions in {max_len} bytes"), d))
+        };
+        let ret = add(max_len)?;
+        if ret > 0 {
+            for max_len in [ret, ret - 1] {
+                add(max_len)?;
             }
         }
     }

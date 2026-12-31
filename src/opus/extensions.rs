@@ -30,7 +30,7 @@ const MAX_ENCODED_FRAMES: usize = 6;
 ///
 /// The payload is owned by default, and `ExtensionData<&[u8]>` borrows it.
 // Upstream C: src/opus_private.h:opus_extension_data
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ExtensionData<D = Vec<u8>> {
     /// The extension ID, from 3 to 127.
     pub id: u8,
@@ -47,6 +47,75 @@ impl From<ExtensionData<&[u8]>> for ExtensionData {
             frame: ext.frame,
             data: ext.data.to_vec(),
         }
+    }
+}
+
+/// An extension of an Opus frame, carried in the padding of its packet.
+///
+/// The Opus padding mechanism provides a safe way to extend the Opus codec while
+/// preserving interoperability and without having to transmit any extra packets.
+/// A decoder ignores any extension it does not support.
+///
+/// The ID says what an extension is, and how much data it can have:
+///
+/// | ID | Extensions | Data |
+/// |---|---|---|
+/// | 3 to 31 | Short extensions, unassigned | 0 or 1 byte |
+/// | 32 to 119 | Long extensions, unassigned | An arbitrary number of bytes |
+/// | 120 to 126 | Long extensions, experimental | An arbitrary number of bytes |
+/// | 127 | Reserved for future extensions to the extension mechanism | An arbitrary number of bytes |
+///
+/// Short extensions without data operate as flags, and count only once per frame.
+///
+/// libopus uses ID 124 for the quality extension and ID 126 for DRED. For an
+/// experiment of your own, take another experimental ID. It is recommended to
+/// start the data with a two-byte prefix, an experiment number and a version
+/// number.
+///
+/// The format is defined in
+/// [draft-ietf-mlcodec-opus-extension](https://datatracker.ietf.org/doc/draft-ietf-mlcodec-opus-extension/).
+///
+/// [`Packet::extensions`](crate::packet::Packet::extensions) reads extensions, and
+/// [`add_extensions`](crate::packet::add_extensions) writes them.
+// Upstream C: src/opus_private.h:opus_extension_data
+#[derive(Clone, Copy, derive_more::Debug, Eq, Hash, PartialEq)]
+#[debug("Extension {{ id: {}, frame: {}, data: {:?} }}", _0.id, _0.frame, _0.data)]
+pub struct Extension<'a>(pub(crate) ExtensionData<&'a [u8]>);
+
+impl<'a> Extension<'a> {
+    /// Creates an extension with the ID `id` for the frame `frame` of a packet.
+    ///
+    /// The first frame of a packet has index 0.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `id` is not from 3 to 127, or if a short extension
+    /// has more than 1 byte of data. The IDs 0, 1 and 2 control the parsing of the
+    /// others.
+    pub fn new(id: u8, frame: usize, data: &'a [u8]) -> Result<Self, Error> {
+        let is_short = id < 32;
+        if !(EXTENSION_ID_MIN..=127).contains(&id) || is_short && data.len() > 1 {
+            return Err(Error::BadArg);
+        }
+        Ok(Self(ExtensionData { id, frame, data }))
+    }
+
+    /// Returns the ID, from 3 to 127.
+    #[must_use]
+    pub fn id(&self) -> u8 {
+        self.0.id
+    }
+
+    /// Returns the index of the frame in its packet.
+    #[must_use]
+    pub fn frame(&self) -> usize {
+        self.0.frame
+    }
+
+    /// Returns the data, with at most 1 byte for an ID below 32.
+    #[must_use]
+    pub fn data(&self) -> &'a [u8] {
+        self.0.data
     }
 }
 
