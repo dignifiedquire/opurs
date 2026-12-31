@@ -28,6 +28,7 @@ qext = ["opurs-tools/qext"]
 dnn = ["opurs-tools/dnn"]
 
 [dependencies]
+claxon = "0.4.3"
 clap = { version = "4", features = ["derive"] }
 libfuzzer-sys = "0.4"
 libopus-sys = { path = "../libopus-sys" }

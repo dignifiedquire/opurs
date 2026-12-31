@@ -1,10 +1,10 @@
-//! Encodes WAV files or raw samples.
+//! Encodes WAV files, FLAC files or raw samples.
 
 use std::{
     collections::hash_map::RandomState,
     fs::File,
     hash::{BuildHasher, Hasher},
-    io::{self, BufReader, BufWriter, Read, Write},
+    io::{self, BufReader, BufWriter, Cursor, Read, Write},
     path::PathBuf,
 };
 
@@ -20,8 +20,10 @@ use crate::{
     downmix::InputMix,
     error::Error,
     extrapolate::extrapolate,
-    headers::{Head, encode_tags},
-    input::{Format, Input, WavLength},
+    flac::{Container, Discard, FLAC_START, Metadata},
+    headers::{Comments, Head, encode_tags},
+    input::{Format, Input, WavLength, read_up_to},
+    ogg_flac::{OggFlac, START_LEN, is_ogg_flac},
     pages::PageWriter,
     print_message,
     resample::Resampler,
@@ -42,7 +44,7 @@ const USUAL_SPEAKERS: [u32; 10] = [0, 0x1, 0x3, 0x4, 0x7, 0x33, 0x37, 0x3f, 0x63
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Options {
-    /// WAV file to encode, `-` for the standard input
+    /// WAV or FLAC file to encode, `-` for the standard input
     pub(crate) input: PathBuf,
     /// File to write, `-` for the standard output
     output: PathBuf,
@@ -140,6 +142,12 @@ pub(crate) struct Options {
     /// Space for later changes of the tags in bytes, by default 512
     #[arg(long, value_name = "BYTES", help_heading = "Tags")]
     padding: Option<u32>,
+    /// Leave out the tags and the pictures of the input
+    #[arg(long, help_heading = "Tags")]
+    discard_comments: bool,
+    /// Leave out the pictures of the input
+    #[arg(long, help_heading = "Tags")]
+    discard_pictures: bool,
 
     /// Read samples without a header, as with all other --raw options
     #[arg(long, help_heading = "Input")]
@@ -177,13 +185,37 @@ impl Options {
         }
     }
 
-    fn open_input(&self) -> Result<Input<impl Read>, Error> {
-        let reader = BufReader::new(open_input(&self.input, &self.output)?);
+    fn discard(&self) -> Discard {
+        if self.discard_comments {
+            Discard::Everything
+        } else if self.discard_pictures {
+            Discard::Pictures
+        } else {
+            Discard::Nothing
+        }
+    }
+
+    /// Opens the input, and adds its tags to `comments`.
+    // Upstream C: opus-tools/src/audio-in.c:open_audio_file
+    fn open_input(&self, comments: &mut Comments) -> Result<Input<impl Read + use<>>, Error> {
+        let mut reader = BufReader::new(open_input(&self.input, &self.output)?);
         let is_raw = self.raw
             || self.raw_bits.is_some()
             || self.raw_rate.is_some()
             || self.raw_chan.is_some()
             || self.raw_endianness.is_some();
+        let start_len = if is_raw { 0 } else { START_LEN };
+        let start = read_up_to(&mut reader, start_len)?;
+        let is_flac = start.starts_with(FLAC_START);
+        let is_ogg_flac = is_ogg_flac(&start);
+        let reader = Cursor::new(start).chain(reader);
+        let metadata = Metadata::new(&self.input, self.discard(), comments);
+        if is_flac {
+            return Input::flac(Container::Flac(reader), metadata);
+        }
+        if is_ogg_flac {
+            return Input::flac(Container::Ogg(OggFlac::new(reader)), metadata);
+        }
         if !is_raw {
             let length = if self.ignorelength {
                 WavLength::Ignore
@@ -240,6 +272,8 @@ impl Options {
             ("--downmix-stereo", self.downmix_stereo),
             ("--no-downmix", self.no_downmix),
             ("--no-phase-inv", self.no_phase_inv),
+            ("--discard-comments", self.discard_comments),
+            ("--discard-pictures", self.discard_pictures),
         ];
         let framesize = self.framesize.and_then(|size| size.to_possible_value());
         let values = [
@@ -402,7 +436,11 @@ fn parse_comment(text: &str) -> Result<String, String> {
 /// Encodes a file and returns the number of problems.
 // Upstream C: opus-tools/src/opusenc.c:main
 pub(crate) fn encode(options: &Options) -> Result<u64, Error> {
-    let mut input = options.open_input()?;
+    let mut comments = Comments::default();
+    for comment in options.comments() {
+        comments.add(comment.as_bytes())?;
+    }
+    let mut input = options.open_input(&mut comments)?;
     let rate = input.rate;
     if !(100..=768_000).contains(&rate) {
         return Err(Error::InputRate(rate));
@@ -428,11 +466,7 @@ pub(crate) fn encode(options: &Options) -> Result<u64, Error> {
         .map_or(FrameDuration::Ms20, FrameSize::duration);
     let serial = options.serial.unwrap_or_else(random_serial);
     let max_delay = (options.max_delay.unwrap_or(1000.0) * 48.0).floor() as u64;
-    let tags = encode_tags(
-        opurs::version(),
-        &options.comments(),
-        options.padding.unwrap_or(512),
-    )?;
+    let tags = encode_tags(opurs::version(), comments, options.padding.unwrap_or(512))?;
     let output = if is_standard(&options.output) {
         clone_handle(&io::stdout())
     } else {
@@ -445,7 +479,7 @@ pub(crate) fn encode(options: &Options) -> Result<u64, Error> {
         frame,
         PageWriter::new(output, serial, max_delay),
     );
-    stream.write_headers(&tags)?;
+    stream.write_headers(input.gain, &tags)?;
     loop {
         // For `opusenc` an error is the end of the input.
         let pcm = input.read(frame.samples(SampleRate::Hz48000))?;
@@ -460,11 +494,15 @@ pub(crate) fn encode(options: &Options) -> Result<u64, Error> {
     stream.finish()?;
     // `opusenc` reports nothing.
     if input.missing_frames() > 0 {
-        let message = "samples that the WAV header promises are missing";
+        let message = "samples that the header promises are missing";
         options.warn(&format!(
             "{message} ({} for each channel)",
             input.missing_frames()
         ));
+        return Ok(1);
+    }
+    if input.is_damaged() {
+        options.warn("the input is damaged, so audio can be missing");
         return Ok(1);
     }
     Ok(0)
@@ -562,13 +600,13 @@ impl<W: Write> Stream<W> {
     }
 
     // Upstream C: libopusenc/src/opusenc.c:init_stream
-    fn write_headers(&mut self, tags: &[u8]) -> Result<(), Error> {
+    fn write_headers(&mut self, gain: i16, tags: &[u8]) -> Result<(), Error> {
         let layout = self.encoder.layout();
         let head = Head {
             channels: self.channels as u8,
             pre_skip: self.pre_skip,
             input_rate: self.input_rate,
-            gain: 0,
+            gain,
             family: u8::from(self.channels > 2),
             streams: layout.streams(),
             coupled_streams: layout.coupled_streams(),

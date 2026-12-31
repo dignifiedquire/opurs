@@ -20,12 +20,16 @@ mod encode;
 mod error;
 #[path = "../../opurs-cli/src/extrapolate.rs"]
 mod extrapolate;
+#[path = "../../opurs-cli/src/flac.rs"]
+mod flac;
 #[path = "../../opurs-cli/src/headers.rs"]
 mod headers;
 #[path = "../../opurs-cli/src/info.rs"]
 mod info;
 #[path = "../../opurs-cli/src/input.rs"]
 mod input;
+#[path = "../../opurs-cli/src/ogg_flac.rs"]
+mod ogg_flac;
 #[path = "../../opurs-cli/src/output.rs"]
 mod output;
 #[path = "../../opurs-cli/src/pages.rs"]

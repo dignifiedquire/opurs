@@ -1,8 +1,12 @@
-//! Reads samples from WAV files and raw audio.
+//! Reads samples from WAV files, FLAC files and raw audio.
 
 use std::io::{self, Read};
 
-use crate::{error::Error, wav::vorbis_order};
+use crate::{
+    error::Error,
+    flac::{Container, FlacReader, Metadata},
+    wav::vorbis_order,
+};
 
 /// The format of the samples in the input.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,15 +58,22 @@ pub(crate) enum WavLength {
 }
 
 #[derive(Debug)]
+enum Source<R> {
+    Samples(R, Format),
+    Flac(Box<FlacReader<R>>),
+}
+
+#[derive(Debug)]
 pub(crate) struct Input<R> {
-    reader: R,
-    format: Format,
+    source: Source<R>,
     pub(crate) rate: u32,
     pub(crate) channels: u16,
     /// The bits of a sample that carry audio. The encoder uses 24 at most.
     pub(crate) depth: u16,
     /// The speakers in the header of a WAV file, if it has them.
     pub(crate) speakers: Option<u32>,
+    /// The gain for the header of the output, in 1/256 dB.
+    pub(crate) gain: i16,
     /// The frames that are left, if the length is known.
     rest: Option<u64>,
     /// The channel of the input for each channel of the output.
@@ -73,12 +84,12 @@ impl<R: Read> Input<R> {
     // Upstream C: opus-tools/src/audio-in.c:raw_open
     pub(crate) fn raw(reader: R, format: Format, rate: u32, channels: u16) -> Self {
         Self {
-            reader,
-            format,
+            source: Source::Samples(reader, format),
             rate,
             channels,
             depth: 8 * u16::from(format.sample_len()),
             speakers: None,
+            gain: 0,
             rest: None,
             order: None,
         }
@@ -130,34 +141,57 @@ impl<R: Read> Input<R> {
         let is_known = len > 4 * frame_len && len < (1 << 31) - 65_536;
         let has_length = is_known && length == WavLength::Use;
         Ok(Self {
-            reader,
-            format,
+            source: Source::Samples(reader, format),
             rate: u32::from_le_bytes([fixed[4], fixed[5], fixed[6], fixed[7]]),
             channels,
             depth,
             speakers,
+            gain: 0,
             rest: has_length.then(|| u64::from(len.checked_div(frame_len).unwrap_or(0))),
             order: vorbis_order(channels),
         })
     }
 
+    // Upstream C: opus-tools/src/flac.c:flac_open
+    pub(crate) fn flac(reader: Container<R>, mut metadata: Metadata<'_>) -> Result<Self, Error> {
+        let reader = FlacReader::open(reader, &mut metadata)?;
+        let info = reader.info;
+        Ok(Self {
+            source: Source::Flac(Box::new(reader)),
+            rate: info.rate,
+            channels: info.channels.into(),
+            depth: info.bits.into(),
+            speakers: None,
+            gain: metadata.gain,
+            // An unknown length is 0, and only the frames limit the audio.
+            rest: Some(info.len),
+            // `opusenc` ignores the channel mask that a tag can have.
+            order: vorbis_order(info.channels.into()),
+        })
+    }
+
     /// Reads interleaved samples in the channel order of Opus. An empty result is the end.
+    ///
+    /// The result has at most `frames` samples for each channel, but always a whole block of FLAC.
     // Upstream C: opus-tools/src/audio-in.c:wav_read
-    pub(crate) fn read(&mut self, frames: usize) -> io::Result<Vec<f32>> {
+    pub(crate) fn read(&mut self, frames: usize) -> Result<Vec<f32>, Error> {
         let channels = usize::from(self.channels);
-        let sample_len = usize::from(self.format.sample_len());
-        let frames = self
-            .rest
-            .map_or(frames as u64, |rest| rest.min(frames as u64));
-        let bytes = read_up_to(&mut self.reader, frames * (channels * sample_len) as u64)?;
-        let read_frames = bytes.chunks_exact(channels * sample_len);
+        let samples = match &mut self.source {
+            Source::Samples(reader, format) => {
+                let frames = self
+                    .rest
+                    .map_or(frames as u64, |rest| rest.min(frames as u64));
+                let sample_len = usize::from(format.sample_len());
+                let bytes = read_up_to(reader, frames * (channels * sample_len) as u64)?;
+                let read_frames = bytes.chunks_exact(channels * sample_len);
+                let samples = read_frames.flat_map(|frame| frame.chunks_exact(sample_len));
+                samples.map(|sample| format.decode(sample)).collect()
+            }
+            Source::Flac(reader) => reader.read()?,
+        };
         if let Some(rest) = &mut self.rest {
-            *rest -= read_frames.len() as u64;
+            *rest = rest.saturating_sub((samples.len() / channels) as u64);
         }
-        let samples = read_frames.flat_map(|frame| frame.chunks_exact(sample_len));
-        let samples = samples
-            .map(|sample| self.format.decode(sample))
-            .collect::<Vec<_>>();
         let Some(order) = self.order else {
             return Ok(samples);
         };
@@ -169,6 +203,11 @@ impl<R: Read> Input<R> {
     /// Returns the frames that the header promises after the end of the input.
     pub(crate) fn missing_frames(&self) -> u64 {
         self.rest.unwrap_or(0)
+    }
+
+    /// Returns whether a part of the audio was damaged so far.
+    pub(crate) fn is_damaged(&self) -> bool {
+        matches!(&self.source, Source::Flac(reader) if reader.is_damaged())
     }
 }
 
@@ -189,16 +228,16 @@ fn find_chunk(reader: &mut impl Read, id: &[u8; 4]) -> io::Result<Option<u32>> {
 }
 
 /// Reads `len` bytes, or less at the end of the file.
-fn read_up_to(reader: &mut impl Read, len: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn read_up_to(reader: &mut impl Read, len: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader.take(len).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
+/// Skips `len` bytes, or less at the end of the file. Returns their number.
 // Upstream C: opus-tools/src/audio-in.c:seek_forward
-fn skip(reader: &mut impl Read, len: u64) -> io::Result<()> {
-    io::copy(&mut reader.take(len), &mut io::sink())?;
-    Ok(())
+pub(crate) fn skip(reader: &mut impl Read, len: u64) -> io::Result<u64> {
+    io::copy(&mut reader.take(len), &mut io::sink())
 }
 
 #[cfg(test)]

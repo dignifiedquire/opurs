@@ -5,7 +5,9 @@ use std::{f64::consts::TAU, fs, process::Command};
 use crate::{
     encode::{Wav, split_tags, to_16_bits},
     files::{CONTINUED, split_pages},
+    flac::{Flac, tag_block, to_integers},
     opusinfo::{Tools, setup_tools},
+    pictures::{COVER, Picture, png},
 };
 
 /// 3 seconds and a part of a frame.
@@ -89,6 +91,85 @@ pub(crate) fn audio(channels: usize, frames: usize) -> Vec<f32> {
 
 fn wav(channels: u16, frames: usize) -> Vec<u8> {
     Wav::new(channels, &to_16_bits(&audio(channels.into(), frames))).build()
+}
+
+/// Returns FLAC files with their options.
+fn setup_flac_inputs() -> Vec<(String, Vec<u8>, Vec<&'static str>)> {
+    let mut inputs = Vec::new();
+    for channels in 1..=8 {
+        for bits in [8, 12, 16, 20, 24] {
+            let label = format!("FLAC with {channels} channels and {bits} bits");
+            let pcm = audio(channels.into(), 5000).into_iter();
+            // In loud audio, the number of bits has no effect.
+            let quiet = pcm.map(|sample| sample / 16.0).collect::<Vec<_>>();
+            let samples = to_integers(&quiet, bits);
+            let flac = Flac::new(channels, bits, &samples);
+            inputs.push((format!("{label} in Ogg"), flac.build_ogg(), Vec::new()));
+            inputs.push((label, flac.build(), Vec::new()));
+        }
+    }
+    let samples = to_integers(&audio(2, 5000), 16);
+    let two = [
+        Flac::new(2, 16, &samples).build_ogg(),
+        Flac::new(2, 16, &samples).build_ogg(),
+    ];
+    inputs.push(("two FLAC files in Ogg".into(), two.concat(), Vec::new()));
+    let mut damaged = Flac::new(2, 16, &samples).build();
+    let middle = damaged.len() / 2;
+    damaged[middle] ^= 1;
+    inputs.push(("damaged FLAC".into(), damaged, Vec::new()));
+    let mut loud = samples.clone();
+    loud[5000] = 32_768;
+    let loud = Flac::new(2, 16, &loud).build();
+    inputs.push(("FLAC with too few bits".into(), loud, Vec::new()));
+    let gains = tag_block(&[
+        b"TITLE=\xc3\xa9",
+        b"replaygain_reference_loudness=88 dB",
+        b"REPLAYGAIN_TRACK_GAIN=-6.54 dB",
+        b"REPLAYGAIN_ALBUM_GAIN=+1.23 dB",
+        b"REPLAYGAIN_ALBUM_PEAK=1.0",
+        b"no value",
+        b"A=B=C",
+    ]);
+    let (icon, cover) = (png([32, 32], 8, 6, b""), png([640, 480], 8, 2, b""));
+    let picture = |kind, data| Picture {
+        kind,
+        data,
+        description: "Front",
+        ..COVER
+    };
+    let pictures = [picture(3, &cover), picture(1, &icon), picture(3, b"text")];
+    let mut blocks = pictures.map(|picture| (6, picture.encode())).to_vec();
+    blocks.insert(1, gains);
+    blocks.push(tag_block(&[b"REPLAYGAIN_TRACK_GAIN=2"]));
+    let flac = Flac {
+        blocks,
+        ..Flac::new(2, 16, &samples)
+    };
+    for args in [
+        &[][..],
+        &["--title", "One"],
+        &["--discard-comments"],
+        &["--discard-pictures"],
+    ] {
+        inputs.push(("FLAC with tags".into(), flac.build(), args.to_vec()));
+        inputs.push((
+            "FLAC with tags in Ogg".into(),
+            flac.build_ogg(),
+            args.to_vec(),
+        ));
+    }
+    // The other processors have the same differences as with WAV.
+    if cfg!(target_arch = "x86_64") {
+        for rate in [8000, 22_050, 44_100, 96_000, 192_000, 768_000] {
+            let flac = Flac {
+                rate,
+                ..Flac::new(2, 16, &samples)
+            };
+            inputs.push((format!("FLAC at {rate} Hz"), flac.build(), Vec::new()));
+        }
+    }
+    inputs
 }
 
 /// Returns each input with its options.
@@ -300,7 +381,7 @@ impl Tools {
 fn the_files_equal_those_of_opusenc() {
     let tools = setup_tools("opusenc");
     let mut differences = Vec::new();
-    let inputs = setup_inputs();
+    let inputs = [setup_inputs(), setup_flac_inputs()].concat();
     for (label, input, args) in &inputs {
         fs::write(tools.files.join("input"), input).unwrap();
         let mut args = args.clone();
