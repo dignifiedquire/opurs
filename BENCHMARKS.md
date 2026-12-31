@@ -14,14 +14,14 @@ x86_64, AMD EPYC 7302P 16-Core Processor at 3.3 GHz, Linux 6.12.121+deb13-amd64:
 
 | Case | opurs, ms | Chromium, ms | Times as fast |
 | --- | --- | --- | --- |
-| Encode voice, 12 kbps | 6.12 | 9.32 | 1.52 |
-| Encode voice, 32 kbps | 7.19 | 10.7 | 1.48 |
-| Encode music, 64 kbps | 4.22 | 5.65 | 1.34 |
-| Encode music, 128 kbps | 5.60 | 7.31 | 1.30 |
-| Decode voice, 12 kbps | 0.657 | 1.01 | 1.53 |
-| Decode voice, 32 kbps | 1.22 | 1.69 | 1.38 |
-| Decode music, 64 kbps | 1.32 | 1.64 | 1.24 |
-| Decode music, 128 kbps | 1.95 | 2.35 | 1.21 |
+| Encode voice, 12 kbps | 5.53 | 9.32 | 1.68 |
+| Encode voice, 32 kbps | 6.55 | 10.7 | 1.63 |
+| Encode music, 64 kbps | 4.05 | 5.65 | 1.40 |
+| Encode music, 128 kbps | 5.42 | 7.31 | 1.35 |
+| Decode voice, 12 kbps | 0.583 | 1.01 | 1.73 |
+| Decode voice, 32 kbps | 1.14 | 1.69 | 1.48 |
+| Decode music, 64 kbps | 1.32 | 1.64 | 1.25 |
+| Decode music, 128 kbps | 1.93 | 2.35 | 1.22 |
 
 <!-- end of table -->
 
@@ -68,40 +68,40 @@ The audio is 5 seconds from two of the IETF test vectors:
 
 | Case | Complexity | opurs | Chromium | Firefox | Debian | Arch | Homebrew | Upstream |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Encode voice, 12 kbps | 2 | 3.56 | 4.22 | 4.97 | 4.69 | 4.62 | 4.72 | 4.53 |
-| Encode voice, 12 kbps | 5 | 4.75 | 6.21 | 6.95 | 6.86 | 6.92 | 7.09 | 6.53 |
-| Encode voice, 12 kbps | 10 | 6.12 | 9.32 | 13.2 | 10.2 | 10.5 | 10.6 | 9.90 |
-| Encode voice, 32 kbps | 5 | 5.74 | 7.43 | 8.28 | 8.20 | 8.25 | 8.42 | 7.85 |
-| Encode voice, 32 kbps | 9 | 7.19 | 10.7 | 14.6 | 11.7 | 12.0 | 12.0 | 11.3 |
-| Encode voice, 32 kbps | 10 | 7.19 | 10.7 | 14.6 | 11.7 | 12.0 | 12.0 | 11.3 |
-| Encode voice, 32 kbps, 10 ms | 5 | 6.25 | 7.93 | 8.65 | 8.64 | 8.78 | 8.87 | 8.37 |
-| Encode voice, 32 kbps, FEC | 5 | 7.21 | 9.42 | 10.4 | 10.5 | 10.5 | 10.6 | 10.0 |
-| Encode voice, 16 kbps, 16 kHz | 5 | 4.29 | 5.70 | 6.34 | 6.39 | 6.45 | 6.60 | 6.08 |
-| Encode music, 64 kbps | 2 | 2.29 | 3.31 | 3.52 | 3.54 | 3.53 | 3.51 | 3.43 |
-| Encode music, 64 kbps | 5 | 2.89 | 4.11 | 4.70 | 5.00 | 4.96 | 4.51 | 4.87 |
-| Encode music, 64 kbps | 9 | 4.21 | 5.66 | 6.27 | 6.61 | 6.56 | 6.33 | 6.39 |
-| Encode music, 64 kbps | 10 | 4.22 | 5.65 | 6.27 | 6.61 | 6.56 | 6.33 | 6.39 |
-| Encode music, 128 kbps | 5 | 3.55 | 4.90 | 5.44 | 5.77 | 5.69 | 5.28 | 5.59 |
-| Encode music, 128 kbps | 10 | 5.60 | 7.31 | 7.95 | 8.38 | 8.26 | 8.08 | 8.04 |
-| Encode music, 128 kbps, CBR | 5 | 3.54 | 4.90 | 5.44 | 5.76 | 5.68 | 5.28 | 5.58 |
-| Encode music, 128 kbps, 5 ms | 5 | 5.74 | 7.36 | 7.81 | 7.99 | 7.93 | 7.84 | 7.86 |
-| Encode music, 128 kbps, 5 ms | 10 | 8.44 | 10.5 | 11.0 | 11.3 | 11.2 | 11.3 | 11.0 |
-| Encode 5.1, 256 kbps | 5 | 11.8 | 15.8 | 18.0 | 18.8 | 18.7 | 17.0 | 18.1 |
-| Encode 5.1, 256 kbps | 10 | 17.0 | 22.1 | 24.4 | 25.6 | 25.4 | 24.3 | 24.6 |
-| Encode projection, 192 kbps | 5 | 7.12 | 9.94 | - | 11.6 | 11.6 | 10.6 | 11.3 |
-| Encode projection, 192 kbps | 10 | 11.0 | 14.9 | - | 17.1 | 17.0 | 16.5 | 16.0 |
-| Decode voice, 12 kbps | 0 | 0.657 | 1.01 | 0.952 | 1.87 | 1.89 | 1.03 | 0.979 |
-| Decode voice, 32 kbps | 0 | 1.22 | 1.69 | 1.70 | 2.66 | 2.67 | 1.81 | 1.67 |
-| Decode voice, 32 kbps, 10 ms | 0 | 1.31 | 1.78 | 1.80 | 1.90 | 1.91 | 1.90 | 1.77 |
-| Decode voice, 32 kbps, loss | 0 | 1.20 | 1.69 | 1.69 | 2.47 | 2.48 | 1.79 | 1.66 |
-| Decode voice, 32 kbps, FEC, loss | 0 | 1.19 | 1.66 | 1.67 | 2.56 | 2.57 | 1.76 | 1.63 |
-| Decode voice, 16 kbps, 16 kHz | 0 | 0.458 | 0.594 | 0.532 | 1.42 | 1.41 | 0.570 | 0.532 |
-| Decode music, 64 kbps | 0 | 1.32 | 1.64 | 1.83 | 2.09 | 2.08 | 2.01 | 1.97 |
-| Decode music, 64 kbps, loss | 0 | 1.49 | 1.74 | 2.04 | 2.11 | 2.09 | 2.05 | 2.03 |
-| Decode music, 128 kbps | 0 | 1.95 | 2.35 | 2.57 | 2.81 | 2.79 | 2.79 | 2.73 |
-| Decode music, 128 kbps, 5 ms | 0 | 2.56 | 2.94 | 3.05 | 3.36 | 3.31 | 3.37 | 3.22 |
-| Decode 5.1, 256 kbps | 0 | 5.17 | 5.92 | 6.46 | 7.25 | 7.21 | 7.13 | 7.06 |
-| Decode projection, 192 kbps | 0 | 4.23 | 5.06 | - | 5.66 | 5.64 | 5.58 | 5.79 |
+| Encode voice, 12 kbps | 2 | 3.40 | 4.22 | 4.97 | 4.69 | 4.62 | 4.72 | 4.53 |
+| Encode voice, 12 kbps | 5 | 4.33 | 6.21 | 6.95 | 6.86 | 6.92 | 7.09 | 6.53 |
+| Encode voice, 12 kbps | 10 | 5.53 | 9.32 | 13.2 | 10.2 | 10.5 | 10.6 | 9.90 |
+| Encode voice, 32 kbps | 5 | 5.29 | 7.43 | 8.28 | 8.20 | 8.25 | 8.42 | 7.84 |
+| Encode voice, 32 kbps | 9 | 6.55 | 10.7 | 14.6 | 11.7 | 12.0 | 12.0 | 11.3 |
+| Encode voice, 32 kbps | 10 | 6.55 | 10.7 | 14.6 | 11.7 | 12.0 | 12.0 | 11.3 |
+| Encode voice, 32 kbps, 10 ms | 5 | 6.05 | 7.93 | 8.65 | 8.64 | 8.78 | 8.87 | 8.37 |
+| Encode voice, 32 kbps, FEC | 5 | 6.76 | 9.42 | 10.4 | 10.5 | 10.5 | 10.6 | 10.0 |
+| Encode voice, 16 kbps, 16 kHz | 5 | 4.03 | 5.70 | 6.34 | 6.39 | 6.45 | 6.60 | 6.07 |
+| Encode music, 64 kbps | 2 | 2.21 | 3.31 | 3.52 | 3.54 | 3.53 | 3.51 | 3.44 |
+| Encode music, 64 kbps | 5 | 2.79 | 4.11 | 4.70 | 5.00 | 4.96 | 4.51 | 4.87 |
+| Encode music, 64 kbps | 9 | 4.05 | 5.66 | 6.27 | 6.61 | 6.56 | 6.33 | 6.39 |
+| Encode music, 64 kbps | 10 | 4.05 | 5.65 | 6.27 | 6.61 | 6.56 | 6.33 | 6.40 |
+| Encode music, 128 kbps | 5 | 3.43 | 4.90 | 5.44 | 5.77 | 5.69 | 5.28 | 5.59 |
+| Encode music, 128 kbps | 10 | 5.42 | 7.31 | 7.95 | 8.38 | 8.26 | 8.08 | 8.05 |
+| Encode music, 128 kbps, CBR | 5 | 3.43 | 4.90 | 5.44 | 5.76 | 5.68 | 5.28 | 5.59 |
+| Encode music, 128 kbps, 5 ms | 5 | 5.52 | 7.36 | 7.81 | 7.99 | 7.93 | 7.84 | 7.86 |
+| Encode music, 128 kbps, 5 ms | 10 | 8.11 | 10.5 | 11.0 | 11.3 | 11.2 | 11.3 | 11.0 |
+| Encode 5.1, 256 kbps | 5 | 11.4 | 15.8 | 18.0 | 18.8 | 18.7 | 17.0 | 18.1 |
+| Encode 5.1, 256 kbps | 10 | 16.3 | 22.1 | 24.4 | 25.6 | 25.4 | 24.3 | 24.6 |
+| Encode projection, 192 kbps | 5 | 6.92 | 9.94 | - | 11.6 | 11.6 | 10.6 | 11.4 |
+| Encode projection, 192 kbps | 10 | 10.7 | 14.9 | - | 17.1 | 17.0 | 16.5 | 16.1 |
+| Decode voice, 12 kbps | 0 | 0.583 | 1.01 | 0.952 | 1.87 | 1.89 | 1.03 | 0.980 |
+| Decode voice, 32 kbps | 0 | 1.14 | 1.69 | 1.70 | 2.66 | 2.67 | 1.81 | 1.67 |
+| Decode voice, 32 kbps, 10 ms | 0 | 1.23 | 1.78 | 1.80 | 1.90 | 1.91 | 1.90 | 1.77 |
+| Decode voice, 32 kbps, loss | 0 | 1.13 | 1.69 | 1.69 | 2.47 | 2.48 | 1.79 | 1.66 |
+| Decode voice, 32 kbps, FEC, loss | 0 | 1.11 | 1.66 | 1.67 | 2.56 | 2.57 | 1.76 | 1.63 |
+| Decode voice, 16 kbps, 16 kHz | 0 | 0.404 | 0.594 | 0.532 | 1.42 | 1.41 | 0.570 | 0.532 |
+| Decode music, 64 kbps | 0 | 1.32 | 1.64 | 1.83 | 2.09 | 2.08 | 2.01 | 1.98 |
+| Decode music, 64 kbps, loss | 0 | 1.47 | 1.74 | 2.04 | 2.11 | 2.09 | 2.05 | 2.04 |
+| Decode music, 128 kbps | 0 | 1.93 | 2.35 | 2.57 | 2.81 | 2.79 | 2.79 | 2.72 |
+| Decode music, 128 kbps, 5 ms | 0 | 2.56 | 2.94 | 3.05 | 3.36 | 3.31 | 3.37 | 3.23 |
+| Decode 5.1, 256 kbps | 0 | 5.12 | 5.92 | 6.46 | 7.25 | 7.21 | 7.13 | 7.06 |
+| Decode projection, 192 kbps | 0 | 4.21 | 5.06 | - | 5.66 | 5.64 | 5.58 | 5.79 |
 
 <!-- end of table -->
 
@@ -113,15 +113,17 @@ The next table has the neural features in use. `opurs` is built with those of De
 
 | Case | Complexity | opurs | Debian | Arch |
 | --- | --- | --- | --- | --- |
-| Decode voice, 12 kbps, LACE | 6 | 2.68 | 3.32 | 3.35 |
-| Decode voice, 12 kbps, NoLACE | 7 | 6.69 | 7.50 | 7.49 |
-| Decode voice, 12 kbps, bandwidth extension | 4 | 6.22 | 7.98 | - |
-| Decode voice, 12 kbps, loss, deep PLC | 5 | 6.41 | 8.02 | 8.16 |
-| Encode voice, 32 kbps, DRED | 10 | 9.15 | - | 14.2 |
+| Decode voice, 12 kbps, LACE | 6 | 2.61 | 3.32 | 3.35 |
+| Decode voice, 12 kbps, NoLACE | 7 | 6.62 | 7.50 | 7.49 |
+| Decode voice, 12 kbps, bandwidth extension | 4 | 6.20 | 7.98 | - |
+| Decode voice, 12 kbps, loss, deep PLC | 5 | 6.35 | 8.02 | 8.16 |
+| Encode voice, 32 kbps, DRED | 10 | 8.52 | - | 14.2 |
 
 <!-- end of table -->
 
 LACE and NoLACE enhance speech. Deep PLC conceals lost packets, and DRED adds 480 ms of redundancy to the packets.
+
+Built with `-C target-cpu=x86-64-v3`, `opurs` is a little faster on processors with AVX2, and programs are larger.
 
 ### aarch64
 
@@ -176,34 +178,34 @@ These are 32-bit programs on the same AMD EPYC 7302P as for x86_64.
 
 | Case | Complexity | opurs | Chromium |
 | --- | --- | --- | --- |
-| Encode voice, 12 kbps | 2 | 4.89 | 5.27 |
-| Encode voice, 12 kbps | 5 | 6.56 | 7.63 |
-| Encode voice, 12 kbps | 10 | 7.16 | 10.3 |
-| Encode voice, 32 kbps | 5 | 7.71 | 9.16 |
-| Encode voice, 32 kbps | 9 | 8.36 | 11.9 |
-| Encode voice, 32 kbps | 10 | 8.36 | 11.9 |
-| Encode voice, 32 kbps, 10 ms | 5 | 8.32 | 9.59 |
-| Encode voice, 32 kbps, FEC | 5 | 9.98 | 11.6 |
-| Encode voice, 16 kbps, 16 kHz | 5 | 6.01 | 7.08 |
-| Encode music, 64 kbps | 2 | 2.73 | 3.99 |
-| Encode music, 64 kbps | 5 | 3.51 | 4.92 |
-| Encode music, 64 kbps | 9 | 4.98 | 6.76 |
-| Encode music, 64 kbps | 10 | 4.99 | 6.77 |
-| Encode music, 128 kbps | 5 | 4.26 | 5.88 |
-| Encode music, 128 kbps | 10 | 6.61 | 8.82 |
-| Encode music, 128 kbps, CBR | 5 | 4.25 | 5.87 |
-| Encode music, 128 kbps, 5 ms | 5 | 6.99 | 9.11 |
-| Encode music, 128 kbps, 5 ms | 10 | 10.2 | 13.1 |
-| Decode voice, 12 kbps | 0 | 0.968 | 1.33 |
-| Decode voice, 32 kbps | 0 | 1.61 | 2.16 |
-| Decode voice, 32 kbps, 10 ms | 0 | 1.76 | 2.31 |
-| Decode voice, 32 kbps, loss | 0 | 1.64 | 2.16 |
-| Decode voice, 32 kbps, FEC, loss | 0 | 1.59 | 2.12 |
-| Decode voice, 16 kbps, 16 kHz | 0 | 0.646 | 0.761 |
-| Decode music, 64 kbps | 0 | 1.57 | 2.05 |
-| Decode music, 64 kbps, loss | 0 | 1.78 | 2.13 |
+| Encode voice, 12 kbps | 2 | 4.69 | 5.27 |
+| Encode voice, 12 kbps | 5 | 6.12 | 7.63 |
+| Encode voice, 12 kbps | 10 | 6.55 | 10.3 |
+| Encode voice, 32 kbps | 5 | 7.22 | 9.16 |
+| Encode voice, 32 kbps | 9 | 7.68 | 11.9 |
+| Encode voice, 32 kbps | 10 | 7.68 | 11.9 |
+| Encode voice, 32 kbps, 10 ms | 5 | 8.10 | 9.59 |
+| Encode voice, 32 kbps, FEC | 5 | 9.51 | 11.6 |
+| Encode voice, 16 kbps, 16 kHz | 5 | 5.77 | 7.08 |
+| Encode music, 64 kbps | 2 | 2.60 | 3.99 |
+| Encode music, 64 kbps | 5 | 3.37 | 4.92 |
+| Encode music, 64 kbps | 9 | 4.77 | 6.76 |
+| Encode music, 64 kbps | 10 | 4.76 | 6.77 |
+| Encode music, 128 kbps | 5 | 4.09 | 5.88 |
+| Encode music, 128 kbps | 10 | 6.34 | 8.82 |
+| Encode music, 128 kbps, CBR | 5 | 4.08 | 5.87 |
+| Encode music, 128 kbps, 5 ms | 5 | 6.61 | 9.11 |
+| Encode music, 128 kbps, 5 ms | 10 | 9.71 | 13.1 |
+| Decode voice, 12 kbps | 0 | 0.900 | 1.33 |
+| Decode voice, 32 kbps | 0 | 1.55 | 2.16 |
+| Decode voice, 32 kbps, 10 ms | 0 | 1.70 | 2.31 |
+| Decode voice, 32 kbps, loss | 0 | 1.59 | 2.16 |
+| Decode voice, 32 kbps, FEC, loss | 0 | 1.52 | 2.12 |
+| Decode voice, 16 kbps, 16 kHz | 0 | 0.582 | 0.761 |
+| Decode music, 64 kbps | 0 | 1.58 | 2.05 |
+| Decode music, 64 kbps, loss | 0 | 1.79 | 2.13 |
 | Decode music, 128 kbps | 0 | 2.26 | 2.87 |
-| Decode music, 128 kbps, 5 ms | 0 | 3.06 | 3.76 |
+| Decode music, 128 kbps, 5 ms | 0 | 3.08 | 3.76 |
 
 <!-- end of table -->
 
@@ -212,7 +214,7 @@ These are 32-bit programs on the same AMD EPYC 7302P as for x86_64.
 - Each time is the median of 16 runs in separate processes. The [95 percent ranges](opurs-tools/benchmarks/ranges.md), the compilers and all runs are in [`opurs-tools/benchmarks`](opurs-tools/benchmarks).
 - `opurs` has Cargo's default release profile. On x86, both sides select their SIMD code at run time. On aarch64, both always use NEON.
 - All decoders get the same packets. Encoders of another libopus version make other decisions, so they do not do exactly the same work as `opurs`.
-- The binary size of libopus on x86_64 is from commit `54f1a811`, and the other sizes are from the last commit that changed their rows, with Rust 1.100.0. The memory is from the last commit that changed its tables, with Rust 1.100.0 on aarch64 and Rust 1.99.0 on x86_64.
+- The binary sizes and the memory are from the last commit that changed their rows, with Rust 1.100.0. The sizes do not depend on the path of the build folder.
 
 [opurs-tools/benchmarks](opurs-tools/benchmarks/README.md) explains the details and how to repeat the measurement.
 
@@ -233,12 +235,12 @@ The most stack that a call uses:
 
 | Call | opurs, aarch64 | libopus, aarch64 | opurs, x86_64 | libopus, x86_64 |
 |---|---|---|---|---|
-| Create a stereo encoder | 6.0 kB | 0.8 kB | 5.8 kB | 0.6 kB |
+| Create a stereo encoder | 5.9 kB | 0.8 kB | 5.8 kB | 0.6 kB |
 | Create a stereo decoder | 5.0 kB | 0.8 kB | 5.1 kB | 0.5 kB |
-| Encode stereo, 64 kbps | 20.2 kB | 58.6 kB | 18.9 kB | 59.1 kB |
-| Encode voice, 16 kbps | 60.6 kB | 39.7 kB | 50.0 kB | 39.3 kB |
-| Decode stereo, 64 kbps | 14.5 kB | 25.8 kB | 16.6 kB | 24.7 kB |
-| Decode voice, 16 kbps | 16.8 kB | 18.1 kB | 18.1 kB | 14.0 kB |
+| Encode stereo, 64 kbps | 18.8 kB | 58.6 kB | 18.9 kB | 59.1 kB |
+| Encode voice, 16 kbps | 60.5 kB | 39.7 kB | 50.0 kB | 39.3 kB |
+| Decode stereo, 64 kbps | 14.2 kB | 25.8 kB | 16.5 kB | 24.7 kB |
+| Decode voice, 16 kbps | 16.9 kB | 18.1 kB | 18.1 kB | 14.0 kB |
 
 ## Binary size
 
@@ -246,10 +248,11 @@ What the codec adds to a stripped program:
 
 | Program | aarch64 | aarch64, small | x86_64 | x86_64, small |
 |---|---|---|---|---|
-| opurs, encode and decode | 614 kB | 369 kB | 743 kB | 473 kB |
-| libopus, encode and decode | 387 kB | 278 kB | 370 kB | 285 kB |
-| opurs, decode only | 261 kB | 168 kB | 307 kB | 203 kB |
-| libopus, decode only | 171 kB | 129 kB | 154 kB | 122 kB |
+| opurs, encode and decode | 592 kB | 361 kB | 728 kB | 471 kB |
+| libopus, encode and decode | 380 kB | 270 kB | 360 kB | 275 kB |
+| opurs, decode only | 252 kB | 164 kB | 301 kB | 201 kB |
+| libopus, decode only | 167 kB | 125 kB | 149 kB | 117 kB |
 
+With `opurs` from crates.io a program is a few kB larger, because its panics contain the paths of the source files in the Cargo registry.
 The small programs have `opt-level = "s"`, fat LTO, one codegen unit and `panic = "abort"`, and libopus has `-Os`.
 The aarch64 numbers are the sum of the sections, because files on macOS grow in steps of 16 kB, and the x86_64 numbers are file sizes.
