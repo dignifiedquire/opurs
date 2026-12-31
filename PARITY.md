@@ -13,8 +13,8 @@ It is vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
 - `-ffp-contract=off` and a strict floating-point model (`/fp:strict` on MSVC)
 - runtime CPU detection, `ENABLE_HARDENING` and `ENABLE_OPUS_CUSTOM_API`
-- `ENABLE_QEXT` with the `qext` feature. It also changes the rounding in CELT, in C as
-  in opurs, so streams without the extension differ too.
+- `ENABLE_QEXT` with the `qext` feature. It also changes some computations in CELT, in
+  C as in opurs, so the output without the extension can differ too.
 - deep PLC, DRED and OSCE (including BWE) with the `dnn` feature of `opurs-tools`
 
 These commits change packets or decoded samples, so the output differs from that of 1.6.1.
@@ -167,6 +167,7 @@ in CI.
 - [ ] `FLOAT_APPROX` build
 - [ ] `ENABLE_PFA` build, with another algorithm for the MDCT
 - [ ] Build without the bitstream fixes from RFC 8251 (`--disable-rfc8251`)
+- [ ] Built-in DNN models with float weights in place of 8-bit ones (`--enable-dnn-debug-float`)
 
 ## SIMD tiers
 

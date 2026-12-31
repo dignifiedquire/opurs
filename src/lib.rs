@@ -230,8 +230,8 @@
 //! some. The feature `qext` adds a sample rate for the whole program, also if
 //! only another crate enables it. Decoders then also read the quality extension
 //! of a packet, and [`Decoder::set_extensions`] turns this off. The feature also
-//! changes the rounding in CELT, as in libopus, so all CELT packets and samples
-//! differ slightly from those without the feature.
+//! changes some computations in CELT, as in libopus. Packets and decoded samples
+//! with CELT can therefore differ slightly from those without the feature.
 //!
 //! [`Encoder`] and [`Decoder`] allocate memory when they are created, and when
 //! a call needs more than all calls before it. An example is the first call
