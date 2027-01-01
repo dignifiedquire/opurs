@@ -8,23 +8,25 @@
 use super::{DB_SHIFT, FAST_INT64};
 
 /// Converts a constant to a number with `bits` fractional bits.
+///
+/// A constant with the suffix `f` in C must be rounded first, as in `0.7f32 as f64`.
 // Upstream C: celt/fixed_generic.h:QCONST16
 #[must_use]
-pub const fn qconst16(x: f32, bits: u32) -> i16 {
-    (0.5 + (x * (1i32 << bits) as f32) as f64) as i16
+pub const fn qconst16(x: f64, bits: u32) -> i16 {
+    (0.5 + x * (1i32 << bits) as f64) as i16
 }
 
-/// Converts a constant to a number with `bits` fractional bits.
+/// Converts a constant to a number with `bits` fractional bits, as [`qconst16`] does.
 // Upstream C: celt/fixed_generic.h:QCONST32
 #[must_use]
-pub const fn qconst32(x: f32, bits: u32) -> i32 {
-    (0.5 + (x * (1i64 << bits) as f32) as f64) as i32
+pub const fn qconst32(x: f64, bits: u32) -> i32 {
+    (0.5 + x * (1i64 << bits) as f64) as i32
 }
 
-/// Converts a constant to a log gain.
+/// Converts a constant to a log gain, as [`qconst16`] does.
 // Upstream C: celt/fixed_generic.h:GCONST
 #[must_use]
-pub const fn gconst(x: f32) -> i32 {
+pub const fn gconst(x: f64) -> i32 {
     qconst32(x, DB_SHIFT as u32)
 }
 
