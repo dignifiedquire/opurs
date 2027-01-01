@@ -408,3 +408,22 @@ pub mod hot_functions {
         }
     }
 }
+
+/// The kernels of CELT in fixed point.
+#[cfg(feature = "__fixed-point")]
+pub mod fixed {
+    pub use crate::celt::fixed::{
+        DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SHIFT,
+        fft::FftState,
+        math::{
+            atan_norm, atan2p_norm, cos_norm, exp2, exp2_db, exp2_db_frac, exp2_frac, frac_div32,
+            frac_div32_q29, gconst, ilog2, log2, log2_db, mac16_32_q15, maxabs16, maxabs32,
+            mult16_16, mult16_16_p15, mult16_16_q14, mult16_16_q15, mult16_32_p16, mult16_32_q15,
+            mult16_32_q16, mult32_32_q16, mult32_32_q31, pshr32, pshr32_wrapping, qconst16,
+            qconst32, rcp, rcp_norm32, rsqrt_norm, rsqrt_norm32, sqrt, sqrt32, sround16, vshr32,
+            zlog2,
+        },
+        mdct::Mdct,
+        tables::{MDCT48000_960, PREEMPH48000, WINDOW120},
+    };
+}

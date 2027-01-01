@@ -267,6 +267,12 @@ __internals = []
 # some parity tests call.
 __hot-functions = ["__internals"]
 
+# Private, can change in every release. The fixed-point arithmetic, which no codec uses yet.
+__fixed-point = ["__internals"]
+# Private, can change in every release. The fixed-point arithmetic of a 32-bit CPU on a 64-bit CPU, for
+# tests. Upstream multiplies with 32 bits there.
+__fixed-point-32-bit = ["__fixed-point"]
+
 # DNN features (neural audio processing)
 deep-plc = ["opurs-weights?/deep-plc"]  # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
 dred = ["deep-plc", "opurs-weights?/dred"]  # DRED: deep-plc + rdovae + extensions + dred enc/dec

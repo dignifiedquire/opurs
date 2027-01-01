@@ -1,775 +1,480 @@
-pub type opus_val32 = opus_int32;
-pub type opus_val16 = opus_int16;
-pub type opus_uint32 = uint32_t;
-pub type opus_int64 = int64_t;
-pub type opus_int32 = int32_t;
-pub type opus_uint16 = uint16_t;
-pub type opus_int16 = int16_t;
-// 24 bits
-pub type opus_res = opus_val32;
-// 16 bits
-pub type opus_res = opus_val16;
-pub type uint32_t = __uint32_t;
-pub type int64_t = __int64_t;
-pub type int32_t = __int32_t;
-pub type uint16_t = __uint16_t;
-pub type int16_t = __int16_t;
-pub type __uint32_t = u32;
-pub type __int64_t = i64;
-pub type __int32_t = i32;
-pub type __uint16_t = u16;
-pub type __int16_t = i16;
-pub const EC_CLZ0: ::core::ffi::c_int = ::core::mem::size_of::<::core::ffi::c_uint>()
-    as ::core::ffi::c_int * CHAR_BIT;
-pub const D0: ::core::ffi::c_int = 16383 as ::core::ffi::c_int;
-pub const D1: ::core::ffi::c_int = 22804 as ::core::ffi::c_int;
-pub const D2: ::core::ffi::c_int = 14819 as ::core::ffi::c_int;
-pub const D3: ::core::ffi::c_int = 10204 as ::core::ffi::c_int;
-pub const CHAR_BIT: ::core::ffi::c_int = __CHAR_BIT__;
-pub const __CHAR_BIT__: ::core::ffi::c_int = 8 as ::core::ffi::c_int;
-#[inline]
-unsafe extern "C" fn EXTRACT16(mut a: opus_val32) -> opus_val16 {
-    return a as opus_val16;
+//! Fixed-point products, shifts and approximations.
+//!
+//! Each function takes and returns values in a fixed format, where Qn is a
+//! number times 2^n. Values outside of the stated range can overflow.
+// Upstream C: `celt/fixed_generic.h`
+// Upstream C: `celt/mathops.c`, `celt/mathops.h`
+
+use super::{DB_SHIFT, FAST_INT64};
+
+/// Converts a constant to a number with `bits` fractional bits.
+// Upstream C: celt/fixed_generic.h:QCONST16
+#[must_use]
+pub const fn qconst16(x: f32, bits: u32) -> i16 {
+    (0.5 + (x * (1i32 << bits) as f32) as f64) as i16
 }
-#[inline]
-unsafe extern "C" fn EXTEND32(mut a: opus_val32) -> opus_val32 {
-    return a;
+
+/// Converts a constant to a number with `bits` fractional bits.
+// Upstream C: celt/fixed_generic.h:QCONST32
+#[must_use]
+pub const fn qconst32(x: f32, bits: u32) -> i32 {
+    (0.5 + (x * (1i64 << bits) as f32) as f64) as i32
 }
-#[inline]
-unsafe extern "C" fn NEG16(mut a: opus_val32) -> opus_val32 {
-    return -a;
+
+/// Converts a constant to a log gain.
+// Upstream C: celt/fixed_generic.h:GCONST
+#[must_use]
+pub const fn gconst(x: f32) -> i32 {
+    qconst32(x, DB_SHIFT as u32)
 }
+
+/// Shifts right, and rounds to nearest.
+// Upstream C: celt/fixed_generic.h:PSHR32
 #[inline]
-unsafe extern "C" fn ADD16(mut a: opus_val16, mut b: opus_val16) -> opus_val16 {
-    return (a as ::core::ffi::c_int + b as ::core::ffi::c_int) as opus_val16;
+#[must_use]
+pub fn pshr32(a: i32, shift: i32) -> i32 {
+    (a + ((1 << shift) >> 1)) >> shift
 }
+
+/// Shifts right, rounds to nearest, and ignores an overflow of the rounding.
+// Upstream C: celt/fixed_generic.h:PSHR32_ovflw
 #[inline]
-unsafe extern "C" fn SUB16(mut a: opus_val16, mut b: opus_val16) -> opus_val32 {
-    return a as opus_val32 - b as opus_val32;
+#[must_use]
+pub fn pshr32_wrapping(a: i32, shift: i32) -> i32 {
+    a.wrapping_add((1 << shift) >> 1) >> shift
 }
+
+/// Shifts right, or left if `shift` is negative.
+// Upstream C: celt/fixed_generic.h:VSHR32
 #[inline]
-unsafe extern "C" fn ADD32(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return a + b;
+#[must_use]
+pub fn vshr32(a: i32, shift: i32) -> i32 {
+    if shift > 0 { a >> shift } else { a << -shift }
 }
+
+/// Shifts right, rounds to nearest, and limits the result to `-32767..=32767`.
+// Upstream C: celt/fixed_generic.h:SROUND16
 #[inline]
-unsafe extern "C" fn SUB32(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return a - b;
+#[must_use]
+pub fn sround16(a: i32, shift: i32) -> i16 {
+    pshr32(a, shift).clamp(-32767, 32767) as i16
 }
+
+// Upstream C: celt/fixed_generic.h:MULT16_16
 #[inline]
-unsafe extern "C" fn ADD32_ovflw(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_uint32).wrapping_add(b as opus_uint32) as opus_val32;
+#[must_use]
+pub fn mult16_16(a: i16, b: i16) -> i32 {
+    i32::from(a) * i32::from(b)
 }
+
+/// Multiplies, and shifts right by 14 bits.
+// Upstream C: celt/fixed_generic.h:MULT16_16_Q14
 #[inline]
-unsafe extern "C" fn SUB32_ovflw(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_uint32).wrapping_sub(b as opus_uint32) as opus_val32;
+#[must_use]
+pub fn mult16_16_q14(a: i16, b: i16) -> i32 {
+    mult16_16(a, b) >> 14
 }
+
+/// Multiplies, and shifts right by 15 bits.
+// Upstream C: celt/fixed_generic.h:MULT16_16_Q15
 #[inline]
-unsafe extern "C" fn NEG32_ovflw(mut a: opus_val32) -> opus_val32 {
-    return (0 as opus_uint32).wrapping_sub(a as opus_uint32) as opus_val32;
+#[must_use]
+pub fn mult16_16_q15(a: i16, b: i16) -> i32 {
+    mult16_16(a, b) >> 15
 }
+
+/// Multiplies, shifts right by 15 bits, and rounds to nearest.
+// Upstream C: celt/fixed_generic.h:MULT16_16_P15
 #[inline]
-unsafe extern "C" fn SHL32(mut a: opus_val32, mut b: ::core::ffi::c_int) -> opus_val32 {
-    return ((a as opus_uint32) << b) as opus_val32;
+#[must_use]
+pub fn mult16_16_p15(a: i16, b: i16) -> i32 {
+    (16384 + mult16_16(a, b)) >> 15
 }
+
+/// Multiplies, and shifts right by 15 bits.
+// Upstream C: celt/fixed_generic.h:MULT16_32_Q15
 #[inline]
-unsafe extern "C" fn SHR32(mut a: opus_val32, mut b: ::core::ffi::c_int) -> opus_val32 {
-    return a >> b;
+#[must_use]
+pub fn mult16_32_q15(a: i16, b: i32) -> i32 {
+    ((i64::from(a) * i64::from(b)) >> 15) as i32
 }
+
+/// Adds `b * c`, shifted right by 15 bits. `c` must fit in 31 bits.
+// Upstream C: celt/fixed_generic.h:MAC16_32_Q15
 #[inline]
-unsafe extern "C" fn SHL32_ovflw(
-    mut a: opus_val32,
-    mut b: ::core::ffi::c_int,
-) -> opus_val32 {
-    return SHL32(a, b);
+#[must_use]
+pub fn mac16_32_q15(a: i32, b: i16, c: i32) -> i32 {
+    a + (mult16_16(b, (c >> 15) as i16) + (mult16_16(b, (c & 0x7fff) as i16) >> 15))
 }
+
+/// Multiplies, and shifts right by 16 bits.
+// Upstream C: celt/fixed_generic.h:MULT16_32_Q16
 #[inline]
-unsafe extern "C" fn PSHR32(mut a: opus_val32, mut b: ::core::ffi::c_int) -> opus_val32 {
-    return SHR32(a + (EXTEND32(1 as opus_val32) << b >> 1 as ::core::ffi::c_int), b);
+#[must_use]
+pub fn mult16_32_q16(a: i16, b: i32) -> i32 {
+    ((i64::from(a) * i64::from(b)) >> 16) as i32
 }
+
+/// Multiplies, shifts right by 16 bits, and rounds to nearest.
+// Upstream C: celt/fixed_generic.h:MULT16_32_P16
 #[inline]
-unsafe extern "C" fn PSHR32_ovflw(
-    mut a: opus_val32,
-    mut b: ::core::ffi::c_int,
-) -> opus_val32 {
-    return SHR32(
-        ADD32_ovflw(a, EXTEND32(1 as opus_val32) << b >> 1 as ::core::ffi::c_int),
-        b,
-    );
+#[must_use]
+pub fn mult16_32_p16(a: i16, b: i32) -> i32 {
+    ((i64::from(a) * i64::from(b) + 32768) >> 16) as i32
 }
+
+/// Multiplies, and shifts right by 16 bits.
+// Upstream C: celt/fixed_generic.h:MULT32_32_Q16
 #[inline]
-unsafe extern "C" fn VSHR32(mut a: opus_val32, mut b: ::core::ffi::c_int) -> opus_val32 {
-    return if b > 0 as ::core::ffi::c_int { SHR32(a, b) } else { SHL32(a, -b) };
+#[must_use]
+pub fn mult32_32_q16(a: i32, b: i32) -> i32 {
+    ((i64::from(a) * i64::from(b)) >> 16) as i32
 }
+
+/// Multiplies, and shifts right by 31 bits.
+///
+/// Without [`FAST_INT64`], the result is up to 3 smaller.
+// Upstream C: celt/fixed_generic.h:MULT32_32_Q31
 #[inline]
-unsafe extern "C" fn HALF32(mut a: opus_val32) -> opus_val32 {
-    return a >> 1 as ::core::ffi::c_int;
-}
-#[inline]
-unsafe extern "C" fn MULT16_16(mut a: opus_val16, mut b: opus_val16) -> opus_val32 {
-    return a as opus_val32 * b as opus_val32;
-}
-#[inline]
-unsafe extern "C" fn MAC16_16(
-    mut a: opus_val32,
-    mut b: opus_val16,
-    mut c: opus_val16,
-) -> opus_val32 {
-    return a + MULT16_16(b, c);
-}
-#[inline]
-unsafe extern "C" fn MULT16_16_Q14(mut a: opus_val16, mut b: opus_val16) -> opus_val32 {
-    return MULT16_16(a, b) >> 14 as ::core::ffi::c_int;
-}
-#[inline]
-unsafe extern "C" fn MULT16_16_Q15(mut a: opus_val16, mut b: opus_val16) -> opus_val32 {
-    return MULT16_16(a, b) >> 15 as ::core::ffi::c_int;
-}
-#[inline]
-unsafe extern "C" fn MULT16_16_P15(mut a: opus_val16, mut b: opus_val16) -> opus_val32 {
-    return 16384 as ::core::ffi::c_int as opus_val32 + MULT16_16(a, b)
-        >> 15 as ::core::ffi::c_int;
-}
-// 64-bit CPU
-#[inline]
-unsafe extern "C" fn MULT16_32_Q15(mut a: opus_val16, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_int64 * b as opus_int64 >> 15 as ::core::ffi::c_int) as opus_val32;
-}
-// 32-bit CPU
-#[inline]
-unsafe extern "C" fn MULT16_32_Q15(mut a: opus_val16, mut b: opus_val32) -> opus_val32 {
-    return ((MULT16_16(a, (b >> 16 as ::core::ffi::c_int) as opus_val16) as opus_uint32)
-        << 1 as ::core::ffi::c_int) as opus_int32
-        + (a as opus_val32 * (b & 0xffff as opus_val32) as opus_uint16 as opus_val32
-            >> 15 as ::core::ffi::c_int);
-}
-#[inline]
-unsafe extern "C" fn MAC16_32_Q15(
-    mut a: opus_val32,
-    mut b: opus_val16,
-    mut c: opus_val32,
-) -> opus_val32 {
-    return a
-        + (MULT16_16(b, (c >> 15 as ::core::ffi::c_int) as opus_val16)
-            + (MULT16_16(b, (c & 0x7fff as opus_val32) as opus_val16)
-                >> 15 as ::core::ffi::c_int));
-}
-// 64-bit CPU
-#[inline]
-unsafe extern "C" fn MULT16_32_Q16(mut a: opus_val16, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_int64 * b as opus_int64 >> 16 as ::core::ffi::c_int) as opus_val32;
-}
-// 32-bit CPU
-#[inline]
-unsafe extern "C" fn MULT16_32_Q16(mut a: opus_val16, mut b: opus_val32) -> opus_val32 {
-    return MULT16_16(a, (b >> 16 as ::core::ffi::c_int) as opus_val16)
-        + (a as opus_val32 * (b & 0xffff as opus_val32) as opus_uint16 as opus_val32
-            >> 16 as ::core::ffi::c_int);
-}
-// 16 bits, 64-bit CPU
-#[inline]
-unsafe extern "C" fn MULT16_32_P16(mut a: opus_val16, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_int64 * b as opus_int64
-        + (EXTEND32(1 as opus_val32) << 16 as ::core::ffi::c_int
-            >> 1 as ::core::ffi::c_int) as opus_int64 >> 16 as ::core::ffi::c_int)
-        as opus_val32;
-}
-// 16 bits, 32-bit CPU
-#[inline]
-unsafe extern "C" fn MULT16_32_P16(mut a: opus_val16, mut b: opus_val32) -> opus_val32 {
-    return MULT16_16(a, (b >> 16 as ::core::ffi::c_int) as opus_val16)
-        + (a as opus_val32 * (b & 0xffff as opus_val32) as opus_uint16 as opus_val32
-            + (EXTEND32(1 as opus_val32) << 16 as ::core::ffi::c_int
-                >> 1 as ::core::ffi::c_int) >> 16 as ::core::ffi::c_int);
-}
-// 64-bit CPU
-#[inline]
-unsafe extern "C" fn MULT32_32_Q16(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_int64 * b as opus_int64 >> 16 as ::core::ffi::c_int) as opus_val32;
-}
-// 32-bit CPU
-#[inline]
-unsafe extern "C" fn MULT32_32_Q16(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return (((a & 0xffff as opus_val32) as opus_uint32)
-        .wrapping_mul((b & 0xffff as opus_val32) as opus_uint32)
-        >> 16 as ::core::ffi::c_int) as opus_val32
-        + (a >> 16 as ::core::ffi::c_int) as opus_val16 as opus_val32
-            * (b & 0xffff as opus_val32) as opus_uint16 as opus_val32
-        + (b >> 16 as ::core::ffi::c_int) as opus_val16 as opus_val32
-            * (a & 0xffff as opus_val32) as opus_uint16 as opus_val32
-        + ((MULT16_16(
-            (a >> 16 as ::core::ffi::c_int) as opus_val16,
-            (b >> 16 as ::core::ffi::c_int) as opus_val16,
-        ) as opus_uint32) << 16 as ::core::ffi::c_int) as opus_int32;
-}
-// 64-bit CPU
-#[inline]
-unsafe extern "C" fn MULT32_32_Q31(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return (a as opus_int64 * b as opus_int64 >> 31 as ::core::ffi::c_int) as opus_val32;
-}
-// 32-bit CPU
-#[inline]
-unsafe extern "C" fn MULT32_32_Q31(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    return ((MULT16_16(
-        (a >> 16 as ::core::ffi::c_int) as opus_val16,
-        (b >> 16 as ::core::ffi::c_int) as opus_val16,
-    ) as opus_uint32) << 1 as ::core::ffi::c_int) as opus_int32
-        + ((a >> 16 as ::core::ffi::c_int) as opus_val16 as opus_val32
-            * (b & 0xffff as opus_val32) as opus_uint16 as opus_val32
-            >> 15 as ::core::ffi::c_int)
-        + ((b >> 16 as ::core::ffi::c_int) as opus_val16 as opus_val32
-            * (a & 0xffff as opus_val32) as opus_uint16 as opus_val32
-            >> 15 as ::core::ffi::c_int);
-}
-#[inline]
-unsafe extern "C" fn celt_ilog2(mut x: opus_int32) -> opus_int16 {
-    return (EC_CLZ0 - (x as ::core::ffi::c_uint).leading_zeros() as i32
-        - 1 as ::core::ffi::c_int) as opus_int16;
-}
-#[inline]
-unsafe extern "C" fn celt_zlog2(mut x: opus_val32) -> opus_int16 {
-    return (if x <= 0 as opus_val32 {
-        0 as ::core::ffi::c_int
-    } else {
-        celt_ilog2(x as opus_int32) as ::core::ffi::c_int
-    }) as opus_int16;
-}
-#[inline]
-unsafe extern "C" fn celt_maxabs16(
-    mut x: *const opus_val16,
-    mut len: ::core::ffi::c_int,
-) -> opus_val32 {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut maxval: opus_val16 = 0 as opus_val16;
-    let mut minval: opus_val16 = 0 as opus_val16;
-    i = 0 as ::core::ffi::c_int;
-    while i < len {
-        maxval = (if maxval as ::core::ffi::c_int
-            > *x.offset(i as isize) as ::core::ffi::c_int
-        {
-            maxval as ::core::ffi::c_int
-        } else {
-            *x.offset(i as isize) as ::core::ffi::c_int
-        }) as opus_val16;
-        minval = (if (minval as ::core::ffi::c_int)
-            < *x.offset(i as isize) as ::core::ffi::c_int
-        {
-            minval as ::core::ffi::c_int
-        } else {
-            *x.offset(i as isize) as ::core::ffi::c_int
-        }) as opus_val16;
-        i += 1;
+#[must_use]
+pub fn mult32_32_q31(a: i32, b: i32) -> i32 {
+    if FAST_INT64 {
+        return ((i64::from(a) * i64::from(b)) >> 31) as i32;
     }
-    return if EXTEND32(maxval as opus_val32) > -EXTEND32(minval as opus_val32) {
-        EXTEND32(maxval as opus_val32)
-    } else {
-        -EXTEND32(minval as opus_val32)
-    };
+    let (a_high, b_high) = ((a >> 16) as i16, (b >> 16) as i16);
+    (mult16_16(a_high, b_high) << 1)
+        + ((i32::from(a_high) * i32::from(b as u16)) >> 15)
+        + ((i32::from(b_high) * i32::from(a as u16)) >> 15)
 }
+
+/// Returns the largest absolute value, or 0 without samples.
+// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
-unsafe extern "C" fn celt_maxabs32(
-    mut x: *const opus_val32,
-    mut len: ::core::ffi::c_int,
-) -> opus_val32 {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut maxval: opus_val32 = 0 as opus_val32;
-    let mut minval: opus_val32 = 0 as opus_val32;
-    i = 0 as ::core::ffi::c_int;
-    while i < len {
-        maxval = if maxval > *x.offset(i as isize) {
-            maxval
-        } else {
-            *x.offset(i as isize)
-        };
-        minval = if minval < *x.offset(i as isize) {
-            minval
-        } else {
-            *x.offset(i as isize)
-        };
-        i += 1;
-    }
-    return if maxval > -minval { maxval } else { -minval };
+#[must_use]
+pub fn maxabs16(x: &[i16]) -> i32 {
+    let (min, max) = x
+        .iter()
+        .fold((0, 0), |(min, max), &x| (x.min(min), x.max(max)));
+    i32::from(max).max(-i32::from(min))
 }
-// 24 bits
+
+/// Returns the largest absolute value, or 0 without samples.
+// Upstream C: celt/mathops.h:celt_maxabs32
 #[inline]
-unsafe extern "C" fn celt_maxabs_res(
-    mut x: *const opus_res,
-    mut len: ::core::ffi::c_int,
-) -> opus_res {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut maxval: opus_res = 0 as opus_res;
-    let mut minval: opus_res = 0 as opus_res;
-    i = 0 as ::core::ffi::c_int;
-    while i < len {
-        maxval = if maxval > *x.offset(i as isize) {
-            maxval
-        } else {
-            *x.offset(i as isize)
-        };
-        minval = if minval < *x.offset(i as isize) {
-            minval
-        } else {
-            *x.offset(i as isize)
-        };
-        i += 1;
-    }
-    -(2147483648 as ::core::ffi::c_long);
-    return if maxval > -minval { maxval } else { -minval };
+#[must_use]
+pub fn maxabs32(x: &[i32]) -> i32 {
+    let (min, max) = x
+        .iter()
+        .fold((0, 0), |(min, max), &x| (x.min(min), x.max(max)));
+    max.max(-min)
 }
-#[no_mangle]
-pub unsafe extern "C" fn frac_div32_q29(
-    mut a: opus_val32,
-    mut b: opus_val32,
-) -> opus_val32 {
-    let mut rcp: opus_val16 = 0;
-    let mut result: opus_val32 = 0;
-    let mut rem: opus_val32 = 0;
-    let mut shift: ::core::ffi::c_int = celt_ilog2(b as opus_int32) as ::core::ffi::c_int
-        - 29 as ::core::ffi::c_int;
-    a = VSHR32(a, shift);
-    b = VSHR32(b, shift);
-    rcp = EXTRACT16(
-        PSHR32(
-            celt_rcp(EXTRACT16(PSHR32(b, 16 as ::core::ffi::c_int)) as opus_val32),
-            3 as ::core::ffi::c_int,
-        ),
-    );
-    result = MULT16_32_Q15(rcp, a);
-    rem = PSHR32(a, 2 as ::core::ffi::c_int) - MULT32_32_Q31(result, b);
-    result = ADD32(result, SHL32(MULT16_32_Q15(rcp, rem), 2 as ::core::ffi::c_int));
-    return result;
+
+/// Returns the integer base-2 logarithm of a positive number.
+// Upstream C: celt/mathops.h:celt_ilog2
+#[inline]
+#[must_use]
+pub fn ilog2(x: i32) -> i32 {
+    31 - x.leading_zeros() as i32
 }
-#[no_mangle]
-pub unsafe extern "C" fn frac_div32(mut a: opus_val32, mut b: opus_val32) -> opus_val32 {
-    let mut result: opus_val32 = frac_div32_q29(a, b);
-    if result >= 536870912 as opus_val32 {
-        return 2147483647 as opus_val32
-    } else if result <= -(536870912 as opus_val32) {
-        return -(2147483647 as opus_val32)
+
+/// Returns the integer base-2 logarithm, or 0 for 0 and negative numbers.
+// Upstream C: celt/mathops.h:celt_zlog2
+#[inline]
+#[must_use]
+pub fn zlog2(x: i32) -> i32 {
+    if x <= 0 { 0 } else { ilog2(x) }
+}
+
+/// Approximates `a / b` in Q29, for numbers of the same format.
+// Upstream C: celt/mathops.c:frac_div32_q29
+#[must_use]
+pub fn frac_div32_q29(a: i32, b: i32) -> i32 {
+    let shift = ilog2(b) - 29;
+    let a = vshr32(a, shift);
+    let b = vshr32(b, shift);
+    // 16-bit reciprocal
+    let rcp = pshr32(rcp(pshr32(b, 16)), 3) as i16;
+    let result = mult16_32_q15(rcp, a);
+    let rem = pshr32(a, 2) - mult32_32_q31(result, b);
+    result + (mult16_32_q15(rcp, rem) << 2)
+}
+
+/// Approximates `a / b` in Q31, for numbers of the same format, and limits it to -1 and 1.
+// Upstream C: celt/mathops.c:frac_div32
+#[must_use]
+pub fn frac_div32(a: i32, b: i32) -> i32 {
+    let result = frac_div32_q29(a, b);
+    if result >= 1 << 29 {
+        i32::MAX
+    } else if result <= -(1 << 29) {
+        -i32::MAX
     } else {
-        return SHL32(result, 2 as ::core::ffi::c_int)
-    };
+        result << 2
+    }
 }
-#[no_mangle]
-pub unsafe extern "C" fn celt_rsqrt_norm(mut x: opus_val32) -> opus_val16 {
-    let mut n: opus_val16 = 0;
-    let mut r: opus_val16 = 0;
-    let mut r2: opus_val16 = 0;
-    let mut y: opus_val16 = 0;
-    n = (x - 32768 as opus_val32) as opus_val16;
-    r = ADD16(
-        23557 as opus_val16,
-        MULT16_16_Q15(
-            n,
-            ADD16(
-                -(13490 as ::core::ffi::c_int) as opus_val16,
-                MULT16_16_Q15(n, 6713 as opus_val16) as opus_val16,
-            ),
-        ) as opus_val16,
-    );
-    r2 = MULT16_16_Q15(r, r) as opus_val16;
-    y = ((SUB16(ADD16(MULT16_16_Q15(r2, n) as opus_val16, r2), 16384 as opus_val16)
-        as opus_uint16 as ::core::ffi::c_int) << 1 as ::core::ffi::c_int) as opus_int16
-        as opus_val16;
-    return ADD16(
-        r,
-        MULT16_16_Q15(
-            r,
-            MULT16_16_Q15(
-                y,
-                SUB16(
-                    MULT16_16_Q15(y, 12288 as opus_val16) as opus_val16,
-                    16384 as opus_val16,
-                ) as opus_val16,
-            ) as opus_val16,
-        ) as opus_val16,
-    );
+
+/// Evaluates a polynomial of `x` in Q15, with the coefficient of `x^0` first.
+#[inline]
+fn polynomial<const N: usize>(x: i16, coefs: &[i16; N]) -> i16 {
+    let tail = |sum, &coef: &i16| coef + mult16_16_q15(x, sum) as i16;
+    coefs.iter().rev().fold(0, tail)
 }
-#[no_mangle]
-pub unsafe extern "C" fn celt_rsqrt_norm32(mut x: opus_val32) -> opus_val32 {
-    let mut tmp: opus_int32 = 0;
-    let mut r_q29: opus_int32 = SHL32(
-        celt_rsqrt_norm(SHR32(x, 31 as ::core::ffi::c_int - 16 as ::core::ffi::c_int))
-            as opus_val32,
-        15 as ::core::ffi::c_int,
-    ) as opus_int32;
-    tmp = MULT32_32_Q31(r_q29 as opus_val32, r_q29 as opus_val32) as opus_int32;
-    tmp = MULT32_32_Q31(1073741824 as opus_val32, tmp as opus_val32) as opus_int32;
-    tmp = MULT32_32_Q31(x, tmp as opus_val32) as opus_int32;
-    return SHL32(
-        MULT32_32_Q31(
-            r_q29 as opus_val32,
-            SUB32(201326592 as opus_val32, tmp as opus_val32),
-        ),
-        4 as ::core::ffi::c_int,
-    );
+
+/// Approximates the reciprocal square root of a Q16 number in the range `0.25..1`, in Q14.
+// Upstream C: celt/mathops.c:celt_rsqrt_norm
+#[must_use]
+pub fn rsqrt_norm(x: i32) -> i16 {
+    // Range of n is [-16384,32767] ([-0.5,1) in Q15).
+    let n = (x - 32768) as i16;
+    // Get a rough initial guess for the root.
+    // The optimal minimax quadratic approximation (using relative error) is
+    //  r = 1.437799046117536+n*(-0.823394375837328+n*0.4096419668459485).
+    // Coefficients here, and the final result r, are Q14.
+    let r = polynomial(n, &[23557, -13490, 6713]);
+    // We want y = x*r*r-1 in Q15, but x is 32-bit Q16 and r is Q14.
+    // We can compute the result from n and r using Q15 multiplies with some
+    //  adjustment, carefully done to avoid overflow.
+    // Range of y is [-1564,1594].
+    let r2 = mult16_16_q15(r, r) as i16;
+    let y = (mult16_16_q15(r2, n) as i16 + r2 - 16384) << 1;
+    // Apply a 2nd-order Householder iteration: r += r*y*(y*0.375-0.5).
+    // This yields the Q14 reciprocal square root of the Q16 x, with a maximum
+    //  relative error of 1.04956E-4, a (relative) RMSE of 2.80979E-5, and a
+    //  peak absolute error of 2.26591/16384.
+    let step = mult16_16_q15(y, mult16_16_q15(y, 12288) as i16 - 16384) as i16;
+    r + mult16_16_q15(r, step) as i16
 }
-#[no_mangle]
-pub unsafe extern "C" fn celt_sqrt(mut x: opus_val32) -> opus_val32 {
-    let mut k: ::core::ffi::c_int = 0;
-    let mut n: opus_val16 = 0;
-    let mut rt: opus_val32 = 0;
-    static mut C: [opus_val16; 6] = [
-        23171 as ::core::ffi::c_int as opus_val16,
-        11574 as ::core::ffi::c_int as opus_val16,
-        -(2901 as ::core::ffi::c_int) as opus_val16,
-        1592 as ::core::ffi::c_int as opus_val16,
-        -(1002 as ::core::ffi::c_int) as opus_val16,
-        336 as ::core::ffi::c_int as opus_val16,
+
+/// Approximates the reciprocal square root of a Q31 number in the range `0.25..1`, in Q29.
+// Upstream C: celt/mathops.c:celt_rsqrt_norm32
+#[must_use]
+pub fn rsqrt_norm32(x: i32) -> i32 {
+    // Use the first-order Newton-Raphson method to refine the root estimate.
+    // r = r * (1.5 - 0.5*x*r*r)
+    let r_q29 = i32::from(rsqrt_norm(x >> 15)) << 15;
+    let tmp = mult32_32_q31(r_q29, r_q29);
+    let tmp = mult32_32_q31(1 << 30, tmp);
+    let tmp = mult32_32_q31(x, tmp);
+    mult32_32_q31(r_q29, 201_326_592 /* Q27 */ - tmp) << 4
+}
+
+/// Approximates the square root of a Qn number that is not negative, in Q`n / 2`.
+// Upstream C: celt/mathops.c:celt_sqrt
+#[must_use]
+pub fn sqrt(x: i32) -> i32 {
+    // These coeffs are optimized in fixed-point to minimize both RMS and max error
+    // of sqrt(x) over .25<x<1 without exceeding 32767.
+    // The RMS error is 3.4e-5 and the max is 8.2e-5.
+    const C: [i16; 6] = [23171, 11574, -2901, 1592, -1002, 336];
+    if x == 0 {
+        return 0;
+    } else if x >= 1 << 30 {
+        return 32767;
+    }
+    let k = (ilog2(x) >> 1) - 7;
+    let n = (vshr32(x, 2 * k) - 32768) as i16;
+    vshr32(i32::from(polynomial(n, &C)), 7 - k)
+}
+
+/// Approximates the square root of a Qn number that is not negative, in Q`n / 2 + 16`.
+// Upstream C: celt/mathops.c:celt_sqrt32
+#[must_use]
+pub fn sqrt32(x: i32) -> i32 {
+    if x == 0 {
+        return 0;
+    } else if x >= 1 << 30 {
+        return i32::MAX;
+    }
+    let k = ilog2(x) >> 1;
+    let x_frac = vshr32(x, 2 * (k - 14) - 1);
+    let x_frac = mult32_32_q31(rsqrt_norm32(x_frac), x_frac);
+    if k < 12 {
+        pshr32(x_frac, 12 - k)
+    } else {
+        x_frac << (k - 12)
+    }
+}
+
+// Upstream C: celt/mathops.c:_celt_cos_pi_2
+#[inline]
+fn cos_pi_2(x: i16) -> i16 {
+    const L1: i32 = 32767;
+    const L2: i32 = -7651;
+    const L3: i32 = 8277;
+    const L4: i16 = -626;
+    let x2 = mult16_16_p15(x, x) as i16;
+    let tmp = L3 + mult16_16_p15(L4, x2);
+    let tmp = L2 + mult16_16_p15(x2, tmp as i16);
+    let tmp = L1 - i32::from(x2) + mult16_16_p15(x2, tmp as i16);
+    1 + tmp.min(32766) as i16
+}
+
+/// Approximates the cosine in Q15 of an angle, where `1 << 17` is a full circle.
+// Upstream C: celt/mathops.c:celt_cos_norm
+#[must_use]
+pub fn cos_norm(x: i32) -> i16 {
+    let x = x & 0x1ffff;
+    let x = if x > 1 << 16 { (1 << 17) - x } else { x };
+    match x {
+        0 => 32767,
+        0x8000 => 0,
+        0x10000 => -32767,
+        _ if x < 0x8000 => cos_pi_2(x as i16),
+        _ => -cos_pi_2((65536 - x) as i16),
+    }
+}
+
+/// Approximates the base-2 logarithm of a Q14 number that is not negative, in Q10.
+// Upstream C: celt/mathops.h:celt_log2
+#[inline]
+#[must_use]
+pub fn log2(x: i32) -> i16 {
+    // -0.41509302963303146, 0.9609890551383969, -0.31836011537636605,
+    //  0.15530808010959576, -0.08556153059057618
+    const C: [i16; 5] = [-6801 + (1 << (13 - 10)), 15746, -5217, 2545, -1401];
+    if x == 0 {
+        return -32767;
+    }
+    let i = ilog2(x);
+    let n = (vshr32(x, i - 15) - 32768 - 16384) as i16;
+    let frac = polynomial(n, &C);
+    (((i - 13) << 10) + (i32::from(frac) >> (14 - 10))) as i16
+}
+
+/// Approximates the base-2 logarithm of a Q14 number that is not negative, as a log gain.
+// Upstream C: celt/mathops.h:celt_log2_db
+#[inline]
+#[must_use]
+pub fn log2_db(x: i32) -> i32 {
+    i32::from(log2(x)) << (DB_SHIFT - 10)
+}
+
+/// Approximates `2^x` in Q14, for a Q10 number in the range `0..=1`.
+// Upstream C: celt/mathops.h:celt_exp2_frac
+#[inline]
+#[must_use]
+pub fn exp2_frac(x: i16) -> i16 {
+    // K0 = 1
+    // K1 = log(2)
+    // K2 = 3-4*log(2)
+    // K3 = 3*log(2) - 2
+    polynomial(x << 4, &[16383, 22804, 14819, 10204])
+}
+
+/// Approximates `2^x` in Q28, for a log gain in the range `0..=1`.
+// Upstream C: celt/mathops.h:celt_exp2_db_frac
+#[inline]
+#[must_use]
+pub fn exp2_db_frac(x: i32) -> i32 {
+    i32::from(exp2_frac(pshr32(x, DB_SHIFT - 10) as i16)) << 14
+}
+
+/// Approximates `2^x` in Q16, for a Q10 number.
+// Upstream C: celt/mathops.h:celt_exp2
+#[inline]
+#[must_use]
+pub fn exp2(x: i16) -> i32 {
+    let integer = x >> 10;
+    if integer > 14 {
+        return 0x7f00_0000;
+    } else if integer < -15 {
+        return 0;
+    }
+    let frac = exp2_frac(x - (integer << 10));
+    vshr32(i32::from(frac), i32::from(-integer - 2))
+}
+
+/// Approximates `2^x` in Q16, for a log gain.
+// Upstream C: celt/mathops.h:celt_exp2_db
+#[inline]
+#[must_use]
+pub fn exp2_db(x: i32) -> i32 {
+    exp2(pshr32(x, DB_SHIFT - 10) as i16)
+}
+
+/// Approximates `1 / (1 + x)` in Q15, for a Q15 number that is not negative.
+// Upstream C: celt/mathops.c:celt_rcp_norm16
+#[inline]
+fn rcp_norm16(x: i16) -> i16 {
+    // Start with a linear approximation:
+    // r = 1.8823529411764706-0.9411764705882353*n.
+    // The coefficients and the result are Q14 in the range [15420,30840].
+    let r = polynomial(x, &[30840, -15420]);
+    // Perform two Newton iterations:
+    // r -= r*((r*n)+(r-1.Q15))
+    //    = r*((r*n)+(r-1.Q15)).
+    let step = |r: i16| mult16_16_q15(r, mult16_16_q15(r, x) as i16 + (r - 32767 - 1)) as i16;
+    let r = r - step(r);
+    // We subtract an extra 1 in the second iteration to avoid overflow. It also
+    //  neatly compensates for truncation error in the rest of the process.
+    r - (1 + step(r))
+}
+
+/// Approximates the reciprocal of a Q31 number in the range `0.5..1`, in Q30.
+// Upstream C: celt/mathops.c:celt_rcp_norm32
+#[must_use]
+pub fn rcp_norm32(x: i32) -> i32 {
+    let r_q30 = i32::from(rcp_norm16(((x >> 15) - 32768) as i16)) << 16;
+    // One step of the Newton method for f(r) = x - 1/r is r -= r*(r*x - 1).
+    // The extra 1 avoids an overflow.
+    let error = mult32_32_q31(r_q30, x) - (1 << 30);
+    r_q30 - ((mult32_32_q31(error, r_q30) << 1) + 1)
+}
+
+/// Approximates the reciprocal of a positive Q15 number, in Q16.
+// Upstream C: celt/mathops.c:celt_rcp
+#[must_use]
+pub fn rcp(x: i32) -> i32 {
+    let i = ilog2(x);
+    // Compute the reciprocal of a Q15 number in the range [0, 1).
+    let r = rcp_norm16((vshr32(x, i - 15) - 32768) as i16);
+    // r is now the Q15 solution to 2/(n+1), with a maximum relative error
+    //  of 7.05346E-5, a (relative) RMSE of 2.14418E-5, and a peak absolute
+    //  error of 1.24665/32768.
+    vshr32(i32::from(r), i - 16)
+}
+
+/// Approximates `2 / pi` times the arctangent of a Q30 number in the range `-1..=1`, in Q30.
+// Upstream C: celt/mathops.h:celt_atan_norm
+#[inline]
+#[must_use]
+pub fn atan_norm(x: i32) -> i32 {
+    const ATAN_2_OVER_PI: i32 = 1_367_130_551; // Q31
+    // The coefficients of x^3 to x^15, in Q31 to Q37.
+    const COEFS: [i32; 7] = [
+        -715_791_936,
+        857_391_616,
+        -1_200_579_328,
+        1_682_636_672,
+        -1_985_085_440,
+        1_583_306_112,
+        -598_602_432,
     ];
-    if x == 0 as opus_val32 {
-        return 0 as opus_val32
-    } else if x >= 1073741824 as opus_val32 {
-        return 32767 as opus_val32
+    if x == 1 << 30 {
+        return 1 << 29;
     }
-    k = (celt_ilog2(x as opus_int32) as ::core::ffi::c_int >> 1 as ::core::ffi::c_int)
-        - 7 as ::core::ffi::c_int;
-    x = VSHR32(x, 2 as ::core::ffi::c_int * k);
-    n = (x - 32768 as opus_val32) as opus_val16;
-    rt = ADD32(
-        C[0 as ::core::ffi::c_int as usize] as opus_val32,
-        MULT16_16_Q15(
-            n,
-            ADD16(
-                C[1 as ::core::ffi::c_int as usize],
-                MULT16_16_Q15(
-                    n,
-                    ADD16(
-                        C[2 as ::core::ffi::c_int as usize],
-                        MULT16_16_Q15(
-                            n,
-                            ADD16(
-                                C[3 as ::core::ffi::c_int as usize],
-                                MULT16_16_Q15(
-                                    n,
-                                    ADD16(
-                                        C[4 as ::core::ffi::c_int as usize],
-                                        MULT16_16_Q15(n, C[5 as ::core::ffi::c_int as usize])
-                                            as opus_val16,
-                                    ),
-                                ) as opus_val16,
-                            ),
-                        ) as opus_val16,
-                    ),
-                ) as opus_val16,
-            ),
-        ),
-    );
-    rt = VSHR32(rt, 7 as ::core::ffi::c_int - k);
-    return rt;
-}
-#[no_mangle]
-pub unsafe extern "C" fn celt_sqrt32(mut x: opus_val32) -> opus_val32 {
-    let mut k: ::core::ffi::c_int = 0;
-    let mut x_frac: opus_int32 = 0;
-    if x == 0 as opus_val32 {
-        return 0 as opus_val32
-    } else if x >= 1073741824 as opus_val32 {
-        return 2147483647 as opus_val32
+    if x == -(1 << 30) {
+        return -(1 << 29);
     }
-    k = celt_ilog2(x as opus_int32) as ::core::ffi::c_int >> 1 as ::core::ffi::c_int;
-    x_frac = VSHR32(
-        x,
-        2 as ::core::ffi::c_int * (k - 14 as ::core::ffi::c_int)
-            - 1 as ::core::ffi::c_int,
-    ) as opus_int32;
-    x_frac = MULT32_32_Q31(celt_rsqrt_norm32(x_frac as opus_val32), x_frac as opus_val32)
-        as opus_int32;
-    if k < 12 as ::core::ffi::c_int {
-        return PSHR32(x_frac as opus_val32, 12 as ::core::ffi::c_int - k)
-    } else {
-        return SHL32(x_frac as opus_val32, k - 12 as ::core::ffi::c_int)
-    };
+    let x_q31 = x << 1;
+    let x_sq_q30 = mult32_32_q31(x_q31, x);
+    let tail = |sum, &coef: &i32| mult32_32_q31(x_sq_q30, coef + sum);
+    let tmp = COEFS.iter().rev().fold(0, tail);
+    mult32_32_q31(ATAN_2_OVER_PI, x + mult32_32_q31(x_q31, tmp))
 }
+
+/// Approximates `2 / pi * atan2(y, x)` in Q30, for numbers of the same format that are not negative.
+///
+/// Returns 0 if both are 0.
+// Upstream C: celt/mathops.h:celt_atan2p_norm
 #[inline]
-unsafe extern "C" fn _celt_cos_pi_2(mut x: opus_val16) -> opus_val16 {
-    let mut x2: opus_val16 = 0;
-    x2 = MULT16_16_P15(x, x) as opus_val16;
-    return ADD16(
-        1 as opus_val16,
-        (if (32766 as opus_val32)
-            < ADD32(
-                SUB16(32767 as opus_val16, x2),
-                MULT16_16_P15(
-                    x2,
-                    ADD32(
-                        -(7651 as opus_val32),
-                        MULT16_16_P15(
-                            x2,
-                            ADD32(
-                                8277 as opus_val32,
-                                MULT16_16_P15(
-                                    -(626 as ::core::ffi::c_int) as opus_val16,
-                                    x2,
-                                ),
-                            ) as opus_val16,
-                        ),
-                    ) as opus_val16,
-                ),
-            )
-        {
-            32766 as opus_val32
-        } else {
-            ADD32(
-                SUB16(32767 as opus_val16, x2),
-                MULT16_16_P15(
-                    x2,
-                    ADD32(
-                        -(7651 as opus_val32),
-                        MULT16_16_P15(
-                            x2,
-                            ADD32(
-                                8277 as opus_val32,
-                                MULT16_16_P15(
-                                    -(626 as ::core::ffi::c_int) as opus_val16,
-                                    x2,
-                                ),
-                            ) as opus_val16,
-                        ),
-                    ) as opus_val16,
-                ),
-            )
-        }) as opus_val16,
-    );
-}
-#[no_mangle]
-pub unsafe extern "C" fn celt_cos_norm(mut x: opus_val32) -> opus_val16 {
-    x = x & 0x1ffff as opus_val32;
-    if x > SHL32(EXTEND32(1 as opus_val32), 16 as ::core::ffi::c_int) {
-        x = SUB32(SHL32(EXTEND32(1 as opus_val32), 17 as ::core::ffi::c_int), x);
-    }
-    if x & 0x7fff as opus_val32 != 0 {
-        if x < SHL32(EXTEND32(1 as opus_val32), 15 as ::core::ffi::c_int) {
-            return _celt_cos_pi_2(EXTRACT16(x))
-        } else {
-            return NEG16(
-                _celt_cos_pi_2(EXTRACT16(65536 as opus_val32 - x)) as opus_val32,
-            ) as opus_val16
-        }
-    } else if x & 0xffff as opus_val32 != 0 {
-        return 0 as opus_val16
-    } else if x & 0x1ffff as opus_val32 != 0 {
-        return -(32767 as ::core::ffi::c_int) as opus_val16
-    } else {
-        return 32767 as opus_val16
-    };
-}
-#[inline]
-unsafe extern "C" fn celt_log2(mut x: opus_val32) -> opus_val16 {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut n: opus_val16 = 0;
-    let mut frac: opus_val16 = 0;
-    static mut C: [opus_val16; 5] = [
-        (-(6801 as ::core::ffi::c_int)
-            + ((1 as ::core::ffi::c_int)
-                << 13 as ::core::ffi::c_int - 10 as ::core::ffi::c_int)) as opus_val16,
-        15746 as ::core::ffi::c_int as opus_val16,
-        -(5217 as ::core::ffi::c_int) as opus_val16,
-        2545 as ::core::ffi::c_int as opus_val16,
-        -(1401 as ::core::ffi::c_int) as opus_val16,
-    ];
-    if x == 0 as opus_val32 {
-        return -(32767 as ::core::ffi::c_int) as opus_val16;
-    }
-    i = celt_ilog2(x as opus_int32) as ::core::ffi::c_int;
-    n = (VSHR32(x, i - 15 as ::core::ffi::c_int) - 32768 as opus_val32
-        - 16384 as opus_val32) as opus_val16;
-    frac = ADD16(
-        C[0 as ::core::ffi::c_int as usize],
-        MULT16_16_Q15(
-            n,
-            ADD16(
-                C[1 as ::core::ffi::c_int as usize],
-                MULT16_16_Q15(
-                    n,
-                    ADD16(
-                        C[2 as ::core::ffi::c_int as usize],
-                        MULT16_16_Q15(
-                            n,
-                            ADD16(
-                                C[3 as ::core::ffi::c_int as usize],
-                                MULT16_16_Q15(n, C[4 as ::core::ffi::c_int as usize])
-                                    as opus_val16,
-                            ),
-                        ) as opus_val16,
-                    ),
-                ) as opus_val16,
-            ),
-        ) as opus_val16,
-    );
-    return (SHL32(i as opus_val32 - 13 as opus_val32, 10 as ::core::ffi::c_int)
-        + SHR32(frac as opus_val32, 14 as ::core::ffi::c_int - 10 as ::core::ffi::c_int))
-        as opus_val16;
-}
-#[inline]
-unsafe extern "C" fn celt_exp2_frac(mut x: opus_val16) -> opus_val32 {
-    let mut frac: opus_val16 = 0;
-    frac = ((x as opus_uint16 as ::core::ffi::c_int) << 4 as ::core::ffi::c_int)
-        as opus_int16 as opus_val16;
-    return ADD16(
-        D0 as opus_val16,
-        MULT16_16_Q15(
-            frac,
-            ADD16(
-                D1 as opus_val16,
-                MULT16_16_Q15(
-                    frac,
-                    ADD16(
-                        D2 as opus_val16,
-                        MULT16_16_Q15(D3 as opus_val16, frac) as opus_val16,
-                    ),
-                ) as opus_val16,
-            ),
-        ) as opus_val16,
-    ) as opus_val32;
-}
-#[inline]
-unsafe extern "C" fn celt_exp2(mut x: opus_val16) -> opus_val32 {
-    let mut integer: ::core::ffi::c_int = 0;
-    let mut frac: opus_val16 = 0;
-    integer = x as ::core::ffi::c_int >> 10 as ::core::ffi::c_int;
-    if integer > 14 as ::core::ffi::c_int {
-        return 0x7f000000 as opus_val32
-    } else if integer < -(15 as ::core::ffi::c_int) {
-        return 0 as opus_val32
-    }
-    frac = celt_exp2_frac(
-        (x as ::core::ffi::c_int
-            - ((integer as opus_uint16 as ::core::ffi::c_int)
-                << 10 as ::core::ffi::c_int) as opus_int16 as ::core::ffi::c_int)
-            as opus_val16,
-    ) as opus_val16;
-    return VSHR32(EXTEND32(frac as opus_val32), -integer - 2 as ::core::ffi::c_int);
-}
-#[no_mangle]
-pub unsafe extern "C" fn celt_rcp_norm16(mut x: opus_val16) -> opus_val16 {
-    let mut r: opus_val16 = 0;
-    r = ADD16(
-        30840 as opus_val16,
-        MULT16_16_Q15(-(15420 as ::core::ffi::c_int) as opus_val16, x) as opus_val16,
-    );
-    r = SUB16(
-        r,
-        MULT16_16_Q15(
-            r,
-            ADD16(
-                MULT16_16_Q15(r, x) as opus_val16,
-                ADD16(r, -(32768 as ::core::ffi::c_int) as opus_val16),
-            ),
-        ) as opus_val16,
-    ) as opus_val16;
-    return SUB16(
-        r,
-        ADD16(
-            1 as opus_val16,
-            MULT16_16_Q15(
-                r,
-                ADD16(
-                    MULT16_16_Q15(r, x) as opus_val16,
-                    ADD16(r, -(32768 as ::core::ffi::c_int) as opus_val16),
-                ),
-            ) as opus_val16,
-        ),
-    ) as opus_val16;
-}
-#[no_mangle]
-pub unsafe extern "C" fn celt_rcp_norm32(mut x: opus_val32) -> opus_val32 {
-    let mut r_q30: opus_val32 = 0;
-    r_q30 = SHL32(
-        EXTEND32(
-            celt_rcp_norm16(
-                (SHR32(x, 15 as ::core::ffi::c_int) - 32768 as opus_val32) as opus_val16,
-            ) as opus_val32,
-        ),
-        16 as ::core::ffi::c_int,
-    );
-    return SUB32(
-        r_q30,
-        ADD32(
-            SHL32(
-                MULT32_32_Q31(
-                    ADD32(MULT32_32_Q31(r_q30, x), -(1073741824 as opus_val32)),
-                    r_q30,
-                ),
-                1 as ::core::ffi::c_int,
-            ),
-            1 as opus_val32,
-        ),
-    );
-}
-#[no_mangle]
-pub unsafe extern "C" fn celt_rcp(mut x: opus_val32) -> opus_val32 {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut r: opus_val16 = 0;
-    i = celt_ilog2(x as opus_int32) as ::core::ffi::c_int;
-    r = celt_rcp_norm16(
-        (VSHR32(x, i - 15 as ::core::ffi::c_int) - 32768 as opus_val32) as opus_val16,
-    );
-    return VSHR32(EXTEND32(r as opus_val32), i - 16 as ::core::ffi::c_int);
-}
-#[inline]
-unsafe extern "C" fn celt_atan_norm(mut x: opus_val32) -> opus_val32 {
-    static mut ATAN_2_OVER_PI: opus_int32 = 1367130551 as opus_int32;
-    static mut ATAN_COEFF_A03: opus_int32 = -(715791936 as opus_int32);
-    static mut ATAN_COEFF_A05: opus_int32 = 857391616 as opus_int32;
-    static mut ATAN_COEFF_A07: opus_int32 = -(1200579328 as opus_int32);
-    static mut ATAN_COEFF_A09: opus_int32 = 1682636672 as opus_int32;
-    static mut ATAN_COEFF_A11: opus_int32 = -(1985085440 as opus_int32);
-    static mut ATAN_COEFF_A13: opus_int32 = 1583306112 as opus_int32;
-    static mut ATAN_COEFF_A15: opus_int32 = -(598602432 as opus_int32);
-    let mut x_sq_q30: opus_int32 = 0;
-    let mut x_q31: opus_int32 = 0;
-    let mut tmp: opus_int32 = 0;
-    (x <= 1073741824 as opus_val32 && x >= -(1073741824 as opus_val32))
-        as ::core::ffi::c_int;
-    if x == 1073741824 as opus_val32 {
-        return 536870912 as opus_val32;
-    }
-    if x == -(1073741824 as opus_val32) {
-        return -(536870912 as opus_val32);
-    }
-    x_q31 = SHL32(x, 1 as ::core::ffi::c_int) as opus_int32;
-    x_sq_q30 = MULT32_32_Q31(x_q31 as opus_val32, x) as opus_int32;
-    tmp = MULT32_32_Q31(x_sq_q30 as opus_val32, ATAN_COEFF_A15 as opus_val32)
-        as opus_int32;
-    tmp = MULT32_32_Q31(
-        x_sq_q30 as opus_val32,
-        ADD32(ATAN_COEFF_A13 as opus_val32, tmp as opus_val32),
-    ) as opus_int32;
-    tmp = MULT32_32_Q31(
-        x_sq_q30 as opus_val32,
-        ADD32(ATAN_COEFF_A11 as opus_val32, tmp as opus_val32),
-    ) as opus_int32;
-    tmp = MULT32_32_Q31(
-        x_sq_q30 as opus_val32,
-        ADD32(ATAN_COEFF_A09 as opus_val32, tmp as opus_val32),
-    ) as opus_int32;
-    tmp = MULT32_32_Q31(
-        x_sq_q30 as opus_val32,
-        ADD32(ATAN_COEFF_A07 as opus_val32, tmp as opus_val32),
-    ) as opus_int32;
-    tmp = MULT32_32_Q31(
-        x_sq_q30 as opus_val32,
-        ADD32(ATAN_COEFF_A05 as opus_val32, tmp as opus_val32),
-    ) as opus_int32;
-    tmp = MULT32_32_Q31(
-        x_sq_q30 as opus_val32,
-        ADD32(ATAN_COEFF_A03 as opus_val32, tmp as opus_val32),
-    ) as opus_int32;
-    tmp = ADD32(x, MULT32_32_Q31(x_q31 as opus_val32, tmp as opus_val32)) as opus_int32;
-    return MULT32_32_Q31(ATAN_2_OVER_PI as opus_val32, tmp as opus_val32);
-}
-#[inline]
-unsafe extern "C" fn celt_atan2p_norm(
-    mut y: opus_val32,
-    mut x: opus_val32,
-) -> opus_val32 {
-    (x >= 0 as opus_val32 && y >= 0 as opus_val32) as ::core::ffi::c_int;
-    if y == 0 as opus_val32 && x == 0 as opus_val32 {
-        return 0 as opus_val32
+#[must_use]
+pub fn atan2p_norm(y: i32, x: i32) -> i32 {
+    if y == 0 && x == 0 {
+        0
     } else if y < x {
-        return celt_atan_norm(SHR32(frac_div32(y, x), 1 as ::core::ffi::c_int))
+        atan_norm(frac_div32(y, x) >> 1)
     } else {
-        return 1073741824 as opus_val32
-            - celt_atan_norm(SHR32(frac_div32(x, y), 1 as ::core::ffi::c_int))
-    };
+        (1 << 30) - atan_norm(frac_div32(x, y) >> 1)
+    }
 }
