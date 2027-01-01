@@ -546,6 +546,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The size check compares with the last commit of main in the branch.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -567,6 +569,8 @@ jobs:
         run: cargo run --release --example surround
       - name: Run DRED example
         run: cargo run --release --example dred --features dred,builtin-weights
+      - name: Compare the size of programs with main
+        run: ./scripts/check_program_size.sh
 
   test-tools-smoke:
     name: Tools tests smoke (linux-x86_64)
