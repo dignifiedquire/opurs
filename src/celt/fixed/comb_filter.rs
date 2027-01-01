@@ -1,264 +1,176 @@
-pub type opus_val32 = opus_int32;
-pub type celt_coef = opus_val16;
-pub type opus_val16 = opus_int16;
-pub type size_t = usize;
-pub type opus_int32 = int32_t;
-pub type opus_int16 = int16_t;
-pub type int32_t = __int32_t;
-pub type int16_t = __int16_t;
-pub type __int32_t = i32;
-pub type __int16_t = i16;
-unsafe extern "C" fn comb_filter_const_c(
-    mut y: *mut opus_val32,
-    mut x: *mut opus_val32,
-    mut T: ::core::ffi::c_int,
-    mut N: ::core::ffi::c_int,
-    mut g10: celt_coef,
-    mut g11: celt_coef,
-    mut g12: celt_coef,
-) {
-    let mut x0: opus_val32 = 0;
-    let mut x1: opus_val32 = 0;
-    let mut x2: opus_val32 = 0;
-    let mut x3: opus_val32 = 0;
-    let mut x4: opus_val32 = 0;
-    let mut i: ::core::ffi::c_int = 0;
-    x4 = *x.offset((-T - 2 as ::core::ffi::c_int) as isize);
-    x3 = *x.offset((-T - 1 as ::core::ffi::c_int) as isize);
-    x2 = *x.offset(-T as isize);
-    x1 = *x.offset((-T + 1 as ::core::ffi::c_int) as isize);
-    i = 0 as ::core::ffi::c_int;
-    while i < N {
-        x0 = *x.offset((i - T + 2 as ::core::ffi::c_int) as isize);
-        *y.offset(i as isize) = *x.offset(i as isize)
-            + MULT16_32_Q15(g10 as opus_val16, x2)
-            + MULT16_32_Q15(g11 as opus_val16, ADD32(x1, x3))
-            + MULT16_32_Q15(g12 as opus_val16, ADD32(x0, x4));
-        *y.offset(i as isize) = SUB32(*y.offset(i as isize), 1 as opus_val32);
-        *y.offset(i as isize) = if *y.offset(i as isize) > 536870911 as opus_val32 {
-            536870911 as opus_val32
-        } else if *y.offset(i as isize) < -(536870911 as opus_val32) {
-            -(536870911 as opus_val32)
-        } else {
-            *y.offset(i as isize)
-        };
-        x4 = x3;
-        x3 = x2;
-        x2 = x1;
-        x1 = x0;
-        i += 1;
+//! Comb filter of the pitch prefilter and postfilter in fixed point.
+// Upstream C: `celt/celt.c`
+
+use super::{
+    Q15ONE, SIG_SAT,
+    math::{mult16_16_p15, mult16_16_q15, mult16_32_q15, qconst16},
+};
+use crate::celt::comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, Tapset};
+
+/// Gains of the taps for each [`Tapset`], in Q15.
+// Upstream C: celt/celt.c:gains
+const GAINS: [[i16; 3]; 3] = [
+    [
+        qconst16(0.306_640_63_f32 as f64, 15),
+        qconst16(0.217_041_02_f32 as f64, 15),
+        qconst16(0.129_638_67_f32 as f64, 15),
+    ],
+    [
+        qconst16(0.463_867_2_f32 as f64, 15),
+        qconst16(0.268_066_4_f32 as f64, 15),
+        0,
+    ],
+    [
+        qconst16(0.799_804_7_f32 as f64, 15),
+        qconst16(0.100_097_656_f32 as f64, 15),
+        0,
+    ],
+];
+
+/// Period, gain and tap shape of a comb filter.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CombTaps {
+    /// Distance between a sample and the center tap, in samples.
+    pub period: usize,
+    /// The gain in Q15.
+    pub gain: i16,
+    pub tapset: Tapset,
+}
+
+impl CombTaps {
+    /// Limits the period to the range the filters support.
+    // A filter without gain can come with a period of 0.
+    fn clamp_period(self) -> Self {
+        let period = self
+            .period
+            .clamp(COMBFILTER_MINPERIOD, COMBFILTER_MAXPERIOD);
+        Self { period, ..self }
+    }
+
+    /// Returns the gains of the center tap and of the pairs one and two samples away from it.
+    fn gains(self) -> [i16; 3] {
+        GAINS[self.tapset as usize].map(|tap| mult16_16_p15(self.gain, tap) as i16)
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn comb_filter(
-    mut y: *mut opus_val32,
-    mut x: *mut opus_val32,
-    mut T0: ::core::ffi::c_int,
-    mut T1: ::core::ffi::c_int,
-    mut N: ::core::ffi::c_int,
-    mut g0: opus_val16,
-    mut g1: opus_val16,
-    mut tapset0: ::core::ffi::c_int,
-    mut tapset1: ::core::ffi::c_int,
-    mut window: *const celt_coef,
-    mut overlap: ::core::ffi::c_int,
-    mut arch: ::core::ffi::c_int,
+
+/// Returns the sum of five samples, weighted by the gains of the center tap and of both pairs.
+#[inline(always)]
+fn sum_taps(x: &[i32], [g0, g1, g2]: [i16; 3]) -> i32 {
+    mult16_32_q15(g0, x[2]) + mult16_32_q15(g1, x[3] + x[1]) + mult16_32_q15(g2, x[4] + x[0])
+}
+
+/// Filters the sample `x` with constant gains.
+#[inline(always)]
+fn filter_constant(x: i32, taps: &[i32], gains: [i16; 3]) -> i32 {
+    // A bit of bias seems to help here.
+    (x + sum_taps(taps, gains) - 1).clamp(-SIG_SAT, SIG_SAT)
+}
+
+/// Filters the sample `x` with the gains for the value `w` of the window.
+#[inline(always)]
+fn filter_fading(
+    x: i32,
+    old_taps: &[i32],
+    new_taps: &[i32],
+    old_gains: [i16; 3],
+    new_gains: [i16; 3],
+    w: i16,
+) -> i32 {
+    let f = mult16_16_q15(w, w) as i16;
+    let old_gains = old_gains.map(|g| mult16_16_q15(Q15ONE - f, g) as i16);
+    let new_gains = new_gains.map(|g| mult16_16_q15(f, g) as i16);
+    // A bit of bias seems to help here.
+    (x + sum_taps(old_taps, old_gains) + sum_taps(new_taps, new_gains) - 3).clamp(-SIG_SAT, SIG_SAT)
+}
+
+/// Filters `x` from `x_start` on into `y`, with a fade from `old` to `new`.
+///
+/// The fade has the length of `window`, and an empty `window` applies `new`
+/// from the first sample on. `x` holds at least the longer period plus 2
+/// samples before `x_start`.
+// Upstream C: celt/celt.c:comb_filter
+pub fn comb_filter(
+    y: &mut [i32],
+    x: &[i32],
+    x_start: usize,
+    old: CombTaps,
+    new: CombTaps,
+    mut window: &[i16],
 ) {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut g00: celt_coef = 0;
-    let mut g01: celt_coef = 0;
-    let mut g02: celt_coef = 0;
-    let mut g10: celt_coef = 0;
-    let mut g11: celt_coef = 0;
-    let mut g12: celt_coef = 0;
-    let mut x0: opus_val32 = 0;
-    let mut x1: opus_val32 = 0;
-    let mut x2: opus_val32 = 0;
-    let mut x3: opus_val32 = 0;
-    let mut x4: opus_val32 = 0;
-    static mut gains: [[opus_val16; 3]; 3] = [
-        [
-            (0.5f64
-                + (0.3066406250f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            (0.5f64
-                + (0.2170410156f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            (0.5f64
-                + (0.1296386719f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-        ],
-        [
-            (0.5f64
-                + (0.4638671875f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            (0.5f64
-                + (0.2680664062f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            (0.5f64
-                + (0.0f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-        ],
-        [
-            (0.5f64
-                + (0.7998046875f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            (0.5f64
-                + (0.1000976562f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            (0.5f64
-                + (0.0f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-        ],
-    ];
-    if g0 as ::core::ffi::c_int == 0 as ::core::ffi::c_int
-        && g1 as ::core::ffi::c_int == 0 as ::core::ffi::c_int
-    {
-        if x != y {
-            memmove(
-                y as *mut ::core::ffi::c_void,
-                x as *const ::core::ffi::c_void,
-                (N as size_t)
-                    .wrapping_mul(::core::mem::size_of::<opus_val32>() as size_t)
-                    .wrapping_add(
-                        (0 as ::core::ffi::c_long
-                            * y.offset_from(x) as ::core::ffi::c_long) as size_t,
-                    ),
-            );
-        }
+    let input = &x[x_start..][..y.len()];
+    if old.gain == 0 && new.gain == 0 {
+        y.copy_from_slice(input);
         return;
     }
-    T0 = if T0 > 15 as ::core::ffi::c_int { T0 } else { 15 as ::core::ffi::c_int };
-    T1 = if T1 > 15 as ::core::ffi::c_int { T1 } else { 15 as ::core::ffi::c_int };
-    g00 = MULT16_16_P15(g0, gains[tapset0 as usize][0 as ::core::ffi::c_int as usize])
-        as celt_coef;
-    g01 = MULT16_16_P15(g0, gains[tapset0 as usize][1 as ::core::ffi::c_int as usize])
-        as celt_coef;
-    g02 = MULT16_16_P15(g0, gains[tapset0 as usize][2 as ::core::ffi::c_int as usize])
-        as celt_coef;
-    g10 = MULT16_16_P15(g1, gains[tapset1 as usize][0 as ::core::ffi::c_int as usize])
-        as celt_coef;
-    g11 = MULT16_16_P15(g1, gains[tapset1 as usize][1 as ::core::ffi::c_int as usize])
-        as celt_coef;
-    g12 = MULT16_16_P15(g1, gains[tapset1 as usize][2 as ::core::ffi::c_int as usize])
-        as celt_coef;
-    x1 = *x.offset((-T1 + 1 as ::core::ffi::c_int) as isize);
-    x2 = *x.offset(-T1 as isize);
-    x3 = *x.offset((-T1 - 1 as ::core::ffi::c_int) as isize);
-    x4 = *x.offset((-T1 - 2 as ::core::ffi::c_int) as isize);
-    if g0 as ::core::ffi::c_int == g1 as ::core::ffi::c_int && T0 == T1
-        && tapset0 == tapset1
+    let old = old.clamp_period();
+    let new = new.clamp_period();
+    if old == new {
+        window = &[];
+    }
+    let (old_gains, new_gains) = (old.gains(), new.gains());
+    let old_taps = x[x_start - old.period - 2..].windows(5);
+    let new_taps = x[x_start - new.period - 2..].windows(5);
+
+    let overlap = window.len();
+    let (faded, constant) = y.split_at_mut(overlap);
+    let (faded_input, constant_input) = input.split_at(overlap);
+    for (((y, &x), &w), (old_taps, new_taps)) in faded
+        .iter_mut()
+        .zip(faded_input)
+        .zip(window)
+        .zip(old_taps.zip(new_taps.clone()))
     {
-        overlap = 0 as ::core::ffi::c_int;
+        *y = filter_fading(x, old_taps, new_taps, old_gains, new_gains, w);
     }
-    i = 0 as ::core::ffi::c_int;
-    while i < overlap {
-        let mut f: celt_coef = 0;
-        x0 = *x.offset((i - T1 + 2 as ::core::ffi::c_int) as isize);
-        f = MULT16_16_Q15(
-            *window.offset(i as isize) as opus_val16,
-            *window.offset(i as isize) as opus_val16,
-        ) as celt_coef;
-        *y.offset(i as isize) = *x.offset(i as isize)
-            + MULT16_32_Q15(
-                MULT16_16_Q15(
-                    (32767 as ::core::ffi::c_int - f as ::core::ffi::c_int)
-                        as opus_val16,
-                    g00 as opus_val16,
-                ) as opus_val16,
-                *x.offset((i - T0) as isize),
-            )
-            + MULT16_32_Q15(
-                MULT16_16_Q15(
-                    (32767 as ::core::ffi::c_int - f as ::core::ffi::c_int)
-                        as opus_val16,
-                    g01 as opus_val16,
-                ) as opus_val16,
-                ADD32(
-                    *x.offset((i - T0 + 1 as ::core::ffi::c_int) as isize),
-                    *x.offset((i - T0 - 1 as ::core::ffi::c_int) as isize),
-                ),
-            )
-            + MULT16_32_Q15(
-                MULT16_16_Q15(
-                    (32767 as ::core::ffi::c_int - f as ::core::ffi::c_int)
-                        as opus_val16,
-                    g02 as opus_val16,
-                ) as opus_val16,
-                ADD32(
-                    *x.offset((i - T0 + 2 as ::core::ffi::c_int) as isize),
-                    *x.offset((i - T0 - 2 as ::core::ffi::c_int) as isize),
-                ),
-            )
-            + MULT16_32_Q15(
-                MULT16_16_Q15(f as opus_val16, g10 as opus_val16) as opus_val16,
-                x2,
-            )
-            + MULT16_32_Q15(
-                MULT16_16_Q15(f as opus_val16, g11 as opus_val16) as opus_val16,
-                ADD32(x1, x3),
-            )
-            + MULT16_32_Q15(
-                MULT16_16_Q15(f as opus_val16, g12 as opus_val16) as opus_val16,
-                ADD32(x0, x4),
-            );
-        *y.offset(i as isize) = SUB32(*y.offset(i as isize), 3 as opus_val32);
-        *y.offset(i as isize) = if *y.offset(i as isize) > 536870911 as opus_val32 {
-            536870911 as opus_val32
-        } else if *y.offset(i as isize) < -(536870911 as opus_val32) {
-            -(536870911 as opus_val32)
-        } else {
-            *y.offset(i as isize)
-        };
-        x4 = x3;
-        x3 = x2;
-        x2 = x1;
-        x1 = x0;
-        i += 1;
-    }
-    if g1 as ::core::ffi::c_int == 0 as ::core::ffi::c_int {
-        if x != y {
-            memmove(
-                y.offset(overlap as isize) as *mut ::core::ffi::c_void,
-                x.offset(overlap as isize) as *const ::core::ffi::c_void,
-                ((N - overlap) as size_t)
-                    .wrapping_mul(::core::mem::size_of::<opus_val32>() as size_t)
-                    .wrapping_add(
-                        (0 as ::core::ffi::c_long
-                            * y
-                                .offset(overlap as isize)
-                                .offset_from(x.offset(overlap as isize))
-                                as ::core::ffi::c_long) as size_t,
-                    ),
-            );
-        }
+    if new.gain == 0 {
+        constant.copy_from_slice(constant_input);
         return;
     }
-    comb_filter_const_c(
-        y.offset(i as isize),
-        x.offset(i as isize),
-        T1,
-        N - i,
-        g10,
-        g11,
-        g12,
-    );
+    // Upstream C: celt/celt.c:comb_filter_const_c
+    for ((y, &x), taps) in constant
+        .iter_mut()
+        .zip(constant_input)
+        .zip(new_taps.skip(overlap))
+    {
+        *y = filter_constant(x, taps, new_gains);
+    }
+}
+
+/// Filters `buf` from `start` on in place, with a fade from `old` to `new`.
+///
+/// The fade has the length of `window`. `buf` holds at least the longer period
+/// plus 2 samples before `start`.
+// Upstream C: celt/celt.c:comb_filter
+pub fn comb_filter_inplace(
+    buf: &mut [i32],
+    start: usize,
+    old: CombTaps,
+    new: CombTaps,
+    mut window: &[i16],
+) {
+    if old.gain == 0 && new.gain == 0 {
+        return;
+    }
+    let old = old.clamp_period();
+    let new = new.clamp_period();
+    if old == new {
+        window = &[];
+    }
+    let (old_gains, new_gains) = (old.gains(), new.gains());
+    // The filter is recursive, because its taps read samples already written. The periods are at
+    // least 15, so every tap lies before the current sample.
+    let constant_start = start + window.len();
+    for (i, &w) in (start..).zip(window) {
+        let old_taps = &buf[i - old.period - 2..][..5];
+        let new_taps = &buf[i - new.period - 2..][..5];
+        buf[i] = filter_fading(buf[i], old_taps, new_taps, old_gains, new_gains, w);
+    }
+    if new.gain == 0 {
+        return;
+    }
+    // Upstream C: celt/celt.c:comb_filter_const_c
+    for i in constant_start..buf.len() {
+        let taps = &buf[i - new.period - 2..][..5];
+        buf[i] = filter_constant(buf[i], taps, new_gains);
+    }
 }

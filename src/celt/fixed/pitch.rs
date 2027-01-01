@@ -1,1156 +1,411 @@
-pub type opus_val16 = opus_int16;
-pub type opus_val32 = opus_int32;
-pub type opus_int32 = int32_t;
-pub type celt_sig = opus_val32;
-pub type celt_coef = opus_val16;
-pub type opus_int64 = int64_t;
-pub type opus_uint32 = uint32_t;
-pub type opus_int16 = int16_t;
-pub type int32_t = __int32_t;
-pub type int64_t = __int64_t;
-pub type uint32_t = __uint32_t;
-pub type int16_t = __int16_t;
-pub type __int32_t = i32;
-pub type __int64_t = i64;
-pub type __uint32_t = u32;
-pub type __int16_t = i16;
-pub const SIG_SHIFT: ::core::ffi::c_int = 12 as ::core::ffi::c_int;
-pub const Q15ONE: ::core::ffi::c_int = 32767 as ::core::ffi::c_int;
+//! Pitch analysis and cross-correlation in fixed point.
+// Upstream C: `celt/pitch.c`, `celt/pitch.h`
+
+use super::{
+    Q15ONE, SIG_SHIFT,
+    lpc::{autocorrelation, compute_lpc},
+    math::{
+        frac_div32, ilog2, maxabs16, maxabs32, mult16_16, mult16_16_q15, mult16_32_q15, pshr32,
+        qconst16, qconst32, rsqrt_norm, vshr32,
+    },
+};
+
+/// Converts a constant to Q15.
+const fn q15(x: f32) -> i16 {
+    qconst16(x as f64, 15)
+}
+
+/// Returns the inner product of the first `n` values of `x` and `y`.
+// Upstream C: celt/pitch.h:celt_inner_prod_c
 #[inline]
-unsafe extern "C" fn xcorr_kernel_c(
-    mut x: *const opus_val16,
-    mut y: *const opus_val16,
-    mut sum: *mut opus_val32,
-    mut len: ::core::ffi::c_int,
-) {
-    let mut j: ::core::ffi::c_int = 0;
-    let mut y_0: opus_val16 = 0;
-    let mut y_1: opus_val16 = 0;
-    let mut y_2: opus_val16 = 0;
-    let mut y_3: opus_val16 = 0;
-    y_3 = 0 as opus_val16;
-    let fresh2 = y;
-    y = y.offset(1);
-    y_0 = *fresh2;
-    let fresh3 = y;
-    y = y.offset(1);
-    y_1 = *fresh3;
-    let fresh4 = y;
-    y = y.offset(1);
-    y_2 = *fresh4;
-    j = 0 as ::core::ffi::c_int;
-    while j < len - 3 as ::core::ffi::c_int {
-        let mut tmp: opus_val16 = 0;
-        let fresh5 = x;
-        x = x.offset(1);
-        tmp = *fresh5;
-        let fresh6 = y;
-        y = y.offset(1);
-        y_3 = *fresh6;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp,
-            y_0,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp,
-            y_1,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp,
-            y_2,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp,
-            y_3,
-        );
-        let fresh7 = x;
-        x = x.offset(1);
-        tmp = *fresh7;
-        let fresh8 = y;
-        y = y.offset(1);
-        y_0 = *fresh8;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp,
-            y_1,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp,
-            y_2,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp,
-            y_3,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp,
-            y_0,
-        );
-        let fresh9 = x;
-        x = x.offset(1);
-        tmp = *fresh9;
-        let fresh10 = y;
-        y = y.offset(1);
-        y_1 = *fresh10;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp,
-            y_2,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp,
-            y_3,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp,
-            y_0,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp,
-            y_1,
-        );
-        let fresh11 = x;
-        x = x.offset(1);
-        tmp = *fresh11;
-        let fresh12 = y;
-        y = y.offset(1);
-        y_2 = *fresh12;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp,
-            y_3,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp,
-            y_0,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp,
-            y_1,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp,
-            y_2,
-        );
-        j += 4 as ::core::ffi::c_int;
-    }
-    let fresh13 = j;
-    j = j + 1;
-    if fresh13 < len {
-        let fresh14 = x;
-        x = x.offset(1);
-        let mut tmp_0: opus_val16 = *fresh14;
-        let fresh15 = y;
-        y = y.offset(1);
-        y_3 = *fresh15;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp_0,
-            y_0,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp_0,
-            y_1,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp_0,
-            y_2,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp_0,
-            y_3,
-        );
-    }
-    let fresh16 = j;
-    j = j + 1;
-    if fresh16 < len {
-        let fresh17 = x;
-        x = x.offset(1);
-        let mut tmp_1: opus_val16 = *fresh17;
-        let fresh18 = y;
-        y = y.offset(1);
-        y_0 = *fresh18;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp_1,
-            y_1,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp_1,
-            y_2,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp_1,
-            y_3,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp_1,
-            y_0,
-        );
-    }
-    if j < len {
-        let fresh19 = x;
-        x = x.offset(1);
-        let mut tmp_2: opus_val16 = *fresh19;
-        let fresh20 = y;
-        y = y.offset(1);
-        y_1 = *fresh20;
-        *sum.offset(0 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(0 as ::core::ffi::c_int as isize),
-            tmp_2,
-            y_2,
-        );
-        *sum.offset(1 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(1 as ::core::ffi::c_int as isize),
-            tmp_2,
-            y_3,
-        );
-        *sum.offset(2 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(2 as ::core::ffi::c_int as isize),
-            tmp_2,
-            y_0,
-        );
-        *sum.offset(3 as ::core::ffi::c_int as isize) = MAC16_16(
-            *sum.offset(3 as ::core::ffi::c_int as isize),
-            tmp_2,
-            y_1,
-        );
+#[must_use]
+pub fn inner_prod(x: &[i16], y: &[i16], n: usize) -> i32 {
+    let products = x[..n].iter().zip(&y[..n]).map(|(&x, &y)| mult16_16(x, y));
+    // The energy of loud input can exceed 32 bits.
+    products.fold(0, i32::wrapping_add)
+}
+
+/// Returns the inner products of `x` with `y01` and `y02`.
+// Upstream C: celt/pitch.h:dual_inner_prod_c
+#[inline]
+#[must_use]
+pub fn dual_inner_prod(x: &[i16], y01: &[i16], y02: &[i16], n: usize) -> (i32, i32) {
+    (inner_prod(x, y01, n), inner_prod(x, y02, n))
+}
+
+/// Adds the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
+///
+/// `x` holds at least `len` values and `y` at least `len + 3`. `len` is at
+/// least 3.
+// Upstream C: celt/pitch.h:xcorr_kernel_c
+#[inline]
+pub fn xcorr_kernel(x: &[i16], y: &[i16], sum: &mut [i32; 4], len: usize) {
+    debug_assert!(len >= 3);
+    for (&x, y) in x[..len].iter().zip(y[..len + 3].windows(4)) {
+        for (sum, &y) in sum.iter_mut().zip(y) {
+            *sum += mult16_16(x, y);
+        }
     }
 }
-#[inline]
-unsafe extern "C" fn celt_inner_prod_c(
-    mut x: *const opus_val16,
-    mut y: *const opus_val16,
-    mut N: ::core::ffi::c_int,
-) -> opus_val32 {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut xy: opus_val32 = 0 as opus_val32;
-    i = 0 as ::core::ffi::c_int;
-    while i < N {
-        xy = MAC16_16(xy, *x.offset(i as isize), *y.offset(i as isize));
-        i += 1;
+
+/// Computes the correlations of `x` and `y`, and returns the largest one, or 1 if it is smaller.
+///
+/// The lags are 0 to `xcorr.len() - 1`. `x` holds at least `len` values, and
+/// `y` at least `len + xcorr.len() - 1`.
+// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
+pub fn pitch_xcorr(x: &[i16], y: &[i16], xcorr: &mut [i32], len: usize) -> i32 {
+    debug_assert!(!xcorr.is_empty());
+    let (xcorr4, rest) = xcorr.as_chunks_mut::<4>();
+    for (i, sum) in xcorr4.iter_mut().enumerate() {
+        *sum = [0; 4];
+        xcorr_kernel(x, &y[4 * i..], sum, len);
     }
-    return xy;
+    let first = 4 * xcorr4.len();
+    for (i, sum) in rest.iter_mut().enumerate() {
+        *sum = inner_prod(x, &y[first + i..], len);
+    }
+    xcorr.iter().fold(1, |max, &sum| max.max(sum))
 }
-#[inline]
-unsafe extern "C" fn dual_inner_prod_c(
-    mut x: *const opus_val16,
-    mut y01: *const opus_val16,
-    mut y02: *const opus_val16,
-    mut N: ::core::ffi::c_int,
-    mut xy1: *mut opus_val32,
-    mut xy2: *mut opus_val32,
-) {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut xy01: opus_val32 = 0 as opus_val32;
-    let mut xy02: opus_val32 = 0 as opus_val32;
-    i = 0 as ::core::ffi::c_int;
-    while i < N {
-        xy01 = MAC16_16(xy01, *x.offset(i as isize), *y01.offset(i as isize));
-        xy02 = MAC16_16(xy02, *x.offset(i as isize), *y02.offset(i as isize));
-        i += 1;
+
+/// Returns the lags of the two highest normalized correlations in `xcorr`, the highest first.
+///
+/// `maxcorr` is the largest correlation. Each energy of `y` is shifted right by
+/// `yshift` bits.
+// Upstream C: celt/pitch.c:find_best_pitch
+fn find_best_pitch(xcorr: &[i32], y: &[i16], len: usize, yshift: i32, maxcorr: i32) -> [usize; 2] {
+    let energy = |y: i16| mult16_16(y, y) >> yshift;
+    let xshift = ilog2(maxcorr) - 14;
+    let mut best_num = [-1i16; 2];
+    let mut best_den = [0; 2];
+    let mut best_pitch = [0, 1];
+    let mut syy = 1;
+    for &y in &y[..len] {
+        syy += energy(y);
     }
-    *xy1 = xy01;
-    *xy2 = xy02;
-}
-unsafe extern "C" fn find_best_pitch(
-    mut xcorr: *mut opus_val32,
-    mut y: *mut opus_val16,
-    mut len: ::core::ffi::c_int,
-    mut max_pitch: ::core::ffi::c_int,
-    mut best_pitch: *mut ::core::ffi::c_int,
-    mut yshift: ::core::ffi::c_int,
-    mut maxcorr: opus_val32,
-) {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut j: ::core::ffi::c_int = 0;
-    let mut Syy: opus_val32 = 1 as opus_val32;
-    let mut best_num: [opus_val16; 2] = [0; 2];
-    let mut best_den: [opus_val32; 2] = [0; 2];
-    let mut xshift: ::core::ffi::c_int = 0;
-    xshift = celt_ilog2(maxcorr as opus_int32) as ::core::ffi::c_int
-        - 14 as ::core::ffi::c_int;
-    best_num[0 as ::core::ffi::c_int as usize] = -(1 as ::core::ffi::c_int)
-        as opus_val16;
-    best_num[1 as ::core::ffi::c_int as usize] = -(1 as ::core::ffi::c_int)
-        as opus_val16;
-    best_den[0 as ::core::ffi::c_int as usize] = 0 as ::core::ffi::c_int as opus_val32;
-    best_den[1 as ::core::ffi::c_int as usize] = 0 as ::core::ffi::c_int as opus_val32;
-    *best_pitch.offset(0 as ::core::ffi::c_int as isize) = 0 as ::core::ffi::c_int;
-    *best_pitch.offset(1 as ::core::ffi::c_int as isize) = 1 as ::core::ffi::c_int;
-    j = 0 as ::core::ffi::c_int;
-    while j < len {
-        Syy = ADD32(
-            Syy,
-            SHR32(MULT16_16(*y.offset(j as isize), *y.offset(j as isize)), yshift),
-        );
-        j += 1;
-    }
-    i = 0 as ::core::ffi::c_int;
-    while i < max_pitch {
-        if *xcorr.offset(i as isize) > 0 as opus_val32 {
-            let mut num: opus_val16 = 0;
-            let mut xcorr16: opus_val32 = 0;
-            xcorr16 = EXTRACT16(VSHR32(*xcorr.offset(i as isize), xshift)) as opus_val32;
-            num = MULT16_16_Q15(xcorr16 as opus_val16, xcorr16 as opus_val16)
-                as opus_val16;
-            if MULT16_32_Q15(num, best_den[1 as ::core::ffi::c_int as usize])
-                > MULT16_32_Q15(best_num[1 as ::core::ffi::c_int as usize], Syy)
-            {
-                if MULT16_32_Q15(num, best_den[0 as ::core::ffi::c_int as usize])
-                    > MULT16_32_Q15(best_num[0 as ::core::ffi::c_int as usize], Syy)
-                {
-                    best_num[1 as ::core::ffi::c_int as usize] = best_num[0
-                        as ::core::ffi::c_int as usize];
-                    best_den[1 as ::core::ffi::c_int as usize] = best_den[0
-                        as ::core::ffi::c_int as usize];
-                    *best_pitch.offset(1 as ::core::ffi::c_int as isize) = *best_pitch
-                        .offset(0 as ::core::ffi::c_int as isize);
-                    best_num[0 as ::core::ffi::c_int as usize] = num;
-                    best_den[0 as ::core::ffi::c_int as usize] = Syy;
-                    *best_pitch.offset(0 as ::core::ffi::c_int as isize) = i;
+    let entering = &y[len..][..xcorr.len()];
+    for (i, ((&xcorr, &entering), &leaving)) in xcorr.iter().zip(entering).zip(y).enumerate() {
+        if xcorr > 0 {
+            let xcorr16 = vshr32(xcorr, xshift) as i16;
+            let num = mult16_16_q15(xcorr16, xcorr16) as i16;
+            if mult16_32_q15(num, best_den[1]) > mult16_32_q15(best_num[1], syy) {
+                if mult16_32_q15(num, best_den[0]) > mult16_32_q15(best_num[0], syy) {
+                    best_num = [num, best_num[0]];
+                    best_den = [syy, best_den[0]];
+                    best_pitch = [i, best_pitch[0]];
                 } else {
-                    best_num[1 as ::core::ffi::c_int as usize] = num;
-                    best_den[1 as ::core::ffi::c_int as usize] = Syy;
-                    *best_pitch.offset(1 as ::core::ffi::c_int as isize) = i;
+                    best_num[1] = num;
+                    best_den[1] = syy;
+                    best_pitch[1] = i;
                 }
             }
         }
-        Syy
-            += SHR32(
-                MULT16_16(*y.offset((i + len) as isize), *y.offset((i + len) as isize)),
-                yshift,
-            ) - SHR32(MULT16_16(*y.offset(i as isize), *y.offset(i as isize)), yshift);
-        Syy = if 1 as opus_val32 > Syy { 1 as opus_val32 } else { Syy };
-        i += 1;
+        syy += energy(entering) - energy(leaving);
+        syy = syy.max(1);
+    }
+    best_pitch
+}
+
+/// Adds the 5 preceding inputs, weighted by `num` in Q12, to each value of `x`.
+// Upstream C: celt/pitch.c:celt_fir5
+fn fir5(x: &mut [i16], num: &[i16; 5]) {
+    let mut mem = [0i16; 5];
+    for x in x {
+        let mut sum = i32::from(*x) << SIG_SHIFT;
+        for (&num, &mem) in num.iter().zip(&mem) {
+            sum += mult16_16(num, mem);
+        }
+        let [mem0, mem1, mem2, mem3, _] = mem;
+        mem = [*x, mem0, mem1, mem2, mem3];
+        *x = pshr32(sum, SIG_SHIFT) as i16;
     }
 }
-unsafe extern "C" fn celt_fir5(
-    mut x: *mut opus_val16,
-    mut num: *const opus_val16,
-    mut N: ::core::ffi::c_int,
+
+/// Mixes and downsamples the channels, and flattens the spectrum for the pitch search.
+///
+/// `x` holds 1 or 2 channels with at least `len * factor` samples each, and
+/// `factor` is 2 or 4. `x_lp` receives `len` samples. `scratch` holds at least
+/// `len / 2` values, rounded up, and its contents on entry do not matter.
+// Upstream C: celt/pitch.c:pitch_downsample
+pub fn pitch_downsample(
+    x: &[&[i32]],
+    x_lp: &mut [i16],
+    len: usize,
+    factor: usize,
+    scratch: &mut [i32],
 ) {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut num0: opus_val16 = 0;
-    let mut num1: opus_val16 = 0;
-    let mut num2: opus_val16 = 0;
-    let mut num3: opus_val16 = 0;
-    let mut num4: opus_val16 = 0;
-    let mut mem0: opus_val32 = 0;
-    let mut mem1: opus_val32 = 0;
-    let mut mem2: opus_val32 = 0;
-    let mut mem3: opus_val32 = 0;
-    let mut mem4: opus_val32 = 0;
-    num0 = *num.offset(0 as ::core::ffi::c_int as isize);
-    num1 = *num.offset(1 as ::core::ffi::c_int as isize);
-    num2 = *num.offset(2 as ::core::ffi::c_int as isize);
-    num3 = *num.offset(3 as ::core::ffi::c_int as isize);
-    num4 = *num.offset(4 as ::core::ffi::c_int as isize);
-    mem0 = 0 as ::core::ffi::c_int as opus_val32;
-    mem1 = 0 as ::core::ffi::c_int as opus_val32;
-    mem2 = 0 as ::core::ffi::c_int as opus_val32;
-    mem3 = 0 as ::core::ffi::c_int as opus_val32;
-    mem4 = 0 as ::core::ffi::c_int as opus_val32;
-    i = 0 as ::core::ffi::c_int;
-    while i < N {
-        let mut sum: opus_val32 = SHL32(
-            EXTEND32(*x.offset(i as isize) as opus_val32),
-            SIG_SHIFT,
-        );
-        sum = MAC16_16(sum, num0, mem0 as opus_val16);
-        sum = MAC16_16(sum, num1, mem1 as opus_val16);
-        sum = MAC16_16(sum, num2, mem2 as opus_val16);
-        sum = MAC16_16(sum, num3, mem3 as opus_val16);
-        sum = MAC16_16(sum, num4, mem4 as opus_val16);
-        mem4 = mem3;
-        mem3 = mem2;
-        mem2 = mem1;
-        mem1 = mem0;
-        mem0 = *x.offset(i as isize) as opus_val32;
-        *x.offset(i as isize) = EXTRACT16(PSHR32(sum, 12 as ::core::ffi::c_int));
-        i += 1;
-    }
-}
-#[no_mangle]
-pub unsafe extern "C" fn pitch_downsample(
-    mut x: *mut *mut celt_sig,
-    mut x_lp: *mut opus_val16,
-    mut len: ::core::ffi::c_int,
-    mut C: ::core::ffi::c_int,
-    mut factor: ::core::ffi::c_int,
-    mut arch: ::core::ffi::c_int,
-) {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut ac: [opus_val32; 5] = [0; 5];
-    let mut tmp: opus_val16 = Q15ONE as opus_val16;
-    let mut lpc: [opus_val16; 4] = [0; 4];
-    let mut lpc2: [opus_val16; 5] = [0; 5];
-    let mut c1: opus_val16 = (0.5f64
-        + (0.8f32
-            * ((1 as ::core::ffi::c_int as opus_val32) << 15 as ::core::ffi::c_int)
-                as ::core::ffi::c_float) as ::core::ffi::c_double) as opus_val16;
-    let mut offset: ::core::ffi::c_int = 0;
-    let mut shift: ::core::ffi::c_int = 0;
-    let mut maxabs: opus_val32 = 0;
-    offset = factor / 2 as ::core::ffi::c_int;
-    maxabs = celt_maxabs32(*x.offset(0 as ::core::ffi::c_int as isize), len * factor);
-    if C == 2 as ::core::ffi::c_int {
-        let mut maxabs_1: opus_val32 = celt_maxabs32(
-            *x.offset(1 as ::core::ffi::c_int as isize),
-            len * factor,
-        );
-        maxabs = if maxabs > maxabs_1 { maxabs } else { maxabs_1 };
-    }
-    if maxabs < 1 as opus_val32 {
-        maxabs = 1 as ::core::ffi::c_int as opus_val32;
-    }
-    shift = celt_ilog2(maxabs as opus_int32) as ::core::ffi::c_int
-        - 10 as ::core::ffi::c_int;
-    if shift < 0 as ::core::ffi::c_int {
-        shift = 0 as ::core::ffi::c_int;
-    }
-    if C == 2 as ::core::ffi::c_int {
+    const C1: i16 = q15(0.8);
+    let channels = x.len();
+    debug_assert!(channels == 1 || channels == 2);
+    debug_assert!(factor == 2 || factor == 4);
+
+    let x_lp = &mut x_lp[..len];
+    let offset = factor / 2;
+    let maxabs = x
+        .iter()
+        .fold(1, |max, x| maxabs32(&x[..len * factor]).max(max));
+    let mut shift = (ilog2(maxabs) - 10).max(0);
+    if channels == 2 {
         shift += 1;
     }
-    i = 1 as ::core::ffi::c_int;
-    while i < len {
-        *x_lp.offset(i as isize) = (SHR32(
-            *(*x.offset(0 as ::core::ffi::c_int as isize))
-                .offset((factor * i - offset) as isize) as opus_val32,
-            shift + 2 as ::core::ffi::c_int,
-        )
-            + SHR32(
-                *(*x.offset(0 as ::core::ffi::c_int as isize))
-                    .offset((factor * i + offset) as isize) as opus_val32,
-                shift + 2 as ::core::ffi::c_int,
-            )
-            + SHR32(
-                *(*x.offset(0 as ::core::ffi::c_int as isize))
-                    .offset((factor * i) as isize) as opus_val32,
-                shift + 1 as ::core::ffi::c_int,
-            )) as opus_val16;
-        i += 1;
-    }
-    *x_lp.offset(0 as ::core::ffi::c_int as isize) = (SHR32(
-        *(*x.offset(0 as ::core::ffi::c_int as isize)).offset(offset as isize)
-            as opus_val32,
-        shift + 2 as ::core::ffi::c_int,
-    )
-        + SHR32(
-            *(*x.offset(0 as ::core::ffi::c_int as isize))
-                .offset(0 as ::core::ffi::c_int as isize) as opus_val32,
-            shift + 1 as ::core::ffi::c_int,
-        )) as opus_val16;
-    if C == 2 as ::core::ffi::c_int {
-        i = 1 as ::core::ffi::c_int;
-        while i < len {
-            let ref mut fresh0 = *x_lp.offset(i as isize);
-            *fresh0 = (*fresh0 as ::core::ffi::c_int
-                + (SHR32(
-                    *(*x.offset(1 as ::core::ffi::c_int as isize))
-                        .offset((factor * i - offset) as isize) as opus_val32,
-                    shift + 2 as ::core::ffi::c_int,
-                )
-                    + SHR32(
-                        *(*x.offset(1 as ::core::ffi::c_int as isize))
-                            .offset((factor * i + offset) as isize) as opus_val32,
-                        shift + 2 as ::core::ffi::c_int,
-                    )
-                    + SHR32(
-                        *(*x.offset(1 as ::core::ffi::c_int as isize))
-                            .offset((factor * i) as isize) as opus_val32,
-                        shift + 1 as ::core::ffi::c_int,
-                    )) as ::core::ffi::c_int) as opus_val16;
-            i += 1;
+    x_lp.fill(0);
+    for x in x {
+        let sum = (x[offset] >> (shift + 2)) + (x[0] >> (shift + 1));
+        x_lp[0] = (i32::from(x_lp[0]) + sum) as i16;
+        for (i, x_lp) in x_lp.iter_mut().enumerate().skip(1) {
+            let sum = (x[factor * i - offset] >> (shift + 2))
+                + (x[factor * i + offset] >> (shift + 2))
+                + (x[factor * i] >> (shift + 1));
+            *x_lp = (i32::from(*x_lp) + sum) as i16;
         }
-        let ref mut fresh1 = *x_lp.offset(0 as ::core::ffi::c_int as isize);
-        *fresh1 = (*fresh1 as ::core::ffi::c_int
-            + (SHR32(
-                *(*x.offset(1 as ::core::ffi::c_int as isize)).offset(offset as isize)
-                    as opus_val32,
-                shift + 2 as ::core::ffi::c_int,
-            )
-                + SHR32(
-                    *(*x.offset(1 as ::core::ffi::c_int as isize))
-                        .offset(0 as ::core::ffi::c_int as isize) as opus_val32,
-                    shift + 1 as ::core::ffi::c_int,
-                )) as ::core::ffi::c_int) as opus_val16;
     }
-    _celt_autocorr(
-        x_lp,
-        &raw mut ac as *mut opus_val32,
-        ::core::ptr::null::<celt_coef>(),
-        0 as ::core::ffi::c_int,
-        4 as ::core::ffi::c_int,
-        len,
-        arch,
-    );
-    ac[0 as ::core::ffi::c_int as usize]
-        += SHR32(ac[0 as ::core::ffi::c_int as usize], 13 as ::core::ffi::c_int);
-    i = 1 as ::core::ffi::c_int;
-    while i <= 4 as ::core::ffi::c_int {
-        ac[i as usize]
-            -= MULT16_32_Q15(
-                (2 as ::core::ffi::c_int * i * i) as opus_val16,
-                ac[i as usize],
-            );
-        i += 1;
+
+    let mut ac = [0; 5];
+    let xx = bytemuck::cast_slice_mut(scratch);
+    autocorrelation(x_lp, &mut ac, None, 0, 4, xx);
+
+    // Noise floor -40 dB.
+    ac[0] += ac[0] >> 13;
+    // Lag windowing.
+    for (i, ac) in (0i16..).zip(&mut ac).skip(1) {
+        *ac -= mult16_32_q15(2 * i * i, *ac);
     }
-    _celt_lpc(
-        &raw mut lpc as *mut opus_val16,
-        &raw mut ac as *mut opus_val32,
-        4 as ::core::ffi::c_int,
-        (0.5f64
-            + (0.001f32
-                * ((1 as ::core::ffi::c_int as opus_int64) << 31 as ::core::ffi::c_int)
-                    as ::core::ffi::c_float) as ::core::ffi::c_double) as opus_val32,
-    );
-    i = 0 as ::core::ffi::c_int;
-    while i < 4 as ::core::ffi::c_int {
-        tmp = MULT16_16_Q15(
-            (0.5f64
-                + (0.9f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            tmp,
-        ) as opus_val16;
-        lpc[i as usize] = MULT16_16_Q15(lpc[i as usize], tmp) as opus_val16;
-        i += 1;
+    let mut lpc = [0; 4];
+    compute_lpc(&mut lpc, &ac, const { qconst32(0.001f32 as f64, 31) });
+    let mut tmp = Q15ONE;
+    for lpc in &mut lpc {
+        tmp = mult16_16_q15(const { q15(0.9) }, tmp) as i16;
+        *lpc = mult16_16_q15(*lpc, tmp) as i16;
     }
-    lpc2[0 as ::core::ffi::c_int as usize] = (lpc[0 as ::core::ffi::c_int as usize]
-        as ::core::ffi::c_int
-        + (0.5f64
-            + (0.8f32
-                * ((1 as ::core::ffi::c_int as opus_val32) << 12 as ::core::ffi::c_int)
-                    as ::core::ffi::c_float) as ::core::ffi::c_double) as opus_val16
-            as ::core::ffi::c_int) as opus_val16;
-    lpc2[1 as ::core::ffi::c_int as usize] = (lpc[1 as ::core::ffi::c_int as usize]
-        as opus_val32 + MULT16_16_Q15(c1, lpc[0 as ::core::ffi::c_int as usize]))
-        as opus_val16;
-    lpc2[2 as ::core::ffi::c_int as usize] = (lpc[2 as ::core::ffi::c_int as usize]
-        as opus_val32 + MULT16_16_Q15(c1, lpc[1 as ::core::ffi::c_int as usize]))
-        as opus_val16;
-    lpc2[3 as ::core::ffi::c_int as usize] = (lpc[3 as ::core::ffi::c_int as usize]
-        as opus_val32 + MULT16_16_Q15(c1, lpc[2 as ::core::ffi::c_int as usize]))
-        as opus_val16;
-    lpc2[4 as ::core::ffi::c_int as usize] = MULT16_16_Q15(
-        c1,
-        lpc[3 as ::core::ffi::c_int as usize],
-    ) as opus_val16;
-    celt_fir5(x_lp, &raw mut lpc2 as *mut opus_val16, len);
-}
-#[no_mangle]
-pub unsafe extern "C" fn celt_pitch_xcorr_c(
-    mut _x: *const opus_val16,
-    mut _y: *const opus_val16,
-    mut xcorr: *mut opus_val32,
-    mut len: ::core::ffi::c_int,
-    mut max_pitch: ::core::ffi::c_int,
-    mut arch: ::core::ffi::c_int,
-) -> opus_val32 {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut maxcorr: opus_val32 = 1 as opus_val32;
-    i = 0 as ::core::ffi::c_int;
-    while i < max_pitch - 3 as ::core::ffi::c_int {
-        let mut sum: [opus_val32; 4] = [
-            0 as ::core::ffi::c_int,
-            0 as ::core::ffi::c_int,
-            0 as ::core::ffi::c_int,
-            0 as ::core::ffi::c_int,
-        ];
-        xcorr_kernel_c(_x, _y.offset(i as isize), &raw mut sum as *mut opus_val32, len);
-        *xcorr.offset(i as isize) = sum[0 as ::core::ffi::c_int as usize];
-        *xcorr.offset((i + 1 as ::core::ffi::c_int) as isize) = sum[1
-            as ::core::ffi::c_int as usize];
-        *xcorr.offset((i + 2 as ::core::ffi::c_int) as isize) = sum[2
-            as ::core::ffi::c_int as usize];
-        *xcorr.offset((i + 3 as ::core::ffi::c_int) as isize) = sum[3
-            as ::core::ffi::c_int as usize];
-        sum[0 as ::core::ffi::c_int as usize] = if sum[0 as ::core::ffi::c_int as usize]
-            > sum[1 as ::core::ffi::c_int as usize]
-        {
-            sum[0 as ::core::ffi::c_int as usize]
-        } else {
-            sum[1 as ::core::ffi::c_int as usize]
-        };
-        sum[2 as ::core::ffi::c_int as usize] = if sum[2 as ::core::ffi::c_int as usize]
-            > sum[3 as ::core::ffi::c_int as usize]
-        {
-            sum[2 as ::core::ffi::c_int as usize]
-        } else {
-            sum[3 as ::core::ffi::c_int as usize]
-        };
-        sum[0 as ::core::ffi::c_int as usize] = if sum[0 as ::core::ffi::c_int as usize]
-            > sum[2 as ::core::ffi::c_int as usize]
-        {
-            sum[0 as ::core::ffi::c_int as usize]
-        } else {
-            sum[2 as ::core::ffi::c_int as usize]
-        };
-        maxcorr = if maxcorr > sum[0 as ::core::ffi::c_int as usize] {
-            maxcorr
-        } else {
-            sum[0 as ::core::ffi::c_int as usize]
-        };
-        i += 4 as ::core::ffi::c_int;
-    }
-    while i < max_pitch {
-        let mut sum_0: opus_val32 = 0;
-        sum_0 = celt_inner_prod_c(_x, _y.offset(i as isize), len);
-        *xcorr.offset(i as isize) = sum_0;
-        maxcorr = if maxcorr > sum_0 { maxcorr } else { sum_0 };
-        i += 1;
-    }
-    return maxcorr;
-}
-#[no_mangle]
-pub unsafe extern "C" fn pitch_search(
-    mut x_lp: *const opus_val16,
-    mut y: *mut opus_val16,
-    mut len: ::core::ffi::c_int,
-    mut max_pitch: ::core::ffi::c_int,
-    mut pitch: *mut ::core::ffi::c_int,
-    mut arch: ::core::ffi::c_int,
-) {
-    let mut i: ::core::ffi::c_int = 0;
-    let mut j: ::core::ffi::c_int = 0;
-    let mut lag: ::core::ffi::c_int = 0;
-    let mut best_pitch: [::core::ffi::c_int; 2] = [
-        0 as ::core::ffi::c_int,
-        0 as ::core::ffi::c_int,
+    // Add a zero.
+    let delayed = lpc.map(|lpc| mult16_16_q15(C1, lpc));
+    let lpc = lpc.map(i32::from);
+    let lpc2 = [
+        lpc[0] + const { qconst16(0.8f32 as f64, SIG_SHIFT as u32) as i32 },
+        lpc[1] + delayed[0],
+        lpc[2] + delayed[1],
+        lpc[3] + delayed[2],
+        delayed[3],
     ];
-    let mut maxcorr: opus_val32 = 0;
-    let mut xmax: opus_val32 = 0;
-    let mut ymax: opus_val32 = 0;
-    let mut shift: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
-    let mut offset: ::core::ffi::c_int = 0;
-    lag = len + max_pitch;
-    let vla = (len >> 2 as ::core::ffi::c_int) as usize;
-    let mut x_lp4: Vec<opus_val16> = ::std::vec::from_elem(0, vla);
-    let vla_0 = (lag >> 2 as ::core::ffi::c_int) as usize;
-    let mut y_lp4: Vec<opus_val16> = ::std::vec::from_elem(0, vla_0);
-    let vla_1 = (max_pitch >> 1 as ::core::ffi::c_int) as usize;
-    let mut xcorr: Vec<opus_val32> = ::std::vec::from_elem(0, vla_1);
-    j = 0 as ::core::ffi::c_int;
-    while j < len >> 2 as ::core::ffi::c_int {
-        *x_lp4.as_mut_ptr().offset(j as isize) = *x_lp
-            .offset((2 as ::core::ffi::c_int * j) as isize);
-        j += 1;
-    }
-    j = 0 as ::core::ffi::c_int;
-    while j < lag >> 2 as ::core::ffi::c_int {
-        *y_lp4.as_mut_ptr().offset(j as isize) = *y
-            .offset((2 as ::core::ffi::c_int * j) as isize);
-        j += 1;
-    }
-    xmax = celt_maxabs16(x_lp4.as_mut_ptr(), len >> 2 as ::core::ffi::c_int);
-    ymax = celt_maxabs16(y_lp4.as_mut_ptr(), lag >> 2 as ::core::ffi::c_int);
-    shift = celt_ilog2(
-        (if 1 as opus_val32 > (if xmax > ymax { xmax } else { ymax }) {
-            1 as opus_int32
-        } else {
-            (if xmax > ymax { xmax as opus_int32 } else { ymax as opus_int32 })
-        }),
-    ) as ::core::ffi::c_int - 14 as ::core::ffi::c_int
-        + celt_ilog2(len as opus_int32) as ::core::ffi::c_int / 2 as ::core::ffi::c_int;
-    if shift > 0 as ::core::ffi::c_int {
-        j = 0 as ::core::ffi::c_int;
-        while j < len >> 2 as ::core::ffi::c_int {
-            *x_lp4.as_mut_ptr().offset(j as isize) = (*x_lp4
-                .as_mut_ptr()
-                .offset(j as isize) as ::core::ffi::c_int >> shift) as opus_val16;
-            j += 1;
-        }
-        j = 0 as ::core::ffi::c_int;
-        while j < lag >> 2 as ::core::ffi::c_int {
-            *y_lp4.as_mut_ptr().offset(j as isize) = (*y_lp4
-                .as_mut_ptr()
-                .offset(j as isize) as ::core::ffi::c_int >> shift) as opus_val16;
-            j += 1;
-        }
-        shift *= 2 as ::core::ffi::c_int;
-    } else {
-        shift = 0 as ::core::ffi::c_int;
-    }
-    maxcorr = celt_pitch_xcorr_c(
-        x_lp4.as_mut_ptr(),
-        y_lp4.as_mut_ptr(),
-        xcorr.as_mut_ptr(),
-        len >> 2 as ::core::ffi::c_int,
-        max_pitch >> 2 as ::core::ffi::c_int,
-        arch,
-    );
-    find_best_pitch(
-        xcorr.as_mut_ptr(),
-        y_lp4.as_mut_ptr(),
-        len >> 2 as ::core::ffi::c_int,
-        max_pitch >> 2 as ::core::ffi::c_int,
-        &raw mut best_pitch as *mut ::core::ffi::c_int,
-        0 as ::core::ffi::c_int,
-        maxcorr,
-    );
-    maxcorr = 1 as ::core::ffi::c_int as opus_val32;
-    i = 0 as ::core::ffi::c_int;
-    while i < max_pitch >> 1 as ::core::ffi::c_int {
-        let mut sum: opus_val32 = 0;
-        *xcorr.as_mut_ptr().offset(i as isize) = 0 as ::core::ffi::c_int as opus_val32;
-        if !(abs(
-            i - 2 as ::core::ffi::c_int * best_pitch[0 as ::core::ffi::c_int as usize],
-        ) > 2 as ::core::ffi::c_int
-            && abs(
-                i
-                    - 2 as ::core::ffi::c_int
-                        * best_pitch[1 as ::core::ffi::c_int as usize],
-            ) > 2 as ::core::ffi::c_int)
-        {
-            sum = 0 as ::core::ffi::c_int as opus_val32;
-            j = 0 as ::core::ffi::c_int;
-            while j < len >> 1 as ::core::ffi::c_int {
-                sum
-                    += SHR32(
-                        MULT16_16(*x_lp.offset(j as isize), *y.offset((i + j) as isize)),
-                        shift,
-                    );
-                j += 1;
-            }
-            *xcorr.as_mut_ptr().offset(i as isize) = if -(1 as opus_val32) > sum {
-                -(1 as opus_val32)
-            } else {
-                sum
-            };
-            maxcorr = if maxcorr > sum { maxcorr } else { sum };
-        }
-        i += 1;
-    }
-    find_best_pitch(
-        xcorr.as_mut_ptr(),
-        y,
-        len >> 1 as ::core::ffi::c_int,
-        max_pitch >> 1 as ::core::ffi::c_int,
-        &raw mut best_pitch as *mut ::core::ffi::c_int,
-        shift + 1 as ::core::ffi::c_int,
-        maxcorr,
-    );
-    if best_pitch[0 as ::core::ffi::c_int as usize] > 0 as ::core::ffi::c_int
-        && best_pitch[0 as ::core::ffi::c_int as usize]
-            < (max_pitch >> 1 as ::core::ffi::c_int) - 1 as ::core::ffi::c_int
-    {
-        let mut a: opus_val32 = 0;
-        let mut b: opus_val32 = 0;
-        let mut c: opus_val32 = 0;
-        a = *xcorr
-            .as_mut_ptr()
-            .offset(
-                (best_pitch[0 as ::core::ffi::c_int as usize] - 1 as ::core::ffi::c_int)
-                    as isize,
-            );
-        b = *xcorr
-            .as_mut_ptr()
-            .offset(best_pitch[0 as ::core::ffi::c_int as usize] as isize);
-        c = *xcorr
-            .as_mut_ptr()
-            .offset(
-                (best_pitch[0 as ::core::ffi::c_int as usize] + 1 as ::core::ffi::c_int)
-                    as isize,
-            );
-        if c - a
-            > MULT16_32_Q15(
-                (0.5f64
-                    + (0.7f32
-                        * ((1 as ::core::ffi::c_int as opus_val32)
-                            << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                        as ::core::ffi::c_double) as opus_val16,
-                b - a,
-            )
-        {
-            offset = 1 as ::core::ffi::c_int;
-        } else if a - c
-            > MULT16_32_Q15(
-                (0.5f64
-                    + (0.7f32
-                        * ((1 as ::core::ffi::c_int as opus_val32)
-                            << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                        as ::core::ffi::c_double) as opus_val16,
-                b - c,
-            )
-        {
-            offset = -(1 as ::core::ffi::c_int);
-        } else {
-            offset = 0 as ::core::ffi::c_int;
-        }
-    } else {
-        offset = 0 as ::core::ffi::c_int;
-    }
-    *pitch = 2 as ::core::ffi::c_int * best_pitch[0 as ::core::ffi::c_int as usize]
-        - offset;
+    fir5(x_lp, &lpc2.map(|lpc| lpc as i16));
 }
-unsafe extern "C" fn compute_pitch_gain(
-    mut xy: opus_val32,
-    mut xx: opus_val32,
-    mut yy: opus_val32,
-) -> opus_val16 {
-    let mut x2y2: opus_val32 = 0;
-    let mut sx: ::core::ffi::c_int = 0;
-    let mut sy: ::core::ffi::c_int = 0;
-    let mut shift: ::core::ffi::c_int = 0;
-    let mut g: opus_val32 = 0;
-    let mut den: opus_val16 = 0;
-    if xy == 0 as opus_val32 || xx == 0 as opus_val32 || yy == 0 as opus_val32 {
-        return 0 as opus_val16;
+
+/// Returns 1 if the peak near `b` lies toward `c`, -1 if it lies toward `a`, and 0 otherwise.
+fn interpolate([a, b, c]: [i32; 3]) -> i32 {
+    const THRESHOLD: i16 = q15(0.7);
+    // The difference of two correlations can exceed 32 bits for loud input.
+    if c.wrapping_sub(a) > mult16_32_q15(THRESHOLD, b.wrapping_sub(a)) {
+        1
+    } else if a.wrapping_sub(c) > mult16_32_q15(THRESHOLD, b.wrapping_sub(c)) {
+        -1
+    } else {
+        0
     }
-    sx = celt_ilog2(xx as opus_int32) as ::core::ffi::c_int - 14 as ::core::ffi::c_int;
-    sy = celt_ilog2(yy as opus_int32) as ::core::ffi::c_int - 14 as ::core::ffi::c_int;
-    shift = sx + sy;
-    x2y2 = SHR32(
-        MULT16_16(VSHR32(xx, sx) as opus_val16, VSHR32(yy, sy) as opus_val16),
-        14 as ::core::ffi::c_int,
-    );
-    if shift & 1 as ::core::ffi::c_int != 0 {
-        if x2y2 < 32768 as opus_val32 {
-            x2y2 <<= 1 as ::core::ffi::c_int;
+}
+
+/// Returns the lag at which `y` correlates best with `x_lp`.
+///
+/// `len`, `max_pitch` and the result count samples at twice the rate of `x_lp` and `y`. `scratch`
+/// holds at least [`PITCH_SEARCH_SCRATCH_SIZE`](crate::celt::pitch::PITCH_SEARCH_SCRATCH_SIZE)
+/// values, and its contents on entry do not matter.
+// Upstream C: celt/pitch.c:pitch_search
+pub fn pitch_search(
+    x_lp: &[i16],
+    y: &[i16],
+    len: usize,
+    max_pitch: usize,
+    scratch: &mut [i32],
+) -> usize {
+    debug_assert!(len > 0);
+    debug_assert!(max_pitch > 0);
+    let lag = len + max_pitch;
+
+    let (xcorr, rest) = scratch.split_at_mut(max_pitch >> 1);
+    let (x_lp4, rest) = bytemuck::cast_slice_mut(rest).split_at_mut(len >> 2);
+    let y_lp4 = &mut rest[..lag >> 2];
+
+    // Downsample by 2 again.
+    for (j, x) in x_lp4.iter_mut().enumerate() {
+        *x = x_lp[2 * j];
+    }
+    for (j, y_lp4) in y_lp4.iter_mut().enumerate() {
+        *y_lp4 = y[2 * j];
+    }
+
+    let max = maxabs16(x_lp4).max(maxabs16(y_lp4)).max(1);
+    let mut shift = (ilog2(max) - 14 + ilog2(len as i32) / 2).max(0);
+    if shift > 0 {
+        for x in x_lp4.iter_mut().chain(&mut *y_lp4) {
+            *x >>= shift;
+        }
+        // Use double the shift for a product.
+        shift *= 2;
+    }
+
+    // Coarse search with 4x decimation.
+    let coarse = &mut xcorr[..max_pitch >> 2];
+    let maxcorr = pitch_xcorr(x_lp4, y_lp4, coarse, len >> 2);
+    let best_pitch = find_best_pitch(coarse, y_lp4, len >> 2, 0, maxcorr);
+
+    // Finer search with 2x decimation around the coarse candidates.
+    let mut maxcorr = 1;
+    for (i, xcorr) in xcorr.iter_mut().enumerate() {
+        *xcorr = 0;
+        if best_pitch.iter().all(|&lag| i.abs_diff(2 * lag) > 2) {
+            continue;
+        }
+        let mut sum = 0i32;
+        for (&x, &y) in x_lp[..len >> 1].iter().zip(&y[i..]) {
+            // The sum for loud input can exceed 32 bits.
+            sum = sum.wrapping_add(mult16_16(x, y) >> shift);
+        }
+        *xcorr = sum.max(-1);
+        maxcorr = maxcorr.max(sum);
+    }
+    let [best_pitch, _] = find_best_pitch(xcorr, y, len >> 1, shift + 1, maxcorr);
+
+    // Refine by pseudo-interpolation.
+    let offset = if best_pitch > 0 && best_pitch < (max_pitch >> 1) - 1 {
+        interpolate([best_pitch - 1, best_pitch, best_pitch + 1].map(|lag| xcorr[lag]))
+    } else {
+        0
+    };
+    (2 * best_pitch as i32 - offset) as usize
+}
+
+/// Returns the normalized correlation in Q15 for the inner product `xy` and both energies.
+// Upstream C: celt/pitch.c:compute_pitch_gain
+fn compute_pitch_gain(xy: i32, xx: i32, yy: i32) -> i16 {
+    if xy == 0 || xx == 0 || yy == 0 {
+        return 0;
+    }
+    let sx = ilog2(xx) - 14;
+    let sy = ilog2(yy) - 14;
+    let mut shift = sx + sy;
+    let mut x2y2 = mult16_16(vshr32(xx, sx) as i16, vshr32(yy, sy) as i16) >> 14;
+    if shift & 1 != 0 {
+        if x2y2 < 32768 {
+            x2y2 <<= 1;
             shift -= 1;
         } else {
-            x2y2 >>= 1 as ::core::ffi::c_int;
+            x2y2 >>= 1;
             shift += 1;
         }
     }
-    den = celt_rsqrt_norm(x2y2);
-    g = MULT16_32_Q15(den, xy);
-    g = VSHR32(g, (shift >> 1 as ::core::ffi::c_int) - 1 as ::core::ffi::c_int);
-    return EXTRACT16(
-        if -(32767 as opus_val32)
-            > (if g < 32767 as opus_val32 { g } else { 32767 as opus_val32 })
-        {
-            -(32767 as opus_val32)
-        } else if g < 32767 as opus_val32 {
-            g
-        } else {
-            32767 as opus_val32
-        },
-    );
+    let den = rsqrt_norm(x2y2);
+    let g = vshr32(mult16_32_q15(den, xy), (shift >> 1) - 1);
+    g.clamp(-32767, 32767) as i16
 }
-static mut second_check: [::core::ffi::c_int; 16] = [
-    0 as ::core::ffi::c_int,
-    0 as ::core::ffi::c_int,
-    3 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-    3 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-    5 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-    3 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-    3 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-    5 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-    3 as ::core::ffi::c_int,
-    2 as ::core::ffi::c_int,
-];
-#[no_mangle]
-pub unsafe extern "C" fn remove_doubling(
-    mut x: *mut opus_val16,
-    mut maxperiod: ::core::ffi::c_int,
-    mut minperiod: ::core::ffi::c_int,
-    mut N: ::core::ffi::c_int,
-    mut T0_: *mut ::core::ffi::c_int,
-    mut prev_period: ::core::ffi::c_int,
-    mut prev_gain: opus_val16,
-    mut arch: ::core::ffi::c_int,
-) -> opus_val16 {
-    let mut k: ::core::ffi::c_int = 0;
-    let mut i: ::core::ffi::c_int = 0;
-    let mut T: ::core::ffi::c_int = 0;
-    let mut T0: ::core::ffi::c_int = 0;
-    let mut g: opus_val16 = 0;
-    let mut g0: opus_val16 = 0;
-    let mut pg: opus_val16 = 0;
-    let mut xy: opus_val32 = 0;
-    let mut xx: opus_val32 = 0;
-    let mut yy: opus_val32 = 0;
-    let mut xy2: opus_val32 = 0;
-    let mut xcorr: [opus_val32; 3] = [0; 3];
-    let mut best_xy: opus_val32 = 0;
-    let mut best_yy: opus_val32 = 0;
-    let mut offset: ::core::ffi::c_int = 0;
-    let mut minperiod0: ::core::ffi::c_int = 0;
-    minperiod0 = minperiod;
-    maxperiod /= 2 as ::core::ffi::c_int;
-    minperiod /= 2 as ::core::ffi::c_int;
-    *T0_ /= 2 as ::core::ffi::c_int;
-    prev_period /= 2 as ::core::ffi::c_int;
-    N /= 2 as ::core::ffi::c_int;
-    x = x.offset(maxperiod as isize);
-    if *T0_ >= maxperiod {
-        *T0_ = maxperiod - 1 as ::core::ffi::c_int;
+
+/// For each divisor `k` of the period `t0`, the second multiple of `t0 / k` to check.
+// Upstream C: celt/pitch.c:second_check
+const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
+
+/// Looks for any pitch at `t0 / k` that fits as well as `t0`, and returns its gain and period.
+///
+/// `x` has half the rate of the lengths and periods, so the frame starts at `maxperiod / 2`. The
+/// gains are in Q15. `scratch` holds at least `maxperiod / 2 + 1` values, and its contents on
+/// entry do not matter.
+// Upstream C: celt/pitch.c:remove_doubling
+pub fn remove_doubling(
+    x: &[i16],
+    mut maxperiod: usize,
+    mut minperiod: usize,
+    mut n: usize,
+    mut t0: usize,
+    mut prev_period: usize,
+    prev_gain: i16,
+    scratch: &mut [i32],
+) -> (i16, usize) {
+    let minperiod0 = minperiod;
+    maxperiod /= 2;
+    minperiod /= 2;
+    t0 /= 2;
+    prev_period /= 2;
+    n /= 2;
+    let x_off = maxperiod;
+    t0 = t0.min(maxperiod - 1);
+    let mut t = t0;
+    let current = &x[x_off..][..n];
+    let at_lag = |lag: usize| &x[x_off - lag..];
+
+    let (xx, xy) = dual_inner_prod(current, current, at_lag(t0), n);
+    let yy_lookup = &mut scratch[..=maxperiod];
+    yy_lookup[0] = xx;
+    let mut yy = xx;
+    for (i, energy) in yy_lookup.iter_mut().enumerate().skip(1) {
+        let (entering, leaving) = (x[x_off - i], x[x_off + n - i]);
+        // The energy of loud input can exceed 32 bits.
+        yy = yy.wrapping_add(mult16_16(entering, entering));
+        yy = yy.wrapping_sub(mult16_16(leaving, leaving));
+        *energy = yy.max(0);
     }
-    T0 = *T0_;
-    T = T0;
-    let vla = (maxperiod + 1 as ::core::ffi::c_int) as usize;
-    let mut yy_lookup: Vec<opus_val32> = ::std::vec::from_elem(0, vla);
-    dual_inner_prod_c(x, x, x.offset(-(T0 as isize)), N, &raw mut xx, &raw mut xy);
-    *yy_lookup.as_mut_ptr().offset(0 as ::core::ffi::c_int as isize) = xx;
-    yy = xx;
-    i = 1 as ::core::ffi::c_int;
-    while i <= maxperiod {
-        yy = yy + MULT16_16(*x.offset(-i as isize), *x.offset(-i as isize))
-            - MULT16_16(*x.offset((N - i) as isize), *x.offset((N - i) as isize));
-        *yy_lookup.as_mut_ptr().offset(i as isize) = if 0 as opus_val32 > yy {
-            0 as opus_val32
-        } else {
-            yy
-        };
-        i += 1;
-    }
-    yy = *yy_lookup.as_mut_ptr().offset(T0 as isize);
-    best_xy = xy;
-    best_yy = yy;
-    g0 = compute_pitch_gain(xy, xx, yy);
-    g = g0;
-    k = 2 as ::core::ffi::c_int;
-    while k <= 15 as ::core::ffi::c_int {
-        let mut T1: ::core::ffi::c_int = 0;
-        let mut T1b: ::core::ffi::c_int = 0;
-        let mut g1: opus_val16 = 0;
-        let mut cont: opus_val16 = 0 as opus_val16;
-        let mut thresh: opus_val16 = 0;
-        T1 = celt_udiv(
-            (2 as ::core::ffi::c_int * T0 + k) as opus_uint32,
-            (2 as ::core::ffi::c_int * k) as opus_uint32,
-        ) as ::core::ffi::c_int;
-        if T1 < minperiod {
+    let mut best_xy = xy;
+    let mut best_yy = yy_lookup[t0];
+    let g0 = compute_pitch_gain(xy, xx, best_yy);
+    let mut g = g0;
+    // Look for any pitch at T/k.
+    for k in 2..=15 {
+        let t1 = (2 * t0 + k) / (2 * k);
+        if t1 < minperiod {
             break;
         }
-        if k == 2 as ::core::ffi::c_int {
-            if T1 + T0 > maxperiod {
-                T1b = T0;
-            } else {
-                T1b = T0 + T1;
-            }
+        // Look for another strong correlation at T1b.
+        let t1b = if k != 2 {
+            (2 * SECOND_CHECK[k] * t0 + k) / (2 * k)
+        } else if t1 + t0 > maxperiod {
+            t0
         } else {
-            T1b = celt_udiv(
-                (2 as ::core::ffi::c_int * second_check[k as usize] * T0 + k)
-                    as opus_uint32,
-                (2 as ::core::ffi::c_int * k) as opus_uint32,
-            ) as ::core::ffi::c_int;
-        }
-        dual_inner_prod_c(
-            x,
-            x.offset(-T1 as isize) as *mut opus_val16,
-            x.offset(-T1b as isize) as *mut opus_val16,
-            N,
-            &raw mut xy,
-            &raw mut xy2,
-        );
-        xy = HALF32(xy + xy2);
-        yy = HALF32(
-            *yy_lookup.as_mut_ptr().offset(T1 as isize)
-                + *yy_lookup.as_mut_ptr().offset(T1b as isize),
-        );
-        g1 = compute_pitch_gain(xy, xx, yy);
-        if abs(T1 - prev_period) <= 1 as ::core::ffi::c_int {
-            cont = prev_gain;
-        } else if abs(T1 - prev_period) <= 2 as ::core::ffi::c_int
-            && 5 as ::core::ffi::c_int * k * k < T0
-        {
-            cont = (prev_gain as ::core::ffi::c_int >> 1 as ::core::ffi::c_int)
-                as opus_val16;
+            t0 + t1
+        };
+        let (xy, xy2) = dual_inner_prod(current, at_lag(t1), at_lag(t1b), n);
+        // The sum of two correlations or energies can exceed 32 bits for loud input.
+        let xy = xy.wrapping_add(xy2) >> 1;
+        let yy = yy_lookup[t1].wrapping_add(yy_lookup[t1b]) >> 1;
+        let g1 = compute_pitch_gain(xy, xx, yy);
+        let cont = if t1.abs_diff(prev_period) <= 1 {
+            prev_gain
+        } else if t1.abs_diff(prev_period) <= 2 && 5 * k * k < t0 {
+            prev_gain >> 1
         } else {
-            cont = 0 as opus_val16;
-        }
-        thresh = (if (0.5f64
-            + (0.3f32
-                * ((1 as ::core::ffi::c_int as opus_val32) << 15 as ::core::ffi::c_int)
-                    as ::core::ffi::c_float) as ::core::ffi::c_double) as opus_val16
-            as opus_val32
-            > MULT16_16_Q15(
-                (0.5f64
-                    + (0.7f32
-                        * ((1 as ::core::ffi::c_int as opus_val32)
-                            << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                        as ::core::ffi::c_double) as opus_val16,
-                g0,
-            ) - cont as opus_val32
-        {
-            (0.5f64
-                + (0.3f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16 as opus_val32
+            0
+        };
+        let threshold = |min: i16, share: i16| {
+            i32::from(min).max(mult16_16_q15(share, g0) - i32::from(cont)) as i16
+        };
+        // Bias against very high pitch (very short period) to avoid false-positives due to
+        // short-term correlation. The first condition below includes the second one.
+        let thresh = if t1 < 3 * minperiod {
+            threshold(const { q15(0.4) }, const { q15(0.85) })
+        } else if t1 < 2 * minperiod {
+            threshold(const { q15(0.5) }, const { q15(0.9) })
         } else {
-            MULT16_16_Q15(
-                (0.5f64
-                    + (0.7f32
-                        * ((1 as ::core::ffi::c_int as opus_val32)
-                            << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                        as ::core::ffi::c_double) as opus_val16,
-                g0,
-            ) - cont as opus_val32
-        }) as opus_val16;
-        if T1 < 3 as ::core::ffi::c_int * minperiod {
-            thresh = (if (0.5f64
-                + (0.4f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16 as opus_val32
-                > MULT16_16_Q15(
-                    (0.5f64
-                        + (0.85f32
-                            * ((1 as ::core::ffi::c_int as opus_val32)
-                                << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                            as ::core::ffi::c_double) as opus_val16,
-                    g0,
-                ) - cont as opus_val32
-            {
-                (0.5f64
-                    + (0.4f32
-                        * ((1 as ::core::ffi::c_int as opus_val32)
-                            << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                        as ::core::ffi::c_double) as opus_val16 as opus_val32
-            } else {
-                MULT16_16_Q15(
-                    (0.5f64
-                        + (0.85f32
-                            * ((1 as ::core::ffi::c_int as opus_val32)
-                                << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                            as ::core::ffi::c_double) as opus_val16,
-                    g0,
-                ) - cont as opus_val32
-            }) as opus_val16;
-        } else if T1 < 2 as ::core::ffi::c_int * minperiod {
-            thresh = (if (0.5f64
-                + (0.5f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16 as opus_val32
-                > MULT16_16_Q15(
-                    (0.5f64
-                        + (0.9f32
-                            * ((1 as ::core::ffi::c_int as opus_val32)
-                                << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                            as ::core::ffi::c_double) as opus_val16,
-                    g0,
-                ) - cont as opus_val32
-            {
-                (0.5f64
-                    + (0.5f32
-                        * ((1 as ::core::ffi::c_int as opus_val32)
-                            << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                        as ::core::ffi::c_double) as opus_val16 as opus_val32
-            } else {
-                MULT16_16_Q15(
-                    (0.5f64
-                        + (0.9f32
-                            * ((1 as ::core::ffi::c_int as opus_val32)
-                                << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                            as ::core::ffi::c_double) as opus_val16,
-                    g0,
-                ) - cont as opus_val32
-            }) as opus_val16;
-        }
-        if g1 as ::core::ffi::c_int > thresh as ::core::ffi::c_int {
+            threshold(const { q15(0.3) }, const { q15(0.7) })
+        };
+        if g1 > thresh {
             best_xy = xy;
             best_yy = yy;
-            T = T1;
+            t = t1;
             g = g1;
         }
-        k += 1;
     }
-    if T < minperiod * 2 as ::core::ffi::c_int {
-        let mut g1_0: opus_val16 = 0;
-        let mut g2: opus_val16 = 0;
-        let mut T1_0: ::core::ffi::c_int = 0;
-        let mut T2: ::core::ffi::c_int = 0;
-        T1_0 = T * 5 as ::core::ffi::c_int / 8 as ::core::ffi::c_int;
-        T2 = T * 6 as ::core::ffi::c_int / 8 as ::core::ffi::c_int;
-        dual_inner_prod_c(
-            x,
-            x.offset(-T1_0 as isize) as *mut opus_val16,
-            x.offset(-T2 as isize) as *mut opus_val16,
-            N,
-            &raw mut xy,
-            &raw mut xy2,
-        );
-        g1_0 = compute_pitch_gain(xy, xx, *yy_lookup.as_mut_ptr().offset(T1_0 as isize));
-        g2 = compute_pitch_gain(xy2, xx, *yy_lookup.as_mut_ptr().offset(T2 as isize));
-        if g1_0 as ::core::ffi::c_int >= g as ::core::ffi::c_int
-            || g2 as ::core::ffi::c_int >= g as ::core::ffi::c_int
-        {
-            g = 0 as opus_val16;
+    // A real short period fits better than the lags below it, and low-frequency noise does not.
+    if t < 2 * minperiod {
+        let (t1, t2) = (t * 5 / 8, t * 6 / 8);
+        let (xy, xy2) = dual_inner_prod(current, at_lag(t1), at_lag(t2), n);
+        let g1 = compute_pitch_gain(xy, xx, yy_lookup[t1]);
+        let g2 = compute_pitch_gain(xy2, xx, yy_lookup[t2]);
+        if g1 >= g || g2 >= g {
+            g = 0;
         }
     }
-    best_xy = if 0 as opus_val32 > best_xy { 0 as opus_val32 } else { best_xy };
-    if best_yy <= best_xy {
-        pg = Q15ONE as opus_val16;
+    best_xy = best_xy.max(0);
+    let pg = if best_yy <= best_xy {
+        Q15ONE
     } else {
-        pg = SHR32(
-            frac_div32(best_xy, best_yy + 1 as opus_val32),
-            16 as ::core::ffi::c_int,
-        ) as opus_val16;
-    }
-    k = 0 as ::core::ffi::c_int;
-    while k < 3 as ::core::ffi::c_int {
-        xcorr[k as usize] = celt_inner_prod_c(
-            x,
-            x.offset(-((T + k - 1 as ::core::ffi::c_int) as isize)),
-            N,
-        );
-        k += 1;
-    }
-    if xcorr[2 as ::core::ffi::c_int as usize] - xcorr[0 as ::core::ffi::c_int as usize]
-        > MULT16_32_Q15(
-            (0.5f64
-                + (0.7f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            xcorr[1 as ::core::ffi::c_int as usize]
-                - xcorr[0 as ::core::ffi::c_int as usize],
-        )
-    {
-        offset = 1 as ::core::ffi::c_int;
-    } else if xcorr[0 as ::core::ffi::c_int as usize]
-        - xcorr[2 as ::core::ffi::c_int as usize]
-        > MULT16_32_Q15(
-            (0.5f64
-                + (0.7f32
-                    * ((1 as ::core::ffi::c_int as opus_val32)
-                        << 15 as ::core::ffi::c_int) as ::core::ffi::c_float)
-                    as ::core::ffi::c_double) as opus_val16,
-            xcorr[1 as ::core::ffi::c_int as usize]
-                - xcorr[2 as ::core::ffi::c_int as usize],
-        )
-    {
-        offset = -(1 as ::core::ffi::c_int);
-    } else {
-        offset = 0 as ::core::ffi::c_int;
-    }
-    if pg as ::core::ffi::c_int > g as ::core::ffi::c_int {
-        pg = g;
-    }
-    *T0_ = 2 as ::core::ffi::c_int * T + offset;
-    if *T0_ < minperiod0 {
-        *T0_ = minperiod0;
-    }
-    return pg;
+        // The energy can be `i32::MAX`.
+        (frac_div32(best_xy, best_yy.wrapping_add(1)) >> 16) as i16
+    };
+    let xcorr = [t - 1, t, t + 1].map(|lag| inner_prod(current, at_lag(lag), n));
+    let period = (2 * t as i32 + interpolate(xcorr)) as usize;
+    (pg.min(g), period.max(minperiod0))
 }
