@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
+    arithmetic::{Arithmetic, Float},
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec,
         LsbDepth, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
@@ -34,10 +35,10 @@ use crate::{
 // Upstream C: include/opus_projection.h:OpusProjectionEncoder
 #[doc(alias = "OpusProjectionEncoder")]
 #[derive(Clone, Debug)]
-pub struct Encoder {
+pub struct Encoder<A: Arithmetic = Float> {
     mixing_matrix: MappingMatrix,
     demixing_matrix: MappingMatrix,
-    encoder: multistream::Encoder,
+    encoder: multistream::Encoder<A>,
 }
 
 /// Returns the stream count, the coupled stream count and the Ambisonics order plus one.
@@ -87,6 +88,21 @@ impl Encoder {
         family: MappingFamily,
         application: Application,
     ) -> Result<Self, Error> {
+        Self::with_arithmetic(Float, sample_rate, channels, family, application)
+    }
+}
+
+impl<A: Arithmetic> Encoder<A> {
+    /// Creates a projection encoder that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Encoder::new).
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        channels: u8,
+        family: MappingFamily,
+        application: Application,
+    ) -> Result<Self, Error> {
         let (streams, coupled_streams, order_plus_one) = streams_for_channels(channels, family)?;
         let def = mixing_matrix_def(order_plus_one).ok_or(Error::Unimplemented)?;
         let mixing_matrix = MappingMatrix::new(def.rows, def.cols, def.gain, def.data)?;
@@ -104,7 +120,8 @@ impl Encoder {
 
         let mapping: Vec<u8> = (0..channels).collect();
         let layout = Layout::new(streams, coupled_streams, &mapping)?;
-        let encoder = multistream::Encoder::new(sample_rate, &layout, application)?;
+        let encoder =
+            multistream::Encoder::with_arithmetic(arithmetic, sample_rate, &layout, application)?;
 
         Ok(Self {
             mixing_matrix,
@@ -162,12 +179,7 @@ impl Encoder {
     // Upstream C: include/opus_projection.h:opus_projection_encode
     #[doc(alias = "opus_projection_encode")]
     pub fn encode(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
-        self.encoder.encode_native(
-            &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
-            data,
-            DownmixInput::Int(pcm),
-            LoudInput::Keep,
-        )
+        A::projection_encode(self, pcm, data)
     }
 
     /// Encodes a projection Opus frame from floating point input, and returns the length of the
@@ -186,12 +198,7 @@ impl Encoder {
     // Upstream C: include/opus_projection.h:opus_projection_encode_float
     #[doc(alias = "opus_projection_encode_float")]
     pub fn encode_float(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
-        self.encoder.encode_native(
-            &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
-            data,
-            DownmixInput::Float(pcm),
-            LoudInput::Silence,
-        )
+        A::projection_encode_float(self, pcm, data)
     }
 
     /// Encodes a projection Opus frame from 24-bit input, and returns the length of the encoded
@@ -204,15 +211,7 @@ impl Encoder {
     // Upstream C: include/opus_projection.h:opus_projection_encode24
     #[doc(alias = "opus_projection_encode24")]
     pub fn encode24(&mut self, pcm: &[i32], data: &mut [u8]) -> Result<usize, Error> {
-        // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
-        // 16-bit halves in memory order.
-        let analysis_input = DownmixInput::Int24AsInt(pcm);
-        self.encoder.encode_native(
-            &ChannelSource::Mixed(&ChannelSource::Int24(pcm), &self.mixing_matrix),
-            data,
-            analysis_input,
-            LoudInput::Keep,
-        )
+        A::projection_encode24(self, pcm, data)
     }
 
     /// Configures the encoder's intended application.
@@ -406,17 +405,6 @@ impl Encoder {
         self.encoder.set_phase_inversion(phase_inversion);
     }
 
-    /// Enables or disables the quality extension (QEXT), off by default.
-    ///
-    /// **Warning: This will hurt audio quality unless operating at a very high
-    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
-    // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    #[doc(alias = "OPUS_SET_QEXT")]
-    #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, qext: Qext) {
-        self.encoder.set_qext(qext);
-    }
-
     /// Resets the codec state to be equivalent to a freshly initialized state.
     ///
     /// This should be called when switching streams in order to prevent the back to
@@ -435,7 +423,7 @@ impl Encoder {
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[doc(alias = "OPUS_MULTISTREAM_GET_ENCODER_STATE")]
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus::Encoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Encoder<A>> {
         self.encoder.stream(index)
     }
 
@@ -447,7 +435,7 @@ impl Encoder {
     /// Each encode sets the bitrate of all streams again. Other settings stay.
     // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[doc(alias = "OPUS_MULTISTREAM_GET_ENCODER_STATE")]
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder<A>> {
         self.encoder.stream_mut(index)
     }
 
@@ -587,15 +575,6 @@ impl Encoder {
         self.encoder.phase_inversion()
     }
 
-    /// Returns the configured quality extension (QEXT) of the first stream.
-    // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    #[doc(alias = "OPUS_GET_QEXT")]
-    #[cfg(feature = "qext")]
-    #[must_use]
-    pub fn qext(&self) -> Qext {
-        self.encoder.qext()
-    }
-
     /// Returns the total samples of delay added by the entire codec, for each channel.
     ///
     /// The provided number of samples can be skipped on from the start of the
@@ -628,5 +607,57 @@ impl Encoder {
     #[must_use]
     pub fn final_range(&self) -> u32 {
         self.encoder.final_range()
+    }
+}
+
+impl Encoder {
+    /// Enables or disables the quality extension (QEXT), off by default.
+    ///
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
+    // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[doc(alias = "OPUS_SET_QEXT")]
+    #[cfg(feature = "qext")]
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.encoder.set_qext(qext);
+    }
+
+    /// Returns the configured quality extension (QEXT) of the first stream.
+    // Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[doc(alias = "OPUS_GET_QEXT")]
+    #[cfg(feature = "qext")]
+    #[must_use]
+    pub fn qext(&self) -> Qext {
+        self.encoder.qext()
+    }
+
+    pub(crate) fn encode_i16(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
+        self.encoder.encode_native(
+            &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
+            data,
+            DownmixInput::Int(pcm),
+            LoudInput::Keep,
+        )
+    }
+
+    pub(crate) fn encode_f32(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
+        self.encoder.encode_native(
+            &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
+            data,
+            DownmixInput::Float(pcm),
+            LoudInput::Silence,
+        )
+    }
+
+    pub(crate) fn encode_i24(&mut self, pcm: &[i32], data: &mut [u8]) -> Result<usize, Error> {
+        // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
+        // 16-bit halves in memory order.
+        let analysis_input = DownmixInput::Int24AsInt(pcm);
+        self.encoder.encode_native(
+            &ChannelSource::Mixed(&ChannelSource::Int24(pcm), &self.mixing_matrix),
+            data,
+            analysis_input,
+            LoudInput::Keep,
+        )
     }
 }
