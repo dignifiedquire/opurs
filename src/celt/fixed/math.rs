@@ -1,7 +1,8 @@
 //! Fixed-point products, shifts and approximations.
 //!
 //! Each function takes and returns values in a fixed format, where Qn is a
-//! number times 2^n. Values outside of the stated range can overflow.
+//! number times 2^n. Outside of the stated range, sums of 16 bits wrap as in C,
+//! and sums of 32 bits can overflow.
 // Upstream C: `celt/fixed_generic.h`
 // Upstream C: `celt/mathops.c`, `celt/mathops.h`
 
@@ -215,10 +216,10 @@ pub fn frac_div32(a: i32, b: i32) -> i32 {
     }
 }
 
-/// Evaluates a polynomial of `x` in Q15, with the coefficient of `x^0` first.
+/// Evaluates a polynomial of `x` in Q15, with the coefficient of `x^0` first and sums that wrap.
 #[inline]
 fn polynomial<const N: usize>(x: i16, coefs: &[i16; N]) -> i16 {
-    let tail = |sum, &coef: &i16| coef + mult16_16_q15(x, sum) as i16;
+    let tail = |sum, &coef: &i16| coef.wrapping_add(mult16_16_q15(x, sum) as i16);
     coefs.iter().rev().fold(0, tail)
 }
 
@@ -238,13 +239,17 @@ pub fn rsqrt_norm(x: i32) -> i16 {
     //  adjustment, carefully done to avoid overflow.
     // Range of y is [-1564,1594].
     let r2 = mult16_16_q15(r, r) as i16;
-    let y = (mult16_16_q15(r2, n) as i16 + r2 - 16384) << 1;
+    let y = (mult16_16_q15(r2, n) as i16)
+        .wrapping_add(r2)
+        .wrapping_sub(16384)
+        << 1;
     // Apply a 2nd-order Householder iteration: r += r*y*(y*0.375-0.5).
     // This yields the Q14 reciprocal square root of the Q16 x, with a maximum
     //  relative error of 1.04956E-4, a (relative) RMSE of 2.80979E-5, and a
     //  peak absolute error of 2.26591/16384.
-    let step = mult16_16_q15(y, mult16_16_q15(y, 12288) as i16 - 16384) as i16;
-    r + mult16_16_q15(r, step) as i16
+    let factor = (mult16_16_q15(y, 12288) as i16).wrapping_sub(16384);
+    let step = mult16_16_q15(y, factor) as i16;
+    r.wrapping_add(mult16_16_q15(r, step) as i16)
 }
 
 /// Approximates the reciprocal square root of a Q31 number in the range `0.25..1`, in Q29.
@@ -267,7 +272,8 @@ pub fn sqrt(x: i32) -> i32 {
     // These coeffs are optimized in fixed-point to minimize both RMS and max error
     // of sqrt(x) over .25<x<1 without exceeding 32767.
     // The RMS error is 3.4e-5 and the max is 8.2e-5.
-    const C: [i16; 6] = [23171, 11574, -2901, 1592, -1002, 336];
+    const C0: i32 = 23171;
+    const C: [i16; 5] = [11574, -2901, 1592, -1002, 336];
     if x == 0 {
         return 0;
     } else if x >= 1 << 30 {
@@ -275,7 +281,8 @@ pub fn sqrt(x: i32) -> i32 {
     }
     let k = (ilog2(x) >> 1) - 7;
     let n = (vshr32(x, 2 * k) - 32768) as i16;
-    vshr32(i32::from(polynomial(n, &C)), 7 - k)
+    let rt = C0 + mult16_16_q15(n, polynomial(n, &C));
+    vshr32(rt, 7 - k)
 }
 
 /// Approximates the square root of a Qn number that is not negative, in Q`n / 2 + 16`.
@@ -308,7 +315,7 @@ fn cos_pi_2(x: i16) -> i16 {
     let tmp = L3 + mult16_16_p15(L4, x2);
     let tmp = L2 + mult16_16_p15(x2, tmp as i16);
     let tmp = L1 - i32::from(x2) + mult16_16_p15(x2, tmp as i16);
-    1 + tmp.min(32766) as i16
+    (tmp.min(32766) as i16).wrapping_add(1)
 }
 
 /// Approximates the cosine in Q15 of an angle, where `1 << 17` is a full circle.
@@ -322,7 +329,7 @@ pub fn cos_norm(x: i32) -> i16 {
         0x8000 => 0,
         0x10000 => -32767,
         _ if x < 0x8000 => cos_pi_2(x as i16),
-        _ => -cos_pi_2((65536 - x) as i16),
+        _ => cos_pi_2((65536 - x) as i16).wrapping_neg(),
     }
 }
 
@@ -405,11 +412,14 @@ fn rcp_norm16(x: i16) -> i16 {
     // Perform two Newton iterations:
     // r -= r*((r*n)+(r-1.Q15))
     //    = r*((r*n)+(r-1.Q15)).
-    let step = |r: i16| mult16_16_q15(r, mult16_16_q15(r, x) as i16 + (r - 32767 - 1)) as i16;
-    let r = r - step(r);
+    let step = |r: i16| {
+        let error = (mult16_16_q15(r, x) as i16).wrapping_add(r.wrapping_add(-32768));
+        mult16_16_q15(r, error) as i16
+    };
+    let r = r.wrapping_sub(step(r));
     // We subtract an extra 1 in the second iteration to avoid overflow. It also
     //  neatly compensates for truncation error in the rest of the process.
-    r - (1 + step(r))
+    r.wrapping_sub(step(r).wrapping_add(1))
 }
 
 /// Approximates the reciprocal of a Q31 number in the range `0.5..1`, in Q30.
