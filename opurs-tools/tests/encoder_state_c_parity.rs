@@ -558,18 +558,21 @@ fn a_long_silk_stream_of_raw_signals_matches_c() {
             };
             // SAFETY: the encoder is initialized, and the request takes an `i32`. `pcm` holds
             // `FRAME_SIZE` samples for each channel, and `c_packet` has the given length.
-            let c_result = unsafe {
+            let (c_control, c_result) = unsafe {
                 let request = c::OPUS_SET_COMPLEXITY_REQUEST;
-                c::opus_encoder_ctl(c_encoder.as_ptr(), request, i32::from(complexity));
-                c::opus_encode(
-                    c_encoder.as_ptr(),
-                    pcm.as_ptr(),
-                    FRAME_SIZE as i32,
-                    c_packet.as_mut_ptr(),
-                    max_bytes as i32,
+                (
+                    c::opus_encoder_ctl(c_encoder.as_ptr(), request, i32::from(complexity)),
+                    c::opus_encode(
+                        c_encoder.as_ptr(),
+                        pcm.as_ptr(),
+                        FRAME_SIZE as i32,
+                        c_packet.as_mut_ptr(),
+                        max_bytes as i32,
+                    ),
                 )
             };
             let context = format!("tier {level}, frame {frame}");
+            assert_eq!(c_control, 0, "{context}");
             assert_eq!(result, c_result, "{context}");
             let len = usize::try_from(result).unwrap_or(0);
             assert_eq!(packet[..len], c_packet[..len], "{context}");

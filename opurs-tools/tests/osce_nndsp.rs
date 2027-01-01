@@ -977,10 +977,10 @@ fn quantized_inputs_round_like_c_at_every_tier() {
     for (arch, c_arch, name) in detected_tiers() {
         // For a positive input beyond 32 bits, the scalar code of C for 32-bit ARM stores -1, not 0.
         let is_scalar_arm = cfg!(target_arch = "arm") && c_arch == 0;
-        let is_comparable = |x: &f32| !(is_scalar_arm && 127.0 * x >= 2_147_483_648.0);
+        let mut values = values.clone();
+        values.retain(|x| !(is_scalar_arm && 127.0 * x >= 2_147_483_648.0));
         // C's AVX2 and NEON kernels read the inputs in blocks of 8.
-        let inputs = values.windows(COLS.next_multiple_of(8));
-        for input in inputs.filter(|input| input.iter().all(is_comparable)) {
+        for input in values.windows(COLS.next_multiple_of(8)) {
             for (layer, c_idx) in [(&dense, ptr::null()), (&sparse, idx.as_ptr())] {
                 let mut c_out = [0.0f32; ROWS];
                 // SAFETY: C reads the 32 weights of each of the 3 blocks, ROWS scales, the inputs
@@ -1041,7 +1041,7 @@ fn activations_match_c_for_numbers_of_every_size_and_nan_at_every_tier() {
                 };
                 let mut rust_out = input.to_vec();
                 compute_activation(&mut rust_out, activation, arch);
-                if cfg!(target_arch = "arm") {
+                if cfg!(target_arch = "arm") && activation == Activation::Swish {
                     // The bits of a NaN can differ from those in C here.
                     let outputs = rust_out.iter_mut().chain(&mut c_out);
                     outputs.filter(|x| x.is_nan()).for_each(|x| *x = f32::NAN);

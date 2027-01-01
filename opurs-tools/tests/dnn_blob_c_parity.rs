@@ -355,8 +355,8 @@ impl Damage {
             Self::DuplicateBefore => drop(blob.splice(..0, duplicate)),
             Self::DuplicateAfter => blob.extend(duplicate),
         }
-        if cfg!(target_arch = "arm") && matches!(self, Self::Header(..) | Self::Bit(_)) {
-            // C reads the next record in place, and these CPUs fault at an unaligned address.
+        if let Self::Header(..) | Self::Bit(_) = self {
+            // C reads the next record in place, so its address must stay a multiple of 4.
             blob[start + BLOCK_SIZE] &= !3;
         }
         blob
@@ -387,16 +387,18 @@ fn damage() -> impl Strategy<Value = Damage> {
     ]
 }
 
-/// Returns whether `blob` lacks the float weights of a layer without quantized ones.
+/// Returns whether `arrays` lack only float weights, of layers without quantized ones.
 ///
 /// C loads such a blob, and opurs rejects it.
-fn lacks_float_weights(blob: &[u8]) -> bool {
+fn lacks_only_float_weights(arrays: &[WeightArray]) -> bool {
+    let is_loaded = |name: &str| arrays.iter().any(|array| array.name == name);
     let is_float = |name: &str| name.ends_with("_weights_float") || name.ends_with("_weight_float");
-    let loaded = parse_weights(blob).unwrap_or_default();
-    PLC_WEIGHTS
+    let mut missing = PLC_WEIGHTS
         .iter()
-        .filter(|array| is_float(&array.name))
-        .any(|array| loaded.iter().all(|loaded| loaded.name != array.name))
+        .map(|array| array.name.as_str())
+        .filter(|name| !is_loaded(name))
+        .peekable();
+    missing.peek().is_some() && missing.all(is_float)
 }
 
 /// Returns whether C loads the models of the deep PLC from `blob`.
@@ -418,9 +420,10 @@ proptest! {
     #[test]
     fn damaged_blobs_load_and_conceal_like_c(damage in damage(), record in any::<Index>()) {
         let blob = damage.apply(record);
-        let loads = parse_weights(&blob)
-            .is_some_and(|arrays| PlcState::new().load_model(&arrays));
-        prop_assert_eq!(loads, loads_in_c(&blob) && !lacks_float_weights(&blob));
+        let arrays = parse_weights(&blob);
+        let loads = arrays.as_ref().is_some_and(|arrays| PlcState::new().load_model(arrays));
+        let is_exception = arrays.is_some_and(|arrays| lacks_only_float_weights(&arrays));
+        prop_assert_eq!(loads_in_c(&blob), loads || is_exception);
         if loads {
             let steps = steps_with_runs(&[(0, 3)]);
             prop_assert_eq!(
