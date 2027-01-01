@@ -323,45 +323,44 @@ fn maximums_match_c() {
 
 #[test]
 fn logarithms_match_c() {
-    for x in inputs32(0..=i32::MAX) {
-        if x > 0 {
+    for x in inputs32(i32::MIN..=i32::MAX) {
+        // C does not define the number of leading zeros of 0.
+        if x != 0 {
             assert_matches_c!(fixed::ilog2(x), ilog2(x));
         }
+        assert_matches_c!(fixed::zlog2(x), zlog2(x));
         assert_matches_c!(fixed::log2(x), log2(x));
         assert_matches_c!(fixed::log2_db(x), log2_db(x));
-    }
-    for x in inputs32(i32::MIN..=i32::MAX) {
-        assert_matches_c!(fixed::zlog2(x), zlog2(x));
     }
 }
 
 #[test]
 fn powers_match_c() {
-    for x in 0..=1 << 10 {
-        assert_matches_c!(i32::from(fixed::exp2_frac(x)), exp2_frac(x));
-    }
     for x in 0..=1 << 24 {
         assert_matches_c!(fixed::exp2_db_frac(x), exp2_db_frac(x));
     }
     for x in i16::MIN..=i16::MAX {
+        assert_matches_c!(i32::from(fixed::exp2_frac(x)), exp2_frac(x));
         assert_matches_c!(fixed::exp2(x), exp2(x));
     }
-    // A log gain has 16 bits without its last 14 bits.
-    const LIMIT: i32 = 1 << 29;
-    for x in inputs32(-LIMIT..=LIMIT - (1 << 13) - 1) {
+    // C overflows if it rounds larger numbers.
+    for x in inputs32(i32::MIN..=i32::MAX - (1 << 13)) {
+        assert_matches_c!(fixed::exp2_db_frac(x), exp2_db_frac(x));
         assert_matches_c!(fixed::exp2_db(x), exp2_db(x));
     }
 }
 
 #[test]
 fn roots_match_c() {
-    for x in 1 << 14..1 << 16 {
+    for x in 0..1 << 16 {
         assert_matches_c!(fixed::rsqrt_norm(x), rsqrt_norm(x));
     }
-    for x in inputs32(1 << 29..=i32::MAX) {
-        assert_matches_c!(fixed::rsqrt_norm32(x), rsqrt_norm32(x));
+    // C overflows if it subtracts 32768 from smaller numbers.
+    for x in inputs32(i32::MIN + 32768..=i32::MAX) {
+        assert_matches_c!(fixed::rsqrt_norm(x), rsqrt_norm(x));
     }
-    for x in inputs32(0..=i32::MAX) {
+    for x in inputs32(i32::MIN..=i32::MAX) {
+        assert_matches_c!(fixed::rsqrt_norm32(x), rsqrt_norm32(x));
         assert_matches_c!(fixed::sqrt(x), sqrt(x));
         assert_matches_c!(fixed::sqrt32(x), sqrt32(x));
     }
@@ -379,19 +378,30 @@ fn cosines_match_c() {
 
 #[test]
 fn reciprocals_match_c() {
-    for x in inputs32(1..=i32::MAX) {
-        assert_matches_c!(fixed::rcp(x), rcp(x));
+    for range in [i32::MIN..=-1, 1..=i32::MAX] {
+        for x in inputs32(range) {
+            assert_matches_c!(fixed::rcp(x), rcp(x));
+        }
     }
-    for x in inputs32(1 << 30..=i32::MAX) {
-        assert_matches_c!(fixed::rcp_norm32(x), rcp_norm32(x));
+    // For the other numbers, a sum of 32 bits overflows in C.
+    let end = if FAST_INT64 { 1 << 30 } else { 1_073_709_056 };
+    for range in [
+        i32::MIN..=-629_014_529,
+        0..=852_067_440,
+        931_004_416..=end - 1,
+        1 << 30..=i32::MAX,
+    ] {
+        for x in inputs32(range) {
+            assert_matches_c!(fixed::rcp_norm32(x), rcp_norm32(x));
+        }
     }
 }
 
 #[test]
 fn quotients_match_c() {
     for (a, b) in pairs32() {
-        // C normalizes `b` to 30 bits and then needs 32 bits for `a`.
-        if b > 0 && i64::from(a).abs() < 2 * i64::from(b) {
+        // C shifts `a` as `b`, which then has 30 bits, and overflows if it rounds a larger `a`.
+        if b > 0 && fixed::vshr32(a, fixed::ilog2(b) - 29) <= i32::MAX - 2 {
             assert_matches_c!(fixed::frac_div32_q29(a, b), celt_frac_div32_q29(a, b));
             assert_matches_c!(fixed::frac_div32(a, b), celt_frac_div32(a, b));
         }
@@ -400,8 +410,15 @@ fn quotients_match_c() {
 
 #[test]
 fn arctangents_match_c() {
-    for x in inputs32(-(1 << 30)..=1 << 30) {
-        assert_matches_c!(fixed::atan_norm(x), atan_norm(x));
+    // For the other numbers, a sum of 32 bits overflows in C.
+    for range in [
+        i32::MIN..=-2_035_477_610,
+        -(1 << 30)..=1 << 30,
+        2_035_477_611..=i32::MAX,
+    ] {
+        for x in inputs32(range) {
+            assert_matches_c!(fixed::atan_norm(x), atan_norm(x));
+        }
     }
     for (y, x) in pairs32() {
         if y >= 0 && x >= 0 {
