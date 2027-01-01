@@ -16,8 +16,8 @@ use opurs_fuzz::{
 };
 use opurs_tools::parity::{
     PadMode, RepacketizerOp, RepacketizerPair, compare_add_extensions, compare_multistream_pad,
-    compare_multistream_unpad, compare_pad, compare_pad_with_extensions, compare_queries,
-    compare_unpad,
+    compare_multistream_split, compare_multistream_unpad, compare_pad, compare_pad_with_extensions,
+    compare_queries, compare_unpad,
 };
 
 const MAX_OPS: usize = 32;
@@ -149,6 +149,10 @@ fn compare_multistream(u: &mut Unstructured<'_>) -> Result<()> {
     check(
         format_args!("unpad of {packet:?} with {streams} streams"),
         compare_multistream_unpad(&packet, streams),
+    );
+    check(
+        format_args!("split of {packet:?} into {streams} streams"),
+        compare_multistream_split(&packet, streams),
     );
     Ok(())
 }

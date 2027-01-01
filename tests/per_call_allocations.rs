@@ -17,7 +17,7 @@ use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
     PacketLoss, RateControl, SampleRate, custom,
     multistream::{self, MappingFamily},
-    packet::{Packet, Repacketizer},
+    packet::{Packet, Repacketizer, split_multistream},
     projection,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
@@ -279,6 +279,24 @@ fn repacketizing_and_reading_allocate_nothing_for_any_number_of_extensions() {
         assert_eq!(read, 3 * count);
         assert_eq!(allocations, 0, "{count} extensions");
     }
+}
+
+#[test]
+fn splitting_a_multistream_packet_allocates_nothing() {
+    let packet = [0xf8, 2, 1, 2, 0xf8, 2, 3, 4, 0xf8, 5, 6];
+    let mut repacketizer = Repacketizer::new();
+    repacketizer.push(&packet).expect("push");
+    let mut out = [0; 3];
+    let mut written = 0;
+    let allocations = count_allocations(|| {
+        for stream in split_multistream(&packet, 3).expect("split") {
+            repacketizer.clear();
+            repacketizer.push_packet(&stream).expect("push");
+            written += repacketizer.emit(0..1, &mut out).expect("emit");
+        }
+    });
+    assert_eq!(written, 9);
+    assert_eq!(allocations, 0);
 }
 
 #[cfg(feature = "qext")]
