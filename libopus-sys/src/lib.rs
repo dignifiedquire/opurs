@@ -15,6 +15,10 @@
     reason = "bindgen writes the declarations"
 )]
 
+/// The folder with the libraries that the build script compiled.
+#[cfg(feature = "fixed-point")]
+pub const OUT_DIR: &str = env!("OUT_DIR");
+
 pub const __WORDSIZE: u32 = 64;
 pub const __has_safe_buffers: u32 = 1;
 pub const __DARWIN_ONLY_64_BIT_INO_T: u32 = 1;
