@@ -141,7 +141,7 @@ impl EncoderState {
         n_bits_lower = n_bits_upper;
         last_gain_index_copy2 = n_bits_lower as i8;
         let fresh0 = self.common.frame_counter;
-        self.common.frame_counter = fresh0 + 1;
+        self.common.frame_counter = fresh0.wrapping_add(1);
         self.common.indices.seed = (fresh0 & 3) as i8;
         let ltp_mem = self.common.ltp_mem_length;
         let frame_length = self.common.frame_length;

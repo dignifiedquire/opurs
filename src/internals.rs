@@ -175,11 +175,14 @@ pub mod frame_analysis {
         silk::{
             encoder::EncoderControl,
             encoder_state::CommonEncoderState,
+            fixed_point::{div32_varq, inverse32_varq},
             float::{
                 encoder_state::{EncoderFrameParams, EncoderState, ShapeState},
                 math::short2float_array,
             },
             indices::{CodingMode, QuantOffsetType, SideInfoIndices, SignalType},
+            lpc::lpc_fit,
+            nlsf::nlsf_stabilize,
             nlsf_codebook::NlsfCodebook,
             nsq::{NsqConfig, NsqState},
             pitch_lags::PitchComplexity,
