@@ -83,6 +83,10 @@ name = "encoder_state_c_parity"
 required-features = ["hot-functions"]
 
 [[test]]
+name = "fixed_math_c_parity"
+required-features = ["fixed-point"]
+
+[[test]]
 name = "fixed_point_symbols"
 required-features = ["fixed-point"]
 
