@@ -3,6 +3,8 @@
 
 use core::cmp::Ordering;
 
+use bytemuck::{Zeroable, must_cast_slice_mut};
+
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::float2int;
 #[cfg(feature = "deep-plc")]
@@ -12,14 +14,15 @@ use crate::dnn::spectrum::FRAME_SIZE;
 use crate::{
     arch::Arch,
     celt::{
-        comb_filter::{COMBFILTER_MINPERIOD, CombTaps, comb_filter, comb_filter_inplace},
+        arithmetic::Celt,
+        comb_filter::{COMBFILTER_MINPERIOD, CombTaps},
         decoder::{DECODE_BUFFER_SIZE, Decoder, FrameContent, FrameType, synthesize},
-        lpc::{LPC_ORDER, autocorrelation, compute_lpc, fir, iir},
+        lpc::{LPC_ORDER, autocorrelation, compute_lpc},
         math::{Q15ONE, lcg_rand, sqrt},
         mode::BandRange,
         pitch,
+        pitch::max32,
         time_frequency::BlockSize,
-        vq::renormalise_vector,
     },
 };
 
@@ -125,34 +128,36 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
 ///
 /// A 96 kHz signal is searched like one at 48 kHz, so `qext_scale` 2 only gives even lags.
 // Upstream C: celt/celt_decoder.c:celt_plc_pitch_search
-fn plc_pitch_search(
-    ch0: &[f32],
-    ch1: Option<&[f32]>,
+fn plc_pitch_search<A: Celt>(
+    ch0: &[A::Val32],
+    ch1: Option<&[A::Val32]>,
     qext_scale: usize,
-    scratch: &mut [f32],
+    scratch: &mut [A::Val32],
     _arch: Arch,
 ) -> usize {
-    let mut lp_pitch_buf: [f32; DECODE_BUFFER_SIZE >> 1] = [0.; DECODE_BUFFER_SIZE >> 1];
+    let mut lp_pitch_buf = [A::Val16::zeroed(); DECODE_BUFFER_SIZE >> 1];
     let ds_len = DECODE_BUFFER_SIZE >> 1;
     let factor = 2 * qext_scale;
     if let Some(ch1) = ch1 {
-        pitch::pitch_downsample(
+        A::pitch_downsample(
             &[&ch0[..ds_len * factor], &ch1[..ds_len * factor]],
             &mut lp_pitch_buf,
             ds_len,
             factor,
+            scratch,
             _arch,
         );
     } else {
-        pitch::pitch_downsample(
+        A::pitch_downsample(
             &[&ch0[..ds_len * factor]],
             &mut lp_pitch_buf,
             ds_len,
             factor,
+            scratch,
             _arch,
         );
     }
-    let pitch_index = pitch::pitch_search(
+    let pitch_index = A::pitch_search(
         &lp_pitch_buf[PLC_PITCH_LAG_MAX >> 1..],
         &lp_pitch_buf,
         DECODE_BUFFER_SIZE - PLC_PITCH_LAG_MAX,
@@ -163,7 +168,7 @@ fn plc_pitch_search(
     qext_scale * (PLC_PITCH_LAG_MAX - pitch_index)
 }
 
-impl Decoder {
+impl<A: Celt> Decoder<A> {
     /// Applies the pre-filter to the MDCT overlap for the next frame of `n` samples, and folds it.
     ///
     /// The post-filter will be re-applied in the decoder after the MDCT
@@ -176,8 +181,9 @@ impl Decoder {
         let decode_buffer_size = self.buffer_size();
         let chan_stride = decode_buffer_size + overlap;
         // The overlap is at most 240 samples, in the 96 kHz mode.
-        let mut etmp = [0.0f32; 240];
+        let mut etmp = [A::Val32::zeroed(); 240];
         let etmp = &mut etmp[..overlap];
+        let window = A::window(mode);
         let [old, new] = self.postfilter_taps().map(|taps| CombTaps {
             gain: -taps.gain,
             ..taps
@@ -188,7 +194,7 @@ impl Decoder {
 
             // Apply the pre-filter to the MDCT overlap for the next frame because
             // the post-filter will be re-applied in the decoder after the MDCT overlap.
-            comb_filter(
+            A::comb_filter(
                 etmp,
                 &self.decode_mem[ch_off..ch_off + chan_stride],
                 decode_buffer_size - n,
@@ -203,7 +209,8 @@ impl Decoder {
             // MDCT of the next frame.
             for i in 0..overlap / 2 {
                 self.decode_mem[ch_off + decode_buffer_size - n + i] =
-                    mode.window[i] * etmp[overlap - 1 - i] + mode.window[overlap - i - 1] * etmp[i];
+                    A::scale(window[i], etmp[overlap - 1 - i])
+                        + A::scale(window[overlap - i - 1], etmp[i]);
             }
         }
     }
@@ -229,6 +236,7 @@ impl Decoder {
         let max_period = self.max_period();
         let qext_scale = self.qext_scale();
         let chan_stride = decode_buffer_size + overlap;
+        let window = A::window(mode);
         let short_mdct_size = mode.short_mdct_size;
         let n = short_mdct_size << lm;
 
@@ -269,9 +277,12 @@ impl Decoder {
 
             // The energies fall by 3 dB in 20 ms, but not below the background noise. The first
             // frame of noise adds the fall since the last packet, or at least 6 dB.
-            let mut decay = (1 << lm) as f32 * 0.0625;
+            let mut decay = A::multiple(1 << lm, A::glog(0.0625));
             if self.last_frame_type != FrameType::PlcNoise {
-                decay += f32::max(1.0, loss_duration.min(160) as f32 * 0.0625);
+                decay += max32(
+                    A::glog(1.0),
+                    A::multiple(loss_duration.min(160) as i32, A::glog(0.0625)),
+                );
             }
             for c in 0..channels {
                 for i in start..end {
@@ -291,15 +302,15 @@ impl Decoder {
                         &mut channel[(ebands[i] as usize) << lm..(ebands[i + 1] as usize) << lm];
                     for sample in &mut *band {
                         seed = lcg_rand(seed);
-                        *sample = (seed as i32 >> 20) as f32;
+                        *sample = A::noise(seed);
                     }
-                    renormalise_vector(band, Q15ONE, self.arch);
+                    A::renormalise_vector(band, A::Q31ONE, self.arch);
                 }
             }
             self.rng = seed;
             let out_syn_off = decode_buffer_size - n;
             let (ch0, ch1) = self.decode_mem.split_at_mut(chan_stride);
-            synthesize(
+            synthesize::<A>(
                 &BandRange {
                     mode,
                     start,
@@ -324,22 +335,22 @@ impl Decoder {
                 self.postfilter_period_old = self.postfilter_period_old.max(COMBFILTER_MINPERIOD);
                 let [old, current] = self.postfilter_taps();
                 let channel = &mut self.decode_mem[c * chan_stride..(c + 1) * chan_stride];
-                comb_filter_inplace(
+                A::comb_filter_inplace(
                     &mut channel[..out_syn_off + short_mdct_size],
                     out_syn_off,
                     old,
                     current,
-                    &mode.window[..overlap],
+                    &window[..overlap],
                     self.arch,
                     mode.tap_spacing(),
                 );
                 if lm != 0 {
-                    comb_filter_inplace(
+                    A::comb_filter_inplace(
                         &mut channel[..out_syn_off + n],
                         out_syn_off + short_mdct_size,
                         current,
                         current,
-                        &mode.window[..overlap],
+                        &window[..overlap],
                         self.arch,
                         mode.tap_spacing(),
                     );
@@ -352,7 +363,7 @@ impl Decoder {
             // The periodic and the neural concealment wait for two consecutive packets.
             self.skip_plc = true;
         } else {
-            let mut fade: f32 = Q15ONE;
+            let mut fade = A::Q15ONE;
             #[cfg(feature = "deep-plc")]
             let curr_neural = curr_frame_type.is_neural();
             #[cfg(feature = "deep-plc")]
@@ -371,7 +382,7 @@ impl Decoder {
             };
             if need_pitch_search {
                 let (ch0, ch1_region) = self.decode_mem.split_at_mut(chan_stride);
-                self.last_pitch_index = plc_pitch_search(
+                self.last_pitch_index = plc_pitch_search::<A>(
                     &ch0[..decode_buffer_size],
                     if channels == 2 {
                         Some(&ch1_region[..decode_buffer_size])
@@ -383,14 +394,14 @@ impl Decoder {
                     self.arch,
                 );
             } else if self.plc_duration * short_mdct_size >= self.last_pitch_index {
-                fade = 0.8f32;
+                fade = A::q15(0.8);
             }
             #[cfg(feature = "deep-plc")]
             if curr_neural
                 && !last_neural
                 && let Some(lpcnet) = lpcnet.as_deref_mut()
             {
-                update_plc_state(
+                A::update_plc_state(
                     lpcnet,
                     &self.decode_mem,
                     chan_stride,
@@ -402,12 +413,12 @@ impl Decoder {
             // The energies of two pitch periods show whether the signal decays. A short period may
             // have multiples up to `max_period`.
             let exc_length = max_period.max(2 * period);
-            let mut sig_buf = [0.0f32; LPC_ORDER + MAX_EXC_LENGTH];
+            let mut sig_buf = [A::Val16::zeroed(); LPC_ORDER + MAX_EXC_LENGTH];
             let sig_buf = &mut sig_buf[..LPC_ORDER + exc_length];
             // The overlap is at most 240 samples, in the 96 kHz mode.
-            let mut old_overlap = [0.0f32; 240 / 2];
+            let mut old_overlap = [A::Val32::zeroed(); 240 / 2];
             let old_overlap = &mut old_overlap[..overlap / 2];
-            let mut etmp = [0.0f32; 240];
+            let mut etmp = [A::Val32::zeroed(); 240];
             let etmp = &mut etmp[..overlap];
             let [postfilter, _] = self.postfilter_taps();
             let prefilter = CombTaps {
@@ -415,18 +426,20 @@ impl Decoder {
                 ..postfilter
             };
             let follows_packet = self.last_frame_type == FrameType::Normal;
-            let scratch = &mut self.scratch[..MAX_EXC_LENGTH];
-            let window = mode.window;
+            let scratch = must_cast_slice_mut::<A::Val32, A::Val16>(&mut self.scratch);
             for c in 0..channels {
                 let ch_off = c * chan_stride;
                 let lpc = &mut self.lpc[c * LPC_ORDER..(c + 1) * LPC_ORDER];
-                sig_buf.copy_from_slice(
-                    &self.decode_mem[ch_off + decode_buffer_size - exc_length - LPC_ORDER
-                        ..ch_off + decode_buffer_size],
-                );
+                let decoded = &self.decode_mem[ch_off..ch_off + decode_buffer_size];
+                for (sig, &x) in sig_buf
+                    .iter_mut()
+                    .zip(&decoded[decode_buffer_size - exc_length - LPC_ORDER..])
+                {
+                    *sig = A::round_signal(x);
+                }
                 let sig = &sig_buf[LPC_ORDER..];
                 if need_pitch_search {
-                    plc_lpc(
+                    A::plc_lpc(
                         lpc,
                         &sig[exc_length - max_period..],
                         &window[..overlap],
@@ -436,12 +449,12 @@ impl Decoder {
                     );
                 }
                 let exc = &mut scratch[..exc_length];
-                fir::<LPC_ORDER>(sig_buf, lpc, exc, self.arch);
+                A::fir::<LPC_ORDER>(sig_buf, lpc, exc, self.arch);
                 let decay = &mut self.plc_decay[c];
                 // Several periods are repeated together, so that a short sequence does not repeat
                 // too often.
-                let pitch_index =
-                    period * similar_periods(exc, period, need_pitch_search.then_some(&mut *decay));
+                let pitch_index = period
+                    * A::similar_periods(exc, period, need_pitch_search.then_some(&mut *decay));
                 if follows_packet {
                     old_overlap.copy_from_slice(
                         &self.decode_mem[ch_off + decode_buffer_size..][..overlap / 2],
@@ -452,20 +465,21 @@ impl Decoder {
                 let extrapolation_offset = exc_length - pitch_index;
                 // The next frame overlaps the last `overlap` samples.
                 let extrapolation_len = n + overlap;
-                let mut lpc_mem: [f32; 24] = [0.; 24];
+                let mut lpc_mem = [A::Val16::zeroed(); LPC_ORDER];
                 for (i, mem) in lpc_mem.iter_mut().enumerate() {
-                    *mem = self.decode_mem[ch_off + decode_buffer_size - n - 1 - i];
+                    *mem =
+                        A::round_signal(self.decode_mem[ch_off + decode_buffer_size - n - 1 - i]);
                 }
                 let out =
                     &mut self.decode_mem[ch_off + decode_buffer_size - n..][..extrapolation_len];
-                let energy = repeat_excitation(
+                let energy = A::repeat_excitation(
                     out,
                     &exc[extrapolation_offset..],
                     &sig[extrapolation_offset..],
                     fade,
                     *decay,
                 );
-                iir::<LPC_ORDER>(
+                A::iir::<LPC_ORDER>(
                     out,
                     extrapolation_len,
                     lpc,
@@ -473,13 +487,13 @@ impl Decoder {
                     scratch,
                     self.arch,
                 );
-                limit_energy(out, energy, &window[..overlap]);
+                A::limit_energy(out, energy, &window[..overlap]);
                 // The last packet also holds folded audio of the first 2.5 ms. The extrapolation is
                 // folded too, without the postfilter, and both overlap like two decoded frames.
                 if follows_packet {
                     let channel = &mut self.decode_mem[ch_off..ch_off + chan_stride];
                     let start = decode_buffer_size - n;
-                    comb_filter(
+                    A::comb_filter(
                         etmp,
                         channel,
                         start,
@@ -489,13 +503,13 @@ impl Decoder {
                         self.arch,
                         mode.tap_spacing(),
                     );
-                    blend_overlap(
+                    A::blend_overlap(
                         &mut channel[start..start + overlap],
                         old_overlap,
                         etmp,
                         &window[..overlap],
                     );
-                    comb_filter_inplace(
+                    A::comb_filter_inplace(
                         &mut channel[..start + overlap],
                         start,
                         postfilter,
@@ -508,7 +522,7 @@ impl Decoder {
             }
             #[cfg(feature = "deep-plc")]
             if curr_neural && let Some(lpcnet) = lpcnet {
-                self.conceal_neural(n, lpcnet);
+                A::conceal_neural(self, n, lpcnet);
             }
             self.prefilter_and_fold = true;
         }
@@ -522,11 +536,13 @@ impl Decoder {
         }
         self.last_frame_type = curr_frame_type;
     }
+}
 
+#[cfg(feature = "deep-plc")]
+impl Decoder {
     /// Replaces the last `n` samples and the overlap by the output of the neural PLC.
     // Upstream C: celt/celt_decoder.c:celt_decode_lost
-    #[cfg(feature = "deep-plc")]
-    fn conceal_neural(&mut self, n: usize, lpcnet: &mut PlcState) {
+    pub(crate) fn conceal_neural(&mut self, n: usize, lpcnet: &mut PlcState) {
         use crate::dnn::spectrum::{FRAME_SIZE, PREEMPHASIS};
 
         let channels = self.channels;
@@ -607,7 +623,7 @@ impl Decoder {
 
 /// Computes the coefficients of the concealment from the last decoded audio.
 // Upstream C: celt/celt_decoder.c:celt_decode_lost
-fn plc_lpc(
+pub(crate) fn plc_lpc(
     lpc: &mut [f32],
     sig: &[f32],
     window: &[f32],
@@ -641,7 +657,8 @@ fn plc_lpc(
 ///
 /// `decay` receives the gain from the second last period to the last one.
 // Upstream C: celt/celt_decoder.c:celt_decode_lost
-fn similar_periods(exc: &[f32], period: usize, decay: Option<&mut f32>) -> usize {
+#[must_use]
+pub(crate) fn similar_periods(exc: &[f32], period: usize, decay: Option<&mut f32>) -> usize {
     // Energy of the `k`th last period.
     let energy = |k: usize| {
         let mut sum: f32 = 1.0;
@@ -672,7 +689,13 @@ fn similar_periods(exc: &[f32], period: usize, decay: Option<&mut f32>) -> usize
 ///
 /// The energy is that of `sig`, the decoded audio the excitation comes from, with the same fade.
 // Upstream C: celt/celt_decoder.c:celt_decode_lost
-fn repeat_excitation(out: &mut [f32], exc: &[f32], sig: &[f32], fade: f32, decay: f32) -> f32 {
+pub(crate) fn repeat_excitation(
+    out: &mut [f32],
+    exc: &[f32],
+    sig: &[f32],
+    fade: f32,
+    decay: f32,
+) -> f32 {
     let mut attenuation: f32 = fade * decay;
     let mut j = 0;
     let mut s1: f32 = 0.0;
@@ -693,7 +716,7 @@ fn repeat_excitation(out: &mut [f32], exc: &[f32], sig: &[f32], fade: f32, decay
 ///
 /// The gain fades in over the length of `window`.
 // Upstream C: celt/celt_decoder.c:celt_decode_lost
-fn limit_energy(out: &mut [f32], s1: f32, window: &[f32]) {
+pub(crate) fn limit_energy(out: &mut [f32], s1: f32, window: &[f32]) {
     let mut s2: f32 = 0.0;
     for &sample in &*out {
         s2 += sample * sample;
@@ -719,7 +742,7 @@ fn limit_energy(out: &mut [f32], s1: f32, window: &[f32]) {
 ///
 /// `old_overlap` has half the length of the other slices.
 // Upstream C: celt/celt_decoder.c:celt_decode_lost
-fn blend_overlap(out: &mut [f32], old_overlap: &[f32], etmp: &[f32], window: &[f32]) {
+pub(crate) fn blend_overlap(out: &mut [f32], old_overlap: &[f32], etmp: &[f32], window: &[f32]) {
     let overlap = window.len();
     for i in 0..overlap / 2 {
         let w1 = window[i];
@@ -734,7 +757,7 @@ fn blend_overlap(out: &mut [f32], old_overlap: &[f32], etmp: &[f32], window: &[f
 /// Feeds the last 40 ms of decoded audio, resampled to 16 kHz, to the neural PLC.
 // Upstream C: celt/celt_decoder.c:update_plc_state
 #[cfg(feature = "deep-plc")]
-fn update_plc_state(
+pub(crate) fn update_plc_state(
     lpcnet: &mut PlcState,
     decode_mem: &[f32],
     chan_stride: usize,
