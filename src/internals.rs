@@ -412,6 +412,8 @@ pub mod hot_functions {
 /// The kernels of CELT in fixed point.
 #[cfg(feature = "__fixed-point")]
 pub mod fixed {
+    pub use num_complex::Complex;
+
     pub use crate::celt::fixed::{
         DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SHIFT,
         fft::FftState,
