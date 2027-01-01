@@ -14,7 +14,7 @@ base=$(git rev-parse --verify "${1:-$(git merge-base HEAD origin/main)}^{commit}
 target="${CARGO_TARGET_DIR:-$PWD/target}/program-size"
 failed=0
 
-rm -rf "$target/source"
+rm -rf "$target"
 mkdir -p "$target/source"
 git archive "$base" | tar -x -C "$target/source"
 
