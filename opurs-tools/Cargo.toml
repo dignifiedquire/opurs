@@ -83,7 +83,7 @@ name = "encoder_state_c_parity"
 required-features = ["hot-functions"]
 
 [[test]]
-name = "fixed_math_c_parity"
+name = "fixed_math"
 required-features = ["fixed-point"]
 
 [[test]]
@@ -93,6 +93,10 @@ required-features = ["fixed-point"]
 [[test]]
 name = "fixed_point_vectors"
 required-features = ["fixed-point"]
+
+[[test]]
+name = "silk_fixed_point_c_parity"
+required-features = ["hot-functions"]
 
 [[test]]
 name = "silk_frame_c_parity"

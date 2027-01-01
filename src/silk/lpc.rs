@@ -184,7 +184,7 @@ pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
 /// coefficients are clipped.
 // Upstream C: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
-pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
+pub fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
     let d = a_qout.len();
     assert_eq!(a_qin.len(), d);
 
