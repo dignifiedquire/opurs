@@ -233,7 +233,7 @@ pub(crate) fn sqrt_approx(x: i32) -> i32 {
 // Upstream C: silk/Inlines.h:silk_DIV32_varQ
 #[inline]
 #[must_use]
-pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
+pub fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
     let mut a32_nrm: i32;
 
     let mut result: i32;
@@ -277,7 +277,7 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
 // Upstream C: silk/Inlines.h:silk_INVERSE32_varQ
 #[inline]
 #[must_use]
-pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
+pub fn inverse32_varq(b32: i32, qres: i32) -> i32 {
     let mut result: i32;
     let b_headrm: i32 = clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
     let b32_nrm: i32 = b32 << b_headrm;

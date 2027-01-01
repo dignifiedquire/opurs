@@ -147,7 +147,7 @@ fn shift_right(x: &mut [Complex<i32>], total: &mut i32, step: i32) {
 // Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
 fn butterfly2(fout: &mut [Complex<i32>], m: usize) {
-    const TW: i16 = qconst32(FRAC_1_SQRT_2, 15) as i16;
+    const TW: i16 = qconst32(FRAC_1_SQRT_2 as f64, 15) as i16;
     /* We know that m==4 here because the radix-2 is just after a radix-4 */
     debug_assert_eq!(m, 4);
     for chunk in fout.chunks_exact_mut(8) {
@@ -225,7 +225,7 @@ fn butterfly4(fout: &mut [Complex<i32>], fstride: usize, st: &FftState<'_>, m: u
 // Upstream C: celt/kiss_fft.c:kf_bfly3
 #[inline]
 fn butterfly3(fout: &mut [Complex<i32>], fstride: usize, st: &FftState<'_>, m: usize) {
-    const EPI3_IM: i16 = -qconst32(0.866_025_4_f32, 15) as i16;
+    const EPI3_IM: i16 = -qconst32(0.866_025_4_f32 as f64, 15) as i16;
     let tw = st.twiddles;
     for chunk in fout.chunks_exact_mut(3 * m) {
         let (f0, rest) = chunk.split_at_mut(m);
@@ -252,12 +252,12 @@ fn butterfly3(fout: &mut [Complex<i32>], fstride: usize, st: &FftState<'_>, m: u
 #[inline]
 fn butterfly5(fout: &mut [Complex<i32>], fstride: usize, st: &FftState<'_>, m: usize) {
     const YA: Complex<i16> = Complex::new(
-        qconst32(0.309_017_f32, 15) as i16,
-        -qconst32(0.951_056_54_f32, 15) as i16,
+        qconst32(0.309_017_f32 as f64, 15) as i16,
+        -qconst32(0.951_056_54_f32 as f64, 15) as i16,
     );
     const YB: Complex<i16> = Complex::new(
-        -qconst32(0.809_017_f32, 15) as i16,
-        -qconst32(0.587_785_24_f32, 15) as i16,
+        -qconst32(0.809_017_f32 as f64, 15) as i16,
+        -qconst32(0.587_785_24_f32 as f64, 15) as i16,
     );
     let tw = st.twiddles;
     for chunk in fout.chunks_exact_mut(5 * m) {

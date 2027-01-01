@@ -461,7 +461,7 @@ impl PlcState {
         if self.read_fec_or_predict(&mut feat_tmp, arch) {
             self.loss_count = 0;
         } else {
-            self.loss_count += 1;
+            self.loss_count = self.loss_count.saturating_add(1);
         }
         self.features[..NB_FEATURES].copy_from_slice(&feat_tmp);
 

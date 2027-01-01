@@ -422,7 +422,7 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
 /// The first entry is the distance to 0. An extra one at the end is the
 /// distance to 1, and must be at least 1.
 // Upstream C: silk/NLSF_stabilize.c:silk_NLSF_stabilize
-pub(crate) fn nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
+pub fn nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
     let mut i: usize;
     let mut i_min: usize;
     let mut k: usize;
