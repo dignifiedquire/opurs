@@ -139,4 +139,14 @@ int opurs_silk_encode_frame(silk_encoder_state_FLP *st, unsigned char *packet, i
    return bytes;
 }
 
+opus_int32 opurs_silk_div32_varq(opus_int32 a32, opus_int32 b32, int qres)
+{
+   return silk_DIV32_varQ(a32, b32, qres);
+}
+
+opus_int32 opurs_silk_inverse32_varq(opus_int32 b32, int qres)
+{
+   return silk_INVERSE32_varQ(b32, qres);
+}
+
 #endif
