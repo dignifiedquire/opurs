@@ -10,7 +10,7 @@ use std::{
 
 use libopus_sys as c;
 use opurs::{
-    Application, Channels, Decoder, Encoder, Input, SampleRate,
+    Application, Channels, Complexity, Decoder, Encoder, Input, SampleRate,
     internals::{
         decoder_state::{ComfortNoiseState, ConcealmentState, DecoderState, silk_decoder},
         hot_functions::SignalType,
@@ -18,6 +18,7 @@ use opurs::{
     },
 };
 use opurs_tools::parity;
+use proptest::prelude::*;
 use rand_core::Rng;
 use test_common::{
     TestRng,
@@ -103,6 +104,13 @@ const LIMIT_PACKETS: [(SampleRate, SignalType, [&str; 3]); 6] = [
 ];
 /// The number of variants of each run of packets, with up to two changed bytes.
 const LIMIT_VARIANTS: usize = 8;
+/// Packets of a single mono frame with fields at the ends of their ranges, in hex.
+///
+/// Together they have every filter of the long-term prediction, the shortest and the longest lags,
+/// the lowest and the highest gains, the largest NLSF residuals and the largest pulses. The pairs
+/// at the end take the sum of the excitation and the long-term prediction close to the limit of 32
+/// bits.
+const RANGE_LIMIT_PACKETS: &str = include_str!("silk_limit_packets.txt");
 /// Whether C multiplies two values of 32 bits in 64 bits.
 ///
 /// Where it does not, the products of a filter state at the limits overflow in C.
@@ -381,36 +389,50 @@ fn read_hex(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Decodes `packets` of 20 ms in opurs, and compares the results, the samples and the SILK state
-/// with C where [`C_MULTIPLIES_IN_64_BITS`] holds.
+/// Decodes `packets` of up to 20 ms with the new `decoder`, and conceals 20 ms for an empty one.
 ///
-/// Returns whether the state of the synthesis filter reached its lowest and its highest value
-/// after a voiced frame if `signal_type` is voiced, and after another frame if not.
-fn compare_synthesis(
-    sample_rate: SampleRate,
-    signal_type: SignalType,
+/// Compares the results, the samples and the SILK state with C where [`C_MULTIPLIES_IN_64_BITS`]
+/// holds, and passes the state of the first channel after each packet to `inspect`.
+fn compare_decoding(
+    mut decoder: Decoder,
     packets: &[Vec<u8>],
     context: &str,
-) -> [bool; 2] {
-    let mut decoder = Decoder::new(sample_rate, Channels::Mono).unwrap();
+    mut inspect: impl FnMut(&DecoderState),
+) {
+    let (sample_rate, channels) = (decoder.sample_rate(), decoder.channels());
     let c_decoder = C_MULTIPLIES_IN_64_BITS.then(|| {
         let mut error = 0;
         // SAFETY: `error` is a live `i32` that the call writes its status into.
-        let decoder = unsafe { c::opus_decoder_create(sample_rate as i32, 1, &raw mut error) };
-        NonNull::new(decoder).expect("a decoder of C")
+        let c_decoder =
+            unsafe { c::opus_decoder_create(sample_rate as i32, channels as i32, &raw mut error) };
+        let c_decoder = NonNull::new(c_decoder).expect("a decoder of C");
+        let complexity = i32::from(decoder.complexity().get());
+        // SAFETY: the decoder is initialized, and the request takes an `i32`.
+        let result = unsafe {
+            c::opus_decoder_ctl(
+                c_decoder.as_ptr(),
+                c::OPUS_SET_COMPLEXITY_REQUEST,
+                complexity,
+            )
+        };
+        assert_eq!(result, 0);
+        c_decoder
     });
     let frame_size = sample_rate as usize / 50;
-    let mut pcm = vec![0; frame_size];
-    let mut c_pcm = vec![0; frame_size];
-    let mut reached = [false; 2];
+    let mut pcm = vec![0; frame_size * channels as usize];
+    let mut c_pcm = pcm.clone();
     for (index, packet) in packets.iter().enumerate() {
-        let result = match decoder.decode(Input::Packet(packet), &mut pcm) {
+        let input = match packet.as_slice() {
+            [] => Input::Lost,
+            packet => Input::Packet(packet),
+        };
+        let result = match decoder.decode(input, &mut pcm) {
             Ok(samples) => samples as i32,
             Err(error) => i32::from(error),
         };
         if let Some(c_decoder) = c_decoder {
             // SAFETY: the decoder is initialized, `packet` has the given length, and `c_pcm` has
-            // room for `frame_size` samples of the single channel.
+            // room for `frame_size` samples of each channel. C reads no byte of an empty packet.
             let c_result = unsafe {
                 c::opus_decode(
                     c_decoder.as_ptr(),
@@ -433,17 +455,33 @@ fn compare_synthesis(
                 );
             }
         }
-        let state = &silk_decoder(&decoder).channel_state[0];
-        let is_voiced = state.indices.signal_type == SignalType::Voiced;
-        if is_voiced == (signal_type == SignalType::Voiced) {
-            reached[0] |= state.s_lpc_q14_buf.contains(&i32::MIN);
-            reached[1] |= state.s_lpc_q14_buf.contains(&i32::MAX);
-        }
+        inspect(&silk_decoder(&decoder).channel_state[0]);
     }
     if let Some(c_decoder) = c_decoder {
         // SAFETY: `opus_decoder_create` returned the decoder, and nothing uses it after this.
         unsafe { c::opus_decoder_destroy(c_decoder.as_ptr()) };
     }
+}
+
+/// Decodes `packets` of 20 ms with [`compare_decoding`].
+///
+/// Returns whether the state of the synthesis filter reached its lowest and its highest value
+/// after a voiced frame if `signal_type` is voiced, and after another frame if not.
+fn compare_synthesis(
+    sample_rate: SampleRate,
+    signal_type: SignalType,
+    packets: &[Vec<u8>],
+    context: &str,
+) -> [bool; 2] {
+    let mut reached = [false; 2];
+    let decoder = Decoder::new(sample_rate, Channels::Mono).unwrap();
+    compare_decoding(decoder, packets, context, |state| {
+        let is_voiced = state.indices.signal_type == SignalType::Voiced;
+        if is_voiced == (signal_type == SignalType::Voiced) {
+            reached[0] |= state.s_lpc_q14_buf.contains(&i32::MIN);
+            reached[1] |= state.s_lpc_q14_buf.contains(&i32::MAX);
+        }
+    });
     reached
 }
 
@@ -471,6 +509,32 @@ fn synthesis_at_the_limits_of_the_filter_state_matches_c() {
                 compare_synthesis(sample_rate, signal_type, packets, &context);
             }
         }
+    }
+}
+
+/// Returns the packets of lines of [`RANGE_LIMIT_PACKETS`], and an empty one for each loss.
+fn range_limit_packets() -> impl Strategy<Value = Vec<Vec<u8>>> {
+    let runs: Vec<Vec<_>> = RANGE_LIMIT_PACKETS
+        .lines()
+        .map(|line| line.split(' ').map(read_hex).collect())
+        .collect();
+    let run = prop_oneof![4 => prop::sample::select(runs), 1 => Just(vec![Vec::new()])];
+    prop::collection::vec(run, 1..=40).prop_map(|runs| runs.concat())
+}
+
+proptest! {
+    #[test]
+    fn packets_at_the_ends_of_their_field_ranges_decode_like_c(
+        packets in range_limit_packets(),
+        sample_rate in prop::sample::select(SAMPLE_RATES),
+        channels in prop::sample::select(&[Channels::Mono, Channels::Stereo]),
+        complexity in 0..=10u8,
+        level in prop::sample::select(parity::arch_levels()),
+    ) {
+        parity::set_arch_cap(level);
+        let mut decoder = Decoder::new(sample_rate, channels).unwrap();
+        decoder.set_complexity(Complexity::try_from(complexity).unwrap());
+        compare_decoding(decoder, &packets, "range limits", |_| {});
     }
 }
 

@@ -91,6 +91,10 @@ name = "fixed_point_vectors"
 required-features = ["fixed-point"]
 
 [[test]]
+name = "silk_fixed_point_c_parity"
+required-features = ["hot-functions"]
+
+[[test]]
 name = "silk_frame_c_parity"
 required-features = ["hot-functions"]
 
