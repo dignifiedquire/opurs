@@ -512,22 +512,7 @@ impl Decoder {
                 #[cfg(feature = "deep-plc")]
                 lpcnet,
             );
-            let decode_buffer_size = self.buffer_size();
-            let n = short_mdct_size << lm;
-            let samples = n / self.downsample;
-            deemphasis(
-                &self.decode_mem[decode_buffer_size - n..],
-                decode_buffer_size + mode.overlap,
-                &mut pcm[..samples * self.channels],
-                self.channels,
-                self.downsample,
-                &mode.preemph,
-                &mut self.preemph_mem_d,
-                output_mode,
-                &mut self.scratch,
-                self.deemphasis_arch,
-            );
-            return Ok(samples);
+            return Ok(self.write_output(pcm, lm, output_mode));
         };
         // Upstream clears `blend` here so the Opus layer knows concealment has ended.
         #[cfg(feature = "deep-plc")]
@@ -538,44 +523,63 @@ impl Decoder {
             self.skip_plc = false;
         }
         // The two coders borrow for different lifetimes, so each has a call of its own.
-        if let Some(dec) = dec {
-            return self.decode_body(
-                pcm,
+        let result = if let Some(dec) = dec {
+            self.decode_body(
                 dec,
-                output_mode,
                 data.len(),
                 channels,
                 lm,
                 #[cfg(feature = "qext")]
                 qext_payload,
-            );
-        }
-        let mut dec = RangeCoder::new_decoder(data);
-        self.decode_body(
-            pcm,
-            &mut dec,
-            output_mode,
-            data.len(),
-            channels,
-            lm,
-            #[cfg(feature = "qext")]
-            qext_payload,
-        )
+            )
+        } else {
+            self.decode_body(
+                &mut RangeCoder::new_decoder(data),
+                data.len(),
+                channels,
+                lm,
+                #[cfg(feature = "qext")]
+                qext_payload,
+            )
+        };
+        // A frame that needs too many bits has output too.
+        let samples = self.write_output(pcm, lm, output_mode);
+        result.map(|()| samples)
     }
 
-    /// Decodes a frame of `len` bytes from `dec`, and returns the samples per channel.
+    /// Writes the frame at the end of `decode_mem` to `pcm`, and returns its samples per channel.
+    #[inline]
+    fn write_output(&mut self, pcm: &mut [f32], lm: i32, output_mode: OutputMode) -> usize {
+        let mode = self.mode;
+        let decode_buffer_size = self.buffer_size();
+        let n = mode.short_mdct_size << lm;
+        let samples = n / self.downsample;
+        deemphasis(
+            &self.decode_mem[decode_buffer_size - n..],
+            decode_buffer_size + mode.overlap,
+            &mut pcm[..samples * self.channels],
+            self.channels,
+            self.downsample,
+            &mode.preemph,
+            &mut self.preemph_mem_d,
+            output_mode,
+            &mut self.scratch,
+            self.deemphasis_arch,
+        );
+        samples
+    }
+
+    /// Decodes a frame of `len` bytes from `dec`, without the de-emphasis.
     // Upstream C: celt/celt_decoder.c:celt_decode_with_ec_dred
     #[inline]
     fn decode_body(
         &mut self,
-        pcm: &mut [f32],
         dec: &mut RangeCoder<'_>,
-        output_mode: OutputMode,
         len: usize,
         channels: usize,
         lm: i32,
         #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
-    ) -> Result<usize, Error> {
+    ) -> Result<(), Error> {
         let mode = self.mode;
         let nb_ebands = mode.nb_ebands;
         let ebands = mode.ebands;
@@ -1104,19 +1108,6 @@ impl Decoder {
         if qext_packet_bits > 0 {
             self.rng ^= ext_dec.rng();
         }
-        let samples = n / self.downsample;
-        deemphasis(
-            &self.decode_mem[out_syn_off..],
-            chan_stride,
-            &mut pcm[..samples * coded_channels],
-            coded_channels,
-            self.downsample,
-            &mode.preemph,
-            &mut self.preemph_mem_d,
-            output_mode,
-            &mut self.scratch,
-            self.deemphasis_arch,
-        );
         self.loss_duration = 0;
         self.plc_duration = 0;
         self.last_frame_type = FrameType::Normal;
@@ -1131,7 +1122,7 @@ impl Decoder {
         if dec.error() {
             self.error = true;
         }
-        Ok(samples)
+        Ok(())
     }
 }
 

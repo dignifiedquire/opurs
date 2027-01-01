@@ -426,56 +426,22 @@ impl Decoder {
                 );
                 let sig = &sig_buf[LPC_ORDER..];
                 if need_pitch_search {
-                    let mut ac: [f32; 25] = [0.; 25];
-                    autocorrelation(
+                    plc_lpc(
+                        lpc,
                         &sig[exc_length - max_period..],
-                        &mut ac,
-                        Some(&window[..overlap]),
-                        overlap,
-                        LPC_ORDER,
+                        &window[..overlap],
+                        qext_scale,
                         scratch,
                         self.arch,
                     );
-                    // This adds a noise floor of -40 dB.
-                    ac[0] *= 1.0001f32;
-                    // Lag windowing stabilizes the recursion of `compute_lpc`.
-                    for i in 1..=LPC_ORDER {
-                        ac[i] -= ac[i] * (0.008f32 * 0.008f32) * i as f32 * i as f32;
-                    }
-                    // Most signals at 96 kHz are almost empty above 24 kHz, which alone gives a
-                    // prediction gain of 20 to 25 dB.
-                    let min_error = if qext_scale == 2 { 3e-5f32 } else { 0.001f32 };
-                    compute_lpc(lpc, &ac, min_error);
                 }
                 let exc = &mut scratch[..exc_length];
                 fir::<LPC_ORDER>(sig_buf, lpc, exc, self.arch);
-                // Energy of the `k`th last period.
-                let energy = |k: usize| {
-                    let mut sum: f32 = 1.0;
-                    for &e in &exc[exc_length - k * period..][..period] {
-                        sum += e * e;
-                    }
-                    sum
-                };
-                let last_energy = energy(1);
-                if need_pitch_search {
-                    // A signal that decays keeps its decay, so that the concealment adds no energy.
-                    let e2 = energy(2);
-                    let e1 = if last_energy < e2 { last_energy } else { e2 };
-                    self.plc_decay[c] = sqrt(e1 / e2);
-                }
-                let decay = self.plc_decay[c];
+                let decay = &mut self.plc_decay[c];
                 // Several periods are repeated together, so that a short sequence does not repeat
-                // too often. Their energies differ from the last one by at most 6 dB.
-                let mut periods = 1;
-                while periods < exc_length / period {
-                    let energy = energy(periods + 1);
-                    if energy < 0.25f32 * last_energy || last_energy < 0.25f32 * energy {
-                        break;
-                    }
-                    periods += 1;
-                }
-                let pitch_index = periods * period;
+                // too often.
+                let pitch_index =
+                    period * similar_periods(exc, period, need_pitch_search.then_some(&mut *decay));
                 if follows_packet {
                     old_overlap.copy_from_slice(
                         &self.decode_mem[ch_off + decode_buffer_size..][..overlap / 2],
@@ -486,27 +452,19 @@ impl Decoder {
                 let extrapolation_offset = exc_length - pitch_index;
                 // The next frame overlaps the last `overlap` samples.
                 let extrapolation_len = n + overlap;
-                let mut attenuation: f32 = fade * decay;
-                let mut j = 0;
-                // The energy of the decoded audio the excitation comes from, attenuated like it.
-                let mut s1: f32 = 0.0;
-                for i in 0..extrapolation_len {
-                    if j >= pitch_index {
-                        j -= pitch_index;
-                        attenuation *= decay;
-                    }
-                    self.decode_mem[ch_off + decode_buffer_size - n + i] =
-                        attenuation * exc[extrapolation_offset + j];
-                    let tmp = attenuation * sig[extrapolation_offset + j];
-                    s1 += tmp * tmp;
-                    j += 1;
-                }
                 let mut lpc_mem: [f32; 24] = [0.; 24];
                 for (i, mem) in lpc_mem.iter_mut().enumerate() {
                     *mem = self.decode_mem[ch_off + decode_buffer_size - n - 1 - i];
                 }
                 let out =
                     &mut self.decode_mem[ch_off + decode_buffer_size - n..][..extrapolation_len];
+                let energy = repeat_excitation(
+                    out,
+                    &exc[extrapolation_offset..],
+                    &sig[extrapolation_offset..],
+                    fade,
+                    *decay,
+                );
                 iir::<LPC_ORDER>(
                     out,
                     extrapolation_len,
@@ -515,25 +473,7 @@ impl Decoder {
                     scratch,
                     self.arch,
                 );
-                let mut s2: f32 = 0.0;
-                for &sample in &*out {
-                    s2 += sample * sample;
-                }
-                // The synthesis has too much energy if the signal changed within the last periods.
-                // A NaN from the filter takes the first branch.
-                if s1.partial_cmp(&(0.2f32 * s2)) != Some(Ordering::Greater) {
-                    out.fill(0.0);
-                } else if s1 < s2 {
-                    // Upstream's SHR32(S1,1) is a no-op in the float build.
-                    let ratio: f32 = sqrt((s1 + 1.0) / (s2 + 1.0));
-                    let (faded, rest) = out.split_at_mut(overlap);
-                    for (sample, &w) in faded.iter_mut().zip(window) {
-                        *sample *= Q15ONE - w * (1.0f32 - ratio);
-                    }
-                    for sample in rest {
-                        *sample *= ratio;
-                    }
-                }
+                limit_energy(out, energy, &window[..overlap]);
                 // The last packet also holds folded audio of the first 2.5 ms. The extrapolation is
                 // folded too, without the postfilter, and both overlap like two decoded frames.
                 if follows_packet {
@@ -549,14 +489,12 @@ impl Decoder {
                         self.arch,
                         mode.tap_spacing(),
                     );
-                    for i in 0..overlap / 2 {
-                        let w1 = window[i];
-                        let w2 = window[overlap - 1 - i];
-                        let x2 = old_overlap[i];
-                        let x1 = w2 * etmp[overlap - 1 - i] - w1 * etmp[i];
-                        channel[start + i] = w2 * x2 - w1 * x1;
-                        channel[start + overlap - 1 - i] = w1 * x2 + w2 * x1;
-                    }
+                    blend_overlap(
+                        &mut channel[start..start + overlap],
+                        old_overlap,
+                        etmp,
+                        &window[..overlap],
+                    );
                     comb_filter_inplace(
                         &mut channel[..start + overlap],
                         start,
@@ -570,76 +508,7 @@ impl Decoder {
             }
             #[cfg(feature = "deep-plc")]
             if curr_neural && let Some(lpcnet) = lpcnet {
-                use crate::dnn::spectrum::{FRAME_SIZE, PREEMPHASIS};
-
-                let base = decode_buffer_size - n;
-                // The periodic concealment's first `overlap` samples, kept for the cross-fade.
-                let mut buf_copy = [0f32; 2 * 240];
-                for c in 0..channels {
-                    let start = c * chan_stride + base;
-                    buf_copy[c * overlap..(c + 1) * overlap]
-                        .copy_from_slice(&self.decode_mem[start..start + overlap]);
-                }
-                // The PLC covers the frame, the resampling delay and the overlap at the end.
-                let samples_needed16k = (n + SINC_ORDER + overlap) / 3;
-                if !last_neural {
-                    self.plc_fill = 0;
-                }
-                while self.plc_fill < samples_needed16k {
-                    let fill = self.plc_fill;
-                    lpcnet.conceal(&mut self.plc_pcm[fill..fill + FRAME_SIZE], self.arch);
-                    self.plc_fill += FRAME_SIZE;
-                }
-                let buf = &mut self.decode_mem[..chan_stride];
-                let pcm16k = &self.plc_pcm;
-                let tap = |pcm: i16, coef: f32| (3 * i32::from(pcm)) as f32 * coef;
-                for i in 0..(n + overlap) / 3 {
-                    let mut sum = 0f32;
-                    for j in 0..17 {
-                        sum += tap(pcm16k[i + j], SINC_FILTER[3 * j]);
-                    }
-                    buf[base + 3 * i] = sum;
-                    let mut sum = 0f32;
-                    for j in 0..16 {
-                        sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 2]);
-                    }
-                    buf[base + 3 * i + 1] = sum;
-                    let mut sum = 0f32;
-                    for j in 0..16 {
-                        sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 1]);
-                    }
-                    buf[base + 3 * i + 2] = sum;
-                }
-                self.plc_pcm.copy_within(n / 3..self.plc_fill, 0);
-                self.plc_fill -= n / 3;
-                let buf = &mut self.decode_mem[..chan_stride];
-                for sample in &mut buf[base..base + n] {
-                    let tmp = *sample;
-                    *sample -= PREEMPHASIS * self.plc_preemphasis_mem;
-                    self.plc_preemphasis_mem = tmp;
-                }
-                let mut overlap_mem = self.plc_preemphasis_mem;
-                for sample in &mut buf[decode_buffer_size..decode_buffer_size + overlap] {
-                    let tmp = *sample;
-                    *sample -= PREEMPHASIS * overlap_mem;
-                    overlap_mem = tmp;
-                }
-                // The neural PLC is mono, so both channels get its output.
-                if channels == 2 {
-                    self.decode_mem
-                        .copy_within(..decode_buffer_size + overlap, chan_stride);
-                }
-                // The first neural frame fades in from the periodic concealment over 2.5 ms.
-                if !last_neural {
-                    for c in 0..channels {
-                        let start = c * chan_stride + base;
-                        for i in 0..overlap {
-                            self.decode_mem[start + i] = (1.0 - window[i])
-                                * buf_copy[c * overlap + i]
-                                + window[i] * self.decode_mem[start + i];
-                        }
-                    }
-                }
+                self.conceal_neural(n, lpcnet);
             }
             self.prefilter_and_fold = true;
         }
@@ -652,6 +521,213 @@ impl Decoder {
             self.skip_plc = false;
         }
         self.last_frame_type = curr_frame_type;
+    }
+
+    /// Replaces the last `n` samples and the overlap by the output of the neural PLC.
+    // Upstream C: celt/celt_decoder.c:celt_decode_lost
+    #[cfg(feature = "deep-plc")]
+    fn conceal_neural(&mut self, n: usize, lpcnet: &mut PlcState) {
+        use crate::dnn::spectrum::{FRAME_SIZE, PREEMPHASIS};
+
+        let channels = self.channels;
+        let overlap = self.mode.overlap;
+        let window = self.mode.window;
+        let decode_buffer_size = self.buffer_size();
+        let chan_stride = decode_buffer_size + overlap;
+        let last_neural = self.last_frame_type.is_neural();
+        let base = decode_buffer_size - n;
+        // The periodic concealment's first `overlap` samples, kept for the cross-fade.
+        let mut buf_copy = [0f32; 2 * 240];
+        for c in 0..channels {
+            let start = c * chan_stride + base;
+            buf_copy[c * overlap..(c + 1) * overlap]
+                .copy_from_slice(&self.decode_mem[start..start + overlap]);
+        }
+        // The PLC covers the frame, the resampling delay and the overlap at the end.
+        let samples_needed16k = (n + SINC_ORDER + overlap) / 3;
+        if !last_neural {
+            self.plc_fill = 0;
+        }
+        while self.plc_fill < samples_needed16k {
+            let fill = self.plc_fill;
+            lpcnet.conceal(&mut self.plc_pcm[fill..fill + FRAME_SIZE], self.arch);
+            self.plc_fill += FRAME_SIZE;
+        }
+        let buf = &mut self.decode_mem[..chan_stride];
+        let pcm16k = &self.plc_pcm;
+        let tap = |pcm: i16, coef: f32| (3 * i32::from(pcm)) as f32 * coef;
+        for i in 0..(n + overlap) / 3 {
+            let mut sum = 0f32;
+            for j in 0..17 {
+                sum += tap(pcm16k[i + j], SINC_FILTER[3 * j]);
+            }
+            buf[base + 3 * i] = sum;
+            let mut sum = 0f32;
+            for j in 0..16 {
+                sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 2]);
+            }
+            buf[base + 3 * i + 1] = sum;
+            let mut sum = 0f32;
+            for j in 0..16 {
+                sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 1]);
+            }
+            buf[base + 3 * i + 2] = sum;
+        }
+        self.plc_pcm.copy_within(n / 3..self.plc_fill, 0);
+        self.plc_fill -= n / 3;
+        let buf = &mut self.decode_mem[..chan_stride];
+        for sample in &mut buf[base..base + n] {
+            let tmp = *sample;
+            *sample -= PREEMPHASIS * self.plc_preemphasis_mem;
+            self.plc_preemphasis_mem = tmp;
+        }
+        let mut overlap_mem = self.plc_preemphasis_mem;
+        for sample in &mut buf[decode_buffer_size..decode_buffer_size + overlap] {
+            let tmp = *sample;
+            *sample -= PREEMPHASIS * overlap_mem;
+            overlap_mem = tmp;
+        }
+        // The neural PLC is mono, so both channels get its output.
+        if channels == 2 {
+            self.decode_mem
+                .copy_within(..decode_buffer_size + overlap, chan_stride);
+        }
+        // The first neural frame fades in from the periodic concealment over 2.5 ms.
+        if !last_neural {
+            for c in 0..channels {
+                let start = c * chan_stride + base;
+                for i in 0..overlap {
+                    self.decode_mem[start + i] = (1.0 - window[i]) * buf_copy[c * overlap + i]
+                        + window[i] * self.decode_mem[start + i];
+                }
+            }
+        }
+    }
+}
+
+/// Computes the coefficients of the concealment from the last decoded audio.
+// Upstream C: celt/celt_decoder.c:celt_decode_lost
+fn plc_lpc(
+    lpc: &mut [f32],
+    sig: &[f32],
+    window: &[f32],
+    qext_scale: usize,
+    scratch: &mut [f32],
+    arch: Arch,
+) {
+    let mut ac: [f32; 25] = [0.; 25];
+    autocorrelation(
+        sig,
+        &mut ac,
+        Some(window),
+        window.len(),
+        LPC_ORDER,
+        scratch,
+        arch,
+    );
+    // This adds a noise floor of -40 dB.
+    ac[0] *= 1.0001f32;
+    // Lag windowing stabilizes the recursion of `compute_lpc`.
+    for i in 1..=LPC_ORDER {
+        ac[i] -= ac[i] * (0.008f32 * 0.008f32) * i as f32 * i as f32;
+    }
+    // Most signals at 96 kHz are almost empty above 24 kHz, which alone gives a prediction gain of
+    // 20 to 25 dB.
+    let min_error = if qext_scale == 2 { 3e-5f32 } else { 0.001f32 };
+    compute_lpc(lpc, &ac, min_error);
+}
+
+/// Returns how many periods at the end of `exc` have an energy within 6 dB of that of the last one.
+///
+/// `decay` receives the gain from the second last period to the last one.
+// Upstream C: celt/celt_decoder.c:celt_decode_lost
+fn similar_periods(exc: &[f32], period: usize, decay: Option<&mut f32>) -> usize {
+    // Energy of the `k`th last period.
+    let energy = |k: usize| {
+        let mut sum: f32 = 1.0;
+        for &e in &exc[exc.len() - k * period..][..period] {
+            sum += e * e;
+        }
+        sum
+    };
+    let last_energy = energy(1);
+    if let Some(decay) = decay {
+        // A signal that decays keeps its decay, so that the concealment adds no energy.
+        let e2 = energy(2);
+        let e1 = if last_energy < e2 { last_energy } else { e2 };
+        *decay = sqrt(e1 / e2);
+    }
+    let mut periods = 1;
+    while periods < exc.len() / period {
+        let energy = energy(periods + 1);
+        if energy < 0.25f32 * last_energy || last_energy < 0.25f32 * energy {
+            break;
+        }
+        periods += 1;
+    }
+    periods
+}
+
+/// Fills `out` with copies of the excitation that fade by `decay`, and returns their energy.
+///
+/// The energy is that of `sig`, the decoded audio the excitation comes from, with the same fade.
+// Upstream C: celt/celt_decoder.c:celt_decode_lost
+fn repeat_excitation(out: &mut [f32], exc: &[f32], sig: &[f32], fade: f32, decay: f32) -> f32 {
+    let mut attenuation: f32 = fade * decay;
+    let mut j = 0;
+    let mut s1: f32 = 0.0;
+    for out in out {
+        if j >= exc.len() {
+            j -= exc.len();
+            attenuation *= decay;
+        }
+        *out = attenuation * exc[j];
+        let tmp = attenuation * sig[j];
+        s1 += tmp * tmp;
+        j += 1;
+    }
+    s1
+}
+
+/// Attenuates the output of the synthesis filter if it has more energy than `s1`.
+///
+/// The gain fades in over the length of `window`.
+// Upstream C: celt/celt_decoder.c:celt_decode_lost
+fn limit_energy(out: &mut [f32], s1: f32, window: &[f32]) {
+    let mut s2: f32 = 0.0;
+    for &sample in &*out {
+        s2 += sample * sample;
+    }
+    // The synthesis has too much energy if the signal changed within the last periods. A NaN from
+    // the filter takes the first branch.
+    if s1.partial_cmp(&(0.2f32 * s2)) != Some(Ordering::Greater) {
+        out.fill(0.0);
+    } else if s1 < s2 {
+        // Upstream's SHR32(S1,1) is a no-op in the float build.
+        let ratio: f32 = sqrt((s1 + 1.0) / (s2 + 1.0));
+        let (faded, rest) = out.split_at_mut(window.len());
+        for (sample, &w) in faded.iter_mut().zip(window) {
+            *sample *= Q15ONE - w * (1.0f32 - ratio);
+        }
+        for sample in rest {
+            *sample *= ratio;
+        }
+    }
+}
+
+/// Folds the extrapolation in `etmp`, and overlaps it with the folded audio in `old_overlap`.
+///
+/// `old_overlap` has half the length of the other slices.
+// Upstream C: celt/celt_decoder.c:celt_decode_lost
+fn blend_overlap(out: &mut [f32], old_overlap: &[f32], etmp: &[f32], window: &[f32]) {
+    let overlap = window.len();
+    for i in 0..overlap / 2 {
+        let w1 = window[i];
+        let w2 = window[overlap - 1 - i];
+        let x2 = old_overlap[i];
+        let x1 = w2 * etmp[overlap - 1 - i] - w1 * etmp[i];
+        out[i] = w2 * x2 - w1 * x1;
+        out[overlap - 1 - i] = w1 * x2 + w2 * x1;
     }
 }
 
