@@ -50,6 +50,10 @@ impl Number for f32 {}
 /// The numbers of an arithmetic, and the functions of CELT that differ between arithmetics.
 ///
 /// The codec calls them through this trait, and has the rest of its code once.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "mirrors C functions, and Clippy 1.101 ignores this on a function with a `cfg` in its arguments"
+)]
 pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// A gain, a coefficient, or a sample of less precision.
     // Upstream C: celt/arch.h:opus_val16
@@ -120,7 +124,6 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     );
 
     // Upstream C: celt/bands.c:quant_all_bands
-    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_all_bands<'a>(
         direction: Direction,
         m: &'a CustomMode,
