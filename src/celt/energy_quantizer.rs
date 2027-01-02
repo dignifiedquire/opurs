@@ -3,9 +3,12 @@
 
 use core::ops::Range;
 
+use bytemuck::Zeroable;
+
 use crate::{
     celt::{
         allocation::{Allocation, MAX_FINE_BITS},
+        arithmetic::Celt,
         float_cast::floor_to_int,
         math::log2,
         mode::{BandRange, CustomMode},
@@ -215,18 +218,10 @@ fn quant_coarse_energy_impl(
     let prob_model = &E_PROB_MODEL[lm as usize][prediction as usize];
     let mut badness: i32 = 0;
     let mut prev: [f32; 2] = [0.0, 0.0];
-    let coef: f32;
-    let beta: f32;
     if tell + 3 <= budget {
         enc.encode_bit_logp(prediction == EnergyPrediction::Intra, 3);
     }
-    if prediction == EnergyPrediction::Intra {
-        coef = 0.0;
-        beta = BETA_INTRA;
-    } else {
-        beta = BETA_COEF[lm as usize];
-        coef = PRED_COEF[lm as usize];
-    }
+    let (coef, beta) = prediction_coefs(lm, prediction);
     for i in start..end {
         for ch in 0..channels {
             let band = i + ch * nb_ebands;
@@ -500,14 +495,56 @@ pub(crate) fn quant_energy_finalise(
     }
 }
 
+/// Returns the factor for the energy of the last frame, and that for the step of the band below.
+// Upstream C: celt/quant_bands.c:unquant_coarse_energy
+#[inline]
+#[must_use]
+pub(crate) fn prediction_coefs(lm: i32, prediction: EnergyPrediction) -> (f32, f32) {
+    match prediction {
+        EnergyPrediction::Intra => (0.0, BETA_INTRA),
+        EnergyPrediction::Inter => (PRED_COEF[lm as usize], BETA_COEF[lm as usize]),
+    }
+}
+
+/// Adds the coarse step `qi` to the prediction of an energy.
+///
+/// `old_e` goes from the energy of the last frame to the new one. `prev` is the prediction from the
+/// bands below.
+// Upstream C: celt/quant_bands.c:unquant_coarse_energy
+#[inline]
+pub(crate) fn add_energy_step(old_e: &mut f32, prev: &mut f32, (coef, beta): (f32, f32), qi: i32) {
+    let q = qi as f32;
+    *old_e = coef * (-9.0f32).max(*old_e) + *prev + q;
+    *prev = *prev + q - beta * q;
+}
+
+/// Returns the offset that the fine step `q2` with `bits` bits adds to an energy.
+///
+/// `prev` is the number of bits of earlier fine steps.
+// Upstream C: celt/quant_bands.c:unquant_fine_energy
+#[inline]
+#[must_use]
+pub(crate) fn fine_energy(q2: i32, bits: i32, prev: i32) -> f32 {
+    let offset = (q2 as f32 + 0.5f32) * ((1) << (14 - bits)) as f32 * (1.0f32 / 16384.0) - 0.5f32;
+    offset * ((1 << (14 - prev)) as f32 * (1.0f32 / 16384.0))
+}
+
+/// Returns the offset that the last bit `q2` adds to an energy with `fine_quant` fine bits.
+// Upstream C: celt/quant_bands.c:unquant_energy_finalise
+#[inline]
+#[must_use]
+pub(crate) fn last_energy(q2: i32, fine_quant: i32) -> f32 {
+    (q2 as f32 - 0.5f32) * (1 << (14 - fine_quant - 1)) as f32 * (1.0f32 / 16384.0)
+}
+
 /// Decodes the energies of [`quant_coarse_energy`] at a fixed coarse resolution of 6 dB.
 ///
 /// `old_ebands` goes from the energies of the last frame to the decoded ones.
 // Upstream C: celt/quant_bands.c:unquant_coarse_energy
 #[inline]
-pub(crate) fn unquant_coarse_energy(
+pub(crate) fn unquant_coarse_energy<A: Celt>(
     range: &BandRange<'_>,
-    old_ebands: &mut [f32],
+    old_ebands: &mut [A::Val32],
     prediction: EnergyPrediction,
     dec: &mut RangeCoder<'_>,
 ) {
@@ -519,16 +556,8 @@ pub(crate) fn unquant_coarse_energy(
         channels,
     } = range;
     let prob_model = &E_PROB_MODEL[lm as usize][prediction as usize];
-    let mut prev: [f32; 2] = [0.0, 0.0];
-    let coef: f32;
-    let beta: f32;
-    if prediction == EnergyPrediction::Intra {
-        coef = 0.0;
-        beta = BETA_INTRA;
-    } else {
-        beta = BETA_COEF[lm as usize];
-        coef = PRED_COEF[lm as usize];
-    }
+    let mut prev = [A::Val64::zeroed(); 2];
+    let coefs = A::prediction_coefs(lm, prediction);
     let budget = dec.buffer_bits();
     for i in start..end {
         for ch in 0..channels {
@@ -547,10 +576,12 @@ pub(crate) fn unquant_coarse_energy(
             } else {
                 -1
             };
-            let q = qi as f32;
-            let old_e = &mut old_ebands[i + ch * nb_ebands];
-            *old_e = coef * (-9.0f32).max(*old_e) + prev[ch] + q;
-            prev[ch] = prev[ch] + q - beta * q;
+            A::add_energy_step(
+                &mut old_ebands[i + ch * nb_ebands],
+                &mut prev[ch],
+                coefs,
+                qi,
+            );
         }
     }
 }
@@ -558,9 +589,9 @@ pub(crate) fn unquant_coarse_energy(
 /// Decodes the energies of [`quant_fine_energy`] at a finer resolution.
 // Upstream C: celt/quant_bands.c:unquant_fine_energy
 #[inline]
-pub(crate) fn unquant_fine_energy(
+pub(crate) fn unquant_fine_energy<A: Celt>(
     range: &BandRange<'_>,
-    old_ebands: &mut [f32],
+    old_ebands: &mut [A::Val32],
     prev_quant: Option<&[i32]>,
     extra_quant: &[i32],
     dec: &mut RangeCoder<'_>,
@@ -580,10 +611,7 @@ pub(crate) fn unquant_fine_energy(
         let prev = prev_quant.map_or(0, |pq| pq[i]);
         for ch in 0..channels {
             let q2 = dec.decode_bits(extra as u32) as i32;
-            let mut offset =
-                (q2 as f32 + 0.5f32) * ((1) << (14 - extra)) as f32 * (1.0f32 / 16384.0) - 0.5f32;
-            offset *= (1 << (14 - prev)) as f32 * (1.0f32 / 16384.0);
-            old_ebands[i + ch * nb_ebands] += offset;
+            old_ebands[i + ch * nb_ebands] += A::fine_energy(q2, extra, prev);
         }
     }
 }
@@ -591,9 +619,9 @@ pub(crate) fn unquant_fine_energy(
 /// Uses up the remaining `bits_left` bits of a frame, as [`quant_energy_finalise`] coded them.
 // Upstream C: celt/quant_bands.c:unquant_energy_finalise
 #[inline]
-pub(crate) fn unquant_energy_finalise(
+pub(crate) fn unquant_energy_finalise<A: Celt>(
     range: &BandRange<'_>,
-    old_ebands: &mut [f32],
+    old_ebands: &mut [A::Val32],
     allocation: &Allocation,
     mut bits_left: i32,
     dec: &mut RangeCoder<'_>,
@@ -616,9 +644,7 @@ pub(crate) fn unquant_energy_finalise(
             }
             for ch in 0..channels {
                 let q2 = dec.decode_bits(1) as i32;
-                let offset =
-                    (q2 as f32 - 0.5f32) * (1 << (14 - fine_quant - 1)) as f32 * (1.0f32 / 16384.0);
-                old_ebands[i + ch * nb_ebands] += offset;
+                old_ebands[i + ch * nb_ebands] += A::last_energy(q2, fine_quant);
                 bits_left -= 1;
             }
         }

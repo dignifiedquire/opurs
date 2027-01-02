@@ -303,10 +303,12 @@ pub mod hot_functions {
 
     use crate::{
         arch::{Arch, select_arch},
+        arithmetic::Float,
         celt::{
-            encoder, encoder::Encoder, mode::CustomMode, prefilter::PitchSearch, vq,
-            vq::PVQ_SEARCH_SCRATCH_LEN,
+            band_quantizer, bands::Spread, encoder, encoder::Encoder, mode::CustomMode,
+            prefilter::PitchSearch, range_coder::RangeCoder, vq, vq::PVQ_SEARCH_SCRATCH_LEN,
         },
+        enums::PhaseInversion,
         error::Error,
         multistream,
         opus::multistream::encoder::ChannelSource,
@@ -314,7 +316,7 @@ pub mod hot_functions {
     pub use crate::{
         celt::{
             allocation::{bits2pulses, pulses2bits},
-            band_quantizer::{StereoCoding, encode_scratch_len, quant_all_bands},
+            band_quantizer::{StereoCoding, encode_scratch_len},
             decoder::{OutputMode, deemphasis},
             encoder::InputClipping,
             pulses::{decode_pulses, encode_pulses},
@@ -343,6 +345,75 @@ pub mod hot_functions {
         clipping: InputClipping,
     ) {
         encoder::preemphasis(pcm, out, channels, upsample, coef, mem, clipping);
+    }
+
+    /// Encodes or decodes the residual spectrum of the bands from `start` to `end - 1`.
+    // Upstream C: celt/bands.c:quant_all_bands
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+    pub fn quant_all_bands<'a>(
+        direction: Direction,
+        m: &'a CustomMode,
+        start: usize,
+        end: usize,
+        x: &mut [f32],
+        y: Option<&mut [f32]>,
+        collapse_masks: &mut [u8],
+        band_e: &'a [f32],
+        pulses: &mut [i32],
+        blocks: usize,
+        spread: Spread,
+        stereo_coding: StereoCoding,
+        intensity: usize,
+        tf_res: &mut [i32],
+        total_bits: i32,
+        balance: i32,
+        ec: &mut RangeCoder<'_>,
+        lm: i32,
+        coded_bands: usize,
+        seed: &mut u32,
+        complexity: u8,
+        arch: Arch,
+        phase_inversion: PhaseInversion,
+        scratch: &mut [f32],
+        #[cfg(feature = "qext")] ext_ec: &mut RangeCoder<'a>,
+        #[cfg(feature = "qext")] extra_pulses: &[i32],
+        #[cfg(feature = "qext")] ext_total_bits: i32,
+        #[cfg(feature = "qext")] cap: Option<&[i32]>,
+    ) {
+        band_quantizer::quant_all_bands::<Float>(
+            direction,
+            m,
+            start,
+            end,
+            x,
+            y,
+            collapse_masks,
+            band_e,
+            pulses,
+            blocks,
+            spread,
+            stereo_coding,
+            intensity,
+            tf_res,
+            total_bits,
+            balance,
+            ec,
+            lm,
+            coded_bands,
+            seed,
+            complexity,
+            arch,
+            phase_inversion,
+            scratch,
+            #[cfg(feature = "qext")]
+            ext_ec,
+            #[cfg(feature = "qext")]
+            extra_pulses,
+            #[cfg(feature = "qext")]
+            ext_total_bits,
+            #[cfg(feature = "qext")]
+            cap,
+        );
     }
 
     /// Computes the band energies of each channel relative to the masking of its side.

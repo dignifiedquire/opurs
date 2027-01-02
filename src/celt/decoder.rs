@@ -25,10 +25,12 @@ use crate::{
     celt::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
         arithmetic::{Celt, Sample},
-        band_quantizer::decode_scratch_len,
+        band_quantizer::{decode_scratch_len, quant_all_bands},
         bands::{SPREAD_ICDF, Spread},
         comb_filter::{COMBFILTER_MINPERIOD, CombTaps, TAPSET_ICDF, Tapset},
-        energy_quantizer::EnergyPrediction,
+        energy_quantizer::{
+            EnergyPrediction, unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy,
+        },
         float_cast::SIG_SCALE,
         lpc::LPC_ORDER,
         math::VERY_SMALL,
@@ -697,7 +699,7 @@ impl<A: Celt> Decoder<A> {
             lm,
             channels,
         };
-        A::unquant_coarse_energy(
+        unquant_coarse_energy::<A>(
             &range,
             &mut self.old_ebands[..channels * nb_ebands],
             energy_prediction,
@@ -746,7 +748,7 @@ impl<A: Celt> Decoder<A> {
                     } else {
                         EnergyPrediction::Inter
                     };
-                A::unquant_coarse_energy(
+                unquant_coarse_energy::<A>(
                     &BandRange {
                         mode: &qext_mode_struct,
                         start: 0,
@@ -819,7 +821,7 @@ impl<A: Celt> Decoder<A> {
         bits -= anti_collapse_rsv;
         let mut allocation =
             compute_allocation(&range, &offsets, &cap, alloc_trim, bits, None, dec);
-        A::unquant_fine_energy(
+        unquant_fine_energy::<A>(
             &range,
             &mut self.old_ebands[..channels * nb_ebands],
             None,
@@ -835,7 +837,7 @@ impl<A: Celt> Decoder<A> {
         #[cfg(feature = "qext")]
         {
             if qext_packet_bits > 0 {
-                A::unquant_fine_energy(
+                unquant_fine_energy::<A>(
                     &range,
                     &mut self.old_ebands[..channels * nb_ebands],
                     Some(&allocation.fine_quant),
@@ -862,7 +864,7 @@ impl<A: Celt> Decoder<A> {
             BlockSize::Short => 1 << lm,
         };
         let (left, right) = x.split_at_mut(n);
-        A::quant_all_bands(
+        quant_all_bands::<A>(
             Direction::Decode,
             mode,
             start,
@@ -913,7 +915,7 @@ impl<A: Celt> Decoder<A> {
                     }
                     bal
                 };
-                A::unquant_fine_energy(
+                unquant_fine_energy::<A>(
                     qext_range,
                     &mut self.qext_old_band_e[..channels * NB_QEXT_BANDS],
                     None,
@@ -921,7 +923,7 @@ impl<A: Celt> Decoder<A> {
                     &mut ext_dec,
                 );
                 let (left, right) = x.split_at_mut(n);
-                A::quant_all_bands(
+                quant_all_bands::<A>(
                     Direction::Decode,
                     qext_range.mode,
                     0,
@@ -964,7 +966,7 @@ impl<A: Celt> Decoder<A> {
             if qext_packet_bits > 0 {
                 // The QEXT payload refined the energies already, so these bits have no effect.
                 let mut dummy_old = [A::Val32::zeroed(); 2 * 21];
-                A::unquant_energy_finalise(
+                unquant_energy_finalise::<A>(
                     &range,
                     &mut dummy_old[..channels * nb_ebands],
                     &allocation,
@@ -972,7 +974,7 @@ impl<A: Celt> Decoder<A> {
                     dec,
                 );
             } else {
-                A::unquant_energy_finalise(
+                unquant_energy_finalise::<A>(
                     &range,
                     &mut self.old_ebands[..channels * nb_ebands],
                     &allocation,
@@ -982,7 +984,7 @@ impl<A: Celt> Decoder<A> {
             }
         }
         #[cfg(not(feature = "qext"))]
-        A::unquant_energy_finalise(
+        unquant_energy_finalise::<A>(
             &range,
             &mut self.old_ebands[..channels * nb_ebands],
             &allocation,

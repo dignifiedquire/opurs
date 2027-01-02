@@ -3,28 +3,29 @@
 
 use core::f32::consts::FRAC_1_SQRT_2;
 
+use bytemuck::{Pod, Zeroable};
+
 #[cfg(feature = "qext")]
 use crate::celt::math::cos_norm2;
-#[cfg(feature = "qext")]
-use crate::celt::vq::cubic_quant;
-#[cfg(feature = "qext")]
-use crate::celt::vq::cubic_unquant;
 use crate::{
     arch::Arch,
     celt::{
         allocation::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
+        arithmetic::Celt,
         bands::Spread,
-        math::{EPSILON, Q15ONE, ilog, lcg_rand, rsqrt, sqrt, sudiv, udiv},
+        math::{EPSILON, ilog, lcg_rand, rsqrt, sqrt, sudiv, udiv},
         mode::CustomMode,
         pitch::{dual_inner_prod, inner_prod},
         range_coder::{BITRES, Direction, RangeCoder},
-        time_frequency::{BlockOrder, deinterleave_hadamard, haar1, interleave_hadamard},
-        vq::{
-            PVQ_SCRATCH_LEN, PVQ_SEARCH_SCRATCH_LEN, Resynthesis, Split, alg_quant, alg_unquant,
-            renormalise_vector, stereo_itheta,
-        },
+        time_frequency::{BlockOrder, deinterleave_hadamard, interleave_hadamard},
+        vq::{PVQ_SCRATCH_LEN, PVQ_SEARCH_SCRATCH_LEN, Resynthesis, Split, alg_quant, alg_unquant},
     },
     enums::PhaseInversion,
+};
+#[cfg(feature = "qext")]
+use crate::{
+    arithmetic::Float,
+    celt::vq::{cubic_quant, cubic_unquant, stereo_itheta},
 };
 
 /// Bins of the widest CELT band.
@@ -51,7 +52,7 @@ pub(crate) const fn decode_scratch_len(channels: usize) -> usize {
 #[must_use]
 pub const fn encode_scratch_len(channels: usize) -> usize {
     let theta_rdo = if channels == 2 {
-        ThetaRdoScratch::LEN
+        ThetaRdoScratch::<f32>::LEN
     } else {
         0
     };
@@ -73,7 +74,7 @@ enum ThetaRounding {
 /// Amounts of bits are in eighths of a bit.
 // Upstream C: celt/bands.c:band_ctx
 #[derive(derive_more::Debug)]
-struct BandCtx<'a, 'b> {
+pub(crate) struct BandCtx<'a, 'b, A: Celt> {
     encode: bool,
     resynth: Resynthesis,
     m: &'a CustomMode,
@@ -90,7 +91,7 @@ struct BandCtx<'a, 'b> {
     ///
     /// The decoder does not use them.
     #[debug(skip)]
-    band_e: &'a [f32],
+    band_e: &'a [A::Val32],
     /// The state of the noise generator.
     seed: u32,
     arch: Arch,
@@ -101,10 +102,10 @@ struct BandCtx<'a, 'b> {
     avoid_split_noise: bool,
     /// Scratch for the pulses of a partition, or for reordering the bins of a band.
     #[debug(skip)]
-    scratch: &'b mut [f32],
+    scratch: &'b mut [A::Val32],
     /// Scratch for the PVQ searches, present only when encoding.
     #[debug(skip)]
-    search_scratch: Option<&'b mut [f32]>,
+    search_scratch: Option<&'b mut [A::Val32]>,
     /// The coder of the quality extension.
     #[cfg(feature = "qext")]
     ext_ec: &'b mut RangeCoder<'a>,
@@ -121,7 +122,7 @@ struct BandCtx<'a, 'b> {
     cap: Option<&'b [i32]>,
 }
 
-impl BandCtx<'_, '_> {
+impl<A: Celt> BandCtx<'_, '_, A> {
     #[inline]
     fn snapshot(&self) -> BandCtxSnapshot {
         BandCtxSnapshot {
@@ -180,8 +181,8 @@ impl BandCtx<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn compute_theta(
         &mut self,
-        x: &mut [f32],
-        y: &mut [f32],
+        x: &mut [A::Val32],
+        y: &mut [A::Val32],
         b: &mut i32,
         blocks: usize,
         b0: usize,
@@ -217,12 +218,12 @@ impl BandCtx<'_, '_> {
         if encode {
             #[cfg(feature = "qext")]
             {
-                itheta_q30 = stereo_itheta(x, y, split, self.arch);
+                itheta_q30 = A::stereo_itheta(x, y, split, self.arch);
                 itheta = itheta_q30 >> 16;
             }
             #[cfg(not(feature = "qext"))]
             {
-                itheta = stereo_itheta(x, y, split, self.arch) >> 16;
+                itheta = A::stereo_itheta(x, y, split, self.arch) >> 16;
             }
         } else {
             #[cfg(feature = "qext")]
@@ -403,9 +404,9 @@ impl BandCtx<'_, '_> {
             }
             if encode && stereo {
                 if itheta == 0 {
-                    intensity_stereo(m, x, y, band_e, i);
+                    A::intensity_stereo(m, x, y, band_e, i);
                 } else {
-                    stereo_split(x, y);
+                    A::stereo_split(x, y);
                 }
             }
         } else if stereo {
@@ -416,7 +417,7 @@ impl BandCtx<'_, '_> {
                         *yv = -*yv;
                     }
                 }
-                intensity_stereo(m, x, y, band_e, i);
+                A::intensity_stereo(m, x, y, band_e, i);
             }
             if *b > (2) << BITRES && self.remaining_bits > (2) << BITRES {
                 if encode {
@@ -474,9 +475,9 @@ impl BandCtx<'_, '_> {
     #[inline]
     fn quant_band_n1(
         &mut self,
-        x: &mut [f32],
-        y: Option<&mut [f32]>,
-        lowband_out: Option<&mut [f32]>,
+        x: &mut [A::Val32],
+        y: Option<&mut [A::Val32]>,
+        lowband_out: Option<&mut [A::Val32]>,
         ec: &mut RangeCoder<'_>,
     ) -> u32 {
         let encode = self.encode;
@@ -485,7 +486,7 @@ impl BandCtx<'_, '_> {
             let mut sign: i32 = 0;
             if self.remaining_bits >= (1) << BITRES {
                 if encode {
-                    sign = i32::from(x[0] < 0.0f32);
+                    sign = i32::from(x[0] < A::Val32::zeroed());
                     ec.encode_bits(sign as u32, 1);
                 } else {
                     sign = ec.decode_bits(1) as i32;
@@ -493,7 +494,7 @@ impl BandCtx<'_, '_> {
                 self.remaining_bits -= (1) << BITRES;
             }
             if self.resynth == Resynthesis::Run {
-                x[0] = if sign != 0 { -1.0 } else { 1.0 };
+                x[0] = if sign != 0 { -A::NORM_ONE } else { A::NORM_ONE };
             }
         }
         // c=1: process y (if stereo)
@@ -501,7 +502,7 @@ impl BandCtx<'_, '_> {
             let mut sign: i32 = 0;
             if self.remaining_bits >= (1) << BITRES {
                 if encode {
-                    sign = i32::from(yv[0] < 0.0f32);
+                    sign = i32::from(yv[0] < A::Val32::zeroed());
                     ec.encode_bits(sign as u32, 1);
                 } else {
                     sign = ec.decode_bits(1) as i32;
@@ -509,11 +510,11 @@ impl BandCtx<'_, '_> {
                 self.remaining_bits -= (1) << BITRES;
             }
             if self.resynth == Resynthesis::Run {
-                yv[0] = if sign != 0 { -1.0 } else { 1.0 };
+                yv[0] = if sign != 0 { -A::NORM_ONE } else { A::NORM_ONE };
             }
         }
         if let Some(lbo) = lowband_out {
-            lbo[0] = x[0];
+            lbo[0] = A::folding_sample(x[0]);
         }
         1
     }
@@ -529,12 +530,12 @@ impl BandCtx<'_, '_> {
     // Upstream C: celt/bands.c:quant_partition
     fn quant_partition(
         &mut self,
-        x: &mut [f32],
+        x: &mut [A::Val32],
         mut b: i32,
         mut blocks: usize,
-        lowband: Option<&[f32]>,
+        lowband: Option<&[A::Val32]>,
         mut lm: i32,
-        gain: f32,
+        gain: A::Val32,
         mut fill: u32,
         ec: &mut RangeCoder<'_>,
     ) -> u32 {
@@ -566,30 +567,10 @@ impl BandCtx<'_, '_> {
                 ec,
             );
             let n_bits = n as i32;
-            let imid = sctx.imid;
-            let iside = sctx.iside;
             let mut delta = sctx.delta;
             let itheta = sctx.itheta;
             let qalloc = sctx.qalloc;
-            #[cfg(feature = "qext")]
-            let mid: f32;
-            #[cfg(feature = "qext")]
-            let side: f32;
-            #[cfg(not(feature = "qext"))]
-            let mid: f32;
-            #[cfg(not(feature = "qext"))]
-            let side: f32;
-            #[cfg(feature = "qext")]
-            {
-                let _ = (imid, iside);
-                mid = cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-                side = cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            }
-            #[cfg(not(feature = "qext"))]
-            {
-                mid = 1.0f32 / 32768.0f32 * imid as f32;
-                side = 1.0f32 / 32768.0f32 * iside as f32;
-            }
+            let (mid, side) = A::split_gains(&sctx);
             // The quieter half of a time split gets more bits than its energy calls for. The first
             // branch approximates pre-echo masking, and the second one forward masking.
             if b0 > 1 && itheta & 0x3fff != 0 {
@@ -633,7 +614,7 @@ impl BandCtx<'_, '_> {
                         blocks,
                         lowband,
                         lm,
-                        gain * mid,
+                        A::multiply(gain, mid),
                         fill,
                         ec,
                     );
@@ -651,7 +632,7 @@ impl BandCtx<'_, '_> {
                         blocks,
                         next_lowband2,
                         lm,
-                        gain * side,
+                        A::multiply(gain, side),
                         fill >> blocks,
                         ec,
                     ) << (b0 >> 1);
@@ -664,7 +645,7 @@ impl BandCtx<'_, '_> {
                         blocks,
                         next_lowband2,
                         lm,
-                        gain * side,
+                        A::multiply(gain, side),
                         fill >> blocks,
                         ec,
                     ) << (b0 >> 1);
@@ -682,7 +663,7 @@ impl BandCtx<'_, '_> {
                         blocks,
                         lowband,
                         lm,
-                        gain * mid,
+                        A::multiply(gain, mid),
                         fill,
                         ec,
                     );
@@ -719,7 +700,7 @@ impl BandCtx<'_, '_> {
             if q != 0 {
                 let k = get_pulses(q);
                 if let Some(search) = &mut self.search_scratch {
-                    cm = alg_quant(
+                    cm = alg_quant::<A>(
                         x,
                         bytemuck::cast_slice_mut(self.scratch),
                         search,
@@ -736,7 +717,7 @@ impl BandCtx<'_, '_> {
                         extra_bits,
                     );
                 } else {
-                    cm = alg_unquant(
+                    cm = alg_unquant::<A>(
                         x,
                         bytemuck::cast_slice_mut(self.scratch),
                         k,
@@ -762,7 +743,7 @@ impl BandCtx<'_, '_> {
                     }
                     let cubic_bits = 14.min(eb);
                     if self.encode {
-                        cm = cubic_quant(
+                        cm = A::cubic_quant(
                             x,
                             cubic_bits,
                             blocks,
@@ -771,7 +752,7 @@ impl BandCtx<'_, '_> {
                             self.resynth,
                         );
                     } else {
-                        cm = cubic_unquant(x, cubic_bits, blocks, &mut *self.ext_ec, gain);
+                        cm = A::cubic_unquant(x, cubic_bits, blocks, &mut *self.ext_ec, gain);
                     }
                 } else {
                     cm = 0;
@@ -779,25 +760,16 @@ impl BandCtx<'_, '_> {
                         let cm_mask = (1u32 << blocks) - 1;
                         fill &= cm_mask;
                         if fill == 0 {
-                            x.fill(0.0);
+                            x.fill(A::Val32::zeroed());
                         } else {
                             if let Some(lb) = lowband {
-                                for (x, &l) in x.iter_mut().zip(lb) {
-                                    // About 48 dB below the RMS of `lowband`.
-                                    let mut tmp = 1.0f32 / 256.0f32;
-                                    self.seed = lcg_rand(self.seed);
-                                    tmp = if self.seed & 0x8000 != 0 { tmp } else { -tmp };
-                                    *x = l + tmp;
-                                }
+                                self.seed = A::fold(x, lb, self.seed);
                                 cm = fill;
                             } else {
-                                for x in x.iter_mut() {
-                                    self.seed = lcg_rand(self.seed);
-                                    *x = (self.seed as i32 >> 20) as f32;
-                                }
+                                self.seed = A::fill_noise(x, self.seed);
                                 cm = cm_mask;
                             }
-                            renormalise_vector(x, gain, self.arch);
+                            A::renormalise_vector(x, gain, self.arch);
                         }
                     }
                 }
@@ -808,101 +780,22 @@ impl BandCtx<'_, '_> {
                         let cm_mask = (1u32 << blocks) - 1;
                         fill &= cm_mask;
                         if fill == 0 {
-                            x.fill(0.0);
+                            x.fill(A::Val32::zeroed());
                         } else {
                             if let Some(lb) = lowband {
-                                for (x, &l) in x.iter_mut().zip(lb) {
-                                    // About 48 dB below the RMS of `lowband`.
-                                    let mut tmp = 1.0f32 / 256.0f32;
-                                    self.seed = lcg_rand(self.seed);
-                                    tmp = if self.seed & 0x8000 != 0 { tmp } else { -tmp };
-                                    *x = l + tmp;
-                                }
+                                self.seed = A::fold(x, lb, self.seed);
                                 cm = fill;
                             } else {
-                                for x in x.iter_mut() {
-                                    self.seed = lcg_rand(self.seed);
-                                    *x = (self.seed as i32 >> 20) as f32;
-                                }
+                                self.seed = A::fill_noise(x, self.seed);
                                 cm = cm_mask;
                             }
-                            renormalise_vector(x, gain, self.arch);
+                            A::renormalise_vector(x, gain, self.arch);
                         }
                     }
                 }
             }
         }
         cm
-    }
-
-    /// Codes a band of the quality extension with cubic quantization, for more bits than PVQ uses.
-    ///
-    /// As long as we have more than two bits of depth, this splits all the way
-    /// to an `lm` of 0 (not -1 like PVQ).
-    // Upstream C: celt/bands.c:cubic_quant_partition
-    #[cfg(feature = "qext")]
-    fn cubic_quant_partition(
-        &mut self,
-        x: &mut [f32],
-        mut b: i32,
-        blocks: usize,
-        ec: &mut RangeCoder<'_>,
-        mut lm: i32,
-        gain: f32,
-    ) -> u32 {
-        let n = x.len() as i32;
-        debug_assert!(lm >= 0);
-        self.remaining_bits = (ec.buffer_bits() << BITRES) - ec.tell_frac();
-        b = b.min(self.remaining_bits);
-        if lm == 0 || b <= (2 * n) << BITRES {
-            b = (b + ((n - 1) << BITRES) / 2).min(self.remaining_bits);
-            // Resolution left after coding the cube face
-            let res = ((b - (1 << BITRES) - i32::from(self.m.log_n[self.i]) - (lm << BITRES) - 1)
-                / (n - 1))
-                >> BITRES;
-            let res = 14.min(0.max(res));
-            let ret = if self.encode {
-                cubic_quant(x, res, blocks, ec, gain, self.resynth)
-            } else {
-                cubic_unquant(x, res, blocks, ec, gain)
-            };
-            self.remaining_bits = (ec.buffer_bits() << BITRES) - ec.tell_frac();
-            ret
-        } else {
-            let (x_lo, x_hi) = x.split_at_mut(x.len() / 2);
-            let x_hi = &mut x_hi[..x_lo.len()];
-            lm -= 1;
-            let b_new = (blocks + 1) >> 1;
-            // Allocate bits for theta (1-16 bits)
-            let theta_res = 16.min((b >> BITRES) / (n - 1) + 1);
-            let qtheta = if self.encode {
-                let raw_itheta = stereo_itheta(x_lo, x_hi, Split::Halves, self.arch);
-                let q = (raw_itheta + (1 << (29 - theta_res))) >> (30 - theta_res);
-                ec.encode_uint(q as u32, ((1 << theta_res) + 1) as u32);
-                q
-            } else {
-                ec.decode_uint(((1 << theta_res) + 1) as u32) as i32
-            };
-            let itheta_q30 = qtheta << (30 - theta_res);
-            b -= theta_res << BITRES;
-            let delta = ((n - 1) * 23 * ((itheta_q30 >> 16) - 8192)) >> (17 - BITRES);
-            let g1 = cos_norm2(itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            let g2 = cos_norm2(1.0f32 - itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            let (b1, b2);
-            if itheta_q30 == 0 {
-                b1 = b;
-                b2 = 0;
-            } else if itheta_q30 == 1073741824 {
-                b1 = 0;
-                b2 = b;
-            } else {
-                b1 = b.min(0.max((b - delta) / 2));
-                b2 = b - b1;
-            }
-            let mut cm = self.cubic_quant_partition(x_lo, b1, b_new, ec, lm, gain * g1);
-            cm |= self.cubic_quant_partition(x_hi, b2, b_new, ec, lm, gain * g2);
-            cm
-        }
     }
 
     /// Encodes or decodes a band for the mono case, and returns a bit for each block with content.
@@ -917,14 +810,14 @@ impl BandCtx<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band(
         &mut self,
-        x: &mut [f32],
+        x: &mut [A::Val32],
         b: i32,
         mut blocks: usize,
-        lowband: Option<&mut [f32]>,
+        lowband: Option<&mut [A::Val32]>,
         lm: i32,
-        lowband_out: Option<&mut [f32]>,
-        gain: f32,
-        lowband_scratch: Option<&mut [f32]>,
+        lowband_out: Option<&mut [A::Val32]>,
+        gain: A::Val32,
+        lowband_scratch: Option<&mut [A::Val32]>,
         mut fill: u32,
         ec: &mut RangeCoder<'_>,
     ) -> u32 {
@@ -944,7 +837,7 @@ impl BandCtx<'_, '_> {
         let mut tf_change = self.tf_change;
         n_b = udiv(n as u32, blocks as u32) as usize;
         if n == 1 {
-            let y_opt: Option<&mut [f32]> = None;
+            let y_opt: Option<&mut [A::Val32]> = None;
             return self.quant_band_n1(&mut x[..1], y_opt, lowband_out, ec);
         }
         if tf_change > 0 {
@@ -954,7 +847,7 @@ impl BandCtx<'_, '_> {
         // After this, `lb_work` is the working lowband buffer (either scratch with
         // copied data, or original lowband, or None).
         let transforms_lowband = recombine != 0 || n_b & 1 == 0 && tf_change < 0 || b0 > 1;
-        let mut lb_work: Option<&mut [f32]> = match (lowband, lowband_scratch) {
+        let mut lb_work: Option<&mut [A::Val32]> = match (lowband, lowband_scratch) {
             (Some(lb), Some(scratch)) if transforms_lowband => {
                 let scratch = &mut scratch[..n];
                 scratch.copy_from_slice(&lb[..n]);
@@ -968,10 +861,10 @@ impl BandCtx<'_, '_> {
         let mut k = 0;
         while k < recombine {
             if encode {
-                haar1(x, 1 << k);
+                A::haar1(x, 1 << k);
             }
             if let Some(ref mut lb) = lb_work {
-                haar1(&mut lb[..n], 1 << k);
+                A::haar1(&mut lb[..n], 1 << k);
             }
             fill = u32::from(BIT_INTERLEAVE_TABLE[(fill & 0xf) as usize])
                 | u32::from(BIT_INTERLEAVE_TABLE[(fill >> 4) as usize]) << 2;
@@ -981,10 +874,10 @@ impl BandCtx<'_, '_> {
         n_b <<= recombine;
         while n_b & 1 == 0 && tf_change < 0 {
             if encode {
-                haar1(x, blocks);
+                A::haar1(x, blocks);
             }
             if let Some(ref mut lb) = lb_work {
-                haar1(&mut lb[..n], blocks);
+                A::haar1(&mut lb[..n], blocks);
             }
             fill |= fill << blocks;
             blocks <<= 1;
@@ -1008,13 +901,13 @@ impl BandCtx<'_, '_> {
             }
         }
         // Pass lowband as read-only to quant_partition
-        let lb_ref: Option<&[f32]> = lb_work.as_deref();
+        let lb_ref: Option<&[A::Val32]> = lb_work.as_deref();
         #[cfg(feature = "qext")]
         {
             if self.cap.is_none()
                 && b > ((3 * n as i32) << BITRES) + (i32::from(self.m.log_n[self.i]) + 8 + 8 * lm)
             {
-                cm = self.cubic_quant_partition(x, b, blocks, ec, lm, gain);
+                cm = A::cubic_quant_partition(self, x, b, blocks, ec, lm, gain);
             } else {
                 cm = self.quant_partition(x, b, blocks, lb_ref, lm, gain, fill, ec);
             }
@@ -1032,7 +925,7 @@ impl BandCtx<'_, '_> {
             while k < time_divide {
                 blocks >>= 1;
                 cm |= cm >> blocks;
-                haar1(x, blocks);
+                A::haar1(x, blocks);
                 k += 1;
             }
 
@@ -1044,15 +937,12 @@ impl BandCtx<'_, '_> {
             k = 0;
             while k < recombine {
                 cm = u32::from(BIT_DEINTERLEAVE_TABLE[cm as usize]);
-                haar1(x, 1 << k);
+                A::haar1(x, 1 << k);
                 k += 1;
             }
             blocks <<= recombine;
             if let Some(lbo) = lowband_out {
-                let gain = sqrt(n as i32 as f32);
-                for (lbo, &x) in lbo[..n].iter_mut().zip(&*x) {
-                    *lbo = gain * x;
-                }
+                A::scale_folding(&mut lbo[..n], x);
             }
             cm &= (1 << blocks) - 1;
         }
@@ -1068,14 +958,14 @@ impl BandCtx<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band_stereo(
         &mut self,
-        x: &mut [f32],
-        y: &mut [f32],
+        x: &mut [A::Val32],
+        y: &mut [A::Val32],
         mut b: i32,
         blocks: usize,
-        lowband: Option<&mut [f32]>,
+        lowband: Option<&mut [A::Val32]>,
         lm: i32,
-        lowband_out: Option<&mut [f32]>,
-        lowband_scratch: Option<&mut [f32]>,
+        lowband_out: Option<&mut [A::Val32]>,
+        lowband_scratch: Option<&mut [A::Val32]>,
         mut fill: u32,
         ec: &mut RangeCoder<'_>,
     ) -> u32 {
@@ -1091,11 +981,10 @@ impl BandCtx<'_, '_> {
         }
         // When one stereo channel has near-zero energy, copy the other channel's data
         // to avoid numerical issues in the stereo angle computation.
-        const MIN_STEREO_ENERGY: f32 = 1e-10f32;
         if encode {
             let e_left = self.band_e[self.i];
             let e_right = self.band_e[self.m.nb_ebands + self.i];
-            if e_left < MIN_STEREO_ENERGY || e_right < MIN_STEREO_ENERGY {
+            if e_left < A::MIN_STEREO_ENERGY || e_right < A::MIN_STEREO_ENERGY {
                 if e_left > e_right {
                     y.copy_from_slice(x);
                 } else {
@@ -1115,30 +1004,10 @@ impl BandCtx<'_, '_> {
             ec,
         );
         let inv = sctx.inv;
-        let imid: i32 = sctx.imid;
-        let iside: i32 = sctx.iside;
         let delta: i32 = sctx.delta;
         let itheta: i32 = sctx.itheta;
         let qalloc: i32 = sctx.qalloc;
-        #[cfg(feature = "qext")]
-        let mid: f32;
-        #[cfg(feature = "qext")]
-        let side: f32;
-        #[cfg(not(feature = "qext"))]
-        let mid: f32;
-        #[cfg(not(feature = "qext"))]
-        let side: f32;
-        #[cfg(feature = "qext")]
-        {
-            let _ = (imid, iside);
-            mid = cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            side = cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-        }
-        #[cfg(not(feature = "qext"))]
-        {
-            mid = 1.0f32 / 32768.0f32 * imid as f32;
-            side = 1.0f32 / 32768.0f32 * iside as f32;
-        }
+        let (mid, side) = A::split_gains(&sctx);
         // Mid and side are orthogonal. With two samples, a sign is enough to derive one of them
         // from the other.
         if n == 2 {
@@ -1154,9 +1023,13 @@ impl BandCtx<'_, '_> {
             if sbits != 0 {
                 if encode {
                     sign = if c != 0 {
-                        i32::from(y[0] * x[1] - y[1] * x[0] < 0.0f32)
+                        i32::from(
+                            A::multiply(y[0], x[1]) - A::multiply(y[1], x[0]) < A::Val32::zeroed(),
+                        )
                     } else {
-                        i32::from(x[0] * y[1] - x[1] * y[0] < 0.0f32)
+                        i32::from(
+                            A::multiply(x[0], y[1]) - A::multiply(x[1], y[0]) < A::Val32::zeroed(),
+                        )
                     };
                     ec.encode_bits(sign as u32, 1);
                 } else {
@@ -1174,13 +1047,13 @@ impl BandCtx<'_, '_> {
                     lowband,
                     lm,
                     lowband_out,
-                    Q15ONE,
+                    A::Q31ONE,
                     lowband_scratch,
                     orig_fill,
                     ec,
                 );
-                x[0] = -sign as f32 * y[1];
-                x[1] = sign as f32 * y[0];
+                x[0] = A::multiple(-sign, y[1]);
+                x[1] = A::multiple(sign, y[0]);
             } else {
                 cm = self.quant_band(
                     x,
@@ -1189,25 +1062,16 @@ impl BandCtx<'_, '_> {
                     lowband,
                     lm,
                     lowband_out,
-                    Q15ONE,
+                    A::Q31ONE,
                     lowband_scratch,
                     orig_fill,
                     ec,
                 );
-                y[0] = -sign as f32 * x[1];
-                y[1] = sign as f32 * x[0];
+                y[0] = A::multiple(-sign, x[1]);
+                y[1] = A::multiple(sign, x[0]);
             }
             if self.resynth == Resynthesis::Run {
-                x[0] *= mid;
-                x[1] *= mid;
-                y[0] *= side;
-                y[1] *= side;
-                let tmp0 = x[0];
-                x[0] = tmp0 - y[0];
-                y[0] += tmp0;
-                let tmp1 = x[1];
-                x[1] = tmp1 - y[1];
-                y[1] += tmp1;
+                A::merge_pair(x, y, mid, side);
             }
         } else {
             mbits = if 0
@@ -1251,7 +1115,7 @@ impl BandCtx<'_, '_> {
                     lowband,
                     lm,
                     lowband_out,
-                    Q15ONE,
+                    A::Q31ONE,
                     lowband_scratch,
                     fill,
                     ec,
@@ -1327,7 +1191,7 @@ impl BandCtx<'_, '_> {
                     lowband,
                     lm,
                     lowband_out,
-                    Q15ONE,
+                    A::Q31ONE,
                     lowband_scratch,
                     fill,
                     ec,
@@ -1336,7 +1200,7 @@ impl BandCtx<'_, '_> {
         }
         if self.resynth == Resynthesis::Run {
             if n != 2 {
-                stereo_merge(x, y, mid, self.arch);
+                A::stereo_merge(x, y, mid, self.arch);
             }
             if inv {
                 for y in y.iter_mut() {
@@ -1345,6 +1209,78 @@ impl BandCtx<'_, '_> {
             }
         }
         cm
+    }
+}
+
+#[cfg(feature = "qext")]
+impl BandCtx<'_, '_, Float> {
+    /// Codes a band of the quality extension with cubic quantization, for more bits than PVQ uses.
+    ///
+    /// As long as we have more than two bits of depth, this splits all the way
+    /// to an `lm` of 0 (not -1 like PVQ).
+    // Upstream C: celt/bands.c:cubic_quant_partition
+    pub(crate) fn cubic_quant_partition(
+        &mut self,
+        x: &mut [f32],
+        mut b: i32,
+        blocks: usize,
+        ec: &mut RangeCoder<'_>,
+        mut lm: i32,
+        gain: f32,
+    ) -> u32 {
+        let n = x.len() as i32;
+        debug_assert!(lm >= 0);
+        self.remaining_bits = (ec.buffer_bits() << BITRES) - ec.tell_frac();
+        b = b.min(self.remaining_bits);
+        if lm == 0 || b <= (2 * n) << BITRES {
+            b = (b + ((n - 1) << BITRES) / 2).min(self.remaining_bits);
+            // Resolution left after coding the cube face
+            let res = ((b - (1 << BITRES) - i32::from(self.m.log_n[self.i]) - (lm << BITRES) - 1)
+                / (n - 1))
+                >> BITRES;
+            let res = 14.min(0.max(res));
+            let ret = if self.encode {
+                cubic_quant(x, res, blocks, ec, gain, self.resynth)
+            } else {
+                cubic_unquant(x, res, blocks, ec, gain)
+            };
+            self.remaining_bits = (ec.buffer_bits() << BITRES) - ec.tell_frac();
+            ret
+        } else {
+            let (x_lo, x_hi) = x.split_at_mut(x.len() / 2);
+            let x_hi = &mut x_hi[..x_lo.len()];
+            lm -= 1;
+            let b_new = (blocks + 1) >> 1;
+            // Allocate bits for theta (1-16 bits)
+            let theta_res = 16.min((b >> BITRES) / (n - 1) + 1);
+            let qtheta = if self.encode {
+                let raw_itheta = stereo_itheta(x_lo, x_hi, Split::Halves, self.arch);
+                let q = (raw_itheta + (1 << (29 - theta_res))) >> (30 - theta_res);
+                ec.encode_uint(q as u32, ((1 << theta_res) + 1) as u32);
+                q
+            } else {
+                ec.decode_uint(((1 << theta_res) + 1) as u32) as i32
+            };
+            let itheta_q30 = qtheta << (30 - theta_res);
+            b -= theta_res << BITRES;
+            let delta = ((n - 1) * 23 * ((itheta_q30 >> 16) - 8192)) >> (17 - BITRES);
+            let g1 = cos_norm2(itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+            let g2 = cos_norm2(1.0f32 - itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+            let (b1, b2);
+            if itheta_q30 == 0 {
+                b1 = b;
+                b2 = 0;
+            } else if itheta_q30 == 1073741824 {
+                b1 = 0;
+                b2 = b;
+            } else {
+                b1 = b.min(0.max((b - delta) / 2));
+                b2 = b - b1;
+            }
+            let mut cm = self.cubic_quant_partition(x_lo, b1, b_new, ec, lm, gain * g1);
+            cm |= self.cubic_quant_partition(x_hi, b2, b_new, ec, lm, gain * g2);
+            cm
+        }
     }
 }
 
@@ -1374,13 +1310,13 @@ struct BandCtxSnapshot {
 /// The squares of the gains add up to 1, so the angle gives both.
 // Upstream C: celt/bands.c:split_ctx
 #[derive(Copy, Clone, Debug)]
-struct SplitCtx {
+pub(crate) struct SplitCtx {
     /// Set if intensity stereo inverts the right channel.
     inv: bool,
     /// The gain of the first vector in Q15.
-    imid: i32,
+    pub(crate) imid: i32,
     /// The gain of the second vector in Q15.
-    iside: i32,
+    pub(crate) iside: i32,
     /// The side minus mid allocation that minimizes squared error, in eighths of a bit.
     delta: i32,
     /// From 0, with all energy in the first vector, to 16384, with all of it in the second.
@@ -1452,7 +1388,7 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
 /// perceptual experiments of the upstream authors to measure inter-aural
 /// masking (there doesn't seem to be any published data on the topic).
 // Upstream C: celt/bands.c:compute_channel_weights
-fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
+pub(crate) fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
     // Adjustment to make the weights a bit more conservative.
     let min_e = if ex < ey { ex } else { ey };
     ex += min_e / 3.0f32;
@@ -1464,7 +1400,7 @@ fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
 /// Replaces `x` by the sum of both channels, weighted by their amplitudes.
 // Upstream C: celt/bands.c:intensity_stereo
 #[inline]
-fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i: usize) {
+pub(crate) fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i: usize) {
     let left = band_e[i];
     let right = band_e[i + m.nb_ebands];
     let norm = EPSILON + sqrt(1e-15f32 + left * left + right * right);
@@ -1481,7 +1417,7 @@ fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i:
 /// The side is right minus left.
 // Upstream C: celt/bands.c:stereo_split
 #[inline]
-fn stereo_split(x: &mut [f32], y: &mut [f32]) {
+pub(crate) fn stereo_split(x: &mut [f32], y: &mut [f32]) {
     for (xv, yv) in x.iter_mut().zip(y) {
         let l = FRAC_1_SQRT_2 * *xv;
         let r = FRAC_1_SQRT_2 * *yv;
@@ -1495,7 +1431,7 @@ fn stereo_split(x: &mut [f32], y: &mut [f32]) {
 /// `mid` is the gain of the mid. The one of the side is already applied.
 // Upstream C: celt/bands.c:stereo_merge
 #[inline]
-fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
+pub(crate) fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
     let (xp, side) = dual_inner_prod(y, x, y, x.len(), _arch);
     let xp = mid * xp;
     let mid2 = mid;
@@ -1514,6 +1450,91 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
         *xv = lgain * (l - r);
         *yv = rgain * (l + r);
     }
+}
+
+/// Returns the gains of both vectors of a split.
+#[inline]
+#[must_use]
+pub(crate) fn split_gains(split: &SplitCtx) -> (f32, f32) {
+    #[cfg(feature = "qext")]
+    {
+        let _ = (split.imid, split.iside);
+        let theta = split.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32);
+        (cos_norm2(theta), cos_norm2(1.0f32 - theta))
+    }
+    #[cfg(not(feature = "qext"))]
+    {
+        let gain = |gain: i32| 1.0f32 / 32768.0f32 * gain as f32;
+        (gain(split.imid), gain(split.iside))
+    }
+}
+
+/// Fills `x` with noise, and returns the new state of the noise generator.
+// Upstream C: celt/bands.c:quant_partition
+#[inline]
+pub(crate) fn fill_noise(x: &mut [f32], mut seed: u32) -> u32 {
+    for x in x {
+        seed = lcg_rand(seed);
+        *x = (seed as i32 >> 20) as f32;
+    }
+    seed
+}
+
+/// Copies `lowband` with a bit of noise, and returns the new state of the noise generator.
+// Upstream C: celt/bands.c:quant_partition
+#[inline]
+pub(crate) fn fold(x: &mut [f32], lowband: &[f32], mut seed: u32) -> u32 {
+    for (x, &l) in x.iter_mut().zip(lowband) {
+        // About 48 dB below the RMS of `lowband`.
+        let mut tmp = 1.0f32 / 256.0f32;
+        seed = lcg_rand(seed);
+        tmp = if seed & 0x8000 != 0 { tmp } else { -tmp };
+        *x = l + tmp;
+    }
+    seed
+}
+
+/// Copies a band for folding, scaled from a norm of 1 to an RMS of 1.
+// Upstream C: celt/bands.c:quant_band
+#[inline]
+pub(crate) fn scale_folding(out: &mut [f32], x: &[f32]) {
+    let gain = sqrt(x.len() as i32 as f32);
+    for (out, &x) in out.iter_mut().zip(x) {
+        *out = gain * x;
+    }
+}
+
+/// Replaces mid and side by left and right, in a band with two samples.
+// Upstream C: celt/bands.c:quant_band_stereo
+#[inline]
+pub(crate) fn merge_pair(x: &mut [f32], y: &mut [f32], mid: f32, side: f32) {
+    x[0] *= mid;
+    x[1] *= mid;
+    y[0] *= side;
+    y[1] *= side;
+    let tmp0 = x[0];
+    x[0] = tmp0 - y[0];
+    y[0] += tmp0;
+    let tmp1 = x[1];
+    x[1] = tmp1 - y[1];
+    y[1] += tmp1;
+}
+
+/// Replaces the folding values of the first channel by the mean of both channels.
+// Upstream C: celt/bands.c:quant_all_bands
+#[inline]
+pub(crate) fn average_norms(norm: &mut [f32], norm2: &[f32]) {
+    for (norm, &norm2) in norm.iter_mut().zip(norm2) {
+        *norm = 0.5f32 * (*norm + norm2);
+    }
+}
+
+/// Returns the inner product of `x` and `y`, multiplied by `w`.
+// Upstream C: celt/bands.c:quant_all_bands
+#[inline]
+#[must_use]
+pub(crate) fn weighted_product(w: f32, x: &[f32], y: &[f32], arch: Arch) -> f32 {
+    w * inner_prod(x, y, x.len(), arch)
 }
 
 /// Returns the resolution to give to the split parameter theta.
@@ -1554,10 +1575,10 @@ fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 
 /// the data of the second channel for dual stereo.
 // Upstream C: celt/bands.c:special_hybrid_folding
 #[inline]
-fn special_hybrid_folding(
+fn special_hybrid_folding<T: Copy>(
     m: &CustomMode,
-    norm: &mut [f32],
-    norm2: Option<&mut [f32]>,
+    norm: &mut [T],
+    norm2: Option<&mut [T]>,
     start: usize,
     m_stride: usize,
 ) {
@@ -1572,27 +1593,27 @@ fn special_hybrid_folding(
 
 /// Copies of a band, kept while the encoder tries both roundings of theta.
 #[derive(derive_more::Debug)]
-struct ThetaRdoScratch<'a> {
+struct ThetaRdoScratch<'a, T> {
     #[debug(skip)]
-    x: &'a mut [f32],
+    x: &'a mut [T],
     #[debug(skip)]
-    y: &'a mut [f32],
+    y: &'a mut [T],
     #[debug(skip)]
-    x2: &'a mut [f32],
+    x2: &'a mut [T],
     #[debug(skip)]
-    y2: &'a mut [f32],
+    y2: &'a mut [T],
     #[debug(skip)]
-    norm2: &'a mut [f32],
+    norm2: &'a mut [T],
     #[debug(skip)]
     bytes: &'a mut [u8],
 }
 
-impl<'a> ThetaRdoScratch<'a> {
-    /// The floats that hold the packet bytes, at most 1275 of them.
+impl<'a, T: Pod> ThetaRdoScratch<'a, T> {
+    /// The values that hold the packet bytes, at most 1275 of them.
     const BYTES_LEN: usize = 1275usize.div_ceil(4);
     const LEN: usize = 5 * MAX_BAND + Self::BYTES_LEN;
 
-    fn new(scratch: &'a mut [f32]) -> Self {
+    fn new(scratch: &'a mut [T]) -> Self {
         let (x, scratch) = scratch.split_at_mut(MAX_BAND);
         let (y, scratch) = scratch.split_at_mut(MAX_BAND);
         let (x2, scratch) = scratch.split_at_mut(MAX_BAND);
@@ -1610,13 +1631,13 @@ impl<'a> ThetaRdoScratch<'a> {
 }
 
 /// Borrows a band's lowband, transform scratch and output from `norm` and `scratch`.
-fn split_norm<'a>(
-    norm: &'a mut [f32],
-    scratch: &'a mut [f32],
+fn split_norm<'a, T: Copy>(
+    norm: &'a mut [T],
+    scratch: &'a mut [T],
     lowband: Option<usize>,
     out: usize,
     n: usize,
-) -> (Option<&'a mut [f32]>, Option<&'a mut [f32]>, &'a mut [f32]) {
+) -> (Option<&'a mut [T]>, Option<&'a mut [T]>, &'a mut [T]) {
     match lowband {
         // The second band of a hybrid frame can overwrite its own lowband, so it reads a copy. The
         // copy is free to transform in place, and needs no scratch.
@@ -1666,15 +1687,15 @@ pub enum StereoCoding {
 // Upstream C: celt/bands.c:quant_all_bands
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub fn quant_all_bands<'a>(
+pub(crate) fn quant_all_bands<'a, A: Celt>(
     direction: Direction,
     m: &'a CustomMode,
     start: usize,
     end: usize,
-    x_: &mut [f32],
-    mut y_: Option<&mut [f32]>,
+    x_: &mut [A::Val32],
+    mut y_: Option<&mut [A::Val32]>,
     collapse_masks: &mut [u8],
-    band_e: &'a [f32],
+    band_e: &'a [A::Val32],
     pulses: &mut [i32],
     blocks: usize,
     spread: Spread,
@@ -1690,7 +1711,7 @@ pub fn quant_all_bands<'a>(
     complexity: u8,
     arch: Arch,
     phase_inversion: PhaseInversion,
-    scratch: &mut [f32],
+    scratch: &mut [A::Val32],
     #[cfg(feature = "qext")] ext_ec: &mut RangeCoder<'a>,
     #[cfg(feature = "qext")] extra_pulses: &[i32],
     #[cfg(feature = "qext")] ext_total_bits: i32,
@@ -1742,7 +1763,7 @@ pub fn quant_all_bands<'a>(
     #[cfg(feature = "qext")]
     let mut ext_tell: i32 = 0;
 
-    let mut ctx = BandCtx {
+    let mut ctx = BandCtx::<A> {
         encode,
         resynth: if resynth {
             Resynthesis::Run
@@ -1868,9 +1889,7 @@ pub fn quant_all_bands<'a>(
         if dual_stereo && i == intensity {
             dual_stereo = false;
             if resynth {
-                for (norm, &norm2) in norm[..out].iter_mut().zip(&norm2[..out]) {
-                    *norm = 0.5f32 * (*norm + norm2);
-                }
+                A::average_norms(&mut norm[..out], &norm2[..out]);
             }
         }
 
@@ -1891,7 +1910,7 @@ pub fn quant_all_bands<'a>(
                         None,
                         lm,
                         None,
-                        Q15ONE,
+                        A::Q31ONE,
                         None,
                         x_cm,
                         ec,
@@ -1903,7 +1922,7 @@ pub fn quant_all_bands<'a>(
                         None,
                         lm,
                         None,
-                        Q15ONE,
+                        A::Q31ONE,
                         None,
                         y_cm,
                         ec,
@@ -1934,7 +1953,7 @@ pub fn quant_all_bands<'a>(
                     None,
                     lm,
                     None,
-                    Q15ONE,
+                    A::Q31ONE,
                     None,
                     x_cm | y_cm,
                     ec,
@@ -1957,7 +1976,7 @@ pub fn quant_all_bands<'a>(
                 lowband_x,
                 lm,
                 (!last).then_some(lowband_out),
-                Q15ONE,
+                A::Q31ONE,
                 scratch.filter(|_| have_scratch),
                 x_cm,
                 ec,
@@ -1981,7 +2000,7 @@ pub fn quant_all_bands<'a>(
                 lowband_y,
                 lm,
                 (!last).then_some(lowband_out),
-                Q15ONE,
+                A::Q31ONE,
                 scratch.filter(|_| have_scratch),
                 y_cm,
                 ec,
@@ -1996,8 +2015,8 @@ pub fn quant_all_bands<'a>(
                 if let Some(rdo) = &mut rdo
                     && i < intensity
                 {
-                    let mut w: [f32; 2] = [0.0; 2];
-                    compute_channel_weights(band_e[i], band_e[i + m.nb_ebands], &mut w);
+                    let mut w = [A::Val16::zeroed(); 2];
+                    A::compute_channel_weights(band_e[i], band_e[i + m.nb_ebands], &mut w);
                     let cm: u32 = x_cm | y_cm;
                     let ec_save = ec.snapshot();
                     let start_bytes = ec.range_bytes();
@@ -2019,8 +2038,8 @@ pub fn quant_all_bands<'a>(
                         cm,
                         ec,
                     );
-                    let dist0: f32 = w[0] * inner_prod(&rdo.x[..n], x_band, n, arch)
-                        + w[1] * inner_prod(&rdo.y[..n], y_band, n, arch);
+                    let dist0 = A::weighted_product(w[0], &rdo.x[..n], x_band, arch)
+                        + A::weighted_product(w[1], &rdo.y[..n], y_band, arch);
                     let cm2: u32 = x_cm;
                     let ec_save2 = ec.snapshot();
                     let ctx_save2 = ctx.snapshot();
@@ -2061,8 +2080,8 @@ pub fn quant_all_bands<'a>(
                         cm,
                         ec,
                     );
-                    let dist1: f32 = w[0] * inner_prod(&rdo.x[..n], x_band, n, arch)
-                        + w[1] * inner_prod(&rdo.y[..n], y_band, n, arch);
+                    let dist1 = A::weighted_product(w[0], &rdo.x[..n], x_band, arch)
+                        + A::weighted_product(w[1], &rdo.y[..n], y_band, arch);
                     if dist0 >= dist1 {
                         x_cm = cm2;
                         ec.restore(ec_save2);
@@ -2102,7 +2121,7 @@ pub fn quant_all_bands<'a>(
                     lowband_x,
                     lm,
                     (!last).then_some(lowband_out),
-                    Q15ONE,
+                    A::Q31ONE,
                     scratch.filter(|_| have_scratch),
                     x_cm | y_cm,
                     ec,

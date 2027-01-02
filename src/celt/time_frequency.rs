@@ -266,12 +266,12 @@ pub(crate) enum BlockOrder {
 
 /// Groups the bins of `stride` interleaved blocks by block, with `n0` bins for each.
 // Upstream C: celt/bands.c:deinterleave_hadamard
-pub(crate) fn deinterleave_hadamard(
-    x: &mut [f32],
+pub(crate) fn deinterleave_hadamard<T: Copy>(
+    x: &mut [T],
     n0: usize,
     stride: usize,
     order: BlockOrder,
-    tmp: &mut [f32],
+    tmp: &mut [T],
 ) {
     let n = n0 * stride;
     debug_assert!(stride > 0);
@@ -298,12 +298,12 @@ pub(crate) fn deinterleave_hadamard(
 
 /// Interleaves the bins of the blocks again after [`deinterleave_hadamard`].
 // Upstream C: celt/bands.c:interleave_hadamard
-pub(crate) fn interleave_hadamard(
-    x: &mut [f32],
+pub(crate) fn interleave_hadamard<T: Copy>(
+    x: &mut [T],
     n0: usize,
     stride: usize,
     order: BlockOrder,
-    tmp: &mut [f32],
+    tmp: &mut [T],
 ) {
     let n = n0 * stride;
     let tmp = &mut tmp[..n];
