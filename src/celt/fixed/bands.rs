@@ -211,7 +211,8 @@ pub fn merge_pair(x: &mut [i32], y: &mut [i32], mid: i32, side: i32) {
 /// Replaces mid and side by left and right, with a norm of 1 each.
 ///
 /// `mid` is the gain of the mid, in Q31. The one of the side is already
-/// applied.
+/// applied. The norms of `x` and `y` must be at most 1.5, or the energy of left
+/// or right overflows.
 // Upstream C: celt/bands.c:stereo_merge
 pub fn stereo_merge(x: &mut [i32], y: &mut [i32], mid: i32) {
     const MIN_ENERGY: i32 = qconst32(6e-4f32 as f64, 28);
