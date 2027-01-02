@@ -8,11 +8,9 @@ use std::{
     array,
     fs::File,
     io::{BufReader, Read},
-    os::raw::{c_int, c_uchar},
 };
 
-use libopus_sys::OpusDecoder;
-use opurs_tools::demo::read_packet_header;
+use opurs_tools::{demo::read_packet_header, parity::Library};
 
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../opus_newvectors");
 const SAMPLE_RATE: i32 = 48_000;
@@ -87,86 +85,45 @@ const DIGESTS16: Digests = Digests {
     ],
 };
 
-struct Library {
-    create: unsafe extern "C" fn(i32, c_int, *mut c_int) -> *mut OpusDecoder,
-    decode: unsafe extern "C" fn(
-        *mut OpusDecoder,
-        *const c_uchar,
-        i32,
-        *mut i16,
-        c_int,
-        c_int,
-    ) -> c_int,
-    destroy: unsafe extern "C" fn(*mut OpusDecoder),
-}
+/// Decodes a vector to stereo at 48 kHz, and returns the FNV-1a digest of the samples.
+fn digest(library: &Library, vector: usize) -> u64 {
+    let path = format!("{VECTORS}/testvector{vector:02}.bit");
+    let mut file = BufReader::new(File::open(&path).expect(&path));
+    let mut error = 0;
+    // SAFETY: `error` is valid for the write of the error code.
+    let decoder = unsafe { (library.opus_decoder_create)(SAMPLE_RATE, 2, &raw mut error) };
+    assert!(!decoder.is_null(), "no decoder, error {error}");
 
-impl Library {
-    /// Decodes a vector to stereo at 48 kHz, and returns the FNV-1a digest of the samples.
-    fn digest(&self, vector: usize) -> u64 {
-        let path = format!("{VECTORS}/testvector{vector:02}.bit");
-        let mut file = BufReader::new(File::open(&path).expect(&path));
-        let mut error = 0;
-        // SAFETY: `create` is declared as in `opus.h`, and `error` is valid for the write of the error
-        // code.
-        let decoder = unsafe { (self.create)(SAMPLE_RATE, 2, &raw mut error) };
-        assert!(!decoder.is_null(), "no decoder, error {error}");
-
-        let mut pcm = vec![0i16; 2 * MAX_FRAME_LEN];
-        let mut digest = 0xcbf2_9ce4_8422_2325u64;
-        while let Ok((len, _)) = read_packet_header(&mut file) {
-            let mut packet = vec![0; len as usize];
-            file.read_exact(&mut packet).expect(&path);
-            // SAFETY: `decode` is declared as in `opus.h`, and `decoder` is a live decoder of the
-            // same library for two channels. `packet` is valid for reads of its length, and `pcm`
-            // holds `MAX_FRAME_LEN` samples for each of both channels.
-            let samples = unsafe {
-                (self.decode)(
-                    decoder,
-                    packet.as_ptr(),
-                    packet.len() as i32,
-                    pcm.as_mut_ptr(),
-                    MAX_FRAME_LEN as i32,
-                    0,
-                )
-            };
-            assert!(samples > 0, "{path}: error {samples}");
-            for byte in pcm[..2 * samples as usize]
-                .iter()
-                .flat_map(|x| x.to_le_bytes())
-            {
-                digest = (digest ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
-            }
+    let mut pcm = vec![0i16; 2 * MAX_FRAME_LEN];
+    let mut digest = 0xcbf2_9ce4_8422_2325u64;
+    while let Ok((len, _)) = read_packet_header(&mut file) {
+        let mut packet = vec![0; len as usize];
+        file.read_exact(&mut packet).expect(&path);
+        // SAFETY: `decoder` is a live decoder of the same library for two channels. `packet` is
+        // valid for reads of its length, and `pcm` holds `MAX_FRAME_LEN` samples for each of both
+        // channels.
+        let samples = unsafe {
+            (library.opus_decode)(
+                decoder,
+                packet.as_ptr(),
+                packet.len() as i32,
+                pcm.as_mut_ptr(),
+                MAX_FRAME_LEN as i32,
+                0,
+            )
+        };
+        assert!(samples > 0, "{path}: error {samples}");
+        for byte in pcm[..2 * samples as usize]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+        {
+            digest = (digest ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
         }
-        // SAFETY: `destroy` is declared as in `opus.h`. `decoder` comes from `create` of the same
-        // library, and nothing uses it after this.
-        unsafe { (self.destroy)(decoder) };
-        digest
     }
-}
-
-macro_rules! library {
-    ($prefix:literal) => {{
-        unsafe extern "C" {
-            #[link_name = concat!($prefix, "opus_decoder_create")]
-            fn create(sample_rate: i32, channels: c_int, error: *mut c_int) -> *mut OpusDecoder;
-            #[link_name = concat!($prefix, "opus_decode")]
-            fn decode(
-                decoder: *mut OpusDecoder,
-                data: *const c_uchar,
-                len: i32,
-                pcm: *mut i16,
-                frame_len: c_int,
-                decode_fec: c_int,
-            ) -> c_int;
-            #[link_name = concat!($prefix, "opus_decoder_destroy")]
-            fn destroy(decoder: *mut OpusDecoder);
-        }
-        Library {
-            create,
-            decode,
-            destroy,
-        }
-    }};
+    // SAFETY: `decoder` comes from `opus_decoder_create` of the same library, and nothing uses it
+    // after this.
+    unsafe { (library.opus_decoder_destroy)(decoder) };
+    digest
 }
 
 fn check_digests(library: &Library, digests: &Digests) {
@@ -178,16 +135,16 @@ fn check_digests(library: &Library, digests: &Digests) {
     } else {
         digests.products64
     };
-    let decoded: [u64; 12] = array::from_fn(|i| library.digest(i + 1));
+    let decoded: [u64; 12] = array::from_fn(|i| digest(library, i + 1));
     assert_eq!(decoded, digests, "decoded {decoded:#018x?}");
 }
 
 #[test]
 fn vectors_give_the_stored_samples_with_24_bits() {
-    check_digests(&library!("fixed24_"), &DIGESTS24);
+    check_digests(&Library::FIXED24, &DIGESTS24);
 }
 
 #[test]
 fn vectors_give_the_stored_samples_with_16_bits() {
-    check_digests(&library!("fixed16_"), &DIGESTS16);
+    check_digests(&Library::FIXED16, &DIGESTS16);
 }

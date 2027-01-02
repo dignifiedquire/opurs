@@ -14,17 +14,17 @@ use libfuzzer_sys::{
     fuzz_target,
 };
 use libopus_sys::{OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG};
-use opurs::{SampleRate, packet::count_samples};
+use opurs::{Float, SampleRate, packet::count_samples};
 #[cfg(feature = "dnn")]
 use opurs_fuzz::draw_dred_op;
 use opurs_fuzz::{
-    APPLICATIONS, FRAME_UNITS, SAMPLE_RATES, Signal, check, damage, describe, draw_arch_cap,
-    draw_buffer_size, draw_bytes, draw_config, draw_decoder_control, draw_encoder_control,
-    draw_multistream_packet, draw_packet, draw_raw_packet, draw_sample_format,
+    APPLICATIONS, FRAME_UNITS, Signal, check, damage, describe, draw_arch_cap, draw_buffer_size,
+    draw_bytes, draw_config, draw_decoder_control, draw_encoder_control, draw_multistream_packet,
+    draw_packet, draw_raw_packet, draw_sample_format, sample_rates,
 };
 use opurs_tools::parity::{
     ChannelMap, DecoderOp, EncoderControl, EncoderLayout, EncoderOp, MultistreamDecoderPair,
-    MultistreamEncoderPair, PacketPart, Pcm, StreamLayout, compare_multistream_unpad,
+    MultistreamEncoderPair, PacketPart, Pcm, Reference, StreamLayout, compare_multistream_unpad,
 };
 
 const MAX_OPS: usize = 32;
@@ -49,7 +49,7 @@ const PROJECTION_CHANNELS: [i32; 15] = [4, 4, 4, 6, 6, 9, 9, 11, 16, 18, 25, 36,
 
 fuzz_target!(|data: &[u8]| {
     // `run` returns an error only when the input runs out.
-    let _ = run(&mut Unstructured::new(data));
+    let _ = run(Float, &mut Unstructured::new(data));
 });
 
 /// The codec that an input drives.
@@ -61,16 +61,17 @@ enum StreamKind {
     Projection,
 }
 
-fn run(u: &mut Unstructured<'_>) -> Result<()> {
+fn run<A: Reference>(arithmetic: A, u: &mut Unstructured<'_>) -> Result<()> {
     let kind = *u.choose(&[StreamKind::Multistream, StreamKind::Projection])?;
     draw_arch_cap(u)?;
-    let decoder_rate = *u.choose(SAMPLE_RATES)?;
+    let decoder_rate = *u.choose(&sample_rates::<A>())?;
     let mut encoder = None;
     let decoder_layout = if u.ratio(2, 3)? {
-        let sample_rate = *u.choose(SAMPLE_RATES)?;
+        let sample_rate = *u.choose(&sample_rates::<A>())?;
         let layout = draw_encoder_layout(u, kind)?;
         let application = *u.choose(&APPLICATIONS)?;
-        let pair = MultistreamEncoderPair::new(sample_rate, &layout, application);
+        let pair =
+            MultistreamEncoderPair::with_arithmetic(arithmetic, sample_rate, &layout, application);
         let Some(pair) = check(format_args!("creation of {layout:?}"), pair) else {
             return Ok(());
         };
@@ -92,7 +93,7 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
     };
     let decoder = check(
         format_args!("creation of {decoder_layout:?}"),
-        MultistreamDecoderPair::new(decoder_rate, &decoder_layout),
+        MultistreamDecoderPair::with_arithmetic(arithmetic, decoder_rate, &decoder_layout),
     );
     let Some(decoder) = decoder else {
         return Ok(());
@@ -119,9 +120,9 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
 }
 
 /// The codecs of an input.
-struct Session {
-    encoder: Option<(MultistreamEncoderPair, Signal)>,
-    decoder: MultistreamDecoderPair,
+struct Session<A: Reference> {
+    encoder: Option<(MultistreamEncoderPair<A>, Signal)>,
+    decoder: MultistreamDecoderPair<A>,
     decoder_rate: SampleRate,
     streams: u8,
     /// The last packet that the decoder should have received.
@@ -132,7 +133,7 @@ struct Session {
     work: usize,
 }
 
-impl Session {
+impl<A: Reference> Session<A> {
     fn step(&mut self, u: &mut Unstructured<'_>) -> Result<()> {
         // The values above the last kind repeat the first 16 kinds, which keeps old corpora useful.
         let kind = match u.int_in_range(0..=31)? {
@@ -227,7 +228,7 @@ impl Session {
                 self.receive(u, Some(stream))
             }
             #[cfg(feature = "dnn")]
-            18 => {
+            18 if A::HAS_NEURAL => {
                 let stream = u.int_in_range(0..=self.streams)?;
                 let kind = u.int_in_range(0..=4)?;
                 let unit = self.decoder_unit();
