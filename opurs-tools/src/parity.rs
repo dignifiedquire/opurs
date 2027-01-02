@@ -3,6 +3,7 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 #[cfg(any(
+    feature = "deep-plc",
     feature = "dred",
     feature = "osce",
     feature = "qext",
