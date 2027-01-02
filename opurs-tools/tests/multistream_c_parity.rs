@@ -7,21 +7,18 @@ use libopus_sys::{
     OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS,
     OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-use opurs::{Application, SampleRate};
+use opurs::{Application, Float, SampleRate};
 use opurs_tools::parity::{
     self, CMultistreamEncoder, ChannelMap, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
-    MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat, StreamLayout,
+    MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, Reference, SampleFormat,
+    StreamLayout,
 };
 use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 use test_common::{
-    CONTROL_PROBES, encoder_controls,
+    CONTROL_PROBES, arithmetic_tests, encoder_controls,
     signal::{Format, Signal, convert, format, raw_samples, render, repeats, signal},
 };
 
-#[cfg(not(feature = "qext"))]
-const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
-#[cfg(feature = "qext")]
-const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
 /// Encoder frame durations, in units of 2.5 ms.
 const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 const APPLICATIONS: &[i32] = &[
@@ -276,9 +273,9 @@ fn encoder_step() -> impl Strategy<Value = EncoderStep> {
     ]
 }
 
-fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
+fn encoder_scenario<A: Reference>() -> impl Strategy<Value = EncoderScenario> {
     (
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(A::SAMPLE_RATES),
         layout(),
         prop::sample::select(APPLICATIONS),
         prop::collection::vec(encoder_step(), 1..16),
@@ -297,11 +294,11 @@ fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
 
 /// Returns a scenario in which only the last stream codes the first frame, because CBR gives it the
 /// bytes that the others leave. It then rejects a new application, which the others accept.
-fn rejected_application() -> impl Strategy<Value = EncoderScenario> {
+fn rejected_application<A: Reference>() -> impl Strategy<Value = EncoderScenario> {
     // The other applications reject every change.
     let application = || prop::sample::select(&APPLICATIONS[..3]);
     (
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(A::SAMPLE_RATES),
         2..=8i32,
         application(),
         1400..2400i32,
@@ -357,7 +354,7 @@ fn stream() -> impl Strategy<Value = Stream> {
             frames,
         });
     (
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(Float::SAMPLE_RATES),
         layout(),
         prop::sample::select(&APPLICATIONS[..3]),
         prop::collection::vec(segment, 1..=3),
@@ -409,10 +406,10 @@ fn decoder_step() -> impl Strategy<Value = DecoderStep> {
         })
 }
 
-fn decoder_scenario() -> impl Strategy<Value = DecoderScenario> {
+fn decoder_scenario<A: Reference>() -> impl Strategy<Value = DecoderScenario> {
     (
         stream(),
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(A::SAMPLE_RATES),
         prop::collection::vec(decoder_step(), 1..24),
     )
         .prop_map(|(stream, decoder_rate, steps)| DecoderScenario {
@@ -447,11 +444,19 @@ fn fail(context: &str, divergence: parity::Divergence) -> TestCaseError {
     TestCaseError::fail(format!("{context}: {divergence:?}"))
 }
 
-fn run_encoder(scenario: &EncoderScenario) -> Result<(), TestCaseError> {
+fn run_encoder<A: Reference>(
+    arithmetic: A,
+    scenario: &EncoderScenario,
+) -> Result<(), TestCaseError> {
     let sample_rate = SampleRate::try_from(scenario.sample_rate).expect("valid rate");
     let application = Application::try_from(scenario.application).expect("valid application");
-    let Some(mut pair) = MultistreamEncoderPair::new(sample_rate, &scenario.layout, application)
-        .map_err(|d| fail("create", d))?
+    let Some(mut pair) = MultistreamEncoderPair::with_arithmetic(
+        arithmetic,
+        sample_rate,
+        &scenario.layout,
+        application,
+    )
+    .map_err(|d| fail("create", d))?
     else {
         return Ok(());
     };
@@ -512,7 +517,11 @@ fn encode(stream: &Stream) -> Option<(CMultistreamEncoder, Vec<TimedPacket>)> {
     Some((encoder, packets))
 }
 
-fn run_decoder(scenario: &DecoderScenario, output: &OutputLayout) -> Result<(), TestCaseError> {
+fn run_decoder<A: Reference>(
+    arithmetic: A,
+    scenario: &DecoderScenario,
+    output: &OutputLayout,
+) -> Result<(), TestCaseError> {
     let Some((encoder, packets)) = encode(&scenario.stream) else {
         return Ok(());
     };
@@ -520,17 +529,23 @@ fn run_decoder(scenario: &DecoderScenario, output: &OutputLayout) -> Result<(), 
         return Ok(());
     }
     let encoded = encoder.layout();
-    decode(scenario, &packets, encoded)?;
-    decode(scenario, &packets, &output.stream_layout(encoded))
+    decode(arithmetic, scenario, &packets, encoded)?;
+    decode(
+        arithmetic,
+        scenario,
+        &packets,
+        &output.stream_layout(encoded),
+    )
 }
 
-fn decode(
+fn decode<A: Reference>(
+    arithmetic: A,
     scenario: &DecoderScenario,
     packets: &[TimedPacket],
     layout: &StreamLayout,
 ) -> Result<(), TestCaseError> {
     let sample_rate = SampleRate::try_from(scenario.decoder_rate).expect("valid rate");
-    let Some(mut pair) = MultistreamDecoderPair::new(sample_rate, layout)
+    let Some(mut pair) = MultistreamDecoderPair::with_arithmetic(arithmetic, sample_rate, layout)
         .map_err(|d| fail(&format!("create {layout:?}"), d))?
     else {
         return Ok(());
@@ -576,29 +591,28 @@ fn decode(
     Ok(())
 }
 
-proptest! {
-    #[test]
-    fn multistream_encoder_matches_c(
-        scenario in prop_oneof![8 => encoder_scenario(), 1 => rejected_application()],
+fn multistream_encoder_matches_c<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        scenario in prop_oneof![8 => encoder_scenario::<A>(), 1 => rejected_application::<A>()],
         level in arch_level(),
-    ) {
+    )| {
         parity::set_arch_cap(level);
-        run_encoder(&scenario)?;
-    }
-
-    #[test]
-    fn multistream_decoder_matches_c(
-        scenario in decoder_scenario(),
-        level in arch_level(),
-        output in output_layout(),
-    ) {
-        parity::set_arch_cap(level);
-        run_decoder(&scenario, &output)?;
-    }
+        run_encoder(arithmetic, &scenario)?;
+    });
 }
 
-#[test]
-fn every_projection_order_matches_c() {
+fn multistream_decoder_matches_c<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        scenario in decoder_scenario::<A>(),
+        level in arch_level(),
+        output in output_layout(),
+    )| {
+        parity::set_arch_cap(level);
+        run_decoder(arithmetic, &scenario, &output)?;
+    });
+}
+
+fn every_projection_order_matches_c<A: Reference>(arithmetic: A) {
     let signal = Signal::Sine {
         hz: 220,
         amplitude: 8000,
@@ -618,12 +632,15 @@ fn every_projection_order_matches_c() {
                     repeats: 1,
                 }
             });
-            run_encoder(&EncoderScenario {
-                sample_rate: 48_000,
-                layout: layout.clone(),
-                application: OPUS_APPLICATION_AUDIO,
-                steps: steps.to_vec(),
-            })
+            run_encoder(
+                arithmetic,
+                &EncoderScenario {
+                    sample_rate: 48_000,
+                    layout: layout.clone(),
+                    application: OPUS_APPLICATION_AUDIO,
+                    steps: steps.to_vec(),
+                },
+            )
             .expect("matches C");
 
             let stream = Stream {
@@ -650,13 +667,12 @@ fn every_projection_order_matches_c() {
                 decoder_rate: 48_000,
                 steps: steps.to_vec(),
             };
-            decode(&scenario, &packets, encoder.layout()).expect("matches C");
+            decode(arithmetic, &scenario, &packets, encoder.layout()).expect("matches C");
         }
     }
 }
 
-#[test]
-fn output_above_twice_full_scale_matches_c_in_24_bits() {
+fn output_above_twice_full_scale_matches_c_in_24_bits<A: Reference>(arithmetic: A) {
     let layouts = [
         EncoderLayout::Surround {
             channels: 6,
@@ -694,12 +710,11 @@ fn output_above_twice_full_scale_matches_c_in_24_bits() {
             decoder_rate: 48_000,
             steps,
         };
-        decode(&scenario, &packets, encoder.layout()).expect("matches C");
+        decode(arithmetic, &scenario, &packets, encoder.layout()).expect("matches C");
     }
 }
 
-#[test]
-fn typed_controls_reject_the_values_c_rejects() {
+fn typed_controls_reject_the_values_c_rejects<A: Reference>(arithmetic: A) {
     let layouts = [
         EncoderLayout::Surround {
             channels: 6,
@@ -708,10 +723,14 @@ fn typed_controls_reject_the_values_c_rejects() {
         EncoderLayout::Projection { channels: 9 },
     ];
     for layout in &layouts {
-        let mut encoder =
-            MultistreamEncoderPair::new(SampleRate::Hz48000, layout, Application::Audio)
-                .expect("both encoders accept the layout")
-                .expect("valid layout");
+        let mut encoder = MultistreamEncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            layout,
+            Application::Audio,
+        )
+        .expect("both encoders accept the layout")
+        .expect("valid layout");
         for &value in CONTROL_PROBES {
             // C's multistream encoder stores any duration and fails the next encode instead.
             let controls = encoder_controls(value).into_iter().filter(|control| {
@@ -724,9 +743,13 @@ fn typed_controls_reject_the_values_c_rejects() {
                 }
             }
         }
-        let mut decoder = MultistreamDecoderPair::new(SampleRate::Hz48000, encoder.layout())
-            .expect("both decoders accept the layout")
-            .expect("valid layout");
+        let mut decoder = MultistreamDecoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            encoder.layout(),
+        )
+        .expect("both decoders accept the layout")
+        .expect("valid layout");
         for &value in CONTROL_PROBES {
             let op = DecoderOp::SetComplexity(value);
             if let Err(divergence) = decoder.apply(&op) {
@@ -737,8 +760,7 @@ fn typed_controls_reject_the_values_c_rejects() {
 }
 
 /// A change from SILK to CELT clears the surround mask of the frame.
-#[test]
-fn surround_mask_after_a_mode_change_matches_c() {
+fn surround_mask_after_a_mode_change_matches_c<A: Reference>(arithmetic: A) {
     let encode = |signal, frame_units| EncoderStep::Encode {
         signal,
         frame_units,
@@ -773,14 +795,13 @@ fn surround_mask_after_a_mode_change_matches_c() {
     };
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        run_encoder(&scenario).expect("matches C");
+        run_encoder(arithmetic, &scenario).expect("matches C");
     }
 }
 
 /// At a very low bitrate, the first stream codes no frame and still accepts a new application, which
 /// a later stream then rejects. The lookahead follows the first stream.
-#[test]
-fn lookahead_after_a_rejected_application_matches_c() {
+fn lookahead_after_a_rejected_application_matches_c<A: Reference>(arithmetic: A) {
     let scenario = EncoderScenario {
         sample_rate: 12_000,
         layout: EncoderLayout::Surround {
@@ -804,12 +825,11 @@ fn lookahead_after_a_rejected_application_matches_c() {
             )),
         ],
     };
-    run_encoder(&scenario).expect("matches C");
+    run_encoder(arithmetic, &scenario).expect("matches C");
 }
 
 /// A program can change the application of a single stream. The lookahead follows the first stream.
-#[test]
-fn lookahead_with_one_application_changed_matches_c() {
+fn lookahead_with_one_application_changed_matches_c<A: Reference>(arithmetic: A) {
     let layouts = [
         EncoderLayout::Surround {
             channels: 2,
@@ -819,10 +839,14 @@ fn lookahead_with_one_application_changed_matches_c() {
     ];
     for layout in layouts {
         for stream in 0..2 {
-            let mut pair =
-                MultistreamEncoderPair::new(SampleRate::Hz48000, &layout, Application::Voip)
-                    .expect("matches C")
-                    .expect("valid layout");
+            let mut pair = MultistreamEncoderPair::with_arithmetic(
+                arithmetic,
+                SampleRate::Hz48000,
+                &layout,
+                Application::Voip,
+            )
+            .expect("matches C")
+            .expect("valid layout");
             let control = EncoderControl::Application(OPUS_APPLICATION_RESTRICTED_LOWDELAY);
             pair.apply_to_stream(stream, &EncoderOp::Set(control))
                 .expect("matches C");
@@ -831,8 +855,7 @@ fn lookahead_with_one_application_changed_matches_c() {
 }
 
 /// A program can use the codec of a single stream directly, also between packets of all streams.
-#[test]
-fn single_streams_between_packets_of_all_streams_match_c() {
+fn single_streams_between_packets_of_all_streams_match_c<A: Reference>(arithmetic: A) {
     let layouts = [
         EncoderLayout::Surround {
             channels: 6,
@@ -841,14 +864,19 @@ fn single_streams_between_packets_of_all_streams_match_c() {
         EncoderLayout::Projection { channels: 4 },
     ];
     for layout in &layouts {
-        let mut encoder =
-            MultistreamEncoderPair::new(SampleRate::Hz48000, layout, Application::Audio)
+        let mut encoder = MultistreamEncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            layout,
+            Application::Audio,
+        )
+        .expect("matches C")
+        .expect("valid layout");
+        let layout = encoder.layout().clone();
+        let mut decoder =
+            MultistreamDecoderPair::with_arithmetic(arithmetic, SampleRate::Hz48000, &layout)
                 .expect("matches C")
                 .expect("valid layout");
-        let layout = encoder.layout().clone();
-        let mut decoder = MultistreamDecoderPair::new(SampleRate::Hz48000, &layout)
-            .expect("matches C")
-            .expect("valid layout");
         let mut t = 0;
         let mut encode = |channels| {
             let noise = Signal::Noise { amplitude: 9000 };
@@ -885,4 +913,16 @@ fn single_streams_between_packets_of_all_streams_match_c() {
             }
         }
     }
+}
+
+arithmetic_tests! {
+    multistream_encoder_matches_c,
+    multistream_decoder_matches_c,
+    every_projection_order_matches_c,
+    output_above_twice_full_scale_matches_c_in_24_bits,
+    typed_controls_reject_the_values_c_rejects,
+    surround_mask_after_a_mode_change_matches_c,
+    lookahead_after_a_rejected_application_matches_c,
+    lookahead_with_one_application_changed_matches_c,
+    single_streams_between_packets_of_all_streams_match_c,
 }

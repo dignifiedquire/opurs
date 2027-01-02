@@ -2,6 +2,14 @@
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+#[cfg(any(
+    feature = "deep-plc",
+    feature = "dred",
+    feature = "osce",
+    feature = "qext",
+    feature = "hot-functions"
+))]
+use std::any::Any;
 use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
@@ -9,6 +17,7 @@ use libopus_sys as c;
 mod custom;
 #[cfg(feature = "hot-functions")]
 mod encoder_state;
+mod library;
 mod multistream;
 
 pub use custom::{
@@ -20,6 +29,8 @@ pub use custom::{
     not(feature = "builtin-weights")
 ))]
 use libopus_sys::OPUS_SET_DNN_BLOB_REQUEST;
+#[cfg(any(feature = "dred", feature = "osce", feature = "qext"))]
+use libopus_sys::OPUS_UNIMPLEMENTED;
 use libopus_sys::{
     OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
     OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
@@ -42,6 +53,7 @@ use libopus_sys::{
 };
 #[cfg(feature = "osce")]
 use libopus_sys::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
+pub use library::{CustomLibrary, Library, Reference};
 pub use multistream::{
     CMultistreamEncoder, ChannelMap, EncoderLayout, MultistreamDecoderPair,
     MultistreamDecoderState, MultistreamEncoderPair, MultistreamEncoderState, StreamLayout,
@@ -54,7 +66,7 @@ use opurs::Qext;
 use opurs::dred::{Dred, DredDecoder, Processing};
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
-    Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
+    Extensions, Float, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
     Prediction, RateControl, SampleRate, Signal, internals,
     internals::{
         ExtensionData, Fill, Framing, count_extensions, count_extensions_per_frame,
@@ -232,7 +244,7 @@ pub struct DecoderState {
 }
 
 impl DecoderState {
-    fn from_rust(decoder: &Decoder) -> Self {
+    fn from_rust<A: Reference>(decoder: &Decoder<A>) -> Self {
         Self {
             final_range: decoder.final_range(),
             last_packet_duration: saturate(decoder.last_packet_duration()),
@@ -244,7 +256,8 @@ impl DecoderState {
             phase_inversion_disabled: i32::from(decoder.phase_inversion()),
             ignore_extensions: i32::from(decoder.extensions()),
             #[cfg(feature = "osce")]
-            osce_bwe: i32::from(decoder.osce_bwe()),
+            osce_bwe: as_float(decoder)
+                .map_or(i32::MIN, |decoder: &Decoder| i32::from(decoder.osce_bwe())),
         }
     }
 
@@ -393,6 +406,9 @@ pub enum Divergence {
         /// The C value.
         c: i32,
     },
+    /// opurs has the operation only with [`Float`].
+    #[cfg(feature = "dred")]
+    NeedsFloat,
     /// The extension parser returned different extensions or error codes.
     Extensions {
         /// The opurs extensions or error code.
@@ -404,8 +420,8 @@ pub enum Divergence {
 
 /// An opurs decoder and a C decoder fed the same operations.
 #[derive(Debug)]
-pub struct DecoderPair {
-    rust: Box<Decoder>,
+pub struct DecoderPair<A: Reference = Float> {
+    rust: Box<Decoder<A>>,
     c: CDecoder,
     channels: usize,
     #[cfg(feature = "dred")]
@@ -419,10 +435,50 @@ pub struct DecoderPair {
 }
 
 impl DecoderPair {
-    /// Creates both decoders.
+    /// Creates both decoders with floating-point arithmetic.
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Divergence> {
-        let rust = Decoder::new(sample_rate, channels).map(Box::new);
-        let c = CDecoder::new(sample_rate.into(), channels.into());
+        Self::with_arithmetic(Float, sample_rate, channels)
+    }
+
+    /// Loads the models of `blob` on both sides and compares the results.
+    #[cfg(all(
+        any(feature = "deep-plc", feature = "osce"),
+        not(feature = "builtin-weights")
+    ))]
+    pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
+        let rust = self.rust.set_dnn_blob(&blob);
+        // SAFETY: the decoder belongs to the library and lives until drop. This request's handler
+        // reads a pointer and a length, and `blob` holds that many bytes, is aligned for the floats
+        // in it, and stays in `self.dnn_blobs` as long as the decoder keeps pointers into it.
+        let c = unsafe {
+            (self.c.library.opus_decoder_ctl)(
+                self.c.decoder.as_ptr(),
+                OPUS_SET_DNN_BLOB_REQUEST,
+                blob.as_ptr(),
+                saturate(blob.len()),
+            )
+        };
+        self.dnn_blobs.push(blob);
+        compare_codes(rust.map_or_else(i32::from, |()| OPUS_OK), c)
+    }
+
+    /// Loads the DRED decoder model of `blob` on both sides and compares the results.
+    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+    pub fn set_dred_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        self.dred.set_dnn_blob(blob)
+    }
+}
+
+impl<A: Reference> DecoderPair<A> {
+    /// Creates both decoders.
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        channels: Channels,
+    ) -> Result<Self, Divergence> {
+        let rust = Decoder::with_arithmetic(arithmetic, sample_rate, channels).map(Box::new);
+        let c = CDecoder::new(A::C, sample_rate.into(), channels.into());
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
                 rust,
@@ -441,35 +497,6 @@ impl DecoderPair {
                 c: c.map_or_else(|code| code, |_| OPUS_OK),
             }),
         }
-    }
-
-    /// Loads the models of `blob` on both sides and compares the results.
-    #[cfg(all(
-        any(feature = "deep-plc", feature = "osce"),
-        not(feature = "builtin-weights")
-    ))]
-    pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
-        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
-        let rust = self.rust.set_dnn_blob(&blob);
-        // SAFETY: the decoder lives until drop. This request's handler reads a pointer and a
-        // length, and `blob` holds that many bytes, is aligned for the floats in it, and stays in
-        // `self.dnn_blobs` as long as the decoder keeps pointers into it.
-        let c = unsafe {
-            c::opus_decoder_ctl(
-                self.c.0.as_ptr(),
-                OPUS_SET_DNN_BLOB_REQUEST,
-                blob.as_ptr(),
-                saturate(blob.len()),
-            )
-        };
-        self.dnn_blobs.push(blob);
-        compare_codes(rust.map_or_else(i32::from, |()| OPUS_OK), c)
-    }
-
-    /// Loads the DRED decoder model of `blob` on both sides and compares the results.
-    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
-    pub fn set_dred_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
-        self.dred.set_dnn_blob(blob)
     }
 
     /// Applies `op` to both decoders and compares results and state.
@@ -501,7 +528,7 @@ impl DecoderPair {
 
     /// Applies `op` to both decoders and compares the results.
     fn apply_to_both(
-        rust: &mut Decoder,
+        rust: &mut Decoder<A>,
         c: &mut CDecoder,
         channels: usize,
         #[cfg(feature = "dred")] dred: &mut DredPair,
@@ -528,7 +555,18 @@ impl DecoderPair {
                 dred_offset,
                 format,
                 frame_size,
-            } => Self::dred_decode(rust, c, channels, dred, *dred_offset, *format, *frame_size),
+            } => {
+                let rust = as_float_mut(rust).ok_or(Divergence::NeedsFloat)?;
+                DecoderPair::dred_decode(
+                    rust,
+                    c,
+                    channels,
+                    dred,
+                    *dred_offset,
+                    *format,
+                    *frame_size,
+                )
+            }
             control => control_decoder(rust, c, control),
         }
     }
@@ -540,7 +578,7 @@ impl DecoderPair {
     /// The C decoder writes up to `frame_size * channels` samples, so every output buffer
     /// holds that many.
     fn decode(
-        rust_decoder: &mut Decoder,
+        rust_decoder: &mut Decoder<A>,
         c_decoder: &mut CDecoder,
         channels: usize,
         packet: &[u8],
@@ -562,23 +600,24 @@ impl DecoderPair {
             PacketPart::Fec => Input::Fec(packet),
             PacketPart::Audio => Input::Packet(packet),
         };
-        let decoder = c_decoder.0.as_ptr();
+        let decoder = c_decoder.decoder.as_ptr();
         let counted = to_status(count_samples(packet, rust_decoder.sample_rate()));
-        // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, and `data` is null or
-        // covers `data_len` bytes of `packet`. C reads no byte if `data_len` is 0, as it is where
-        // `data` is null.
-        let c_counted = unsafe { c::opus_decoder_get_nb_samples(decoder, data, data_len) };
+        // SAFETY: `decoder` belongs to the library and is live as long as `c_decoder` is borrowed,
+        // and `data` is null or covers `data_len` bytes of `packet`. C reads no byte if `data_len`
+        // is 0, as it is where `data` is null.
+        let c_counted =
+            unsafe { (c_decoder.library.opus_decoder_get_nb_samples)(decoder, data, data_len) };
         compare_query(Query::DecoderSampleCount, counted, c_counted)?;
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
                 let rust_ret = to_status(rust_decoder.decode(input, &mut rust));
-                // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, `data` is null or
-                // covers `data_len` bytes of `packet`, and `c` holds the `frame_size * channels`
-                // samples C may write.
+                // SAFETY: `decoder` belongs to the library and is live as long as `c_decoder` is
+                // borrowed, `data` is null or covers `data_len` bytes of `packet`, and `c` holds
+                // the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
-                    c::opus_decode(
+                    (c_decoder.library.opus_decode)(
                         decoder,
                         data,
                         data_len,
@@ -595,11 +634,11 @@ impl DecoderPair {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
                 let rust_ret = to_status(rust_decoder.decode24(input, &mut rust));
-                // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, `data` is null or
-                // covers `data_len` bytes of `packet`, and `c` holds the `frame_size * channels`
-                // samples C may write.
+                // SAFETY: `decoder` belongs to the library and is live as long as `c_decoder` is
+                // borrowed, `data` is null or covers `data_len` bytes of `packet`, and `c` holds
+                // the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
-                    c::opus_decode24(
+                    (c_decoder.library.opus_decode24)(
                         decoder,
                         data,
                         data_len,
@@ -614,11 +653,11 @@ impl DecoderPair {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
                 let rust_ret = to_status(rust_decoder.decode_float(input, &mut rust));
-                // SAFETY: `decoder` is live as long as `c_decoder` is borrowed, `data` is null or
-                // covers `data_len` bytes of `packet`, and `c` holds the `frame_size * channels`
-                // samples C may write.
+                // SAFETY: `decoder` belongs to the library and is live as long as `c_decoder` is
+                // borrowed, `data` is null or covers `data_len` bytes of `packet`, and `c` holds
+                // the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
-                    c::opus_decode_float(
+                    (c_decoder.library.opus_decode_float)(
                         decoder,
                         data,
                         data_len,
@@ -636,7 +675,11 @@ impl DecoderPair {
 /// Applies the control or reset `op` to both decoders and compares the results.
 ///
 /// Does nothing for an operation that decodes or parses.
-fn control_decoder(rust: &mut Decoder, c: &mut CDecoder, op: &DecoderOp) -> Result<(), Divergence> {
+fn control_decoder<A: Reference>(
+    rust: &mut Decoder<A>,
+    c: &mut CDecoder,
+    op: &DecoderOp,
+) -> Result<(), Divergence> {
     match op {
         DecoderOp::SetGain(gain) => compare_codes(
             set_or_reject(i16::try_from(*gain).map_err(|_| Error::BadArg), |gain| {
@@ -664,7 +707,9 @@ fn control_decoder(rust: &mut Decoder, c: &mut CDecoder, op: &DecoderOp) -> Resu
         ),
         #[cfg(feature = "osce")]
         DecoderOp::SetOsceBwe(flag) => compare_codes(
-            set_or_reject(OsceBwe::try_from(*flag), |bwe| rust.set_osce_bwe(bwe)),
+            as_float_mut(rust).map_or(OPUS_UNIMPLEMENTED, |rust: &mut Decoder| {
+                set_or_reject(OsceBwe::try_from(*flag), |bwe| rust.set_osce_bwe(bwe))
+            }),
             c.set(OPUS_SET_OSCE_BWE_REQUEST, *flag),
         ),
         DecoderOp::Reset => {
@@ -693,7 +738,7 @@ impl DecoderPair {
     ) -> Result<(), Divergence> {
         let len = usize::from(frame_size) * channels;
         let frame_size = i32::from(frame_size);
-        let decoder = c_decoder.0.as_ptr();
+        let decoder = c_decoder.decoder.as_ptr();
         let rust_dred = &dred.rust;
         let dred = dred.c.dred.as_ptr();
         let dred_offset = saturate(offset);
@@ -702,8 +747,9 @@ impl DecoderPair {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
                 let rust_ret = to_status(rust_decoder.decode_dred(rust_dred, offset, &mut rust));
-                // SAFETY: `decoder` and `dred` are live as long as their owners are borrowed, and
-                // `c` holds the `frame_size * channels` samples C may write.
+                // SAFETY: `decoder` and `dred` belong to the library with `Float`, as
+                // `rust_decoder` has it, and are live as long as their owners are borrowed, and `c`
+                // holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decoder_dred_decode(
                         decoder,
@@ -721,8 +767,9 @@ impl DecoderPair {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
                 let rust_ret = to_status(rust_decoder.decode_dred24(rust_dred, offset, &mut rust));
-                // SAFETY: `decoder` and `dred` are live as long as their owners are borrowed, and
-                // `c` holds the `frame_size * channels` samples C may write.
+                // SAFETY: `decoder` and `dred` belong to the library with `Float`, as
+                // `rust_decoder` has it, and are live as long as their owners are borrowed, and `c`
+                // holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decoder_dred_decode24(
                         decoder,
@@ -739,8 +786,9 @@ impl DecoderPair {
                 let mut c = vec![0f32; len];
                 let rust_ret =
                     to_status(rust_decoder.decode_dred_float(rust_dred, offset, &mut rust));
-                // SAFETY: `decoder` and `dred` are live as long as their owners are borrowed, and
-                // `c` holds the `frame_size * channels` samples C may write.
+                // SAFETY: `decoder` and `dred` belong to the library with `Float`, as
+                // `rust_decoder` has it, and are live as long as their owners are borrowed, and `c`
+                // holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decoder_dred_decode_float(
                         decoder,
@@ -909,21 +957,26 @@ impl Drop for CDredDecoder {
 
 /// A C decoder, destroyed on drop.
 #[derive(Debug)]
-struct CDecoder(NonNull<c::OpusDecoder>);
+struct CDecoder {
+    library: &'static Library,
+    decoder: NonNull<c::OpusDecoder>,
+}
 
 impl CDecoder {
-    fn new(sample_rate: i32, channels: i32) -> Result<Self, i32> {
+    fn new(library: &'static Library, sample_rate: i32, channels: i32) -> Result<Self, i32> {
         let mut error = OPUS_OK;
         // SAFETY: `error` is a live `i32` the call writes its status into.
-        let decoder = unsafe { c::opus_decoder_create(sample_rate, channels, &raw mut error) };
-        NonNull::new(decoder).map(Self).ok_or(error)
+        let decoder =
+            unsafe { (library.opus_decoder_create)(sample_rate, channels, &raw mut error) };
+        let decoder = NonNull::new(decoder).ok_or(error)?;
+        Ok(Self { library, decoder })
     }
 
     /// Applies a decoder control whose C handler reads one `opus_int32`.
     fn set(&mut self, request: i32, value: i32) -> i32 {
-        // SAFETY: the decoder lives until drop, and every caller passes a request with a
-        // handler reading exactly one `opus_int32`, given as `value`.
-        unsafe { c::opus_decoder_ctl(self.0.as_ptr(), request, value) }
+        // SAFETY: the decoder belongs to the library and lives until drop, and every caller passes
+        // a request with a handler reading exactly one `opus_int32`, given as `value`.
+        unsafe { (self.library.opus_decoder_ctl)(self.decoder.as_ptr(), request, value) }
     }
 
     /// Returns a decoder control value, or `i32::MIN` if the control fails.
@@ -931,19 +984,20 @@ impl CDecoder {
     /// The C handler of `request` must write one `opus_int32` through its pointer argument.
     fn get(&mut self, request: i32) -> i32 {
         let mut value = i32::MIN;
-        // SAFETY: the decoder lives until drop, and every caller passes a request with a
-        // handler writing exactly one `opus_int32` through the pointer to the local `value`.
-        unsafe { c::opus_decoder_ctl(self.0.as_ptr(), request, &raw mut value) };
+        // SAFETY: the decoder belongs to the library and lives until drop, and every caller passes
+        // a request with a handler writing exactly one `opus_int32` through the pointer to the
+        // local `value`.
+        unsafe { (self.library.opus_decoder_ctl)(self.decoder.as_ptr(), request, &raw mut value) };
         value
     }
 
     fn final_range(&mut self) -> u32 {
         let mut value = 0u32;
-        // SAFETY: the decoder lives until drop, and this request's handler writes exactly
-        // one `opus_uint32` through the pointer to the local `value`.
+        // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+        // handler writes exactly one `opus_uint32` through the pointer to the local `value`.
         unsafe {
-            c::opus_decoder_ctl(
-                self.0.as_ptr(),
+            (self.library.opus_decoder_ctl)(
+                self.decoder.as_ptr(),
                 OPUS_GET_FINAL_RANGE_REQUEST,
                 &raw mut value,
             )
@@ -952,16 +1006,17 @@ impl CDecoder {
     }
 
     fn reset(&mut self) -> i32 {
-        // SAFETY: the decoder lives until drop, and this request's handler reads no argument.
-        unsafe { c::opus_decoder_ctl(self.0.as_ptr(), OPUS_RESET_STATE) }
+        // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+        // handler reads no argument.
+        unsafe { (self.library.opus_decoder_ctl)(self.decoder.as_ptr(), OPUS_RESET_STATE) }
     }
 }
 
 impl Drop for CDecoder {
     fn drop(&mut self) {
-        // SAFETY: the pointer comes from `opus_decoder_create`, and `drop` runs once, so the
-        // decoder is destroyed exactly once and never used afterwards.
-        unsafe { c::opus_decoder_destroy(self.0.as_ptr()) };
+        // SAFETY: the pointer comes from `opus_decoder_create` of the same library, and `drop` runs
+        // once, so the decoder is destroyed exactly once and never used afterwards.
+        unsafe { (self.library.opus_decoder_destroy)(self.decoder.as_ptr()) };
     }
 }
 
@@ -1159,8 +1214,10 @@ pub struct EncoderState {
 }
 
 impl EncoderState {
-    fn from_rust(encoder: &Encoder, vbr: VbrFlags) -> Self {
+    fn from_rust<A: Reference>(encoder: &Encoder<A>, vbr: VbrFlags) -> Self {
         let rate_control = encoder.rate_control();
+        #[cfg(any(feature = "dred", feature = "qext"))]
+        let float: Option<&Encoder> = as_float(encoder);
         Self {
             application: i32::from(encoder.application()),
             sample_rate: i32::from(encoder.sample_rate()),
@@ -1185,9 +1242,9 @@ impl EncoderState {
             in_dtx: i32::from(encoder.in_dtx()),
             final_range: encoder.final_range(),
             #[cfg(feature = "dred")]
-            dred_duration: i32::from(encoder.dred_duration().get()),
+            dred_duration: float.map_or(i32::MIN, |encoder| encoder.dred_duration().get().into()),
             #[cfg(feature = "qext")]
-            qext: i32::from(encoder.qext()),
+            qext: float.map_or(i32::MIN, |encoder| encoder.qext().into()),
         }
     }
 
@@ -1223,8 +1280,8 @@ impl EncoderState {
 
 /// An opurs encoder and a C encoder fed the same operations.
 #[derive(Debug)]
-pub struct EncoderPair {
-    rust: Box<Encoder>,
+pub struct EncoderPair<A: Reference = Float> {
+    rust: Box<Encoder<A>>,
     c: CEncoder,
     vbr: VbrFlags,
     last_packet: Vec<u8>,
@@ -1234,14 +1291,48 @@ pub struct EncoderPair {
 }
 
 impl EncoderPair {
-    /// Creates both encoders and compares their state.
+    /// Creates both encoders with floating-point arithmetic and compares their state.
     pub fn new(
         sample_rate: SampleRate,
         channels: Channels,
         application: Application,
     ) -> Result<Self, Divergence> {
-        let rust = Encoder::new(sample_rate, channels, application).map(Box::new);
-        let c = CEncoder::new(sample_rate.into(), channels.into(), application.into());
+        Self::with_arithmetic(Float, sample_rate, channels, application)
+    }
+
+    /// Loads the DRED encoder model of `blob` on both sides and compares the results.
+    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
+    pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
+        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
+        let rust = to_status(self.rust.set_dnn_blob(&blob).map(|()| OPUS_OK));
+        // SAFETY: the encoder belongs to the library and lives until drop. This request's handler
+        // reads a pointer and a length, and `blob` holds that many bytes, is aligned for the floats
+        // in it, and stays in `self.dnn_blobs` as long as the encoder keeps pointers into it.
+        let c = unsafe {
+            (self.c.library.opus_encoder_ctl)(
+                self.c.encoder.as_ptr(),
+                OPUS_SET_DNN_BLOB_REQUEST,
+                blob.as_ptr(),
+                c_len(&blob),
+            )
+        };
+        self.dnn_blobs.push(blob);
+        compare_codes(rust, c)
+    }
+}
+
+impl<A: Reference> EncoderPair<A> {
+    /// Creates both encoders and compares their state.
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        channels: Channels,
+        application: Application,
+    ) -> Result<Self, Divergence> {
+        let rust = Encoder::with_arithmetic(arithmetic, sample_rate, channels, application);
+        let rust = rust.map(Box::new);
+        let (rate, app) = (sample_rate.into(), application.into());
+        let c = CEncoder::with_library(A::C, rate, channels.into(), app);
         match (rust, c) {
             (Ok(rust), Ok(c)) => {
                 let mut pair = Self {
@@ -1262,26 +1353,6 @@ impl EncoderPair {
         }
     }
 
-    /// Loads the DRED encoder model of `blob` on both sides and compares the results.
-    #[cfg(all(feature = "dred", not(feature = "builtin-weights")))]
-    pub fn set_dnn_blob(&mut self, blob: Vec<u8>) -> Result<(), Divergence> {
-        assert!(blob.is_empty() || blob.as_ptr().cast::<f32>().is_aligned());
-        let rust = to_status(self.rust.set_dnn_blob(&blob).map(|()| OPUS_OK));
-        // SAFETY: the encoder lives until drop. This request's handler reads a pointer and a
-        // length, and `blob` holds that many bytes, is aligned for the floats in it, and stays in
-        // `self.dnn_blobs` as long as the encoder keeps pointers into it.
-        let c = unsafe {
-            c::opus_encoder_ctl(
-                self.c.encoder.as_ptr(),
-                OPUS_SET_DNN_BLOB_REQUEST,
-                blob.as_ptr(),
-                c_len(&blob),
-            )
-        };
-        self.dnn_blobs.push(blob);
-        compare_codes(rust, c)
-    }
-
     /// Returns the last packet, empty before the first and after a failed encode.
     #[must_use]
     pub fn last_packet(&self) -> &[u8] {
@@ -1299,7 +1370,7 @@ impl EncoderPair {
     ///
     /// An encode replaces `last_packet`, by an empty one if it fails.
     fn apply_to_both(
-        rust: &mut Encoder,
+        rust: &mut Encoder<A>,
         c: &mut CEncoder,
         vbr: &mut VbrFlags,
         last_packet: &mut Vec<u8>,
@@ -1322,11 +1393,14 @@ impl EncoderPair {
         }
     }
 
-    /// Compares the state as the getters report it, and the private state if it is accessible.
+    /// Compares the state as the getters report it, and with `Float` any accessible private state.
     fn compare_state(&mut self) -> Result<(), Divergence> {
         #[cfg(feature = "hot-functions")]
-        // SAFETY: the encoder lives until drop, and nothing changes it during the call.
-        unsafe { encoder_state::compare(&self.rust, self.c.encoder) }?;
+        if let Some(rust) = as_float(&*self.rust) {
+            // SAFETY: the encoder belongs to the library with `Float` and lives until drop, and
+            // nothing changes it during the call.
+            unsafe { encoder_state::compare(rust, self.c.encoder) }?;
+        }
         let rust = EncoderState::from_rust(&self.rust, self.vbr);
         let c = EncoderState::from_c(&mut self.c);
         if rust == c {
@@ -1342,7 +1416,7 @@ impl EncoderPair {
     /// Applies `control` to the opurs encoder and returns its C status.
     ///
     /// A value without an opurs representation counts as `OPUS_BAD_ARG`.
-    fn set_rust(rust: &mut Encoder, vbr: &mut VbrFlags, control: EncoderControl) -> i32 {
+    fn set_rust(rust: &mut Encoder<A>, vbr: &mut VbrFlags, control: EncoderControl) -> i32 {
         match control {
             EncoderControl::Application(v) => match Application::try_from(v) {
                 Ok(application) => to_status(rust.set_application(application).map(|()| OPUS_OK)),
@@ -1427,18 +1501,23 @@ impl EncoderPair {
             }
             #[cfg(feature = "dred")]
             EncoderControl::DredDuration(v) => {
-                set_or_reject(narrow::<opurs::DredDuration>(v), |duration| {
-                    rust.set_dred_duration(duration);
+                as_float_mut(rust).map_or(OPUS_UNIMPLEMENTED, |rust: &mut Encoder| {
+                    set_or_reject(narrow::<opurs::DredDuration>(v), |duration| {
+                        rust.set_dred_duration(duration);
+                    })
                 })
             }
             #[cfg(feature = "qext")]
-            EncoderControl::Qext(v) => set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext)),
+            EncoderControl::Qext(v) => as_float_mut(rust)
+                .map_or(OPUS_UNIMPLEMENTED, |rust: &mut Encoder| {
+                    set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
+                }),
         }
     }
 
     /// Encodes on both sides, compares return values and packet bytes, and returns the packet.
     fn encode(
-        rust_encoder: &mut Encoder,
+        rust_encoder: &mut Encoder<A>,
         c_encoder: &mut CEncoder,
         pcm: &Pcm,
         max_bytes: u16,
@@ -1471,20 +1550,36 @@ impl EncoderPair {
 /// A C encoder producing reference packets.
 #[derive(Debug)]
 pub struct CEncoder {
+    library: &'static Library,
     encoder: NonNull<c::OpusEncoder>,
     channels: usize,
 }
 
 impl CEncoder {
-    /// Creates an encoder, or returns the C error code.
+    /// Creates an encoder with floating-point arithmetic, or returns the C error code.
     pub fn new(sample_rate: i32, channels: i32, application: i32) -> Result<Self, i32> {
+        Self::with_library(Float::C, sample_rate, channels, application)
+    }
+
+    /// Creates an encoder of `library`, or returns the C error code.
+    fn with_library(
+        library: &'static Library,
+        sample_rate: i32,
+        channels: i32,
+        application: i32,
+    ) -> Result<Self, i32> {
         let mut error = OPUS_OK;
         // SAFETY: `error` is a live `i32` the call writes its status into.
-        let encoder =
-            unsafe { c::opus_encoder_create(sample_rate, channels, application, &raw mut error) };
+        let encoder = unsafe {
+            (library.opus_encoder_create)(sample_rate, channels, application, &raw mut error)
+        };
         let encoder = NonNull::new(encoder).ok_or(error)?;
         let channels = usize::try_from(channels).map_err(|_| OPUS_BAD_ARG)?;
-        Ok(Self { encoder, channels })
+        Ok(Self {
+            library,
+            encoder,
+            channels,
+        })
     }
 
     /// Applies an encoder control taking one integer and returns the C status code.
@@ -1495,9 +1590,9 @@ impl CEncoder {
         if !ENCODER_INT_REQUESTS.contains(&request) {
             return OPUS_BAD_ARG;
         }
-        // SAFETY: the encoder lives until drop, and every request in `ENCODER_INT_REQUESTS`
-        // has a handler reading exactly one `opus_int32`, given as `value`.
-        unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), request, value) }
+        // SAFETY: the encoder belongs to the library and lives until drop, and every request in
+        // `ENCODER_INT_REQUESTS` has a handler reading exactly one `opus_int32`, given as `value`.
+        unsafe { (self.library.opus_encoder_ctl)(self.encoder.as_ptr(), request, value) }
     }
 
     /// Returns an encoder control value, or `i32::MIN` if the control fails.
@@ -1505,18 +1600,19 @@ impl CEncoder {
     /// The C handler of `request` must write one `opus_int32` through its pointer argument.
     fn get(&mut self, request: i32) -> i32 {
         let mut value = i32::MIN;
-        // SAFETY: the encoder lives until drop, and every caller passes a request with a
-        // handler writing exactly one `opus_int32` through the pointer to the local `value`.
-        unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), request, &raw mut value) };
+        // SAFETY: the encoder belongs to the library and lives until drop, and every caller passes
+        // a request with a handler writing exactly one `opus_int32` through the pointer to the
+        // local `value`.
+        unsafe { (self.library.opus_encoder_ctl)(self.encoder.as_ptr(), request, &raw mut value) };
         value
     }
 
     fn final_range(&mut self) -> u32 {
         let mut value = 0u32;
-        // SAFETY: the encoder lives until drop, and this request's handler writes exactly
-        // one `opus_uint32` through the pointer to the local `value`.
+        // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+        // handler writes exactly one `opus_uint32` through the pointer to the local `value`.
         unsafe {
-            c::opus_encoder_ctl(
+            (self.library.opus_encoder_ctl)(
                 self.encoder.as_ptr(),
                 OPUS_GET_FINAL_RANGE_REQUEST,
                 &raw mut value,
@@ -1526,8 +1622,9 @@ impl CEncoder {
     }
 
     fn reset(&mut self) -> i32 {
-        // SAFETY: the encoder lives until drop, and this request's handler reads no argument.
-        unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), OPUS_RESET_STATE) }
+        // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+        // handler reads no argument.
+        unsafe { (self.library.opus_encoder_ctl)(self.encoder.as_ptr(), OPUS_RESET_STATE) }
     }
 
     /// Encodes `pcm` into `output` and returns the C return value.
@@ -1538,10 +1635,11 @@ impl CEncoder {
         let max_bytes = i32::try_from(output.len()).unwrap_or(i32::MAX);
         let encoder = self.encoder.as_ptr();
         match pcm {
-            // SAFETY: the encoder lives until drop, `samples` holds at least the
-            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes.
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds at
+            // least the `frame_size * channels` samples C reads, and `output` holds `max_bytes`
+            // bytes.
             Pcm::I16(samples) => unsafe {
-                c::opus_encode(
+                (self.library.opus_encode)(
                     encoder,
                     samples.as_ptr(),
                     frame_size,
@@ -1549,10 +1647,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds at least the
-            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes.
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds at
+            // least the `frame_size * channels` samples C reads, and `output` holds `max_bytes`
+            // bytes.
             Pcm::I24(samples) => unsafe {
-                c::opus_encode24(
+                (self.library.opus_encode24)(
                     encoder,
                     samples.as_ptr(),
                     frame_size,
@@ -1560,10 +1659,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds at least the
-            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes.
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds at
+            // least the `frame_size * channels` samples C reads, and `output` holds `max_bytes`
+            // bytes.
             Pcm::F32(samples) => unsafe {
-                c::opus_encode_float(
+                (self.library.opus_encode_float)(
                     encoder,
                     samples.as_ptr(),
                     frame_size,
@@ -1582,10 +1682,11 @@ impl CEncoder {
         }
         let mut packet = vec![0u8; MAX_PACKET];
         let max_bytes = i32::try_from(packet.len()).unwrap_or(i32::MAX);
-        // SAFETY: the encoder lives until drop, `pcm` holds the `frame_size * channels`
-        // samples C reads, and `packet` holds the `max_bytes` bytes C may write.
+        // SAFETY: the encoder belongs to the library and lives until drop, `pcm` holds the
+        // `frame_size * channels` samples C reads, and `packet` holds the `max_bytes` bytes C may
+        // write.
         let ret = unsafe {
-            c::opus_encode(
+            (self.library.opus_encode)(
                 self.encoder.as_ptr(),
                 pcm.as_ptr(),
                 frame_size,
@@ -1601,9 +1702,9 @@ impl CEncoder {
 
 impl Drop for CEncoder {
     fn drop(&mut self) {
-        // SAFETY: the pointer comes from `opus_encoder_create`, and `drop` runs once, so the
-        // encoder is destroyed exactly once and never used afterwards.
-        unsafe { c::opus_encoder_destroy(self.encoder.as_ptr()) };
+        // SAFETY: the pointer comes from `opus_encoder_create` of the same library, and `drop` runs
+        // once, so the encoder is destroyed exactly once and never used afterwards.
+        unsafe { (self.library.opus_encoder_destroy)(self.encoder.as_ptr()) };
     }
 }
 
@@ -2734,6 +2835,30 @@ fn set_or_reject<T>(value: Result<T, Error>, set: impl FnOnce(T)) -> i32 {
         }
         Err(error) => i32::from(error),
     }
+}
+
+/// Returns `codec` as the type with [`Float`], or `None` for another arithmetic.
+#[cfg(any(
+    feature = "dred",
+    feature = "osce",
+    feature = "qext",
+    feature = "hot-functions"
+))]
+fn as_float<T: Any>(codec: &impl Any) -> Option<&T> {
+    let codec: &dyn Any = codec;
+    codec.downcast_ref()
+}
+
+/// Returns `codec` as the type with [`Float`], or `None` for another arithmetic.
+#[cfg(any(
+    feature = "deep-plc",
+    feature = "dred",
+    feature = "osce",
+    feature = "qext"
+))]
+pub(crate) fn as_float_mut<T: Any>(codec: &mut impl Any) -> Option<&mut T> {
+    let codec: &mut dyn Any = codec;
+    codec.downcast_mut()
 }
 
 /// The flags of C's `OPUS_SET_VBR` and `OPUS_SET_VBR_CONSTRAINT` requests, combined in one

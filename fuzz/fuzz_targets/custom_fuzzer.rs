@@ -14,14 +14,14 @@ use libfuzzer_sys::{
     fuzz_target,
 };
 use libopus_sys::OPUS_BITRATE_MAX;
-use opurs::{Channels, SampleRate};
+use opurs::{Channels, Float, SampleRate};
 use opurs_fuzz::{
     Signal, check, damage, draw_arch_cap, draw_buffer_size, draw_bytes, draw_channels, draw_config,
     draw_flag, draw_raw_packet, draw_sample_format,
 };
 use opurs_tools::parity::{
     CustomDecoderOp, CustomDecoderPair, CustomEncoderControl, CustomEncoderOp, CustomEncoderPair,
-    compare_custom_creation,
+    Reference, compare_custom_creation,
 };
 
 const MAX_OPS: usize = 32;
@@ -44,10 +44,10 @@ const LAST_CONTROL: u8 = 10 + cfg!(feature = "qext") as u8;
 
 fuzz_target!(|data: &[u8]| {
     // `run` returns an error only when the input runs out.
-    let _ = run(&mut Unstructured::new(data));
+    let _ = run(Float, &mut Unstructured::new(data));
 });
 
-fn run(u: &mut Unstructured<'_>) -> Result<()> {
+fn run<A: Reference>(arithmetic: A, u: &mut Unstructured<'_>) -> Result<()> {
     if u.ratio(1, 16)? {
         let sample_rate = *u.choose(&[8_000, 48_000, 96_000, 44_100, 0, -1])?;
         let frame_size = *u.choose(&[120, 240, 480, 960, 1_920, 64, 256, 0, -1])?;
@@ -57,23 +57,29 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
             format_args!(
                 "creation for {sample_rate} Hz, {frame_size} samples, {channels} channels"
             ),
-            compare_custom_creation(sample_rate, frame_size, channels),
+            compare_custom_creation(arithmetic, sample_rate, frame_size, channels),
         );
     }
     draw_arch_cap(u)?;
     // The seeds have this byte also for a build with a single mode.
-    let (sample_rate, short_mdct_size) = MODES[u.int_in_range(0..=1)? % MODES.len()];
+    let mode = u.int_in_range(0..=1)?;
+    let modes = if A::SAMPLE_RATES.contains(&96_000) {
+        MODES
+    } else {
+        &MODES[..1]
+    };
+    let (sample_rate, short_mdct_size) = modes[mode % modes.len()];
     let rate = i32::from(sample_rate);
     let channels = draw_channels(u)?;
     let decoder_channels = draw_channels(u)?;
     let mut session = Session {
         encoder: check(
             "encoder creation",
-            CustomEncoderPair::new(rate, short_mdct_size, channels),
+            CustomEncoderPair::with_arithmetic(arithmetic, rate, short_mdct_size, channels),
         ),
         decoder: check(
             "decoder creation",
-            CustomDecoderPair::new(rate, short_mdct_size, decoder_channels),
+            CustomDecoderPair::with_arithmetic(arithmetic, rate, short_mdct_size, decoder_channels),
         ),
         channels: if channels == Channels::Stereo { 2 } else { 1 },
         unit: u16::try_from(short_mdct_size).unwrap_or(0),
@@ -96,9 +102,9 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
 }
 
 /// The codecs of an input.
-struct Session {
-    encoder: CustomEncoderPair,
-    decoder: CustomDecoderPair,
+struct Session<A: Reference> {
+    encoder: CustomEncoderPair<A>,
+    decoder: CustomDecoderPair<A>,
     channels: u16,
     /// The samples per channel of 2.5 ms.
     unit: u16,
@@ -108,7 +114,7 @@ struct Session {
     frame_size: u16,
 }
 
-impl Session {
+impl<A: Reference> Session<A> {
     fn step(&mut self, u: &mut Unstructured<'_>, signal: &mut Signal) -> Result<()> {
         match u.int_in_range(0..=15)? {
             0..=2 => {

@@ -15,9 +15,9 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use opurs::{Bandwidth, Channels, SampleRate, packet::Packet};
-use opurs_fuzz::{SAMPLE_RATES, check};
-use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+use opurs::{Bandwidth, Channels, Float, SampleRate, packet::Packet};
+use opurs_fuzz::{check, sample_rates};
+use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, Reference, SampleFormat};
 
 const MAX_PACKET: usize = 4000;
 /// 4 bytes packet length + 4 bytes encoder final range
@@ -27,7 +27,9 @@ const MAX_DECODES: usize = 12;
 /// packet and the last packet's duration for a loss, as upstream.
 const FRAME_UNITS: [i32; 16] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 49];
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(|data: &[u8]| run(Float, data));
+
+fn run<A: Reference>(arithmetic: A, data: &[u8]) {
     let (Some(setup), Some(&toc)) = (data.get(..SETUP_BYTE_COUNT), data.get(SETUP_BYTE_COUNT))
     else {
         return;
@@ -41,16 +43,20 @@ fuzz_target!(|data: &[u8]| {
     let levels = parity::arch_levels();
     parity::set_arch_cap(levels[usize::from(setup[5]) % levels.len()]);
     // Value 0 selects the bandwidth of the first packet.
-    let sample_rate = match usize::from(setup[6]) % (SAMPLE_RATES.len() + 1) {
+    let sample_rates = sample_rates::<A>();
+    let sample_rate = match usize::from(setup[6]) % (sample_rates.len() + 1) {
         0 => pick_rate(config.bandwidth()),
-        n => SAMPLE_RATES[n - 1],
+        n => sample_rates[n - 1],
     };
     let channels = match setup[7] % 3 {
         0 => config.channels(),
         1 => Channels::Mono,
         _ => Channels::Stereo,
     };
-    let mut pair = check("decoder creation", DecoderPair::new(sample_rate, channels));
+    let mut pair = check(
+        "decoder creation",
+        DecoderPair::with_arithmetic(arithmetic, sample_rate, channels),
+    );
     let unit = i32::from(sample_rate) / 400;
 
     let mut i = 0;
@@ -97,7 +103,7 @@ fuzz_target!(|data: &[u8]| {
         apply(&mut pair, &op);
         i = start + packet.len();
     }
-});
+}
 
 /// Returns the decoder rate upstream's fuzzer picks for a packet's bandwidth.
 fn pick_rate(bandwidth: Bandwidth) -> SampleRate {
@@ -128,6 +134,6 @@ fn select_control(kind: u8, value: u8, low: u8) -> Option<DecoderOp> {
     }
 }
 
-fn apply(pair: &mut DecoderPair, op: &DecoderOp) {
+fn apply<A: Reference>(pair: &mut DecoderPair<A>, op: &DecoderOp) {
     check(format_args!("{op:?}"), pair.apply(op));
 }
