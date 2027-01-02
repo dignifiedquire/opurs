@@ -1,4 +1,7 @@
 //! The functions of libopus with each arithmetic.
+//!
+//! Another arithmetic needs an implementation of [`Reference`], a module in `arithmetic_tests!` of
+//! `tests/test_common/mod.rs`, and a call of `run` in `run_vectors2` and in the fuzz targets.
 
 use std::ffi::c_void;
 
