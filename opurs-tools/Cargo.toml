@@ -9,7 +9,7 @@ publish = false
 release = false
 
 [dependencies]
-opurs = { path = "..", version = "0.1.0", default-features = false, features = ["__internals"] }
+opurs = { path = "..", version = "0.1.1", default-features = false, features = ["__internals"] }
 # the library as users get it, for codec_time, codec_memory and shipped_c_parity
 opurs-shipped = { path = "shipped", version = "0.1.0", default-features = false }
 libopus-sys = { path = "../libopus-sys", version = "0.1.0" }

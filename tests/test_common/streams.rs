@@ -12,6 +12,9 @@
     reason = "the test without C reads only the results of the calls"
 )]
 
+#[cfg(any(feature = "qext", feature = "dred", feature = "osce"))]
+use std::any::Any;
+
 #[cfg(feature = "osce")]
 use super::codec::OsceBwe;
 #[cfg(feature = "qext")]
@@ -23,8 +26,8 @@ use super::codec::{
 };
 use super::{
     codec::{
-        Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, InbandFec,
-        Input, Mode, PacketLoss, RateControl, SampleRate, custom,
+        Application, Arithmetic, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder,
+        InbandFec, Input, Mode, PacketLoss, RateControl, SampleRate, custom,
         multistream::{self, MappingFamily},
         projection,
     },
@@ -232,41 +235,63 @@ impl Stream {
             .collect()
     }
 
-    fn create(&self) -> (AnyEncoder, AnyDecoder) {
+    fn create<A: Arithmetic>(&self, arithmetic: A) -> (AnyEncoder<A>, AnyDecoder<A>) {
+        let (input_rate, output_rate) = (self.input_rate, self.output_rate);
         match self.coding {
             Coding::Single(channels) => {
-                let encoder = Encoder::new(self.input_rate, channels, self.application).unwrap();
-                let mut decoder = Decoder::new(self.output_rate, self.output_channels).unwrap();
+                let encoder =
+                    Encoder::with_arithmetic(arithmetic, input_rate, channels, self.application)
+                        .unwrap();
+                let mut decoder =
+                    Decoder::with_arithmetic(arithmetic, output_rate, self.output_channels)
+                        .unwrap();
                 decoder.set_complexity(self.decoder_complexity.try_into().unwrap());
                 #[cfg(feature = "osce")]
-                decoder.set_osce_bwe(self.osce_bwe);
+                if let OsceBwe::Enabled = self.osce_bwe {
+                    as_float::<Decoder>(&mut decoder).set_osce_bwe(self.osce_bwe);
+                }
                 (
                     AnyEncoder::Single(Box::new(encoder)),
                     AnyDecoder::Single(Box::new(decoder)),
                 )
             }
             Coding::Multistream(channels, family @ MappingFamily::AmbisonicsProjection) => {
-                let encoder =
-                    projection::Encoder::new(self.input_rate, channels, family, self.application)
-                        .unwrap();
+                let encoder = projection::Encoder::with_arithmetic(
+                    arithmetic,
+                    input_rate,
+                    channels,
+                    family,
+                    self.application,
+                )
+                .unwrap();
                 let matrix = encoder.demixing_matrix();
-                let decoder =
-                    projection::Decoder::new(self.output_rate, encoder.layout(), &matrix).unwrap();
+                let decoder = projection::Decoder::with_arithmetic(
+                    arithmetic,
+                    output_rate,
+                    encoder.layout(),
+                    &matrix,
+                )
+                .unwrap();
                 (
                     AnyEncoder::Projection(Box::new(encoder)),
                     AnyDecoder::Projection(Box::new(decoder)),
                 )
             }
             Coding::Multistream(channels, family) => {
-                let encoder = multistream::Encoder::surround(
-                    self.input_rate,
+                let encoder = multistream::Encoder::surround_with_arithmetic(
+                    arithmetic,
+                    input_rate,
                     channels,
                     family,
                     self.application,
                 )
                 .unwrap();
-                let decoder =
-                    multistream::Decoder::new(self.output_rate, encoder.layout()).unwrap();
+                let decoder = multistream::Decoder::with_arithmetic(
+                    arithmetic,
+                    output_rate,
+                    encoder.layout(),
+                )
+                .unwrap();
                 (
                     AnyEncoder::Multistream(Box::new(encoder)),
                     AnyDecoder::Multistream(Box::new(decoder)),
@@ -276,8 +301,8 @@ impl Stream {
     }
 
     /// Encodes the audio, loses some packets and decodes the others.
-    pub(crate) fn run(&self) -> Vec<Call> {
-        let (mut encoder, mut decoder) = self.create();
+    pub(crate) fn run<A: Arithmetic>(&self, arithmetic: A) -> Vec<Call> {
+        let (mut encoder, mut decoder) = self.create(arithmetic);
         let mut calls = Vec::new();
         let mut packets = Vec::new();
         for (index, pcm) in self.render().into_iter().enumerate() {
@@ -422,13 +447,21 @@ macro_rules! on_each {
     };
 }
 
-enum AnyEncoder {
-    Single(Box<Encoder>),
-    Multistream(Box<multistream::Encoder>),
-    Projection(Box<projection::Encoder>),
+/// Returns a codec as the one with [`Float`](super::codec::Float), which has more controls.
+#[cfg(any(feature = "qext", feature = "dred", feature = "osce"))]
+fn as_float<T: 'static>(codec: &mut dyn Any) -> &mut T {
+    codec
+        .downcast_mut()
+        .expect("the stream needs floating point")
 }
 
-impl AnyEncoder {
+enum AnyEncoder<A: Arithmetic> {
+    Single(Box<Encoder<A>>),
+    Multistream(Box<multistream::Encoder<A>>),
+    Projection(Box<projection::Encoder<A>>),
+}
+
+impl<A: Arithmetic> AnyEncoder<A> {
     fn set(&mut self, setting: Setting) {
         match setting {
             Setting::Bitrate(bitrate) => {
@@ -458,11 +491,20 @@ impl AnyEncoder {
                 _ => panic!("only a single stream can have a forced mode"),
             },
             #[cfg(feature = "qext")]
-            Setting::Qext(qext) => on_each!(self, Self, encoder => encoder.set_qext(qext)),
+            Setting::Qext(qext) => match self {
+                Self::Single(encoder) => as_float::<Encoder>(&mut **encoder).set_qext(qext),
+                Self::Multistream(encoder) => {
+                    as_float::<multistream::Encoder>(&mut **encoder).set_qext(qext);
+                }
+                Self::Projection(encoder) => {
+                    as_float::<projection::Encoder>(&mut **encoder).set_qext(qext);
+                }
+            },
             #[cfg(feature = "dred")]
             Setting::DredDuration(duration) => match self {
                 Self::Single(encoder) => {
-                    encoder.set_dred_duration(DredDuration::try_from(duration).unwrap());
+                    as_float::<Encoder>(&mut **encoder)
+                        .set_dred_duration(DredDuration::try_from(duration).unwrap());
                 }
                 _ => panic!("only a single stream can have DRED data"),
             },
@@ -481,13 +523,13 @@ impl AnyEncoder {
     }
 }
 
-enum AnyDecoder {
-    Single(Box<Decoder>),
-    Multistream(Box<multistream::Decoder>),
-    Projection(Box<projection::Decoder>),
+enum AnyDecoder<A: Arithmetic> {
+    Single(Box<Decoder<A>>),
+    Multistream(Box<multistream::Decoder<A>>),
+    Projection(Box<projection::Decoder<A>>),
 }
 
-impl AnyDecoder {
+impl<A: Arithmetic> AnyDecoder<A> {
     /// Decodes `len` interleaved samples.
     fn decode(&mut self, input: Input<'_>, format: Format, len: usize) -> Pcm {
         let mut pcm = Pcm::silence(format, len);
@@ -506,6 +548,7 @@ impl AnyDecoder {
         let Self::Single(decoder) = self else {
             panic!("only a single stream can have DRED data");
         };
+        let decoder = as_float::<Decoder>(&mut **decoder);
         let offset = len / decoder.channels() as usize;
         let mut dred = Dred::new();
         let span = DredDecoder::new()
@@ -863,9 +906,10 @@ pub(crate) fn multichannel() -> Group {
 }
 
 /// Codes the audio of the first stream with the encoder and decoder of the custom modes.
-pub(crate) fn run_custom() -> Vec<Call> {
-    let mut encoder = custom::Encoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
-    let mut decoder = custom::Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+pub(crate) fn run_custom<A: Arithmetic>(arithmetic: A) -> Vec<Call> {
+    let (rate, channels) = (SampleRate::Hz48000, Channels::Stereo);
+    let mut encoder = custom::Encoder::with_arithmetic(arithmetic, rate, channels).unwrap();
+    let mut decoder = custom::Decoder::with_arithmetic(arithmetic, rate, channels).unwrap();
     let mut calls = Vec::new();
     for pcm in public_api()[0].render() {
         let Pcm::I16(input) = &pcm else {

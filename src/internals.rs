@@ -82,7 +82,7 @@ pub use crate::silk::simd::vad_energy;
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::vq_wmat_ec;
 use crate::{
-    Encoder, Mode, Result,
+    Arithmetic, Encoder, Mode, Result,
     celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
 };
 pub use crate::{
@@ -145,17 +145,20 @@ pub use crate::{
 ///
 /// The restricted applications keep their mode, and frames below 10 ms still
 /// use CELT.
-pub fn set_force_mode(encoder: &mut Encoder, mode: Option<Mode>) {
+pub fn set_force_mode<A: Arithmetic>(encoder: &mut Encoder<A>, mode: Option<Mode>) {
     encoder.set_force_mode(mode);
 }
 
 /// Sets whether the encoder codes a low-frequency effects channel.
-pub fn set_lfe(encoder: &mut Encoder, lfe: Lfe) {
+pub fn set_lfe<A: Arithmetic>(encoder: &mut Encoder<A>, lfe: Lfe) {
     encoder.set_lfe(lfe);
 }
 
 /// Sets the band energies of the surround masking analysis, or clears them with `None`.
-pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()> {
+pub fn set_energy_mask<A: Arithmetic>(
+    encoder: &mut Encoder<A>,
+    mask: Option<&[f32]>,
+) -> Result<()> {
     encoder.set_energy_mask(mask)
 }
 

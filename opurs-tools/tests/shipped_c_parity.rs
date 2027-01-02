@@ -14,39 +14,46 @@ mod streams;
 
 use std::collections::BTreeSet;
 
-use opurs_shipped::{self as codec, Encoder, Mode};
+use opurs::Float;
+use opurs_shipped::{self as codec, Arithmetic, Encoder, Mode};
+use opurs_tools::parity::Reference;
 use stream_parity::{compare, streams as internal};
 use streams::digest;
 
 const MANIFEST: &str = include_str!("../../Cargo.toml");
 const SHIPPED_MANIFEST: &str = include_str!("../shipped/Cargo.toml");
 
-fn force_mode(_: &mut Encoder, _: Mode) {
+fn force_mode<A: Arithmetic>(_: &mut Encoder<A>, _: Mode) {
     unreachable!("the streams need only the public API");
 }
 
-#[test]
-fn shipped_streams_match_c() {
+/// Compares the streams of the shipped library and of opurs, both with the same arithmetic, with C.
+fn compare_with_c<S: Arithmetic, A: Reference>(shipped_arithmetic: S, arithmetic: A) {
     let shipped = streams::public_api();
     let streams = internal::public_api();
     assert!(!shipped.is_empty());
     for (index, (stream, shipped)) in streams.iter().zip(shipped).enumerate() {
-        let calls = stream.run();
-        compare(stream, &calls);
+        let calls = stream.run(arithmetic);
+        compare(arithmetic, stream, &calls);
         assert_eq!(
-            digest(&shipped.run()),
+            digest(&shipped.run(shipped_arithmetic)),
             internal::digest(&calls),
             "stream {index}"
         );
     }
 }
 
+#[test]
+fn shipped_streams_match_c() {
+    compare_with_c(codec::Float, Float);
+}
+
 // On aarch64, `libopus-sys` builds C without the custom API here, so this compares only opurs.
 #[test]
 fn shipped_custom_stream_matches_internals() {
     assert_eq!(
-        digest(&streams::run_custom()),
-        internal::digest(&internal::run_custom())
+        digest(&streams::run_custom(codec::Float)),
+        internal::digest(&internal::run_custom(Float))
     );
 }
 

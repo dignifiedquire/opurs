@@ -13,9 +13,12 @@ use libfuzzer_sys::{
     arbitrary::{Result, Unstructured},
     fuzz_target,
 };
-use opurs::internals::{ExtensionData, Fill, pad_with_extensions};
+use opurs::{
+    Float,
+    internals::{ExtensionData, Fill, pad_with_extensions},
+};
 use opurs_fuzz::{
-    SAMPLE_RATES, check, draw_arch_cap, draw_channels, draw_dred_op, draw_sample_format,
+    check, draw_arch_cap, draw_channels, draw_dred_op, draw_sample_format, sample_rates,
 };
 use opurs_tools::parity::{DecoderOp, DecoderPair, PacketPart};
 
@@ -33,7 +36,7 @@ fuzz_target!(|data: &[u8]| {
 
 fn run(u: &mut Unstructured<'_>) -> Result<()> {
     draw_arch_cap(u)?;
-    let sample_rate = *u.choose(SAMPLE_RATES)?;
+    let sample_rate = *u.choose(&sample_rates::<Float>())?;
     let channels = draw_channels(u)?;
     let mut pair = check("decoder creation", DecoderPair::new(sample_rate, channels));
     let Some(packet) = build_carrier(u)? else {

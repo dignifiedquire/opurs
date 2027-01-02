@@ -3,6 +3,7 @@
 #![allow(
     dead_code,
     unused_imports,
+    unused_macros,
     reason = "each test is a crate of its own and uses a part of these helpers"
 )]
 
@@ -26,6 +27,24 @@ pub(crate) use opurs_common::TestRng;
 use opurs_tools::parity::EncoderControl;
 #[cfg(feature = "qext")]
 use rand_core::Rng;
+
+/// Runs each test for every arithmetic.
+///
+/// A test takes the arithmetic as its only argument, and compares opurs with the build of C that
+/// uses the same one.
+macro_rules! arithmetic_tests {
+    ($($test:ident),+ $(,)?) => {
+        mod float {
+            $(
+                #[test]
+                fn $test() {
+                    super::$test(opurs::Float);
+                }
+            )+
+        }
+    };
+}
+pub(crate) use arithmetic_tests;
 
 /// Control values on both sides of the edges of each range an upstream control accepts.
 pub(crate) const CONTROL_PROBES: &[i32] = &[

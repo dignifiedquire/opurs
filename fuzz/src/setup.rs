@@ -2,18 +2,8 @@
 
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use opurs::{Application, Channels, SampleRate};
-use opurs_tools::parity;
+use opurs_tools::parity::{self, Reference};
 
-/// The sample rates of encoders and decoders.
-pub const SAMPLE_RATES: &[SampleRate] = &[
-    SampleRate::Hz8000,
-    SampleRate::Hz12000,
-    SampleRate::Hz16000,
-    SampleRate::Hz24000,
-    SampleRate::Hz48000,
-    #[cfg(feature = "qext")]
-    SampleRate::Hz96000,
-];
 /// The applications of an encoder.
 pub const APPLICATIONS: [Application; 5] = [
     Application::Voip,
@@ -24,6 +14,15 @@ pub const APPLICATIONS: [Application; 5] = [
 ];
 /// Valid frame durations, in units of 2.5 ms.
 pub const FRAME_UNITS: [usize; 9] = [1, 2, 4, 8, 16, 24, 32, 40, 48];
+
+/// Returns the sample rates of encoders and decoders.
+#[must_use]
+pub fn sample_rates<A: Reference>() -> Vec<SampleRate> {
+    A::SAMPLE_RATES
+        .iter()
+        .filter_map(|&rate| SampleRate::try_from(rate).ok())
+        .collect()
+}
 
 /// Caps both sides at a drawn SIMD level.
 pub fn draw_arch_cap(u: &mut Unstructured<'_>) -> Result<()> {

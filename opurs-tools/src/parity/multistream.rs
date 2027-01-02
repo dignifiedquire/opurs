@@ -6,7 +6,8 @@ use std::{
     ptr::{self, NonNull},
 };
 
-use libopus_sys as c;
+#[cfg(feature = "qext")]
+use libopus_sys::OPUS_GET_QEXT_REQUEST;
 #[cfg(feature = "osce")]
 use libopus_sys::OPUS_SET_OSCE_BWE_REQUEST;
 use libopus_sys::{
@@ -23,14 +24,15 @@ use libopus_sys::{
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
     OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED, OpusDecoder, OpusEncoder,
+    OpusMSDecoder, OpusMSEncoder,
 };
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
-    Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
-    internals,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, Float, FrameDuration,
+    InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl,
+    SampleRate, Signal, internals,
     multistream::{self, Layout, MappingFamily},
     packet::count_samples,
     projection::{self, DemixingMatrix},
@@ -38,11 +40,15 @@ use opurs::{
 
 #[cfg(feature = "dred")]
 use super::DredPair;
+#[cfg(any(feature = "qext", feature = "hot-functions"))]
+use super::as_float;
+#[cfg(feature = "qext")]
+use super::as_float_mut;
 use super::{
     DecoderOp, DecoderPair, DecoderState, Divergence, ENCODER_INT_REQUESTS, EncoderControl,
-    EncoderOp, EncoderPair, EncoderState, PacketPart, Pcm, Query, SampleFormat, VbrFlags,
-    compare_bytes, compare_codes, compare_output, compare_query, narrow, saturate, set_or_reject,
-    to_option, to_status,
+    EncoderOp, EncoderPair, EncoderState, Library, PacketPart, Pcm, Query, Reference, SampleFormat,
+    VbrFlags, compare_bytes, compare_codes, compare_output, compare_query, narrow, saturate,
+    set_or_reject, to_option, to_status,
 };
 
 /// The mapping family of an ambisonics projection.
@@ -197,8 +203,8 @@ pub struct MultistreamDecoderState {
 
 /// An opurs multistream or projection encoder and its C counterpart fed the same operations.
 #[derive(Debug)]
-pub struct MultistreamEncoderPair {
-    rust: RustEncoder,
+pub struct MultistreamEncoderPair<A: Reference = Float> {
+    rust: RustEncoder<A>,
     c: CEncoder,
     channels: usize,
     layout: StreamLayout,
@@ -207,9 +213,22 @@ pub struct MultistreamEncoderPair {
 }
 
 impl MultistreamEncoderPair {
+    /// Creates both encoders with floating-point arithmetic and compares their state, or returns
+    /// `None` if both reject the configuration alike.
+    pub fn new(
+        sample_rate: SampleRate,
+        layout: &EncoderLayout,
+        application: Application,
+    ) -> Result<Option<Self>, Divergence> {
+        Self::with_arithmetic(Float, sample_rate, layout, application)
+    }
+}
+
+impl<A: Reference> MultistreamEncoderPair<A> {
     /// Creates both encoders and compares their state, or returns `None` if both reject the
     /// configuration alike.
-    pub fn new(
+    pub fn with_arithmetic(
+        arithmetic: A,
         sample_rate: SampleRate,
         layout: &EncoderLayout,
         application: Application,
@@ -223,7 +242,14 @@ impl MultistreamEncoderPair {
                 coupled_streams,
                 mapping,
             } => rust_layout(*channels, *streams, *coupled_streams, mapping)
-                .and_then(|layout| multistream::Encoder::new(sample_rate, &layout, application))
+                .and_then(|layout| {
+                    multistream::Encoder::with_arithmetic(
+                        arithmetic,
+                        sample_rate,
+                        &layout,
+                        application,
+                    )
+                })
                 .map(|encoder| {
                     let mapping = ChannelMap::Table(encoder.layout().mapping().to_vec());
                     let layout = StreamLayout::from_rust(encoder.layout(), mapping);
@@ -232,18 +258,29 @@ impl MultistreamEncoderPair {
             EncoderLayout::Surround {
                 channels,
                 mapping_family,
-            } => {
-                rust_surround(sample_rate, *channels, *mapping_family, application).map(|encoder| {
-                    let mapping = ChannelMap::Table(encoder.layout().mapping().to_vec());
-                    let layout = StreamLayout::from_rust(encoder.layout(), mapping);
-                    (RustEncoder::Multistream(Box::new(encoder)), layout)
-                })
-            }
+            } => rust_surround(
+                arithmetic,
+                sample_rate,
+                *channels,
+                *mapping_family,
+                application,
+            )
+            .map(|encoder| {
+                let mapping = ChannelMap::Table(encoder.layout().mapping().to_vec());
+                let layout = StreamLayout::from_rust(encoder.layout(), mapping);
+                (RustEncoder::Multistream(Box::new(encoder)), layout)
+            }),
             EncoderLayout::Projection { channels } => u8::try_from(*channels)
                 .map_err(|_| Error::BadArg)
                 .and_then(|channels| {
                     let family = MappingFamily::AmbisonicsProjection;
-                    projection::Encoder::new(sample_rate, channels, family, application)
+                    projection::Encoder::with_arithmetic(
+                        arithmetic,
+                        sample_rate,
+                        channels,
+                        family,
+                        application,
+                    )
                 })
                 .map(|encoder| {
                     let matrix = encoder.demixing_matrix();
@@ -255,7 +292,7 @@ impl MultistreamEncoderPair {
                     (RustEncoder::Projection(Box::new(encoder)), layout)
                 }),
         };
-        let c = CEncoder::new(rate, layout, app);
+        let c = CEncoder::new(A::C, rate, layout, app);
         match (rust, c) {
             (Ok((rust, rust_layout)), Ok((c, c_layout))) => {
                 if rust_layout != c_layout {
@@ -341,16 +378,18 @@ impl MultistreamEncoderPair {
         self.compare_state()
     }
 
-    /// Compares the state that the getters report, also of every stream, and any accessible private
-    /// state.
+    /// Compares the state that the getters report, also of every stream, and with [`Float`] any
+    /// accessible private state.
     fn compare_state(&mut self) -> Result<(), Divergence> {
         for stream in 0..self.layout.streams {
             let index = usize::try_from(stream).unwrap_or(usize::MAX);
             if let (Some(rust), Some(mut c)) = (self.rust.stream(index), self.c.stream(stream)) {
                 #[cfg(feature = "hot-functions")]
-                // SAFETY: `c` is a stream's encoder in `self.c`, which lives until drop, and
-                // nothing changes it during the call.
-                unsafe { super::encoder_state::compare(rust, c.encoder) }?;
+                if let Some(rust) = as_float(rust) {
+                    // SAFETY: `c` is a stream's encoder in `self.c`, which belongs to the library
+                    // with `Float` and lives until drop, and nothing changes it during the call.
+                    unsafe { super::encoder_state::compare(rust, c.encoder) }?;
+                }
                 let rust = EncoderState::from_rust(rust, self.vbr);
                 let c = EncoderState::from_c(&mut c);
                 if rust != c {
@@ -362,8 +401,11 @@ impl MultistreamEncoderPair {
             }
         }
         #[cfg(feature = "hot-functions")]
-        if let (RustEncoder::Multistream(rust), CEncoder::Multistream(c)) = (&self.rust, &self.c) {
-            // SAFETY: the encoder lives until drop, and nothing changes it during the call.
+        if let (RustEncoder::Multistream(rust), CEncoder::Multistream(_, c)) = (&self.rust, &self.c)
+            && let Some(rust) = as_float(&**rust)
+        {
+            // SAFETY: the encoder belongs to the library with `Float` and lives until drop, and
+            // nothing changes it during the call.
             unsafe { super::encoder_state::compare_surround(rust, *c) }?;
         }
         let rust = self.rust.state(self.vbr);
@@ -400,23 +442,25 @@ fn stream_status<T>(codec: Option<T>) -> i32 {
 }
 
 /// Clears the surround mask of one stream's encoder on both sides.
-fn clear_surround_mask(
-    rust: &mut opurs::Encoder,
+fn clear_surround_mask<A: Reference>(
+    rust: &mut opurs::Encoder<A>,
     c: &mut super::CEncoder,
 ) -> Result<(), Divergence> {
     // C has the mask only during an encode of all streams.
     let mask = ptr::null::<f32>();
-    // SAFETY: the encoder is live as long as `c` is borrowed, and this request's handler reads one
-    // pointer. A null pointer stands for no mask.
-    let c = unsafe { c::opus_encoder_ctl(c.encoder.as_ptr(), OPUS_SET_ENERGY_MASK_REQUEST, mask) };
+    // SAFETY: the encoder belongs to the library and is live as long as `c` is borrowed, and this
+    // request's handler reads one pointer. A null pointer stands for no mask.
+    let c = unsafe {
+        (c.library.opus_encoder_ctl)(c.encoder.as_ptr(), OPUS_SET_ENERGY_MASK_REQUEST, mask)
+    };
     let rust = internals::set_energy_mask(rust, None).map(|()| OPUS_OK);
     compare_codes(to_status(rust), c)
 }
 
 /// An opurs multistream or projection decoder and its C counterpart fed the same operations.
 #[derive(Debug)]
-pub struct MultistreamDecoderPair {
-    rust: RustDecoder,
+pub struct MultistreamDecoderPair<A: Reference = Float> {
+    rust: RustDecoder<A>,
     c: CDecoder,
     sample_rate: SampleRate,
     layout: StreamLayout,
@@ -428,8 +472,20 @@ pub struct MultistreamDecoderPair {
 }
 
 impl MultistreamDecoderPair {
-    /// Creates both decoders, or returns `None` if both reject the layout alike.
+    /// Creates both decoders with floating-point arithmetic, or returns `None` if both reject the
+    /// layout alike.
     pub fn new(sample_rate: SampleRate, layout: &StreamLayout) -> Result<Option<Self>, Divergence> {
+        Self::with_arithmetic(Float, sample_rate, layout)
+    }
+}
+
+impl<A: Reference> MultistreamDecoderPair<A> {
+    /// Creates both decoders, or returns `None` if both reject the layout alike.
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        layout: &StreamLayout,
+    ) -> Result<Option<Self>, Divergence> {
         let rate = i32::from(sample_rate);
         let rust = match &layout.mapping {
             ChannelMap::Table(mapping) => rust_layout(
@@ -438,7 +494,9 @@ impl MultistreamDecoderPair {
                 layout.coupled_streams,
                 mapping,
             )
-            .and_then(|layout| multistream::Decoder::new(sample_rate, &layout))
+            .and_then(|layout| {
+                multistream::Decoder::with_arithmetic(arithmetic, sample_rate, &layout)
+            })
             .map(|decoder| RustDecoder::Multistream(Box::new(decoder))),
             // C's projection decoder maps channel `i` to decoded channel `i`, and never takes the
             // gain.
@@ -451,11 +509,13 @@ impl MultistreamDecoderPair {
                     layout.coupled_streams,
                     &identity,
                 )
-                .and_then(|layout| projection::Decoder::new(sample_rate, &layout, &matrix))
+                .and_then(|layout| {
+                    projection::Decoder::with_arithmetic(arithmetic, sample_rate, &layout, &matrix)
+                })
                 .map(|decoder| RustDecoder::Projection(Box::new(decoder)))
             }
         };
-        let c = CDecoder::new(rate, layout);
+        let c = CDecoder::new(A::C, rate, layout);
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Some(Self {
                 rust,
@@ -628,16 +688,17 @@ impl MultistreamDecoderPair {
 }
 
 #[derive(Debug)]
-enum RustEncoder {
-    Multistream(Box<multistream::Encoder>),
-    Projection(Box<projection::Encoder>),
+enum RustEncoder<A: Reference> {
+    Multistream(Box<multistream::Encoder<A>>),
+    Projection(Box<projection::Encoder<A>>),
 }
 
 /// Applies an [`EncoderControl`] to an opurs multistream or projection encoder.
 ///
-/// Both types have the same setters. Evaluates to the status C would return.
+/// Both types have the same setters, and `$float` is the one with [`Float`]. Evaluates to the status
+/// C would return.
 macro_rules! set_control {
-    ($encoder:expr, $control:expr, $vbr:expr) => {{
+    ($encoder:expr, $float:ty, $control:expr, $vbr:expr) => {{
         let rust = $encoder;
         match $control {
             EncoderControl::Application(v) => match Application::try_from(v) {
@@ -731,16 +792,19 @@ macro_rules! set_control {
             EncoderControl::DredDuration(_) => OPUS_UNIMPLEMENTED,
             // C forwards this request to every stream.
             #[cfg(feature = "qext")]
-            EncoderControl::Qext(v) => set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext)),
+            EncoderControl::Qext(v) => as_float_mut(rust)
+                .map_or(OPUS_UNIMPLEMENTED, |rust: &mut $float| {
+                    set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
+                }),
         }
     }};
 }
 
 /// Reads the state of an opurs multistream or projection encoder.
 ///
-/// Both types have the same getters.
+/// Both types have the same getters, and `$float` is the one with [`Float`].
 macro_rules! encoder_state {
-    ($encoder:expr, $vbr:expr) => {{
+    ($encoder:expr, $float:ty, $vbr:expr) => {{
         let rust = $encoder;
         let rate_control = rust.rate_control();
         MultistreamEncoderState {
@@ -764,16 +828,20 @@ macro_rules! encoder_state {
             prediction_disabled: i32::from(rust.prediction()),
             phase_inversion_disabled: i32::from(rust.phase_inversion()),
             #[cfg(feature = "qext")]
-            qext: i32::from(rust.qext()),
+            qext: as_float(rust).map_or(i32::MIN, |rust: &$float| rust.qext().into()),
         }
     }};
 }
 
-impl RustEncoder {
+impl<A: Reference> RustEncoder<A> {
     fn set(&mut self, control: EncoderControl, vbr: &mut VbrFlags) -> i32 {
         match self {
-            Self::Multistream(encoder) => set_control!(encoder.as_mut(), control, vbr),
-            Self::Projection(encoder) => set_control!(encoder.as_mut(), control, vbr),
+            Self::Multistream(encoder) => {
+                set_control!(encoder.as_mut(), multistream::Encoder, control, vbr)
+            }
+            Self::Projection(encoder) => {
+                set_control!(encoder.as_mut(), projection::Encoder, control, vbr)
+            }
         }
     }
 
@@ -807,14 +875,14 @@ impl RustEncoder {
         }
     }
 
-    fn stream(&self, stream: usize) -> Option<&opurs::Encoder> {
+    fn stream(&self, stream: usize) -> Option<&opurs::Encoder<A>> {
         match self {
             Self::Multistream(encoder) => encoder.stream(stream),
             Self::Projection(encoder) => encoder.stream(stream),
         }
     }
 
-    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Encoder> {
+    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Encoder<A>> {
         match self {
             Self::Multistream(encoder) => encoder.stream_mut(stream),
             Self::Projection(encoder) => encoder.stream_mut(stream),
@@ -823,8 +891,8 @@ impl RustEncoder {
 
     fn state(&self, vbr: VbrFlags) -> MultistreamEncoderState {
         match self {
-            Self::Multistream(encoder) => encoder_state!(encoder, vbr),
-            Self::Projection(encoder) => encoder_state!(encoder, vbr),
+            Self::Multistream(encoder) => encoder_state!(&**encoder, multistream::Encoder, vbr),
+            Self::Projection(encoder) => encoder_state!(&**encoder, projection::Encoder, vbr),
         }
     }
 }
@@ -832,12 +900,13 @@ impl RustEncoder {
 /// A C multistream or projection encoder, destroyed on drop.
 #[derive(Debug)]
 enum CEncoder {
-    Multistream(NonNull<c::OpusMSEncoder>),
-    Projection(NonNull<c_void>),
+    Multistream(&'static Library, NonNull<OpusMSEncoder>),
+    Projection(&'static Library, NonNull<c_void>),
 }
 
 impl CEncoder {
     fn new(
+        library: &'static Library,
         rate: i32,
         layout: &EncoderLayout,
         application: i32,
@@ -849,6 +918,7 @@ impl CEncoder {
                 coupled_streams,
                 mapping,
             } => Self::multistream(
+                library,
                 rate,
                 *channels,
                 *streams,
@@ -859,14 +929,15 @@ impl CEncoder {
             EncoderLayout::Surround {
                 channels,
                 mapping_family,
-            } => Self::surround(rate, *channels, *mapping_family, application),
+            } => Self::surround(library, rate, *channels, *mapping_family, application),
             EncoderLayout::Projection { channels } => {
-                Self::projection(rate, *channels, application)
+                Self::projection(library, rate, *channels, application)
             }
         }
     }
 
     fn multistream(
+        library: &'static Library,
         rate: i32,
         channels: i32,
         streams: i32,
@@ -882,7 +953,7 @@ impl CEncoder {
         // SAFETY: `mapping` holds the `channels` entries C reads, and `error` is a live local C
         // writes once.
         let encoder = unsafe {
-            c::opus_multistream_encoder_create(
+            (library.opus_multistream_encoder_create)(
                 rate,
                 channels,
                 streams,
@@ -899,10 +970,11 @@ impl CEncoder {
             coupled_streams,
             mapping: ChannelMap::Table(mapping.to_vec()),
         };
-        Ok((Self::Multistream(encoder), layout))
+        Ok((Self::Multistream(library, encoder), layout))
     }
 
     fn surround(
+        library: &'static Library,
         rate: i32,
         channels: i32,
         mapping_family: i32,
@@ -922,7 +994,7 @@ impl CEncoder {
         // SAFETY: `mapping` holds the `channels` entries C writes, and the other pointers are to
         // live locals C writes once.
         let encoder = unsafe {
-            c::opus_multistream_surround_encoder_create(
+            (library.opus_multistream_surround_encoder_create)(
                 rate,
                 channels,
                 mapping_family,
@@ -940,16 +1012,21 @@ impl CEncoder {
             coupled_streams,
             mapping: ChannelMap::Table(mapping),
         };
-        Ok((Self::Multistream(encoder), layout))
+        Ok((Self::Multistream(library, encoder), layout))
     }
 
-    fn projection(rate: i32, channels: i32, application: i32) -> Result<(Self, StreamLayout), i32> {
+    fn projection(
+        library: &'static Library,
+        rate: i32,
+        channels: i32,
+        application: i32,
+    ) -> Result<(Self, StreamLayout), i32> {
         let mut streams = 0;
         let mut coupled_streams = 0;
         let mut error = OPUS_OK;
         // SAFETY: the pointers are to live locals C writes once.
         let encoder = unsafe {
-            c::opus_projection_ambisonics_encoder_create(
+            (library.opus_projection_ambisonics_encoder_create)(
                 rate,
                 channels,
                 PROJECTION_FAMILY,
@@ -959,14 +1036,14 @@ impl CEncoder {
                 &raw mut error,
             )
         };
-        let encoder = Self::Projection(NonNull::new(encoder).ok_or(error)?);
+        let encoder = Self::Projection(library, NonNull::new(encoder).ok_or(error)?);
         let size = encoder.get(OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST);
         let mut matrix = vec![0u8; usize::try_from(size).unwrap_or(0)];
-        if let Self::Projection(state) = &encoder {
-            // SAFETY: the encoder lives until drop, and `matrix` holds the `size` bytes this
-            // request's handler writes.
+        if let Self::Projection(library, state) = &encoder {
+            // SAFETY: the encoder belongs to the library and lives until drop, and `matrix` holds
+            // the `size` bytes this request's handler writes.
             unsafe {
-                c::opus_projection_encoder_ctl(
+                (library.opus_projection_encoder_ctl)(
                     state.as_ptr(),
                     OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
                     matrix.as_mut_ptr(),
@@ -993,15 +1070,15 @@ impl CEncoder {
             return OPUS_BAD_ARG;
         }
         match self {
-            // SAFETY: the encoder lives until drop, and every request in
+            // SAFETY: the encoder belongs to the library and lives until drop, and every request in
             // `ENCODER_INT_REQUESTS` has a handler reading exactly one `opus_int32`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_ctl(state.as_ptr(), request, value)
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_encoder_ctl)(state.as_ptr(), request, value)
             },
-            // SAFETY: the encoder lives until drop, and every request in
+            // SAFETY: the encoder belongs to the library and lives until drop, and every request in
             // `ENCODER_INT_REQUESTS` has a handler reading exactly one `opus_int32`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_ctl(state.as_ptr(), request, value)
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_encoder_ctl)(state.as_ptr(), request, value)
             },
         }
     }
@@ -1012,15 +1089,17 @@ impl CEncoder {
     fn get(&self, request: i32) -> i32 {
         let mut value = i32::MIN;
         match self {
-            // SAFETY: the encoder lives until drop, and every caller passes a request with a
-            // handler writing exactly one `opus_int32` through the pointer to `value`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_ctl(state.as_ptr(), request, &raw mut value)
+            // SAFETY: the encoder belongs to the library and lives until drop, and every caller
+            // passes a request with a handler writing exactly one `opus_int32` through the pointer
+            // to `value`.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_encoder_ctl)(state.as_ptr(), request, &raw mut value)
             },
-            // SAFETY: the encoder lives until drop, and every caller passes a request with a
-            // handler writing exactly one `opus_int32` through the pointer to `value`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_ctl(state.as_ptr(), request, &raw mut value)
+            // SAFETY: the encoder belongs to the library and lives until drop, and every caller
+            // passes a request with a handler writing exactly one `opus_int32` through the pointer
+            // to `value`.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_encoder_ctl)(state.as_ptr(), request, &raw mut value)
             },
         };
         value
@@ -1028,13 +1107,15 @@ impl CEncoder {
 
     fn reset(&mut self) -> i32 {
         match self {
-            // SAFETY: the encoder lives until drop, and this request's handler reads no argument.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_ctl(state.as_ptr(), OPUS_RESET_STATE)
+            // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+            // handler reads no argument.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_encoder_ctl)(state.as_ptr(), OPUS_RESET_STATE)
             },
-            // SAFETY: the encoder lives until drop, and this request's handler reads no argument.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_ctl(state.as_ptr(), OPUS_RESET_STATE)
+            // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+            // handler reads no argument.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_encoder_ctl)(state.as_ptr(), OPUS_RESET_STATE)
             },
         }
     }
@@ -1066,7 +1147,7 @@ impl CEncoder {
             prediction_disabled: self.get(OPUS_GET_PREDICTION_DISABLED_REQUEST),
             phase_inversion_disabled: self.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
             #[cfg(feature = "qext")]
-            qext: self.get(c::OPUS_GET_QEXT_REQUEST),
+            qext: self.get(OPUS_GET_QEXT_REQUEST),
         }
     }
 
@@ -1075,23 +1156,37 @@ impl CEncoder {
     /// It belongs to this encoder, so it must not be destroyed or outlive it.
     fn stream(&self, stream: i32) -> Option<ManuallyDrop<super::CEncoder>> {
         let request = OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST;
-        let mut encoder = ptr::null_mut::<c::OpusEncoder>();
+        let mut encoder = ptr::null_mut::<OpusEncoder>();
         match self {
-            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `encoder`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
+            // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+            // handler reads a stream index and writes one pointer through the pointer to `encoder`.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_encoder_ctl)(
+                    state.as_ptr(),
+                    request,
+                    stream,
+                    &raw mut encoder,
+                )
             },
-            // SAFETY: the encoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `encoder`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_ctl(state.as_ptr(), request, stream, &raw mut encoder)
+            // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+            // handler reads a stream index and writes one pointer through the pointer to `encoder`.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_encoder_ctl)(
+                    state.as_ptr(),
+                    request,
+                    stream,
+                    &raw mut encoder,
+                )
             },
         };
         let encoder = NonNull::new(encoder)?;
-        // Only an encode reads the channel count, and `apply_to_stream` sets it before.
-        let channels = 0;
-        Some(ManuallyDrop::new(super::CEncoder { encoder, channels }))
+        let (Self::Multistream(library, _) | Self::Projection(library, _)) = *self;
+        Some(ManuallyDrop::new(super::CEncoder {
+            library,
+            encoder,
+            // Only an encode reads the channel count, and `apply_to_stream` sets it before.
+            channels: 0,
+        }))
     }
 
     /// Encodes `pcm` into `output` and returns the C return value.
@@ -1099,10 +1194,11 @@ impl CEncoder {
         let max_bytes = i32::try_from(output.len()).unwrap_or(i32::MAX);
         let data = output.as_mut_ptr();
         match (self, pcm) {
-            // SAFETY: the encoder lives until drop, `samples` holds the `frame_size * channels`
-            // samples C reads, and `output` holds the `max_bytes` bytes C may write.
-            (Self::Multistream(state), Pcm::I16(samples)) => unsafe {
-                c::opus_multistream_encode(
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` holds the `max_bytes` bytes C
+            // may write.
+            (Self::Multistream(library, state), Pcm::I16(samples)) => unsafe {
+                (library.opus_multistream_encode)(
                     state.as_ptr(),
                     samples.as_ptr(),
                     frame_size,
@@ -1110,10 +1206,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the `frame_size * channels`
-            // samples C reads, and `output` holds the `max_bytes` bytes C may write.
-            (Self::Multistream(state), Pcm::I24(samples)) => unsafe {
-                c::opus_multistream_encode24(
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` holds the `max_bytes` bytes C
+            // may write.
+            (Self::Multistream(library, state), Pcm::I24(samples)) => unsafe {
+                (library.opus_multistream_encode24)(
                     state.as_ptr(),
                     samples.as_ptr(),
                     frame_size,
@@ -1121,10 +1218,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the `frame_size * channels`
-            // samples C reads, and `output` holds the `max_bytes` bytes C may write.
-            (Self::Multistream(state), Pcm::F32(samples)) => unsafe {
-                c::opus_multistream_encode_float(
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` holds the `max_bytes` bytes C
+            // may write.
+            (Self::Multistream(library, state), Pcm::F32(samples)) => unsafe {
+                (library.opus_multistream_encode_float)(
                     state.as_ptr(),
                     samples.as_ptr(),
                     frame_size,
@@ -1132,10 +1230,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the `frame_size * channels`
-            // samples C reads, and `output` holds the `max_bytes` bytes C may write.
-            (Self::Projection(state), Pcm::I16(samples)) => unsafe {
-                c::opus_projection_encode(
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` holds the `max_bytes` bytes C
+            // may write.
+            (Self::Projection(library, state), Pcm::I16(samples)) => unsafe {
+                (library.opus_projection_encode)(
                     state.as_ptr(),
                     samples.as_ptr(),
                     frame_size,
@@ -1143,10 +1242,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the `frame_size * channels`
-            // samples C reads, and `output` holds the `max_bytes` bytes C may write.
-            (Self::Projection(state), Pcm::I24(samples)) => unsafe {
-                c::opus_projection_encode24(
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` holds the `max_bytes` bytes C
+            // may write.
+            (Self::Projection(library, state), Pcm::I24(samples)) => unsafe {
+                (library.opus_projection_encode24)(
                     state.as_ptr(),
                     samples.as_ptr(),
                     frame_size,
@@ -1154,10 +1254,11 @@ impl CEncoder {
                     max_bytes,
                 )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the `frame_size * channels`
-            // samples C reads, and `output` holds the `max_bytes` bytes C may write.
-            (Self::Projection(state), Pcm::F32(samples)) => unsafe {
-                c::opus_projection_encode_float(
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` holds the `max_bytes` bytes C
+            // may write.
+            (Self::Projection(library, state), Pcm::F32(samples)) => unsafe {
+                (library.opus_projection_encode_float)(
                     state.as_ptr(),
                     samples.as_ptr(),
                     frame_size,
@@ -1172,15 +1273,15 @@ impl CEncoder {
 impl Drop for CEncoder {
     fn drop(&mut self) {
         match self {
-            // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
-            // the encoder is destroyed exactly once and never used afterwards.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_destroy(state.as_ptr());
+            // SAFETY: the pointer comes from the matching create call of the same library, and
+            // `drop` runs once, so the encoder is destroyed exactly once and never used afterwards.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_encoder_destroy)(state.as_ptr());
             },
-            // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
-            // the encoder is destroyed exactly once and never used afterwards.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_destroy(state.as_ptr());
+            // SAFETY: the pointer comes from the matching create call of the same library, and
+            // `drop` runs once, so the encoder is destroyed exactly once and never used afterwards.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_encoder_destroy)(state.as_ptr());
             },
         }
     }
@@ -1195,9 +1296,19 @@ pub struct CMultistreamEncoder {
 }
 
 impl CMultistreamEncoder {
-    /// Creates an encoder, or returns the C error code.
+    /// Creates an encoder with floating-point arithmetic, or returns the C error code.
     pub fn new(sample_rate: i32, layout: &EncoderLayout, application: i32) -> Result<Self, i32> {
-        let (encoder, layout) = CEncoder::new(sample_rate, layout, application)?;
+        Self::with_library(Float::C, sample_rate, layout, application)
+    }
+
+    /// Creates an encoder of `library`, or returns the C error code.
+    pub fn with_library(
+        library: &'static Library,
+        sample_rate: i32,
+        layout: &EncoderLayout,
+        application: i32,
+    ) -> Result<Self, i32> {
+        let (encoder, layout) = CEncoder::new(library, sample_rate, layout, application)?;
         let channels = usize::try_from(layout.channels).unwrap_or(0);
         Ok(Self {
             encoder,
@@ -1232,9 +1343,9 @@ impl CMultistreamEncoder {
 }
 
 #[derive(Debug)]
-enum RustDecoder {
-    Multistream(Box<multistream::Decoder>),
-    Projection(Box<projection::Decoder>),
+enum RustDecoder<A: Reference> {
+    Multistream(Box<multistream::Decoder<A>>),
+    Projection(Box<projection::Decoder<A>>),
 }
 
 /// Calls the same method on either kind of opurs decoder.
@@ -1247,7 +1358,7 @@ macro_rules! on_decoder {
     };
 }
 
-impl RustDecoder {
+impl<A: Reference> RustDecoder<A> {
     fn set_gain(&mut self, gain: i16) {
         on_decoder!(self, decoder => decoder.set_gain(gain));
     }
@@ -1276,11 +1387,11 @@ impl RustDecoder {
         on_decoder!(self, decoder => to_status(decoder.decode_float(input, pcm)))
     }
 
-    fn stream(&self, stream: usize) -> Option<&opurs::Decoder> {
+    fn stream(&self, stream: usize) -> Option<&opurs::Decoder<A>> {
         on_decoder!(self, decoder => decoder.stream(stream))
     }
 
-    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Decoder> {
+    fn stream_mut(&mut self, stream: usize) -> Option<&mut opurs::Decoder<A>> {
         on_decoder!(self, decoder => decoder.stream_mut(stream))
     }
 
@@ -1300,12 +1411,12 @@ impl RustDecoder {
 /// A C multistream or projection decoder, destroyed on drop.
 #[derive(Debug)]
 enum CDecoder {
-    Multistream(NonNull<c::OpusMSDecoder>),
-    Projection(NonNull<c_void>),
+    Multistream(&'static Library, NonNull<OpusMSDecoder>),
+    Projection(&'static Library, NonNull<c_void>),
 }
 
 impl CDecoder {
-    fn new(rate: i32, layout: &StreamLayout) -> Result<Self, i32> {
+    fn new(library: &'static Library, rate: i32, layout: &StreamLayout) -> Result<Self, i32> {
         let mut error = OPUS_OK;
         match &layout.mapping {
             ChannelMap::Table(mapping) => {
@@ -1316,7 +1427,7 @@ impl CDecoder {
                 // SAFETY: `mapping` holds the `channels` entries C reads, and `error` is a live
                 // local C writes once.
                 let decoder = unsafe {
-                    c::opus_multistream_decoder_create(
+                    (library.opus_multistream_decoder_create)(
                         rate,
                         layout.channels,
                         layout.streams,
@@ -1325,7 +1436,8 @@ impl CDecoder {
                         &raw mut error,
                     )
                 };
-                NonNull::new(decoder).map(Self::Multistream).ok_or(error)
+                let decoder = NonNull::new(decoder).ok_or(error)?;
+                Ok(Self::Multistream(library, decoder))
             }
             ChannelMap::Demixing { matrix, .. } => {
                 let mut matrix = matrix.clone();
@@ -1333,7 +1445,7 @@ impl CDecoder {
                 // SAFETY: `matrix` holds the `size` bytes C reads, and `error` is a live local C
                 // writes once.
                 let decoder = unsafe {
-                    c::opus_projection_decoder_create(
+                    (library.opus_projection_decoder_create)(
                         rate,
                         layout.channels,
                         layout.streams,
@@ -1350,7 +1462,8 @@ impl CDecoder {
                 } else {
                     error
                 };
-                NonNull::new(decoder).map(Self::Projection).ok_or(error)
+                let decoder = NonNull::new(decoder).ok_or(error)?;
+                Ok(Self::Projection(library, decoder))
             }
         }
     }
@@ -1360,15 +1473,15 @@ impl CDecoder {
     /// The C handler of `request` must read exactly one `opus_int32`.
     fn set(&mut self, request: i32, value: i32) -> i32 {
         match self {
-            // SAFETY: the decoder lives until drop, and every caller passes a request with a
-            // handler reading exactly one `opus_int32`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decoder_ctl(state.as_ptr(), request, value)
+            // SAFETY: the decoder belongs to the library and lives until drop, and every caller
+            // passes a request with a handler reading exactly one `opus_int32`.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decoder_ctl)(state.as_ptr(), request, value)
             },
-            // SAFETY: the decoder lives until drop, and every caller passes a request with a
-            // handler reading exactly one `opus_int32`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decoder_ctl(state.as_ptr(), request, value)
+            // SAFETY: the decoder belongs to the library and lives until drop, and every caller
+            // passes a request with a handler reading exactly one `opus_int32`.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decoder_ctl)(state.as_ptr(), request, value)
             },
         }
     }
@@ -1379,15 +1492,17 @@ impl CDecoder {
     fn get(&self, request: i32) -> i32 {
         let mut value = i32::MIN;
         match self {
-            // SAFETY: the decoder lives until drop, and every caller passes a request with a
-            // handler writing exactly one `opus_int32` through the pointer to `value`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decoder_ctl(state.as_ptr(), request, &raw mut value)
+            // SAFETY: the decoder belongs to the library and lives until drop, and every caller
+            // passes a request with a handler writing exactly one `opus_int32` through the pointer
+            // to `value`.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decoder_ctl)(state.as_ptr(), request, &raw mut value)
             },
-            // SAFETY: the decoder lives until drop, and every caller passes a request with a
-            // handler writing exactly one `opus_int32` through the pointer to `value`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decoder_ctl(state.as_ptr(), request, &raw mut value)
+            // SAFETY: the decoder belongs to the library and lives until drop, and every caller
+            // passes a request with a handler writing exactly one `opus_int32` through the pointer
+            // to `value`.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decoder_ctl)(state.as_ptr(), request, &raw mut value)
             },
         };
         value
@@ -1395,13 +1510,15 @@ impl CDecoder {
 
     fn reset(&mut self) -> i32 {
         match self {
-            // SAFETY: the decoder lives until drop, and this request's handler reads no argument.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decoder_ctl(state.as_ptr(), OPUS_RESET_STATE)
+            // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+            // handler reads no argument.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decoder_ctl)(state.as_ptr(), OPUS_RESET_STATE)
             },
-            // SAFETY: the decoder lives until drop, and this request's handler reads no argument.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decoder_ctl(state.as_ptr(), OPUS_RESET_STATE)
+            // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+            // handler reads no argument.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decoder_ctl)(state.as_ptr(), OPUS_RESET_STATE)
             },
         }
     }
@@ -1411,20 +1528,32 @@ impl CDecoder {
     /// It belongs to this decoder, so it must not be destroyed or outlive it.
     fn stream(&self, stream: i32) -> Option<ManuallyDrop<super::CDecoder>> {
         let request = OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST;
-        let mut decoder = ptr::null_mut::<c::OpusDecoder>();
+        let mut decoder = ptr::null_mut::<OpusDecoder>();
         match self {
-            // SAFETY: the decoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `decoder`.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decoder_ctl(state.as_ptr(), request, stream, &raw mut decoder)
+            // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+            // handler reads a stream index and writes one pointer through the pointer to `decoder`.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decoder_ctl)(
+                    state.as_ptr(),
+                    request,
+                    stream,
+                    &raw mut decoder,
+                )
             },
-            // SAFETY: the decoder lives until drop, and this request's handler reads a stream index
-            // and writes one pointer through the pointer to `decoder`.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decoder_ctl(state.as_ptr(), request, stream, &raw mut decoder)
+            // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+            // handler reads a stream index and writes one pointer through the pointer to `decoder`.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decoder_ctl)(
+                    state.as_ptr(),
+                    request,
+                    stream,
+                    &raw mut decoder,
+                )
             },
         };
-        NonNull::new(decoder).map(|decoder| ManuallyDrop::new(super::CDecoder(decoder)))
+        let decoder = NonNull::new(decoder)?;
+        let (Self::Multistream(library, _) | Self::Projection(library, _)) = *self;
+        Some(ManuallyDrop::new(super::CDecoder { library, decoder }))
     }
 
     fn state(&self) -> MultistreamDecoderState {
@@ -1445,10 +1574,11 @@ impl CDecoder {
         let (data, len) = c_packet(packet);
         let fec = i32::from(fec);
         match self {
-            // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes of
-            // `packet`, and `pcm` holds the `frame_size * channels` samples C may write.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decode(
+            // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or
+            // covers `len` bytes of `packet`, and `pcm` holds the `frame_size * channels` samples C
+            // may write.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decode)(
                     state.as_ptr(),
                     data,
                     len,
@@ -1457,10 +1587,11 @@ impl CDecoder {
                     fec,
                 )
             },
-            // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes of
-            // `packet`, and `pcm` holds the `frame_size * channels` samples C may write.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decode(
+            // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or
+            // covers `len` bytes of `packet`, and `pcm` holds the `frame_size * channels` samples C
+            // may write.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decode)(
                     state.as_ptr(),
                     data,
                     len,
@@ -1476,10 +1607,11 @@ impl CDecoder {
         let (data, len) = c_packet(packet);
         let fec = i32::from(fec);
         match self {
-            // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes of
-            // `packet`, and `pcm` holds the `frame_size * channels` samples C may write.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decode24(
+            // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or
+            // covers `len` bytes of `packet`, and `pcm` holds the `frame_size * channels` samples C
+            // may write.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decode24)(
                     state.as_ptr(),
                     data,
                     len,
@@ -1488,10 +1620,11 @@ impl CDecoder {
                     fec,
                 )
             },
-            // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes of
-            // `packet`, and `pcm` holds the `frame_size * channels` samples C may write.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decode24(
+            // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or
+            // covers `len` bytes of `packet`, and `pcm` holds the `frame_size * channels` samples C
+            // may write.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decode24)(
                     state.as_ptr(),
                     data,
                     len,
@@ -1507,10 +1640,11 @@ impl CDecoder {
         let (data, len) = c_packet(packet);
         let fec = i32::from(fec);
         match self {
-            // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes of
-            // `packet`, and `pcm` holds the `frame_size * channels` samples C may write.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decode_float(
+            // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or
+            // covers `len` bytes of `packet`, and `pcm` holds the `frame_size * channels` samples C
+            // may write.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decode_float)(
                     state.as_ptr(),
                     data,
                     len,
@@ -1519,10 +1653,11 @@ impl CDecoder {
                     fec,
                 )
             },
-            // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes of
-            // `packet`, and `pcm` holds the `frame_size * channels` samples C may write.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decode_float(
+            // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or
+            // covers `len` bytes of `packet`, and `pcm` holds the `frame_size * channels` samples C
+            // may write.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decode_float)(
                     state.as_ptr(),
                     data,
                     len,
@@ -1538,15 +1673,15 @@ impl CDecoder {
 impl Drop for CDecoder {
     fn drop(&mut self) {
         match self {
-            // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
-            // the decoder is destroyed exactly once and never used afterwards.
-            Self::Multistream(state) => unsafe {
-                c::opus_multistream_decoder_destroy(state.as_ptr());
+            // SAFETY: the pointer comes from the matching create call of the same library, and
+            // `drop` runs once, so the decoder is destroyed exactly once and never used afterwards.
+            Self::Multistream(library, state) => unsafe {
+                (library.opus_multistream_decoder_destroy)(state.as_ptr());
             },
-            // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
-            // the decoder is destroyed exactly once and never used afterwards.
-            Self::Projection(state) => unsafe {
-                c::opus_projection_decoder_destroy(state.as_ptr());
+            // SAFETY: the pointer comes from the matching create call of the same library, and
+            // `drop` runs once, so the decoder is destroyed exactly once and never used afterwards.
+            Self::Projection(library, state) => unsafe {
+                (library.opus_projection_decoder_destroy)(state.as_ptr());
             },
         }
     }
@@ -1585,16 +1720,23 @@ fn rust_layout(
 /// Creates an opurs surround encoder from C's arguments, or returns the error C returns for them.
 ///
 /// C rejects a channel count outside 1 to 255 before it looks at the family.
-fn rust_surround(
+fn rust_surround<A: Reference>(
+    arithmetic: A,
     sample_rate: SampleRate,
     channels: i32,
     mapping_family: i32,
     application: Application,
-) -> Result<multistream::Encoder, Error> {
+) -> Result<multistream::Encoder<A>, Error> {
     let channels = u8::try_from(channels)
         .ok()
         .filter(|&channels| channels > 0)
         .ok_or(Error::BadArg)?;
     let family = MappingFamily::try_from(mapping_family).map_err(|_| Error::Unimplemented)?;
-    multistream::Encoder::surround(sample_rate, channels, family, application)
+    multistream::Encoder::surround_with_arithmetic(
+        arithmetic,
+        sample_rate,
+        channels,
+        family,
+        application,
+    )
 }
