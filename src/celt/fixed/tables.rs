@@ -12,6 +12,15 @@ use crate::celt::mode::tables_48000::{FFT_BITREV60, FFT_BITREV120, FFT_BITREV240
 // Upstream C: celt/static_modes_fixed.h:mode48000_960_120
 pub static PREEMPH48000: [i16; 4] = [27853, 0, 4096, 8192];
 
+/// Mean energy in each band, in Q4.
+///
+/// This is the base-2 logarithm of the amplitude of the band.
+// Upstream C: celt/quant_bands.c:eMeans
+pub static E_MEANS: [i8; 25] = [
+    103, 100, 92, 85, 81, 77, 72, 70, 78, 75, 73, 71, 78, 74, 69, 72, 70, 74, 76, 71, 60, 60, 60,
+    60, 60,
+];
+
 /// Rising half of the window, in Q15.
 // Upstream C: celt/static_modes_fixed.h:window120
 #[rustfmt::skip]

@@ -417,6 +417,10 @@ pub mod hot_functions {
 pub mod fixed {
     pub use crate::celt::fixed::{
         DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SHIFT,
+        bands::{
+            anti_collapse, average_norms, denormalise_bands, fill_noise, fold, haar1, merge_pair,
+            scale_folding, stereo_merge,
+        },
         fft::FftState,
         math::{
             atan_norm, atan2p_norm, cos_norm, exp2, exp2_db, exp2_db_frac, exp2_frac, frac_div32,
@@ -427,6 +431,10 @@ pub mod fixed {
             zlog2,
         },
         mdct::Mdct,
-        tables::{MDCT48000_960, PREEMPH48000, WINDOW120},
+        tables::{E_MEANS, MDCT48000_960, PREEMPH48000, WINDOW120},
+        vq::{
+            exp_rotation, inner_prod_norm, inner_prod_norm_shift, normalise_residual,
+            renormalise_vector,
+        },
     };
 }
