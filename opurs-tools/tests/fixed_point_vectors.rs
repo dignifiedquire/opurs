@@ -10,6 +10,7 @@ use std::{
     io::{BufReader, Read},
 };
 
+use opurs::internals::fixed::FAST_INT64;
 use opurs_tools::{demo::read_packet_header, parity::Library};
 
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../opus_newvectors");
@@ -127,13 +128,10 @@ fn digest(library: &Library, vector: usize) -> u64 {
 }
 
 fn check_digests(library: &Library, digests: &Digests) {
-    let digests = if cfg!(any(
-        target_pointer_width = "32",
-        feature = "__fixed-point-32-bit"
-    )) {
-        digests.products32
-    } else {
+    let digests = if FAST_INT64 {
         digests.products64
+    } else {
+        digests.products32
     };
     let decoded: [u64; 12] = array::from_fn(|i| digest(library, i + 1));
     assert_eq!(decoded, digests, "decoded {decoded:#018x?}");
