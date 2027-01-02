@@ -2,7 +2,15 @@
 
 A Rust port of [libogg](https://xiph.org/ogg/) 1.3.6, the reference library for the Ogg container. It returns the same pages and packets as libogg.
 
-It has no `unsafe` code and needs no C compiler. It is not on crates.io yet.
+It has no `unsafe` code and needs no C compiler.
+
+## Installation
+
+```bash
+cargo add moggy
+```
+
+## Usage
 
 ```rust,no_run
 use std::{error::Error, fs::File};

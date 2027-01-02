@@ -14,7 +14,7 @@ std = ["moggy/std"]
 
 [dependencies]
 derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
-moggy = { path = "..", version = "0.0.0", default-features = false }
+moggy = { path = "..", version = "0.1.0", default-features = false }
 
 [build-dependencies]
 cc = "1.2"

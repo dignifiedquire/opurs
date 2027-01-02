@@ -1,10 +1,8 @@
 [package]
 name = "moggy"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-publish = false
-
 repository = "https://github.com/dignifiedquire/opurs"
 description = "Pure Rust port of libogg, the reference library for the Ogg container"
 
@@ -17,9 +15,7 @@ exclude = ["/cliff.toml"]
 [package.metadata.docs.rs]
 rustdoc-args = ["--cfg", "docsrs"]
 
-# Remove `publish` above and `release` here for the first release.
 [package.metadata.release]
-release = false
 # cargo-release runs the hook in a dry run as well, and sets DRY_RUN there.
 pre-release-hook = ["sh", "-c", "[ \"$DRY_RUN\" = true ] || git cliff --config cliff.toml --prepend CHANGELOG.md --tag moggy-v{{version}} --unreleased"]
 pre-release-replacements = []
