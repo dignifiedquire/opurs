@@ -9,24 +9,21 @@ use libopus_sys::{
     OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC,
     OPUS_SIGNAL_VOICE,
 };
+#[cfg(any(feature = "qext", all(feature = "dred", feature = "builtin-weights")))]
+use opurs::Float;
 use opurs::{
     Application, Bandwidth, Channels, Complexity, Dtx, Encoder, Mode, SampleRate, packet::Packet,
 };
 use opurs_tools::parity::{
     self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, PacketShape,
-    Pcm, SampleFormat,
+    Pcm, Reference, SampleFormat,
 };
 use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 use test_common::{
-    CONTROL_PROBES, encoder_controls,
+    CONTROL_PROBES, arithmetic_tests, encoder_controls,
     signal::{Format, Signal, convert, format, raw_samples, render, repeats, signal},
 };
 
-/// Sample rates the encoder accepts.
-#[cfg(not(feature = "qext"))]
-const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
-#[cfg(feature = "qext")]
-const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
 /// Valid frame durations, in units of 2.5 ms.
 const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 /// Bytes of the largest output buffer.
@@ -174,9 +171,9 @@ fn step() -> impl Strategy<Value = Step> {
         )
 }
 
-fn scenario() -> impl Strategy<Value = Scenario> {
+fn scenario<A: Reference>() -> impl Strategy<Value = Scenario> {
     (
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(A::SAMPLE_RATES),
         1..=2i32,
         prop::sample::select(
             &[
@@ -232,9 +229,9 @@ fn dtx_setup() -> impl Strategy<Value = Option<EncoderOp>> {
 ///
 /// The encoder codes a frame as a pause only if it is 25 dB below the peak. Below complexity 7, the
 /// limit is 22 dB, and only DRED uses it.
-fn quiet_scenario() -> impl Strategy<Value = Scenario> {
+fn quiet_scenario<A: Reference>() -> impl Strategy<Value = Scenario> {
     (
-        scenario(),
+        scenario::<A>(),
         5..=10i32,
         prop::collection::vec(15.0..30.0f32, 1..24),
     )
@@ -310,11 +307,11 @@ fn format_op(op: &EncoderOp) -> String {
 }
 
 /// Runs `scenario` through opurs and C and fails on the first divergence.
-fn run(scenario: &Scenario) -> Result<(), TestCaseError> {
+fn run<A: Reference>(arithmetic: A, scenario: &Scenario) -> Result<(), TestCaseError> {
     let sample_rate = SampleRate::try_from(scenario.sample_rate).expect("valid rate");
     let channels = Channels::try_from(scenario.channels).expect("valid channels");
     let application = Application::try_from(scenario.application).expect("valid application");
-    let mut pair = EncoderPair::new(sample_rate, channels, application)
+    let mut pair = EncoderPair::with_arithmetic(arithmetic, sample_rate, channels, application)
         .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
     for (index, op) in build_encoder_ops(scenario).iter().enumerate() {
         pair.apply(op)
@@ -327,15 +324,14 @@ fn arch_level() -> impl Strategy<Value = i32> {
     prop::sample::select(parity::arch_levels())
 }
 
-proptest! {
-    #[test]
-    fn encoder_matches_c(
-        scenario in prop_oneof![8 => scenario(), 1 => quiet_scenario()],
+fn encoder_matches_c<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        scenario in prop_oneof![8 => scenario::<A>(), 1 => quiet_scenario::<A>()],
         level in arch_level(),
-    ) {
+    )| {
         parity::set_arch_cap(level);
-        run(&scenario)?;
-    }
+        run(arithmetic, &scenario)?;
+    });
 }
 
 #[cfg(feature = "qext")]
@@ -344,7 +340,7 @@ proptest! {
     // stereo at 96 kHz.
     #[test]
     fn stereo_qext_encoder_matches_c(
-        mut scenario in scenario(),
+        mut scenario in scenario::<Float>(),
         level in arch_level(),
         bitrate in 180_000..=1_500_000i32,
     ) {
@@ -353,12 +349,11 @@ proptest! {
         let setup = [EncoderControl::Bitrate(bitrate), EncoderControl::Qext(1)];
         scenario.steps[0].before.splice(0..0, setup.map(EncoderOp::Set));
         parity::set_arch_cap(level);
-        run(&scenario)?;
+        run(Float, &scenario)?;
     }
 }
 
-#[test]
-fn typed_controls_reject_the_values_c_rejects() {
+fn typed_controls_reject_the_values_c_rejects<A: Reference>(arithmetic: A) {
     let frame = EncoderOp::Encode {
         pcm: Pcm::I16(vec![0; 2 * 960]),
         max_bytes: MAX_PACKET,
@@ -373,8 +368,13 @@ fn typed_controls_reject_the_values_c_rejects() {
         for channels in [Channels::Mono, Channels::Stereo] {
             // C fixes the application at the first frame.
             for frames in 0..=1 {
-                let mut pair = EncoderPair::new(SampleRate::Hz48000, channels, application)
-                    .expect("both encoders accept the configuration");
+                let mut pair = EncoderPair::with_arithmetic(
+                    arithmetic,
+                    SampleRate::Hz48000,
+                    channels,
+                    application,
+                )
+                .expect("both encoders accept the configuration");
                 for _ in 0..frames {
                     pair.apply(&frame).expect("matches C");
                 }
@@ -394,9 +394,9 @@ fn typed_controls_reject_the_values_c_rejects() {
     }
 }
 
-#[test]
-fn restricted_silk_stereo_after_long_frames_matches_c() {
-    let mut pair = EncoderPair::new(
+fn restricted_silk_stereo_after_long_frames_matches_c<A: Reference>(arithmetic: A) {
+    let mut pair = EncoderPair::with_arithmetic(
+        arithmetic,
         SampleRate::Hz8000,
         Channels::Stereo,
         Application::RestrictedSilk,
@@ -448,8 +448,7 @@ fn restricted_silk_stereo_after_long_frames_matches_c() {
     }
 }
 
-#[test]
-fn longer_frames_after_shorter_ones_match_c() {
+fn longer_frames_after_shorter_ones_match_c<A: Reference>(arithmetic: A) {
     let units = [8, 24, 4, 48, 16, 8, 32];
     let formats = [Format::I16, Format::I24(256), Format::F32(1.0)];
     for (sample_rate, channels, application) in [
@@ -478,7 +477,7 @@ fn longer_frames_after_shorter_ones_match_c() {
             };
             for level in parity::arch_levels() {
                 parity::set_arch_cap(level);
-                run(&scenario).expect("encoder matches C");
+                run(arithmetic, &scenario).expect("encoder matches C");
             }
         }
     }
@@ -517,7 +516,8 @@ fn longer_frames_after_shorter_ones_match_c() {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         let mut pair =
-            DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+            DecoderPair::with_arithmetic(arithmetic, SampleRate::Hz48000, Channels::Stereo)
+                .expect("valid decoder");
         for (index, op) in ops.iter().enumerate() {
             pair.apply(op)
                 .unwrap_or_else(|d| panic!("decoder op {index}: {d:?}"));
@@ -579,7 +579,7 @@ fn assert_dred_matches_c(
     };
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        run(&scenario).expect("encoder matches C");
+        run(Float, &scenario).expect("encoder matches C");
     }
 }
 
@@ -692,8 +692,7 @@ fn dred_after_a_reset_matches_c() {
     }
 }
 
-#[test]
-fn dtx_packets_match_c() {
+fn dtx_packets_match_c<A: Reference>(arithmetic: A) {
     let quiet_noise = Signal::Noise { amplitude: 2 };
     let cases = [
         // SILK's voice detector skips the frames.
@@ -733,7 +732,7 @@ fn dtx_packets_match_c() {
                 application: *application,
                 steps,
             };
-            run(&scenario).expect("matches C");
+            run(arithmetic, &scenario).expect("matches C");
             assert!(
                 skipped_frames(&scenario, *complexity) > 10,
                 "no DTX in {scenario:?}"
@@ -766,8 +765,8 @@ fn skipped_frames(scenario: &Scenario, complexity: u8) -> usize {
 }
 
 /// Applies `controls`, encodes 20 ms frames of `signal`, and returns the packets.
-fn encode_frames(
-    pair: &mut EncoderPair,
+fn encode_frames<A: Reference>(
+    pair: &mut EncoderPair<A>,
     controls: &[EncoderControl],
     signal: &Signal,
     frames: usize,
@@ -790,8 +789,7 @@ fn encode_frames(
 
 /// CELT needs more than 500 bits per second, and SILK takes almost all bits of a hybrid frame at
 /// low rates.
-#[test]
-fn hybrid_rates_without_bits_for_celt_match_c() {
+fn hybrid_rates_without_bits_for_celt_match_c<A: Reference>(arithmetic: A) {
     let noise = Signal::Noise { amplitude: 6000 };
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
@@ -800,8 +798,13 @@ fn hybrid_rates_without_bits_for_celt_match_c() {
             (4800, Mode::SilkOnly),
             (4900, Mode::Hybrid),
         ] {
-            let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
-                .expect("valid encoder");
+            let mut pair = EncoderPair::with_arithmetic(
+                arithmetic,
+                SampleRate::Hz48000,
+                Channels::Mono,
+                Application::Voip,
+            )
+            .expect("valid encoder");
             let controls = [
                 EncoderControl::Bitrate(bitrate),
                 EncoderControl::ForceMode(MODE_SILK_ONLY),
@@ -817,15 +820,18 @@ fn hybrid_rates_without_bits_for_celt_match_c() {
 }
 
 /// The encoder starts CELT at once if a last SILK frame has no space for the redundant CELT part.
-#[test]
-fn switches_to_celt_without_redundancy_match_c() {
+fn switches_to_celt_without_redundancy_match_c<A: Reference>(arithmetic: A) {
     let voice = Signal::Noise { amplitude: 6000 };
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         for (max_bytes, starts_at_once) in [(42, true), (43, false)] {
-            let mut pair =
-                EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
-                    .expect("valid encoder");
+            let mut pair = EncoderPair::with_arithmetic(
+                arithmetic,
+                SampleRate::Hz48000,
+                Channels::Mono,
+                Application::Audio,
+            )
+            .expect("valid encoder");
             let mut t = 0;
             for (signal, celt_frames) in [
                 (OPUS_SIGNAL_VOICE, 0..0),
@@ -852,14 +858,18 @@ fn switches_to_celt_without_redundancy_match_c() {
 }
 
 /// SILK drops the frames of a pause in hybrid mode, so CELT misses them.
-#[test]
-fn hybrid_frames_after_a_dtx_pause_match_c() {
+fn hybrid_frames_after_a_dtx_pause_match_c<A: Reference>(arithmetic: A) {
     let voice = Signal::Noise { amplitude: 6000 };
     let quiet = Signal::Noise { amplitude: 2 };
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
-            .expect("valid encoder");
+        let mut pair = EncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            Channels::Mono,
+            Application::Voip,
+        )
+        .expect("valid encoder");
         let mut t = 0;
         let controls = [
             EncoderControl::Dtx(1),
@@ -880,16 +890,20 @@ fn hybrid_frames_after_a_dtx_pause_match_c() {
 }
 
 /// The decoder misses a mode switch in a dropped frame, so the encoder waits until the pause ends.
-#[test]
-fn mode_changes_in_a_dtx_pause_match_c() {
+fn mode_changes_in_a_dtx_pause_match_c<A: Reference>(arithmetic: A) {
     let voice = Signal::Noise { amplitude: 6000 };
     // At this bitrate the encoder codes voice with SILK and music with CELT.
     let types = [OPUS_SIGNAL_VOICE, OPUS_SIGNAL_MUSIC];
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         for (before, after) in [(types[0], types[1]), (types[1], types[0])] {
-            let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
-                .expect("valid encoder");
+            let mut pair = EncoderPair::with_arithmetic(
+                arithmetic,
+                SampleRate::Hz48000,
+                Channels::Mono,
+                Application::Voip,
+            )
+            .expect("valid encoder");
             let mut t = 0;
             let controls = [
                 EncoderControl::Dtx(1),
@@ -912,13 +926,17 @@ fn mode_changes_in_a_dtx_pause_match_c() {
 }
 
 /// The decoder misses a bandwidth switch in a dropped frame, so SILK waits until the pause ends.
-#[test]
-fn bandwidth_changes_in_a_dtx_pause_match_c() {
+fn bandwidth_changes_in_a_dtx_pause_match_c<A: Reference>(arithmetic: A) {
     let voice = Signal::Noise { amplitude: 6000 };
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
-            .expect("valid encoder");
+        let mut pair = EncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            Channels::Mono,
+            Application::Voip,
+        )
+        .expect("valid encoder");
         let mut t = 0;
         let controls = [
             EncoderControl::Dtx(1),
@@ -954,8 +972,7 @@ fn bandwidth_changes_in_a_dtx_pause_match_c() {
 }
 
 /// A larger buffer does not raise the size limit of a packet with several frames.
-#[test]
-fn long_packets_in_a_large_buffer_match_c() {
+fn long_packets_in_a_large_buffer_match_c<A: Reference>(arithmetic: A) {
     for (sample_rate, channels) in [(48000, 2), (16000, 1)] {
         for vbr in [1, 0] {
             for bitrate in [OPUS_BITRATE_MAX, 64000] {
@@ -971,12 +988,15 @@ fn long_packets_in_a_large_buffer_match_c() {
                     max_bytes: u16::MAX,
                     repeats: 1,
                 };
-                run(&Scenario {
-                    sample_rate,
-                    channels,
-                    application: OPUS_APPLICATION_AUDIO,
-                    steps: [48, 16, 32, 8].map(step).to_vec(),
-                })
+                run(
+                    arithmetic,
+                    &Scenario {
+                        sample_rate,
+                        channels,
+                        application: OPUS_APPLICATION_AUDIO,
+                        steps: [48, 16, 32, 8].map(step).to_vec(),
+                    },
+                )
                 .expect("matches C");
             }
         }
@@ -985,12 +1005,16 @@ fn long_packets_in_a_large_buffer_match_c() {
 
 /// SILK steps between 16, 12 and 8 kHz, and fades the upper band out for 2.5 seconds before each
 /// step down.
-#[test]
-fn silk_bandwidth_switches_match_c() {
+fn silk_bandwidth_switches_match_c<A: Reference>(arithmetic: A) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        let mut pair = EncoderPair::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)
-            .expect("valid encoder");
+        let mut pair = EncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz16000,
+            Channels::Mono,
+            Application::Voip,
+        )
+        .expect("valid encoder");
         let mut t = 0;
         for (bitrate, bandwidth) in [
             (24000, Bandwidth::Wideband),
@@ -1018,14 +1042,17 @@ fn silk_bandwidth_switches_match_c() {
 }
 
 /// A side channel that returns within a packet is coded without a scale for the prediction.
-#[test]
-fn stereo_that_widens_within_a_packet_matches_c() {
+fn stereo_that_widens_within_a_packet_matches_c<A: Reference>(arithmetic: A) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         for (units, bitrate) in [(16, 20000), (24, 20000), (24, 32000)] {
-            let mut pair =
-                EncoderPair::new(SampleRate::Hz16000, Channels::Stereo, Application::Voip)
-                    .expect("valid encoder");
+            let mut pair = EncoderPair::with_arithmetic(
+                arithmetic,
+                SampleRate::Hz16000,
+                Channels::Stereo,
+                Application::Voip,
+            )
+            .expect("valid encoder");
             for control in [
                 EncoderControl::Bitrate(bitrate),
                 EncoderControl::ForceMode(MODE_SILK_ONLY),
@@ -1060,12 +1087,16 @@ fn stereo_that_widens_within_a_packet_matches_c() {
 }
 
 /// The first mono frame also drops to 8 kHz, while the resampler of the right channel stays at 16.
-#[test]
-fn stereo_that_turns_mono_at_a_lower_rate_matches_c() {
+fn stereo_that_turns_mono_at_a_lower_rate_matches_c<A: Reference>(arithmetic: A) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
-            .expect("valid encoder");
+        let mut pair = EncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            Channels::Stereo,
+            Application::Voip,
+        )
+        .expect("valid encoder");
         for control in [
             EncoderControl::ForceMode(MODE_SILK_ONLY),
             EncoderControl::Bandwidth(OPUS_BANDWIDTH_WIDEBAND),
@@ -1074,7 +1105,7 @@ fn stereo_that_turns_mono_at_a_lower_rate_matches_c() {
             pair.apply(&EncoderOp::Set(control)).expect("matches C");
         }
         let mut t = 0;
-        let mut encode = |pair: &mut EncoderPair, max_bytes| {
+        let mut encode = |pair: &mut EncoderPair<A>, max_bytes| {
             let pcm = render(&Signal::Noise { amplitude: 6000 }, 960, 2, 48000, &mut t);
             pair.apply(&EncoderOp::Encode {
                 pcm: Pcm::I16(pcm),
@@ -1100,14 +1131,18 @@ fn stereo_that_turns_mono_at_a_lower_rate_matches_c() {
 }
 
 /// SILK switches between one and two channels only for stereo input, before and after a reset.
-#[test]
-fn forced_channels_and_resets_match_c() {
+fn forced_channels_and_resets_match_c<A: Reference>(arithmetic: A) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         for mode in [MODE_SILK_ONLY, MODE_HYBRID] {
             for channels in [Channels::Mono, Channels::Stereo] {
-                let mut pair = EncoderPair::new(SampleRate::Hz48000, channels, Application::Voip)
-                    .expect("valid encoder");
+                let mut pair = EncoderPair::with_arithmetic(
+                    arithmetic,
+                    SampleRate::Hz48000,
+                    channels,
+                    Application::Voip,
+                )
+                .expect("valid encoder");
                 pair.apply(&EncoderOp::Set(EncoderControl::ForceMode(mode)))
                     .expect("matches C");
                 let mut t = 0;
@@ -1138,8 +1173,7 @@ fn forced_channels_and_resets_match_c() {
 }
 
 /// The encoder codes silence for a frame far above full scale or with a NaN, and recovers.
-#[test]
-fn unusable_float_input_matches_c() {
+fn unusable_float_input_matches_c<A: Reference>(arithmetic: A) {
     let tone = Signal::Sine {
         hz: 440,
         amplitude: 8000,
@@ -1152,8 +1186,13 @@ fn unusable_float_input_matches_c() {
             (Application::RestrictedLowDelay, Channels::Stereo),
         ] {
             for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e6, -1e30] {
-                let mut pair = EncoderPair::new(SampleRate::Hz48000, channels, application)
-                    .expect("valid encoder");
+                let mut pair = EncoderPair::with_arithmetic(
+                    arithmetic,
+                    SampleRate::Hz48000,
+                    channels,
+                    application,
+                )
+                .expect("valid encoder");
                 let mut t = 0;
                 for frame in 0..12 {
                     let samples = render(&tone, 960, channels as usize, 48000, &mut t);
@@ -1174,8 +1213,7 @@ fn unusable_float_input_matches_c() {
 }
 
 /// The offset that the high-pass filter keeps from the ramp makes even quiet frames too loud.
-#[test]
-fn input_after_a_ramp_far_above_full_scale_matches_c() {
+fn input_after_a_ramp_far_above_full_scale_matches_c<A: Reference>(arithmetic: A) {
     let tone = Signal::Sine {
         hz: 440,
         amplitude: 8000,
@@ -1187,8 +1225,13 @@ fn input_after_a_ramp_far_above_full_scale_matches_c() {
         |pcm| Pcm::F32(pcm.iter().map(|&s| f32::from(s) / 32768.0).collect()),
     ];
     for format in formats {
-        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
-            .expect("valid encoder");
+        let mut pair = EncoderPair::with_arithmetic(
+            arithmetic,
+            SampleRate::Hz48000,
+            Channels::Mono,
+            Application::Audio,
+        )
+        .expect("valid encoder");
         let mut t = 0;
         let quiet = (0..10).map(|_| format(&render(&tone, 960, 1, 48000, &mut t)));
         let frames = ramp.chunks(960).map(|pcm| Pcm::F32(pcm.to_vec()));
@@ -1203,8 +1246,7 @@ fn input_after_a_ramp_far_above_full_scale_matches_c() {
 }
 
 /// The AVX2 tier must round the residual of these tones, close to `i32::MAX`, without overflow.
-#[test]
-fn silk_quantizer_rounds_at_the_integer_limit_as_c_does() {
+fn silk_quantizer_rounds_at_the_integer_limit_as_c_does<A: Reference>(arithmetic: A) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         for (hz, amplitude) in [(706, 22534), (879, 7722), (917, 4409), (986, 13253)] {
@@ -1225,14 +1267,13 @@ fn silk_quantizer_rounds_at_the_integer_limit_as_c_does() {
                     repeats: 1,
                 }],
             };
-            run(&scenario).unwrap_or_else(|e| panic!("{hz} Hz at level {level}: {e}"));
+            run(arithmetic, &scenario).unwrap_or_else(|e| panic!("{hz} Hz at level {level}: {e}"));
         }
     }
 }
 
 /// Each frame after the first one is silent except for a click in its second half.
-#[test]
-fn late_clicks_in_stereo_coded_as_mono_match_c() {
+fn late_clicks_in_stereo_coded_as_mono_match_c<A: Reference>(arithmetic: A) {
     let step = Step {
         before: vec![EncoderOp::Set(EncoderControl::ForceChannels(1))],
         signal: Signal::Impulses {
@@ -1251,12 +1292,11 @@ fn late_clicks_in_stereo_coded_as_mono_match_c() {
         application: OPUS_APPLICATION_RESTRICTED_LOWDELAY,
         steps: vec![step; 6],
     };
-    run(&scenario).expect("matches C");
+    run(arithmetic, &scenario).expect("matches C");
 }
 
 /// The packet lengths of these tones depend on the last bit of the CELT noise floor.
-#[test]
-fn celt_rate_at_the_noise_floor_matches_c() {
+fn celt_rate_at_the_noise_floor_matches_c<A: Reference>(arithmetic: A) {
     for (amplitude, hz) in [(13, 13_700), (81, 11_320), (225, 14_160), (341, 15_420)] {
         let scenario = Scenario {
             sample_rate: 48000,
@@ -1277,7 +1317,7 @@ fn celt_rate_at_the_noise_floor_matches_c() {
         };
         for level in parity::arch_levels() {
             parity::set_arch_cap(level);
-            run(&scenario).expect("matches C");
+            run(arithmetic, &scenario).expect("matches C");
         }
     }
 }
@@ -1329,8 +1369,7 @@ fn stereo_qext_at_96_khz_matches_c() {
 
 /// The VBR state settles after 970 frames, and the reservoir of constrained VBR fills and empties
 /// with the signal.
-#[test]
-fn long_vbr_streams_match_c() {
+fn long_vbr_streams_match_c<A: Reference>(arithmetic: A) {
     let signals = [
         Signal::Noise { amplitude: 9000 },
         Signal::Voice {
@@ -1367,18 +1406,45 @@ fn long_vbr_streams_match_c() {
             max_bytes: MAX_PACKET,
             repeats: 30,
         };
-        run(&Scenario {
-            sample_rate: 48000,
-            channels: 2,
-            application: OPUS_APPLICATION_AUDIO,
-            steps: signals
-                .iter()
-                .cycle()
-                .take(36)
-                .enumerate()
-                .map(step)
-                .collect(),
-        })
+        run(
+            arithmetic,
+            &Scenario {
+                sample_rate: 48000,
+                channels: 2,
+                application: OPUS_APPLICATION_AUDIO,
+                steps: signals
+                    .iter()
+                    .cycle()
+                    .take(36)
+                    .enumerate()
+                    .map(step)
+                    .collect(),
+            },
+        )
         .expect("matches C");
     }
+}
+
+arithmetic_tests! {
+    encoder_matches_c,
+    typed_controls_reject_the_values_c_rejects,
+    restricted_silk_stereo_after_long_frames_matches_c,
+    longer_frames_after_shorter_ones_match_c,
+    dtx_packets_match_c,
+    hybrid_rates_without_bits_for_celt_match_c,
+    switches_to_celt_without_redundancy_match_c,
+    hybrid_frames_after_a_dtx_pause_match_c,
+    mode_changes_in_a_dtx_pause_match_c,
+    bandwidth_changes_in_a_dtx_pause_match_c,
+    long_packets_in_a_large_buffer_match_c,
+    silk_bandwidth_switches_match_c,
+    stereo_that_widens_within_a_packet_matches_c,
+    stereo_that_turns_mono_at_a_lower_rate_matches_c,
+    forced_channels_and_resets_match_c,
+    unusable_float_input_matches_c,
+    input_after_a_ramp_far_above_full_scale_matches_c,
+    silk_quantizer_rounds_at_the_integer_limit_as_c_does,
+    late_clicks_in_stereo_coded_as_mono_match_c,
+    celt_rate_at_the_noise_floor_matches_c,
+    long_vbr_streams_match_c,
 }

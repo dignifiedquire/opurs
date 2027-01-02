@@ -10,12 +10,12 @@ use libfuzzer_sys::{
     arbitrary::{Result, Unstructured},
     fuzz_target,
 };
-use opurs::Channels;
+use opurs::{Channels, Float};
 use opurs_fuzz::{
-    APPLICATIONS, FRAME_UNITS, SAMPLE_RATES, Signal, check, describe, draw_arch_cap,
-    draw_buffer_size, draw_channels, draw_encoder_control,
+    APPLICATIONS, FRAME_UNITS, Signal, check, describe, draw_arch_cap, draw_buffer_size,
+    draw_channels, draw_encoder_control, sample_rates,
 };
-use opurs_tools::parity::{EncoderControl, EncoderOp, EncoderPair, Pcm};
+use opurs_tools::parity::{EncoderControl, EncoderOp, EncoderPair, Pcm, Reference};
 
 const MAX_OPS: usize = 24;
 /// The length of a pause in units of 2.5 ms. DTX starts after 80 of them.
@@ -25,18 +25,18 @@ const MAX_PACKET: u16 = 4000;
 
 fuzz_target!(|data: &[u8]| {
     // `run` returns an error only when the input runs out.
-    let _ = run(data);
+    let _ = run(Float, data);
 });
 
-fn run(data: &[u8]) -> Result<()> {
+fn run<A: Reference>(arithmetic: A, data: &[u8]) -> Result<()> {
     let u = &mut Unstructured::new(data);
     draw_arch_cap(u)?;
-    let sample_rate = *u.choose(SAMPLE_RATES)?;
+    let sample_rate = *u.choose(&sample_rates::<A>())?;
     let channels = draw_channels(u)?;
     let application = *u.choose(&APPLICATIONS)?;
     let mut pair = check(
         "encoder creation",
-        EncoderPair::new(sample_rate, channels, application),
+        EncoderPair::with_arithmetic(arithmetic, sample_rate, channels, application),
     );
     let channels = if channels == Channels::Stereo { 2 } else { 1 };
     let mut signal = Signal::new(sample_rate, channels, usize::MAX);
@@ -75,6 +75,6 @@ fn run(data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn apply(pair: &mut EncoderPair, op: &EncoderOp) {
+fn apply<A: Reference>(pair: &mut EncoderPair<A>, op: &EncoderOp) {
     check(describe(op), pair.apply(op));
 }

@@ -391,6 +391,7 @@ jobs:
           done
 
   # `dnn` only turns on other features, and `nightly` changes nothing on this target.
+  # The fixed-point features would more than double the combinations, so they have their own step.
   feature-powerset:
     name: Check all feature combinations (${{ matrix.partition }}/4)
     runs-on: ubuntu-latest
@@ -417,9 +418,14 @@ jobs:
       - name: Check the library with every combination
         run: >-
           cargo hack check -p opurs --lib --feature-powerset
-          --exclude-features default,nightly,dnn
+          --exclude-features default,nightly,dnn,__fixed-point,__fixed-point-32-bit
           --at-least-one-of std,libm
           --partition ${{ matrix.partition }}/4
+      - name: Check the fixed-point code with every feature
+        if: matrix.partition == 1
+        run: >-
+          cargo hack check -p opurs --lib --each-feature --features std,__fixed-point
+          --exclude-features default,nightly
       - name: Check moggy with every combination
         if: matrix.partition == 1
         run: cargo hack check -p moggy --lib --feature-powerset
@@ -546,6 +552,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The size check compares with the last commit of main in the branch.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -567,6 +575,8 @@ jobs:
         run: cargo run --release --example surround
       - name: Run DRED example
         run: cargo run --release --example dred --features dred,builtin-weights
+      - name: Compare the size of programs with main
+        run: ./scripts/check_program_size.sh
 
   test-tools-smoke:
     name: Tools tests smoke (linux-x86_64)

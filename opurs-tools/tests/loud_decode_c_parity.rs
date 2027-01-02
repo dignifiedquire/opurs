@@ -1,9 +1,12 @@
+mod test_common;
+
 use opurs::{
     Channels, SampleRate,
     internals::{E_PROB_MODEL, RangeCoder},
 };
-use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, Reference, SampleFormat};
 use proptest::prelude::*;
+use test_common::arithmetic_tests;
 
 /// The range-coded postfilter parameters of a CELT frame.
 #[derive(Clone, Debug)]
@@ -146,32 +149,28 @@ fn decoder_ops(sample_rate: SampleRate) -> impl Strategy<Value = Vec<DecoderOp>>
         .prop_map(|(complexity, decodes)| [complexity].into_iter().chain(decodes).collect())
 }
 
-fn scenario() -> impl Strategy<Value = (SampleRate, Vec<DecoderOp>)> {
-    prop::sample::select(vec![
-        SampleRate::Hz8000,
-        SampleRate::Hz12000,
-        SampleRate::Hz16000,
-        SampleRate::Hz24000,
-        SampleRate::Hz48000,
-        #[cfg(feature = "qext")]
-        SampleRate::Hz96000,
-    ])
-    .prop_flat_map(|sample_rate| (Just(sample_rate), decoder_ops(sample_rate)))
+fn scenario<A: Reference>() -> impl Strategy<Value = (SampleRate, Vec<DecoderOp>)> {
+    prop::sample::select(A::SAMPLE_RATES)
+        .prop_map(|rate| SampleRate::try_from(rate).expect("valid rate"))
+        .prop_flat_map(|sample_rate| (Just(sample_rate), decoder_ops(sample_rate)))
 }
 
-proptest! {
-    // Only crafted packets contain such energies. The float decoder does not saturate them.
-    #[test]
-    fn extreme_band_energies_decode_like_c(
-        (sample_rate, ops) in scenario(),
+/// Only crafted packets contain such energies. The float decoder does not saturate them.
+fn extreme_band_energies_decode_like_c<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        (sample_rate, ops) in scenario::<A>(),
         channels in channels(),
         level in prop::sample::select(parity::arch_levels()),
-    ) {
+    )| {
         parity::set_arch_cap(level);
-        let mut pair = DecoderPair::new(sample_rate, channels).expect("valid decoder");
+        let mut pair = DecoderPair::with_arithmetic(arithmetic, sample_rate, channels).expect("valid decoder");
         for (index, op) in ops.iter().enumerate() {
             let result = pair.apply(op);
             prop_assert!(result.is_ok(), "op {index} {op:?}: {result:?}");
         }
-    }
+    });
+}
+
+arithmetic_tests! {
+    extreme_band_energies_decode_like_c,
 }

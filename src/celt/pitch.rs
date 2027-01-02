@@ -34,7 +34,7 @@ pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 +
 // Upstream C: celt/arch.h:MAX32
 #[must_use]
 #[inline]
-pub(crate) fn max32(a: f32, b: f32) -> f32 {
+pub(crate) fn max32<T: PartialOrd>(a: T, b: T) -> T {
     if a > b { a } else { b }
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn max32(a: f32, b: f32) -> f32 {
 // Upstream C: celt/arch.h:MIN32
 #[must_use]
 #[inline]
-pub(crate) fn min32(a: f32, b: f32) -> f32 {
+pub(crate) fn min32<T: PartialOrd>(a: T, b: T) -> T {
     if a < b { a } else { b }
 }
 
@@ -443,7 +443,7 @@ fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
 
 /// For each divisor `k` of the period `t0`, the second multiple of `t0 / k` to check.
 // Upstream C: celt/pitch.c:second_check
-const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
+pub(crate) const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
 /// Looks for any pitch at `t0 / k` that fits as well as `t0`, and returns its gain and period.
 ///

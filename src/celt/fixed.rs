@@ -2,9 +2,12 @@
 // Upstream C: `celt/arch.h`
 
 pub(crate) mod bands;
+pub(crate) mod comb_filter;
 pub(crate) mod fft;
+pub(crate) mod lpc;
 pub(crate) mod math;
 pub(crate) mod mdct;
+pub(crate) mod pitch;
 pub(crate) mod tables;
 pub(crate) mod vq;
 
@@ -29,6 +32,9 @@ pub const NORM_SHIFT: i32 = 24;
 /// Fractional bits of a log gain.
 // Upstream C: celt/arch.h:DB_SHIFT
 pub const DB_SHIFT: i32 = 24;
+/// The limit of a signal, 12 dB above full scale.
+// Upstream C: celt/arch.h:SIG_SAT
+pub const SIG_SAT: i32 = 536_870_911;
 // Upstream C: celt/arch.h:Q15ONE
 pub const Q15ONE: i16 = 32767;
 // Upstream C: celt/arch.h:Q31ONE

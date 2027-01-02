@@ -69,7 +69,12 @@ const OPUS_INCLUDES: &[&str] = &[
 ];
 
 /// Entry points for the tests of `opurs-tools`, compiled into each fixed-point library.
-const FIXED_HARNESSES: &[&str] = &["src/fixed_bands_harness.c", "src/fixed_math_harness.c"];
+const FIXED_HARNESSES: &[&str] = &[
+    "src/fixed_bands_harness.c",
+    "src/fixed_fft_harness.c",
+    "src/fixed_math_harness.c",
+    "src/fixed_pitch_harness.c",
+];
 
 /// Upstream files that an entry of `FIXED_HARNESSES` compiles itself, to reach their static functions.
 const FIXED_HARNESS_SOURCES: &[&str] = &["celt/bands.c", "celt/vq.c"];

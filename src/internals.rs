@@ -82,7 +82,7 @@ pub use crate::silk::simd::vad_energy;
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::vq_wmat_ec;
 use crate::{
-    Encoder, Mode, Result,
+    Arithmetic, Encoder, Mode, Result,
     celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
 };
 pub use crate::{
@@ -145,17 +145,20 @@ pub use crate::{
 ///
 /// The restricted applications keep their mode, and frames below 10 ms still
 /// use CELT.
-pub fn set_force_mode(encoder: &mut Encoder, mode: Option<Mode>) {
+pub fn set_force_mode<A: Arithmetic>(encoder: &mut Encoder<A>, mode: Option<Mode>) {
     encoder.set_force_mode(mode);
 }
 
 /// Sets whether the encoder codes a low-frequency effects channel.
-pub fn set_lfe(encoder: &mut Encoder, lfe: Lfe) {
+pub fn set_lfe<A: Arithmetic>(encoder: &mut Encoder<A>, lfe: Lfe) {
     encoder.set_lfe(lfe);
 }
 
 /// Sets the band energies of the surround masking analysis, or clears them with `None`.
-pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()> {
+pub fn set_energy_mask<A: Arithmetic>(
+    encoder: &mut Encoder<A>,
+    mask: Option<&[f32]>,
+) -> Result<()> {
     encoder.set_energy_mask(mask)
 }
 
@@ -415,13 +418,17 @@ pub mod hot_functions {
 /// The kernels of CELT in fixed point.
 #[cfg(feature = "__fixed-point")]
 pub mod fixed {
+    pub use num_complex::Complex;
+
     pub use crate::celt::fixed::{
-        DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SHIFT,
+        DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SAT, SIG_SHIFT,
         bands::{
             anti_collapse, average_norms, denormalise_bands, fill_noise, fold, haar1, merge_pair,
             scale_folding, stereo_merge,
         },
+        comb_filter::{CombTaps, comb_filter, comb_filter_inplace},
         fft::FftState,
+        lpc::{autocorrelation, compute_lpc, fir, iir},
         math::{
             atan_norm, atan2p_norm, cos_norm, exp2, exp2_db, exp2_db_frac, exp2_frac, frac_div32,
             frac_div32_q29, gconst, ilog2, log2, log2_db, mac16_32_q15, maxabs16, maxabs32,
@@ -431,6 +438,10 @@ pub mod fixed {
             zlog2,
         },
         mdct::Mdct,
+        pitch::{
+            dual_inner_prod, inner_prod, pitch_downsample, pitch_search, pitch_xcorr,
+            remove_doubling, xcorr_kernel,
+        },
         tables::{E_MEANS, MDCT48000_960, PREEMPH48000, WINDOW120},
         vq::{
             exp_rotation, inner_prod_norm, inner_prod_norm_shift, normalise_residual,

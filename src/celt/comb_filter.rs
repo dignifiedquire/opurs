@@ -64,10 +64,10 @@ pub enum TapSpacing {
 
 /// Period, gain and tap shape of a comb filter.
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub struct CombTaps {
+pub struct CombTaps<G = f32> {
     /// Distance between a sample and the center tap, in samples or in pairs of samples at 96 kHz.
     pub period: usize,
-    pub gain: f32,
+    pub gain: G,
     pub tapset: Tapset,
 }
 

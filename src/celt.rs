@@ -5,6 +5,7 @@
 pub(crate) mod simd;
 
 pub(crate) mod allocation;
+pub(crate) mod arithmetic;
 pub(crate) mod band_quantizer;
 pub(crate) mod bands;
 pub(crate) mod comb_filter;

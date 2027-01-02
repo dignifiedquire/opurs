@@ -2,6 +2,7 @@
 // Upstream C: `src/opus_projection_decoder.c`
 
 use crate::{
+    arithmetic::{Arithmetic, Float},
     enums::{Bandwidth, Complexity, PhaseInversion, SampleRate},
     error::Error,
     opus,
@@ -20,10 +21,10 @@ use crate::{
 // Upstream C: include/opus_projection.h:OpusProjectionDecoder
 #[doc(alias = "OpusProjectionDecoder")]
 #[derive(Clone, Debug)]
-pub struct Decoder {
+pub struct Decoder<A: Arithmetic = Float> {
     channels: usize,
     demixing_matrix: MappingMatrix,
-    decoder: multistream::Decoder,
+    decoder: multistream::Decoder<A>,
 }
 
 impl Decoder {
@@ -52,6 +53,20 @@ impl Decoder {
         layout: &Layout,
         matrix: &DemixingMatrix,
     ) -> Result<Self, Error> {
+        Self::with_arithmetic(Float, sample_rate, layout, matrix)
+    }
+}
+
+impl<A: Arithmetic> Decoder<A> {
+    /// Creates a projection decoder that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Decoder::new).
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        layout: &Layout,
+        matrix: &DemixingMatrix,
+    ) -> Result<Self, Error> {
         let channels = layout.channels();
         let input_channels = layout.decoded_channels();
         let expected_matrix_size = 2 * channels * input_channels;
@@ -64,7 +79,7 @@ impl Decoder {
 
         let demixing_matrix =
             MappingMatrix::from_bytes_le(channels, input_channels, 0, matrix.as_bytes())?;
-        let decoder = multistream::Decoder::new(sample_rate, layout)?;
+        let decoder = multistream::Decoder::with_arithmetic(arithmetic, sample_rate, layout)?;
 
         Ok(Self {
             channels,
@@ -101,37 +116,7 @@ impl Decoder {
     // Upstream C: include/opus_projection.h:opus_projection_decode
     #[doc(alias = "opus_projection_decode")]
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
-        let output_channels = self.channels;
-        let frame_size = frame_size(pcm.len(), output_channels)?;
-        let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
-        let (data, part) = input.into_parts()?;
-        let output = &mut pcm[..frame_size * output_channels];
-        let matrix = &self.demixing_matrix;
-        // Upstream soft-clips the decoded channels before it demixes them.
-        self.decoder.decode_streams_native(
-            data,
-            frame_size,
-            part,
-            Clip::Soft,
-            |input_row, src, src_stride, frame_size| {
-                let output = &mut output[..frame_size * output_channels];
-                // Each decoded channel adds to the output, and channel 0 comes first.
-                if input_row == 0 {
-                    output.fill(0);
-                }
-                match src {
-                    Some(src) => matrix.multiply_channel_out_short(
-                        src,
-                        input_row,
-                        src_stride,
-                        output,
-                        output_channels,
-                        frame_size,
-                    ),
-                    None => Ok(()),
-                }
-            },
-        )
+        A::projection_decode(self, input, pcm)
     }
 
     /// Decodes a projection Opus packet with floating point output, and returns the number of
@@ -142,35 +127,7 @@ impl Decoder {
     // Upstream C: include/opus_projection.h:opus_projection_decode_float
     #[doc(alias = "opus_projection_decode_float")]
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
-        let output_channels = self.channels;
-        let frame_size = frame_size(pcm.len(), output_channels)?;
-        let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
-        let (data, part) = input.into_parts()?;
-        let output = &mut pcm[..frame_size * output_channels];
-        let matrix = &self.demixing_matrix;
-        self.decoder.decode_streams_native(
-            data,
-            frame_size,
-            part,
-            Clip::None,
-            |input_row, src, src_stride, frame_size| {
-                let output = &mut output[..frame_size * output_channels];
-                if input_row == 0 {
-                    output.fill(0.0);
-                }
-                match src {
-                    Some(src) => matrix.multiply_channel_out_float(
-                        src,
-                        input_row,
-                        src_stride,
-                        output,
-                        output_channels,
-                        frame_size,
-                    ),
-                    None => Ok(()),
-                }
-            },
-        )
+        A::projection_decode_float(self, input, pcm)
     }
 
     /// Decodes a projection Opus packet with 24-bit output, and returns the number of samples
@@ -181,35 +138,7 @@ impl Decoder {
     // Upstream C: include/opus_projection.h:opus_projection_decode24
     #[doc(alias = "opus_projection_decode24")]
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
-        let output_channels = self.channels;
-        let frame_size = frame_size(pcm.len(), output_channels)?;
-        let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
-        let (data, part) = input.into_parts()?;
-        let output = &mut pcm[..frame_size * output_channels];
-        let matrix = &self.demixing_matrix;
-        self.decoder.decode_streams_native(
-            data,
-            frame_size,
-            part,
-            Clip::None,
-            |input_row, src, src_stride, frame_size| {
-                let output = &mut output[..frame_size * output_channels];
-                if input_row == 0 {
-                    output.fill(0);
-                }
-                match src {
-                    Some(src) => matrix.multiply_channel_out_int24(
-                        src,
-                        input_row,
-                        src_stride,
-                        output,
-                        output_channels,
-                        frame_size,
-                    ),
-                    None => Ok(()),
-                }
-            },
-        )
+        A::projection_decode24(self, input, pcm)
     }
 
     /// Configures decoder gain adjustment.
@@ -326,7 +255,7 @@ impl Decoder {
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[doc(alias = "OPUS_MULTISTREAM_GET_DECODER_STATE")]
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus::Decoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Decoder<A>> {
         self.decoder.stream(index)
     }
 
@@ -336,7 +265,107 @@ impl Decoder {
     /// streams, or the result is `None`.
     // Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[doc(alias = "OPUS_MULTISTREAM_GET_DECODER_STATE")]
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder<A>> {
         self.decoder.stream_mut(index)
+    }
+}
+
+impl Decoder {
+    pub(crate) fn decode_i16(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
+        let output_channels = self.channels;
+        let frame_size = frame_size(pcm.len(), output_channels)?;
+        let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
+        let (data, part) = input.into_parts()?;
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        // Upstream soft-clips the decoded channels before it demixes them.
+        self.decoder.decode_streams_native(
+            data,
+            frame_size,
+            part,
+            Clip::Soft,
+            |input_row, src, src_stride, frame_size| {
+                let output = &mut output[..frame_size * output_channels];
+                // Each decoded channel adds to the output, and channel 0 comes first.
+                if input_row == 0 {
+                    output.fill(0);
+                }
+                match src {
+                    Some(src) => matrix.multiply_channel_out_short(
+                        src,
+                        input_row,
+                        src_stride,
+                        output,
+                        output_channels,
+                        frame_size,
+                    ),
+                    None => Ok(()),
+                }
+            },
+        )
+    }
+
+    pub(crate) fn decode_f32(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
+        let output_channels = self.channels;
+        let frame_size = frame_size(pcm.len(), output_channels)?;
+        let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
+        let (data, part) = input.into_parts()?;
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        self.decoder.decode_streams_native(
+            data,
+            frame_size,
+            part,
+            Clip::None,
+            |input_row, src, src_stride, frame_size| {
+                let output = &mut output[..frame_size * output_channels];
+                if input_row == 0 {
+                    output.fill(0.0);
+                }
+                match src {
+                    Some(src) => matrix.multiply_channel_out_float(
+                        src,
+                        input_row,
+                        src_stride,
+                        output,
+                        output_channels,
+                        frame_size,
+                    ),
+                    None => Ok(()),
+                }
+            },
+        )
+    }
+
+    pub(crate) fn decode_i24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
+        let output_channels = self.channels;
+        let frame_size = frame_size(pcm.len(), output_channels)?;
+        let frame_size = frame_size.min(self.decoder.max_decode_frame_size());
+        let (data, part) = input.into_parts()?;
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        self.decoder.decode_streams_native(
+            data,
+            frame_size,
+            part,
+            Clip::None,
+            |input_row, src, src_stride, frame_size| {
+                let output = &mut output[..frame_size * output_channels];
+                if input_row == 0 {
+                    output.fill(0);
+                }
+                match src {
+                    Some(src) => matrix.multiply_channel_out_int24(
+                        src,
+                        input_row,
+                        src_stride,
+                        output,
+                        output_channels,
+                        frame_size,
+                    ),
+                    None => Ok(()),
+                }
+            },
+        )
     }
 }
