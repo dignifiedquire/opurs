@@ -12,6 +12,8 @@ pub(crate) mod decoder;
 pub(crate) mod encoder;
 pub(crate) mod energy_quantizer;
 pub(crate) mod fft;
+#[cfg(feature = "__fixed-point")]
+pub(crate) mod fixed;
 pub(crate) mod float_cast;
 pub(crate) mod laplace;
 pub(crate) mod lpc;

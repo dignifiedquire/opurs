@@ -9,7 +9,7 @@ use std::{
 
 use libopus_sys as c;
 use opurs::{
-    Application, Bitrate, Channels, Encoder, SampleRate,
+    Application, Bitrate, Channels, Complexity, Encoder, SampleRate,
     internals::{
         encoder_state::{
             SilkEncoder, StereoEncoderState, analysis_state, celt_encoder, silk_encoder,
@@ -20,7 +20,7 @@ use opurs::{
         select_arch,
     },
 };
-use opurs_tools::parity::{EncoderControl, EncoderOp, EncoderPair, Pcm};
+use opurs_tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
 use rand_core::Rng;
 use test_common::{
     TestRng,
@@ -497,6 +497,92 @@ fn the_state_after_creation_and_after_a_reset_matches_c() {
                 }
             }
         }
+    }
+}
+
+/// Returns sample `n` of a channel for a signal at full scale, or for the smallest noise.
+fn raw_sample(signal: usize, n: usize, channel: usize, rng: &mut TestRng) -> i16 {
+    let is_high = match signal {
+        // A tone at half and at a quarter of the sample rate.
+        0 => n.is_multiple_of(2),
+        1 => n % 4 < 2,
+        2 => n % 160 < 80,
+        // Opposite channels.
+        3 => (n % 36 < 18) == (channel == 0),
+        4 => true,
+        5 => false,
+        6 => return rng.next_u32() as i16,
+        _ => return (rng.next_u32() % 3) as i16 - 1,
+    };
+    if is_high { i16::MAX } else { i16::MIN }
+}
+
+#[test]
+fn a_long_silk_stream_of_raw_signals_matches_c() {
+    const SAMPLE_RATE: SampleRate = SampleRate::Hz16000;
+    const FRAME_SIZE: usize = 320;
+    // The voice activity detector stops its fast adaptation to the noise after 1000 frames.
+    const FRAMES: usize = 1100;
+    const APPLICATION: Application = Application::RestrictedSilk;
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut rng = TestRng::from_iseed(3);
+        let mut encoder = Encoder::new(SAMPLE_RATE, Channels::Stereo, APPLICATION).unwrap();
+        let mut error = 0;
+        // SAFETY: `error` is a live `i32` that the call writes its status into.
+        let c_encoder = unsafe {
+            c::opus_encoder_create(
+                SAMPLE_RATE as i32,
+                2,
+                i32::from(APPLICATION),
+                &raw mut error,
+            )
+        };
+        let c_encoder = NonNull::new(c_encoder).expect("an encoder of C");
+        for frame in 0..FRAMES {
+            let signal = frame / 11 % 8;
+            let pcm: Vec<i16> = (0..2 * FRAME_SIZE)
+                .map(|i| raw_sample(signal, i / 2, i % 2, &mut rng))
+                .collect();
+            let complexity = (frame / 100) as u8;
+            encoder.set_complexity(Complexity::try_from(complexity).unwrap());
+            // A small packet lowers the largest internal sample rate.
+            let max_bytes = match frame % 7 {
+                5.. => 4 + rng.next_u32() as usize % 117,
+                _ => 1275,
+            };
+            let (mut packet, mut c_packet) = (vec![0; max_bytes], vec![0; max_bytes]);
+            let result = match encoder.encode(&pcm, &mut packet) {
+                Ok(len) => len as i32,
+                Err(error) => i32::from(error),
+            };
+            // SAFETY: the encoder is initialized, and the request takes an `i32`. `pcm` holds
+            // `FRAME_SIZE` samples for each channel, and `c_packet` has the given length.
+            let (c_control, c_result) = unsafe {
+                let request = c::OPUS_SET_COMPLEXITY_REQUEST;
+                (
+                    c::opus_encoder_ctl(c_encoder.as_ptr(), request, i32::from(complexity)),
+                    c::opus_encode(
+                        c_encoder.as_ptr(),
+                        pcm.as_ptr(),
+                        FRAME_SIZE as i32,
+                        c_packet.as_mut_ptr(),
+                        max_bytes as i32,
+                    ),
+                )
+            };
+            let context = format!("tier {level}, frame {frame}");
+            assert_eq!(c_control, 0, "{context}");
+            assert_eq!(result, c_result, "{context}");
+            let len = usize::try_from(result).unwrap_or(0);
+            assert_eq!(packet[..len], c_packet[..len], "{context}");
+            let silk = read_silk(silk_encoder(&encoder));
+            // SAFETY: `opus_encoder_create` returned the encoder for two channels.
+            let c_silk = unsafe { read_c_encoder::<2>(c_encoder) }.expect("a SILK encoder");
+            assert_eq!(silk.find_difference(&c_silk), None, "{context}");
+        }
+        // SAFETY: `opus_encoder_create` returned the encoder, and nothing uses it after this.
+        unsafe { c::opus_encoder_destroy(c_encoder.as_ptr()) };
     }
 }
 
