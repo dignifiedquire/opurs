@@ -78,6 +78,8 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// Converts a sample of a signal to less precision.
     // Upstream C: celt/arch.h:SROUND16
     fn round_signal(x: Self::Val32) -> Self::Val16;
+    /// Converts the samples of `x` to less precision, as [`round_signal`](Self::round_signal) does.
+    fn round_signals(out: &mut [Self::Val16], x: &[Self::Val32]);
     /// Limits a sample of a signal to the range that later sums need.
     // Upstream C: celt/arch.h:SATURATE
     fn saturate_signal(x: Self::Val32) -> Self::Val32;
@@ -376,6 +378,10 @@ impl Celt for Float {
     #[inline(always)]
     fn round_signal(x: f32) -> f32 {
         x
+    }
+    #[inline(always)]
+    fn round_signals(out: &mut [f32], x: &[f32]) {
+        out.copy_from_slice(x);
     }
     #[inline(always)]
     fn saturate_signal(x: f32) -> f32 {

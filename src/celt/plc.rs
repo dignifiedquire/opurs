@@ -430,13 +430,11 @@ impl<A: Celt> Decoder<A> {
             for c in 0..channels {
                 let ch_off = c * chan_stride;
                 let lpc = &mut self.lpc[c * LPC_ORDER..(c + 1) * LPC_ORDER];
-                let decoded = &self.decode_mem[ch_off..ch_off + decode_buffer_size];
-                for (sig, &x) in sig_buf
-                    .iter_mut()
-                    .zip(&decoded[decode_buffer_size - exc_length - LPC_ORDER..])
-                {
-                    *sig = A::round_signal(x);
-                }
+                A::round_signals(
+                    sig_buf,
+                    &self.decode_mem[ch_off + decode_buffer_size - exc_length - LPC_ORDER
+                        ..ch_off + decode_buffer_size],
+                );
                 let sig = &sig_buf[LPC_ORDER..];
                 if need_pitch_search {
                     A::plc_lpc(
