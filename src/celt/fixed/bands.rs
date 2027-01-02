@@ -4,10 +4,11 @@
 use core::{f32::consts::FRAC_1_SQRT_2, ops::Range};
 
 use super::{
-    DB_SHIFT, NORM_SHIFT, Q31ONE,
+    DB_SHIFT, EPSILON, NORM_SHIFT, Q31ONE,
     math::{
-        exp2, exp2_db, exp2_db_frac, gconst, ilog2, mult16_16_q14, mult16_16_q15, mult16_32_q15,
-        mult32_32_q31, pshr32, qconst16, qconst32, rsqrt_norm, rsqrt_norm32, sqrt, vshr32,
+        exp2, exp2_db, exp2_db_frac, gconst, ilog2, mult16_16, mult16_16_q14, mult16_16_q15,
+        mult16_32_q15, mult32_32_q31, pshr32, qconst16, qconst32, rsqrt_norm, rsqrt_norm32, sqrt,
+        vshr32, zlog2,
     },
     tables::E_MEANS,
     vq::{inner_prod_norm_shift, renormalise_vector},
@@ -17,6 +18,9 @@ use crate::celt::{
     math::{lcg_rand, udiv},
     mode::{BandRange, CustomMode},
 };
+
+/// `sqrt(0.5)` in Q31.
+const SQRT_HALF: i32 = qconst32(FRAC_1_SQRT_2 as f64, 31);
 
 /// Scales the normalized bands in `freq` by their energies, and clears the other bins.
 ///
@@ -193,6 +197,65 @@ pub fn average_norms(norm: &mut [i32], norm2: &[i32]) {
     }
 }
 
+/// Computes the weights of both channels for the distortion, so that the larger one has 15 bits.
+///
+/// `ex` and `ey` are the amplitudes of the channels. We use the amplitude to
+/// weight square distortion, which means that we use the square root of the
+/// value we would have been using if we wanted to minimize the MSE in the
+/// non-normalized domain. This roughly corresponds to some quick-and-dirty
+/// perceptual experiments of the upstream authors to measure inter-aural
+/// masking (there doesn't seem to be any published data on the topic).
+// Upstream C: celt/bands.c:compute_channel_weights
+pub fn compute_channel_weights(ex: i32, ey: i32, w: &mut [i16]) {
+    // Adjustment to make the weights a bit more conservative.
+    let min_e = ex.min(ey);
+    let ex = ex + min_e / 3;
+    let ey = ey + min_e / 3;
+    let shift = ilog2(EPSILON + ex.max(ey)) - 14;
+    w[0] = vshr32(ex, shift) as i16;
+    w[1] = vshr32(ey, shift) as i16;
+}
+
+/// Multiplies the inner product of two bands by a weight of [`compute_channel_weights`].
+// Upstream C: celt/bands.c:quant_all_bands
+#[inline]
+#[must_use]
+pub fn weighted_product(w: i16, x: &[i32], y: &[i32]) -> i32 {
+    mult16_32_q15(w, inner_prod_norm_shift(x, y))
+}
+
+/// Replaces `x` by the sum of both channels, weighted by their amplitudes.
+// Upstream C: celt/bands.c:intensity_stereo
+pub fn intensity_stereo(m: &CustomMode, x: &mut [i32], y: &[i32], band_e: &[i32], i: usize) {
+    let (left, right) = (band_e[i], band_e[i + m.nb_ebands]);
+    let shift = zlog2(left.max(right)) - 13;
+    let left = vshr32(left, shift) as i16;
+    let right = vshr32(right, shift) as i16;
+    let energy = EPSILON + mult16_16(left, left) + mult16_16(right, right);
+    let norm = i32::from((EPSILON + sqrt(energy)) as i16);
+    let weight = |e: i16| ((i32::from(e).min(norm - 1) << 15) / norm) as i16;
+    let (a1, a2) = (weight(left), weight(right));
+    let y = &y[..x.len()];
+    for (x, &y) in x.iter_mut().zip(y) {
+        *x = mult16_32_q15(a1, *x) + mult16_32_q15(a2, y);
+    }
+}
+
+/// Replaces left and right by mid and side, scaled by `sqrt(0.5)`.
+///
+/// The side is right minus left.
+// Upstream C: celt/bands.c:stereo_split
+#[inline]
+pub fn stereo_split(x: &mut [i32], y: &mut [i32]) {
+    let y = &mut y[..x.len()];
+    for (x, y) in x.iter_mut().zip(y) {
+        let l = mult32_32_q31(SQRT_HALF, *x);
+        let r = mult32_32_q31(SQRT_HALF, *y);
+        *x = l + r;
+        *y = r - l;
+    }
+}
+
 /// Replaces mid and side by left and right in a band with two bins.
 ///
 /// `mid` and `side` are the gains in Q31. [`stereo_merge`] does this for the
@@ -269,10 +332,9 @@ fn haar1_stride<const STRIDE: usize>(x: &mut [i32]) {
 
 #[inline(always)]
 fn haar1_pair(first: &mut [i32], second: &mut [i32]) {
-    const SCALE: i32 = qconst32(FRAC_1_SQRT_2 as f64, 31);
     for (a, b) in first.iter_mut().zip(second) {
-        let tmp1 = mult32_32_q31(SCALE, *a);
-        let tmp2 = mult32_32_q31(SCALE, *b);
+        let tmp1 = mult32_32_q31(SQRT_HALF, *a);
+        let tmp2 = mult32_32_q31(SQRT_HALF, *b);
         *a = tmp1 + tmp2;
         *b = tmp1 - tmp2;
     }

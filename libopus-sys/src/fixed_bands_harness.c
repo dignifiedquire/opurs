@@ -27,6 +27,28 @@ void FIXED_HARNESS(stereo_merge)(celt_norm *X, celt_norm *Y, opus_val32 mid, int
    stereo_merge(X, Y, mid, N, 0);
 }
 
+void FIXED_HARNESS(compute_channel_weights)(opus_val32 Ex, opus_val32 Ey, opus_val16 *w)
+{
+   compute_channel_weights(Ex, Ey, w);
+}
+
+opus_val32 FIXED_HARNESS(weighted_product)(opus_val16 w, const celt_norm *X, const celt_norm *Y,
+      int N)
+{
+   return MULT16_32_Q15(w, celt_inner_prod_norm_shift(X, Y, N, 0));
+}
+
+void FIXED_HARNESS(intensity_stereo)(celt_norm *X, const celt_norm *Y, const celt_ener *bandE,
+      int bandID, int N)
+{
+   intensity_stereo(FIXED_HARNESS(mode)(), X, Y, bandE, bandID, N);
+}
+
+void FIXED_HARNESS(stereo_split)(celt_norm *X, celt_norm *Y, int N)
+{
+   stereo_split(X, Y, N);
+}
+
 static struct band_ctx decoder_of_band(int i, ec_dec *dec, opus_uint32 seed)
 {
    struct band_ctx ctx = {0};
