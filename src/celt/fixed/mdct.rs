@@ -135,6 +135,7 @@ impl Mdct<'_> {
         debug_assert_eq!(n4 % 2, 0);
         debug_assert_eq!(window.len(), overlap);
         debug_assert_eq!(input.len(), n2 * input_stride);
+        let input = &input[..n2 * input_stride];
         debug_assert_eq!(out.len(), n2 + overlap);
 
         let mut sumval = n2 as i32;

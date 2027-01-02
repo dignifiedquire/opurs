@@ -135,7 +135,8 @@ fn complex(x: &[i32]) -> Vec<Complex<i32>> {
 fn fft_in_place_matches_c() {
     for (shift, fft) in MDCT48000_960.kfft.iter().enumerate() {
         for downshift in 0..=MAX_DOWNSHIFT {
-            // The MDCT shifts no numbers with a larger modulus, and their rounding can overflow.
+            // The MDCT shifts only numbers up to the modulus of two parts at this limit. Larger ones
+            // can overflow when they are rounded.
             let limits = if downshift == 0 {
                 [i32::MIN, i32::MAX]
             } else {
