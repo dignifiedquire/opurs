@@ -12,16 +12,19 @@ use libopus_sys::{
     OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
     OPUS_SET_VBR_REQUEST,
 };
+#[cfg(feature = "qext")]
+use opurs::Float;
 use opurs::{Bitrate, Channels, SampleRate, custom};
 use opurs_tools::parity::{
     self, CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomEncoderControl,
-    CustomEncoderOp, CustomEncoderPair, Divergence, Pcm, SampleFormat, compare_custom_creation,
+    CustomEncoderOp, CustomEncoderPair, Divergence, Pcm, Reference, SampleFormat,
+    compare_custom_creation,
 };
 use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 #[cfg(feature = "qext")]
 use test_common::qext_packet;
 use test_common::{
-    CONTROL_PROBES,
+    CONTROL_PROBES, arithmetic_tests,
     signal::{Format, Signal, convert, format, raw_samples, render, signal},
 };
 
@@ -33,12 +36,6 @@ const CELT_SET_CHANNELS_REQUEST: i32 = 10008;
 const CELT_SET_END_BAND_REQUEST: i32 = 10012;
 // Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
 const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;
-
-/// The static modes as their rate and short MDCT size.
-#[cfg(not(feature = "qext"))]
-const MODES: &[(i32, i32)] = &[(48_000, 120)];
-#[cfg(feature = "qext")]
-const MODES: &[(i32, i32)] = &[(48_000, 120), (96_000, 240)];
 
 /// The largest packet the C encoder may write, as `QEXT_PACKET_SIZE_CAP` allows with QEXT.
 #[cfg(not(feature = "qext"))]
@@ -208,9 +205,16 @@ fn encoder_step() -> impl Strategy<Value = EncoderStep> {
         )
 }
 
-fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
+/// Returns the static modes as their rate and short MDCT size.
+fn modes<A: Reference>() -> Vec<(i32, i32)> {
+    let mut modes = vec![(48_000, 120), (96_000, 240)];
+    modes.retain(|(rate, _)| A::SAMPLE_RATES.contains(rate));
+    modes
+}
+
+fn encoder_scenario<A: Reference>() -> impl Strategy<Value = EncoderScenario> {
     (
-        prop::sample::select(MODES),
+        prop::sample::select(modes::<A>()),
         0..=3u8,
         channels(),
         0..=1i32,
@@ -316,9 +320,9 @@ fn decoder_step() -> impl Strategy<Value = DecoderStep> {
         })
 }
 
-fn decoder_scenario() -> impl Strategy<Value = DecoderScenario> {
+fn decoder_scenario<A: Reference>() -> impl Strategy<Value = DecoderScenario> {
     (
-        prop::sample::select(MODES),
+        prop::sample::select(modes::<A>()),
         channels(),
         channels(),
         0..=1i32,
@@ -346,9 +350,13 @@ fn channel_count(channels: Channels) -> usize {
     }
 }
 
-fn run_encoder(scenario: &EncoderScenario) -> Result<(), TestCaseError> {
+fn run_encoder<A: Reference>(
+    arithmetic: A,
+    scenario: &EncoderScenario,
+) -> Result<(), TestCaseError> {
     let (rate, short_mdct_size) = scenario.mode;
-    let mut pair = CustomEncoderPair::new(
+    let mut pair = CustomEncoderPair::with_arithmetic(
+        arithmetic,
         rate,
         short_mdct_size << scenario.mode_frame,
         scenario.channels,
@@ -452,11 +460,19 @@ fn build_decoder_ops(scenario: &DecoderScenario, packets: &[Vec<u8>]) -> Vec<Cus
     ops
 }
 
-fn run_decoder(scenario: &DecoderScenario) -> Result<(), TestCaseError> {
+fn run_decoder<A: Reference>(
+    arithmetic: A,
+    scenario: &DecoderScenario,
+) -> Result<(), TestCaseError> {
     let packets = encode(scenario);
     let (rate, short_mdct_size) = scenario.mode;
-    let mut pair = CustomDecoderPair::new(rate, short_mdct_size, scenario.decoder_channels)
-        .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
+    let mut pair = CustomDecoderPair::with_arithmetic(
+        arithmetic,
+        rate,
+        short_mdct_size,
+        scenario.decoder_channels,
+    )
+    .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
     for (index, op) in build_decoder_ops(scenario, &packets).iter().enumerate() {
         pair.apply(op).map_err(|d| {
             TestCaseError::fail(format!("op {index} {}: {d:?}", format_decoder_op(op)))
@@ -513,13 +529,13 @@ fn custom_cbr_encode_into_two_bytes_matches_max_bitrate() {
     assert_eq!((cbr_len, cbr_packet), (max_len, max_packet));
 }
 
-#[test]
-fn packets_cut_inside_their_padding_decode_as_in_c() {
+fn packets_cut_inside_their_padding_decode_as_in_c<A: Reference>(arithmetic: A) {
     let mut padded = vec![0xFB, 0x41, 255, 2];
     padded.extend((0..20).map(|i| i * 13));
     padded.resize(padded.len() + 256, 0xF8);
     let without_padding_bytes = vec![0xFB, 0x41, 0, 13, 26, 39];
-    let mut pair = CustomDecoderPair::new(48_000, 120, Channels::Stereo).expect("valid decoder");
+    let mut pair = CustomDecoderPair::with_arithmetic(arithmetic, 48_000, 120, Channels::Stereo)
+        .expect("valid decoder");
     for packet in (1..=padded.len())
         .map(|len| padded[..len].to_vec())
         .chain([without_padding_bytes])
@@ -552,10 +568,10 @@ fn qext_payloads_around_the_largest_size_decode_as_in_c() {
     }
 }
 
-#[test]
-fn output_above_twice_full_scale_matches_c_in_24_bits() {
+fn output_above_twice_full_scale_matches_c_in_24_bits<A: Reference>(arithmetic: A) {
     let mut encoder = CCustomEncoder::new(48_000, 960, 1).expect("valid mode");
-    let mut decoder = CustomDecoderPair::new(48_000, 960, Channels::Mono).expect("valid mode");
+    let mut decoder = CustomDecoderPair::with_arithmetic(arithmetic, 48_000, 960, Channels::Mono)
+        .expect("valid mode");
     let signal = Signal::Square {
         hz: 440,
         amplitude: 32_767,
@@ -575,10 +591,11 @@ fn output_above_twice_full_scale_matches_c_in_24_bits() {
     }
 }
 
-#[test]
-fn phase_inversion_of_low_rate_stereo_matches_c() {
-    let mut encoder = CustomEncoderPair::new(48_000, 960, Channels::Stereo).expect("valid mode");
-    let mut decoder = CustomDecoderPair::new(48_000, 960, Channels::Stereo).expect("valid mode");
+fn phase_inversion_of_low_rate_stereo_matches_c<A: Reference>(arithmetic: A) {
+    let mut encoder = CustomEncoderPair::with_arithmetic(arithmetic, 48_000, 960, Channels::Stereo)
+        .expect("valid mode");
+    let mut decoder = CustomDecoderPair::with_arithmetic(arithmetic, 48_000, 960, Channels::Stereo)
+        .expect("valid mode");
     let signal = Signal::Noise { amplitude: 10_000 };
     let packets = [0, 1].map(|disabled| {
         let mut reference = CCustomEncoder::new(48_000, 960, 2).expect("valid mode");
@@ -627,14 +644,24 @@ struct StreamChange {
 }
 
 /// Compares both sides before the change, after it, and after a reset that keeps it.
-fn compare_stream_change(change: StreamChange) {
+fn compare_stream_change<A: Reference>(arithmetic: A, change: StreamChange) {
     let rate = change.rate;
     let frame_size = rate as usize / 50;
     let channels = channel_count(change.encoder_channels);
-    let mut encoder = CustomEncoderPair::new(rate, frame_size as i32, change.encoder_channels)
-        .expect("valid mode");
-    let mut decoder = CustomDecoderPair::new(rate, frame_size as i32, change.decoder_channels)
-        .expect("valid mode");
+    let mut encoder = CustomEncoderPair::with_arithmetic(
+        arithmetic,
+        rate,
+        frame_size as i32,
+        change.encoder_channels,
+    )
+    .expect("valid mode");
+    let mut decoder = CustomDecoderPair::with_arithmetic(
+        arithmetic,
+        rate,
+        frame_size as i32,
+        change.decoder_channels,
+    )
+    .expect("valid mode");
     let check = |result: Result<(), Divergence>| {
         if let Err(divergence) = result {
             panic!("{change:?}: {divergence:?}");
@@ -690,47 +717,59 @@ fn compare_stream_change(change: StreamChange) {
 /// Compares the change with and without header, on decoders of both channel counts.
 ///
 /// Only the large packets have room for QEXT.
-fn compare_stream_changes(channels: Channels, control: CustomEncoderControl) {
-    for &(rate, _) in MODES {
+fn compare_stream_changes<A: Reference>(
+    arithmetic: A,
+    channels: Channels,
+    control: CustomEncoderControl,
+) {
+    for (rate, _) in modes::<A>() {
         for (max_bytes, signalling) in [(80, 0), (80, 1), (900, 0), (900, 1)] {
             for decoder_channels in [Channels::Mono, Channels::Stereo] {
-                compare_stream_change(StreamChange {
-                    rate,
-                    max_bytes,
-                    signalling,
-                    encoder_channels: channels,
-                    decoder_channels,
-                    control,
-                });
+                compare_stream_change(
+                    arithmetic,
+                    StreamChange {
+                        rate,
+                        max_bytes,
+                        signalling,
+                        encoder_channels: channels,
+                        decoder_channels,
+                        control,
+                    },
+                );
             }
         }
     }
 }
 
-#[test]
-fn every_end_band_matches_c() {
+fn every_end_band_matches_c<A: Reference>(arithmetic: A) {
     for end_band in 13..=21 {
         for channels in [Channels::Mono, Channels::Stereo] {
-            compare_stream_changes(channels, CustomEncoderControl::EndBand(end_band));
+            compare_stream_changes(
+                arithmetic,
+                channels,
+                CustomEncoderControl::EndBand(end_band),
+            );
         }
     }
 }
 
-#[test]
-fn every_prediction_matches_c() {
+fn every_prediction_matches_c<A: Reference>(arithmetic: A) {
     for prediction in 0..=2 {
         for channels in [Channels::Mono, Channels::Stereo] {
-            compare_stream_changes(channels, CustomEncoderControl::Prediction(prediction));
+            compare_stream_changes(
+                arithmetic,
+                channels,
+                CustomEncoderControl::Prediction(prediction),
+            );
         }
     }
 }
 
-#[test]
-fn every_stream_channel_count_matches_c() {
+fn every_stream_channel_count_matches_c<A: Reference>(arithmetic: A) {
     for stream_channels in 1..=2 {
         for channels in [Channels::Mono, Channels::Stereo] {
             let control = CustomEncoderControl::StreamChannels(stream_channels);
-            compare_stream_changes(channels, control);
+            compare_stream_changes(arithmetic, channels, control);
         }
     }
 }
@@ -738,7 +777,7 @@ fn every_stream_channel_count_matches_c() {
 /// Compares an overdriven 2.5 ms noise frame and a 20 ms sine frame at every arch level.
 ///
 /// The sine's transient analysis depends on the last bit of the mean energy.
-fn compare_noise_then_sine(controls: &[CustomEncoderControl]) {
+fn compare_noise_then_sine<A: Reference>(arithmetic: A, controls: &[CustomEncoderControl]) {
     let frames = [
         (Signal::Noise { amplitude: -9353 }, 3_000u64, 120),
         (
@@ -753,7 +792,8 @@ fn compare_noise_then_sine(controls: &[CustomEncoderControl]) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
         let mut pair =
-            CustomEncoderPair::new(48_000, 120, Channels::Stereo).expect("valid encoder");
+            CustomEncoderPair::with_arithmetic(arithmetic, 48_000, 120, Channels::Stereo)
+                .expect("valid encoder");
         let sets = controls
             .iter()
             .map(|&control| CustomEncoderOp::Set(control));
@@ -773,15 +813,17 @@ fn compare_noise_then_sine(controls: &[CustomEncoderControl]) {
     }
 }
 
-#[test]
-fn vbr_transient_analysis_matches_c() {
+fn vbr_transient_analysis_matches_c<A: Reference>(arithmetic: A) {
     for constraint in [0, 1] {
         for bitrate in [64_000, 128_000, 256_000] {
-            compare_noise_then_sine(&[
-                CustomEncoderControl::Vbr(1),
-                CustomEncoderControl::VbrConstraint(constraint),
-                CustomEncoderControl::Bitrate(bitrate),
-            ]);
+            compare_noise_then_sine(
+                arithmetic,
+                &[
+                    CustomEncoderControl::Vbr(1),
+                    CustomEncoderControl::VbrConstraint(constraint),
+                    CustomEncoderControl::Bitrate(bitrate),
+                ],
+            );
         }
     }
 }
@@ -789,12 +831,11 @@ fn vbr_transient_analysis_matches_c() {
 #[cfg(feature = "qext")]
 #[test]
 fn qext_transient_analysis_matches_c() {
-    compare_noise_then_sine(&[CustomEncoderControl::Qext(1)]);
+    compare_noise_then_sine(Float, &[CustomEncoderControl::Qext(1)]);
 }
 
-proptest! {
-    #[test]
-    fn custom_creation_matches_c(
+fn custom_creation_matches_c<A: Reference>(arithmetic: A) {
+    proptest!(|(
         sample_rate in prop_oneof![
             prop::sample::select(&[8_000, 16_000, 44_100, 48_000, 96_000, 192_000][..]),
             any::<i32>(),
@@ -805,28 +846,31 @@ proptest! {
             any::<i32>(),
         ],
         channels in -1..=3i32,
-    ) {
-        compare_custom_creation(sample_rate, frame_size, channels)
+    )| {
+        compare_custom_creation(arithmetic, sample_rate, frame_size, channels)
             .map_err(|d| TestCaseError::fail(format!("{d:?}")))?;
-    }
-
-    #[test]
-    fn custom_encoder_matches_c(scenario in encoder_scenario(), level in arch_level()) {
-        parity::set_arch_cap(level);
-        run_encoder(&scenario)?;
-    }
-
-    #[test]
-    fn custom_decoder_matches_c(scenario in decoder_scenario(), level in arch_level()) {
-        parity::set_arch_cap(level);
-        run_decoder(&scenario)?;
-    }
+    });
 }
 
-#[test]
-fn typed_controls_reject_the_values_c_rejects() {
-    let mut pair = CustomEncoderPair::new(48_000, 960, Channels::Stereo).expect("valid encoder");
-    let mut decoder = CustomDecoderPair::new(48_000, 960, Channels::Stereo).expect("valid decoder");
+fn custom_encoder_matches_c<A: Reference>(arithmetic: A) {
+    proptest!(|(scenario in encoder_scenario::<A>(), level in arch_level())| {
+        parity::set_arch_cap(level);
+        run_encoder(arithmetic, &scenario)?;
+    });
+}
+
+fn custom_decoder_matches_c<A: Reference>(arithmetic: A) {
+    proptest!(|(scenario in decoder_scenario::<A>(), level in arch_level())| {
+        parity::set_arch_cap(level);
+        run_decoder(arithmetic, &scenario)?;
+    });
+}
+
+fn typed_controls_reject_the_values_c_rejects<A: Reference>(arithmetic: A) {
+    let mut pair = CustomEncoderPair::with_arithmetic(arithmetic, 48_000, 960, Channels::Stereo)
+        .expect("valid encoder");
+    let mut decoder = CustomDecoderPair::with_arithmetic(arithmetic, 48_000, 960, Channels::Stereo)
+        .expect("valid decoder");
     for &value in CONTROL_PROBES {
         for control in [
             CustomEncoderControl::Complexity(value),
@@ -856,4 +900,18 @@ fn typed_controls_reject_the_values_c_rejects() {
             }
         }
     }
+}
+
+arithmetic_tests! {
+    packets_cut_inside_their_padding_decode_as_in_c,
+    output_above_twice_full_scale_matches_c_in_24_bits,
+    phase_inversion_of_low_rate_stereo_matches_c,
+    every_end_band_matches_c,
+    every_prediction_matches_c,
+    every_stream_channel_count_matches_c,
+    vbr_transient_analysis_matches_c,
+    custom_creation_matches_c,
+    custom_encoder_matches_c,
+    custom_decoder_matches_c,
+    typed_controls_reject_the_values_c_rejects,
 }
