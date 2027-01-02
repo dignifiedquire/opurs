@@ -2,6 +2,7 @@
 // Upstream C: `src/opus_encoder.c`
 
 use crate::{
+    arithmetic::Arithmetic,
     celt::rate_control::bits_to_bitrate,
     enums::{Bandwidth, Bitrate, Channels, Mode},
     opus::encoder::Encoder,
@@ -14,7 +15,7 @@ const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];
 
-impl Encoder {
+impl<A: Arithmetic> Encoder<A> {
     // Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
     #[must_use]
     pub(crate) fn user_bitrate(&self, mut frame_size: usize, max_data_bytes: usize) -> u32 {
@@ -29,7 +30,9 @@ impl Encoder {
         };
         user_bitrate.min(max_bitrate)
     }
+}
 
+impl Encoder {
     /// Returns whether SILK codes the frame with FEC, for the equivalent bitrate `rate`.
     ///
     /// If loss <= 5%, we look at whether we have enough rate to enable FEC. If loss > 5%,

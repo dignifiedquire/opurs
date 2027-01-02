@@ -10,6 +10,7 @@ use crate::enums::DredDuration;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
+    arithmetic::Arithmetic,
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
@@ -19,7 +20,7 @@ use crate::{
     silk::constants::NB_SPEECH_FRAMES_BEFORE_DTX,
 };
 
-impl Encoder {
+impl<A: Arithmetic> Encoder<A> {
     // Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[inline]
     pub(super) fn sync_celt_controls(&mut self) {
@@ -604,32 +605,6 @@ impl Encoder {
         }
     }
 
-    /// Enables or disables the quality extension (QEXT), off by default.
-    ///
-    /// **Warning: This will hurt audio quality unless operating at a very high
-    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
-    ///
-    /// Audio at 96 kHz needs it for the frequencies above 20 kHz.
-    // Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    #[doc(alias = "OPUS_SET_QEXT")]
-    #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, qext: Qext) {
-        self.enable_qext = qext == Qext::Enabled;
-    }
-
-    /// Returns the encoder's configured quality extension (QEXT).
-    // Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    #[doc(alias = "OPUS_GET_QEXT")]
-    #[cfg(feature = "qext")]
-    #[must_use]
-    pub fn qext(&self) -> Qext {
-        if self.enable_qext {
-            Qext::Enabled
-        } else {
-            Qext::Disabled
-        }
-    }
-
     /// Forces the coding mode, or lets the encoder choose with `None`.
     ///
     /// The restricted applications, the LFE channel and frames below 10 ms ignore it.
@@ -727,6 +702,34 @@ impl Encoder {
             self.in_dtx
         } else {
             false
+        }
+    }
+}
+
+impl Encoder {
+    /// Enables or disables the quality extension (QEXT), off by default.
+    ///
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
+    ///
+    /// Audio at 96 kHz needs it for the frequencies above 20 kHz.
+    // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_SET_QEXT")]
+    #[cfg(feature = "qext")]
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.enable_qext = qext == Qext::Enabled;
+    }
+
+    /// Returns the encoder's configured quality extension (QEXT).
+    // Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(alias = "OPUS_GET_QEXT")]
+    #[cfg(feature = "qext")]
+    #[must_use]
+    pub fn qext(&self) -> Qext {
+        if self.enable_qext {
+            Qext::Enabled
+        } else {
+            Qext::Disabled
         }
     }
 

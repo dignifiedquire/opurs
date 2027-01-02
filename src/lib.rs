@@ -332,6 +332,7 @@ extern crate alloc;
 #[cfg(any(feature = "std", opurs_ent_dump, opurs_osce_dump))]
 extern crate std;
 
+mod arithmetic;
 mod enums;
 mod error;
 #[cfg(feature = "std")]
@@ -379,6 +380,7 @@ pub use error::{Error, Result};
 pub use limits::{MAX_FRAME_SIZE, MAX_PACKET_LEN};
 
 pub use crate::{
+    arithmetic::{Arithmetic, Float},
     opus::{
         decoder::{Decoder, Input},
         encoder::Encoder,
