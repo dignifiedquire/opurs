@@ -33,7 +33,9 @@ static CRC: Crc<u32, Table<16>> = Crc::<u32, Table<16>>::new(&OGG_CRC);
 /// bitstream. They are made up of packet segments of up to 255 bytes each. There
 /// can be as many as 255 packet segments per page, for a maximum page size of a
 /// little under 64 kB. This is not a practical limitation as the segments can be
-/// joined across page boundaries allowing packets of arbitrary size.
+/// joined across page boundaries allowing packets of arbitrary size. In practice
+/// many applications will not completely fill all pages because they flush the
+/// accumulated packets periodically in order to bound latency more tightly.
 // Upstream C: libogg/include/ogg/ogg.h:ogg_page
 #[derive(Clone, Copy, derive_more::Debug, PartialEq, Eq)]
 #[doc(alias = "ogg_page")]
@@ -165,6 +167,12 @@ impl<'a> Page<'a> {
     ///
     /// If the leading packet is begun on a previous page, but ends on this page,
     /// it's counted.
+    ///
+    /// If a page consists of a packet begun on a previous page, and a new packet
+    /// begun (but not completed) on this page, this returns 1. If a page happens to
+    /// be a single packet that was begun on a previous page, and spans to the next
+    /// page (in the case of a three or more page packet), this returns 0. In both
+    /// cases, [`is_continued`](Self::is_continued) returns `true`.
     // Upstream C: libogg/src/framing.c:ogg_page_packets
     #[doc(alias = "ogg_page_packets")]
     #[must_use]

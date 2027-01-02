@@ -262,7 +262,8 @@ impl StreamDecoder {
     ///
     /// This would be called speculatively after [`push_page`](Self::push_page) to
     /// check the packet contents before handing it off to a codec for
-    /// decompression. To advance decoding, call [`next_packet`](Self::next_packet).
+    /// decompression, or as a simple "is there a packet?" check. To advance
+    /// decoding, call [`next_packet`](Self::next_packet).
     ///
     /// # Errors
     ///

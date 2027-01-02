@@ -255,7 +255,8 @@ impl StreamEncoder {
 
     /// Forces remaining packets into pages of approximately the requested size.
     ///
-    /// The rest is as for [`flush_page`](Self::flush_page). A page ends early as
+    /// [`flush_page`](Self::flush_page) may be used instead if a particular page
+    /// size isn't important. The rest is as described there. A page ends early as
     /// described for [`next_page_with_fill`](Self::next_page_with_fill).
     // Upstream C: libogg/src/framing.c:ogg_stream_flush_fill
     #[doc(alias = "ogg_stream_flush_fill")]
