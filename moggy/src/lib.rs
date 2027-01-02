@@ -56,7 +56,7 @@
 //! but continuing on to the next page do not count. It is up to the specific
 //! codec in use to define the meaning of the position. In video it would likely
 //! be the frame number. The position must increase or remain equal from page to
-//! page, and is unset if no packets finish on the page.
+//! page, be unset if no packets finish on the page, or be zero for a header page.
 //!
 //! # Files with several streams
 //!
@@ -71,7 +71,9 @@
 //!
 //! Each logical bitstream must have a unique serial number within the full
 //! physical bitstream. A decoder recovers the logical bitstreams by taking the
-//! pages in order and redirecting them into the appropriate [`StreamDecoder`]:
+//! pages in order and redirecting them into the appropriate [`StreamDecoder`].
+//! Some chained files use a serial number again, so create a new decoder for each
+//! first page:
 //!
 //! ```
 //! use std::collections::BTreeMap;
@@ -90,34 +92,45 @@
 //! #         }
 //! #     }
 //! # }
+//! # file.extend_from_within(..);
 //! # let mut packets = Vec::new();
 //! let mut sync = PageSync::new();
 //! sync.push_bytes(&file)?;
 //! let mut streams = BTreeMap::new();
 //! while let Some(page) = sync.next_page()? {
 //!     let serial = page.serial();
-//!     let stream = streams
-//!         .entry(serial)
-//!         .or_insert_with(|| StreamDecoder::new(serial));
+//!     if page.is_first() {
+//!         streams.insert(serial, StreamDecoder::new(serial));
+//!     }
+//!     let Some(stream) = streams.get_mut(&serial) else {
+//!         continue;
+//!     };
 //!     stream.push_page(&page)?;
 //!     while let Some(packet) = stream.next_packet()? {
 //!         println!("stream {serial}: {} bytes", packet.data.len());
 //! #         packets.push((serial, packet.data.len()));
 //!     }
+//!     if page.is_last() {
+//!         streams.remove(&serial);
+//!     }
 //! }
-//! # assert_eq!(packets, [(1, 6), (2, 6), (1, 4), (2, 4)]);
+//! # assert_eq!(packets, [(1, 6), (2, 6), (1, 4), (2, 4)].repeat(2));
+//! # assert!(streams.is_empty());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! To multiplex streams, write their pages in this order:
 //!
 //! 1. The initial header of each stream, a single packet on a single page. All of
-//!    them must appear with no intervening data. [`StreamEncoder::next_page`]
-//!    returns this page right after the first packet.
+//!    them must appear with no intervening data. Their order is unspecified.
+//!    [`StreamEncoder::next_page`] returns this page right after the first packet.
 //! 2. All auxiliary headers for all streams. The last one of each stream finishes
-//!    its page, so call [`StreamEncoder::flush_page`] after it.
-//! 3. The data pages for each stream, interleaved in time order. The final page
-//!    of each stream sets the 'end of stream' flag.
+//!    its page, so call [`StreamEncoder::flush_page`] after it until it returns
+//!    `None`.
+//! 3. The data pages for each stream, interleaved in order of the time specified
+//!    by the granule position. Audio and video pages are stamped by end-time, and
+//!    discontinuous pages such as captions by begin-time. The final page of each
+//!    stream sets the 'end of stream' flag.
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
