@@ -34,7 +34,7 @@ pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 +
 // Upstream C: celt/arch.h:MAX32
 #[must_use]
 #[inline]
-pub(crate) fn max32(a: f32, b: f32) -> f32 {
+pub(crate) fn max32<T: PartialOrd>(a: T, b: T) -> T {
     if a > b { a } else { b }
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn max32(a: f32, b: f32) -> f32 {
 // Upstream C: celt/arch.h:MIN32
 #[must_use]
 #[inline]
-pub(crate) fn min32(a: f32, b: f32) -> f32 {
+pub(crate) fn min32<T: PartialOrd>(a: T, b: T) -> T {
     if a < b { a } else { b }
 }
 
