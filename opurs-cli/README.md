@@ -5,7 +5,7 @@ The program `opurs` inspects, decodes and encodes `.opus` files. It uses [opurs]
 ## Installation
 
 ```bash
-cargo install --git https://github.com/dignifiedquire/opurs opurs-cli
+cargo install opurs-cli
 ```
 
 ## Usage
@@ -47,4 +47,4 @@ The options are those of `opusdec` and `opusenc`, and the audio is the same on x
 
 ## License
 
-BSD 3-Clause. See [LICENSE](LICENSE).
+BSD 3-Clause, BSD 2-Clause and TU-Berlin-1.0, as the C sources it is ported from. See [LICENSE](LICENSE).

@@ -1,0 +1,46 @@
+[changelog]
+# The no-op `if releases` block makes git-cliff treat the header as templated, so it emits and
+# maintains the `<!-- git-cliff: end of header -->` marker on `--prepend`.
+header = """
+# Changelog\n
+All notable changes to opurs-cli will be documented in this file.
+{% if releases %}{% endif %}\
+"""
+
+body = """
+{% if version %}\
+    {% if previous.version %}\
+        ## [{{ version | trim_start_matches(pat="opurs-cli-v") }}](<REPO>/compare/{{ previous.version }}..{{ version }}) - {{ timestamp | date(format="%Y-%m-%d") }}
+    {% else %}\
+        ## [{{ version | trim_start_matches(pat="opurs-cli-v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+    {% endif %}\
+{% else %}\
+    ## [unreleased]
+{% endif %}\
+
+{% for group, commits in commits | group_by(attribute="group") %}
+    ### {{ group | striptags | trim | upper_first }}
+    {% for commit in commits %}
+        - {% if commit.breaking %}[**breaking**] {% endif %}\
+            {{ commit.message | upper_first }} - ([{{ commit.id | truncate(length=7, end="") }}](<REPO>/commit/{{ commit.id }}))\
+    {% endfor %}
+{% endfor %}\n
+"""
+
+footer = ""
+postprocessors = [
+  { pattern = '<REPO>', replace = "https://github.com/dignifiedquire/opurs" },
+  { pattern = "\\(#([0-9]+)\\)", replace = "([#${1}](https://github.com/dignifiedquire/opurs/issues/${1}))"}
+]
+
+
+[git]
+tag_pattern = "^opurs-cli-v[0-9]"
+# Only commits with the scope of the crate belong here.
+commit_parsers = [
+  { message = "^feat\\(cli\\)", group = "<!-- 0 -->Features" },
+  { message = "^fix\\(cli\\)", group = "<!-- 1 -->Bug Fixes" },
+  { message = "^docs\\(cli\\)", group = "<!-- 3 -->Documentation" },
+  { message = "^perf\\(cli\\)", group = "<!-- 4 -->Performance" },
+  { message = ".*", skip = true },
+]

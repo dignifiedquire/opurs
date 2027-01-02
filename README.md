@@ -45,6 +45,8 @@ fn main() -> opurs::Result<()> {
 
 More examples are in the [`examples/`](examples) directory.
 
+The program `opurs` from the crate [`opurs-cli`](opurs-cli) encodes, decodes and inspects `.opus` files.
+
 ### Build settings
 
 #### Development
