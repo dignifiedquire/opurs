@@ -47,6 +47,12 @@ macro_rules! c_libraries {
 
 c_libraries! {
     fn fast_int64() -> i32;
+    fn sig_shift() -> i32;
+    fn norm_shift() -> i32;
+    fn db_shift() -> i32;
+    fn epsilon() -> i32;
+    fn q15one() -> i16;
+    fn q31one() -> i32;
     fn qconst16_float(x: f32, bits: i32) -> i16;
     fn qconst16_double(x: f64, bits: i32) -> i16;
     fn qconst32_float(x: f32, bits: i32) -> i32;
@@ -195,6 +201,16 @@ fn width_matches_c() {
 }
 
 #[test]
+fn formats_match_c() {
+    assert_matches_c!(fixed::SIG_SHIFT, sig_shift());
+    assert_matches_c!(fixed::NORM_SHIFT, norm_shift());
+    assert_matches_c!(fixed::DB_SHIFT, db_shift());
+    assert_matches_c!(fixed::EPSILON, epsilon());
+    assert_matches_c!(fixed::Q15ONE, q15one());
+    assert_matches_c!(fixed::Q31ONE, q31one());
+}
+
+#[test]
 fn constants_match_c() {
     // C rounds constants with the suffix `f` to 24 bits first.
     const DOUBLE: i32 = fixed::qconst32(3.999999, 29);
@@ -202,7 +218,7 @@ fn constants_match_c() {
     assert_ne!(DOUBLE, FLOAT);
     assert_matches_c!(DOUBLE, qconst32_double(3.999999, 29));
     assert_matches_c!(FLOAT, qconst32_float(3.999999, 29));
-    for x in [0.0, 0.0069, 0.139, 0.25, 0.7, 0.85, 0.99, 0.999_96] {
+    for x in [-0.7, 0.0, 0.0069, 0.139, 0.25, 0.7, 0.85, 0.99, 0.999_96] {
         for bits in 0..=15 {
             assert_matches_c!(fixed::qconst16(x, bits as u32), qconst16_double(x, bits));
             let float = f64::from(x as f32);
@@ -411,10 +427,15 @@ fn quotients_match_c() {
 #[test]
 fn arctangents_match_c() {
     // For the other numbers, a sum of 32 bits overflows in C.
+    let first = if FAST_INT64 {
+        2_035_477_610
+    } else {
+        2_035_477_611
+    };
     for range in [
         i32::MIN..=-2_035_477_610,
         -(1 << 30)..=1 << 30,
-        2_035_477_611..=i32::MAX,
+        first..=i32::MAX,
     ] {
         for x in inputs32(range) {
             assert_matches_c!(fixed::atan_norm(x), atan_norm(x));
