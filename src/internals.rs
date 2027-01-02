@@ -421,8 +421,10 @@ pub mod fixed {
     pub use num_complex::Complex;
 
     pub use crate::celt::fixed::{
-        DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SHIFT,
+        DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SAT, SIG_SHIFT,
+        comb_filter::{CombTaps, comb_filter, comb_filter_inplace},
         fft::FftState,
+        lpc::{autocorrelation, compute_lpc, fir, iir},
         math::{
             atan_norm, atan2p_norm, cos_norm, exp2, exp2_db, exp2_db_frac, exp2_frac, frac_div32,
             frac_div32_q29, gconst, ilog2, log2, log2_db, mac16_32_q15, maxabs16, maxabs32,
@@ -432,6 +434,10 @@ pub mod fixed {
             zlog2,
         },
         mdct::Mdct,
+        pitch::{
+            dual_inner_prod, inner_prod, pitch_downsample, pitch_search, pitch_xcorr,
+            remove_doubling, xcorr_kernel,
+        },
         tables::{MDCT48000_960, PREEMPH48000, WINDOW120},
     };
 }

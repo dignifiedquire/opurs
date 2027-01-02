@@ -110,6 +110,7 @@ fn sub(a: Complex<i32>, b: Complex<i32>) -> Complex<i32> {
 
 /// Multiplies by a number in Q15.
 // Upstream C: celt/_kiss_fft_guts.h:C_MUL
+#[must_use]
 #[inline]
 pub(super) fn mul(a: Complex<i32>, b: Complex<i16>) -> Complex<i32> {
     Complex::new(

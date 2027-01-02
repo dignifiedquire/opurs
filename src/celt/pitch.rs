@@ -443,7 +443,7 @@ fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
 
 /// For each divisor `k` of the period `t0`, the second multiple of `t0 / k` to check.
 // Upstream C: celt/pitch.c:second_check
-const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
+pub(crate) const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
 /// Looks for any pitch at `t0 / k` that fits as well as `t0`, and returns its gain and period.
 ///

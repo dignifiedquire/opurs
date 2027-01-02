@@ -91,6 +91,10 @@ name = "fixed_math"
 required-features = ["fixed-point"]
 
 [[test]]
+name = "fixed_pitch"
+required-features = ["fixed-point"]
+
+[[test]]
 name = "fixed_point_symbols"
 required-features = ["fixed-point"]
 
