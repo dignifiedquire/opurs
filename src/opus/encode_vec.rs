@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use bytemuck::allocation::try_zeroed_vec;
 
 use crate::{
+    arithmetic::Arithmetic,
     error::Error,
     opus::{
         encoder::{Encoder, MAX_FRAME_PACKET},
@@ -30,7 +31,7 @@ fn collect_packet(
     Ok(packet)
 }
 
-impl Encoder {
+impl<A: Arithmetic> Encoder<A> {
     /// Encodes an Opus frame, and returns the packet in a new vector.
     ///
     /// - `pcm`: Input signal, as for [`encode`](Self::encode).
@@ -105,7 +106,7 @@ impl Encoder {
     }
 }
 
-impl multistream::Encoder {
+impl<A: Arithmetic> multistream::Encoder<A> {
     /// Encodes a multistream Opus frame, and returns the packet in a new vector.
     ///
     /// - `pcm`: Input signal, as for [`encode`](Self::encode).
@@ -196,7 +197,7 @@ impl multistream::Encoder {
     }
 }
 
-impl projection::encoder::Encoder {
+impl<A: Arithmetic> projection::encoder::Encoder<A> {
     /// Encodes a projection Opus frame, and returns the packet in a new vector.
     ///
     /// - `pcm`: Input signal, as for [`encode`](Self::encode).

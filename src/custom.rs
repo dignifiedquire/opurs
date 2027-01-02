@@ -100,6 +100,7 @@
 //! this module does not support.
 
 use alloc::{vec, vec::Vec};
+use core::marker::PhantomData;
 #[cfg(feature = "__internals")]
 use core::mem;
 
@@ -107,6 +108,7 @@ use core::mem;
 use crate::enums::Qext;
 use crate::{
     arch::{Arch, select_arch},
+    arithmetic::{Arithmetic, Float},
     celt,
     celt::{
         decoder::OutputMode,
@@ -181,7 +183,9 @@ c_enum! {
 // Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[doc(alias = "OpusCustomEncoder")]
 #[derive(Clone, derive_more::Debug)]
-pub struct Encoder {
+pub struct Encoder<A: Arithmetic = Float> {
+    #[debug(skip)]
+    arithmetic: PhantomData<A>,
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
     celt: celt::Encoder,
     /// Scratch for samples converted to float.
@@ -207,8 +211,19 @@ impl Encoder {
     #[doc(alias = "opus_custom_encoder_create")]
     #[doc(alias = "opus_custom_encoder_init")]
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
+        Self::with_arithmetic(Float, rate, channels)
+    }
+}
+
+impl<A: Arithmetic> Encoder<A> {
+    /// Creates an encoder state that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Encoder::new).
+    pub fn with_arithmetic(arithmetic: A, rate: SampleRate, channels: Channels) -> Result<Self> {
+        let _ = arithmetic;
         let celt = celt::Encoder::new(mode_rate(rate)? as u32, channels as usize, select_arch())?;
         Ok(Self {
+            arithmetic: PhantomData,
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
         })
@@ -232,12 +247,7 @@ impl Encoder {
     // Upstream C: celt/celt_encoder.c:opus_custom_encode
     #[doc(alias = "opus_custom_encode")]
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
-        // The encoder rejects a longer frame with the same error.
-        let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
-        for (y, &x) in buf.iter_mut().zip(pcm) {
-            *y = (1.0f32 / 32768.0f32) * f32::from(x);
-        }
-        Self::encode_native(&mut self.celt, buf, out)
+        A::custom_encode(self, pcm, out)
     }
 
     /// Encodes a frame of audio in float format, and returns the number of bytes written to `out`.
@@ -254,11 +264,7 @@ impl Encoder {
     // Upstream C: celt/celt_encoder.c:opus_custom_encode_float
     #[doc(alias = "opus_custom_encode_float")]
     pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
-        // The encoder asserts that its spectrum holds no NaN.
-        if pcm.iter().any(|x| x.is_nan()) {
-            return Err(Error::BadArg);
-        }
-        Self::encode_native(&mut self.celt, pcm, out)
+        A::custom_encode_float(self, pcm, out)
     }
 
     /// Encodes a frame of audio in 24-bit format, and returns the number of bytes written to `out`.
@@ -268,29 +274,7 @@ impl Encoder {
     // Upstream C: celt/celt_encoder.c:opus_custom_encode24
     #[doc(alias = "opus_custom_encode24")]
     pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
-        // The encoder rejects a longer frame with the same error.
-        let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
-        for (y, &x) in buf.iter_mut().zip(pcm) {
-            *y = (1.0f32 / 32768.0f32 / 256.0f32) * x as f32;
-        }
-        Self::encode_native(&mut self.celt, buf, out)
-    }
-
-    fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
-        if celt.signalling && celt.end != celt.mode.nb_ebands {
-            return Err(Error::BadArg);
-        }
-        let frame_size = frame_size(pcm.len(), celt.channels)? as usize;
-        let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
-        celt.encode(
-            pcm,
-            frame_size,
-            out,
-            max_bytes,
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        )
+        A::custom_encode24(self, pcm, out)
     }
 
     /// Configures the bitrate in the encoder, [`Bitrate::Max`] by default.
@@ -388,28 +372,6 @@ impl Encoder {
         }
     }
 
-    /// Enables or disables the quality extension (QEXT), off by default.
-    ///
-    /// **Warning: This will hurt audio quality unless operating at a very high
-    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
-    #[doc(alias = "OPUS_SET_QEXT")]
-    #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, qext: Qext) {
-        self.celt.enable_qext = qext == Qext::Enabled;
-    }
-
-    /// Returns the encoder's configured quality extension (QEXT).
-    #[doc(alias = "OPUS_GET_QEXT")]
-    #[cfg(feature = "qext")]
-    #[must_use]
-    pub fn qext(&self) -> Qext {
-        if self.celt.enable_qext {
-            Qext::Enabled
-        } else {
-            Qext::Disabled
-        }
-    }
-
     /// Sets the bands that frames code, 21 by default.
     ///
     /// Fewer than 21 need [`Header::Disabled`], and encoding fails otherwise. The decoder needs
@@ -491,6 +453,73 @@ impl Encoder {
     }
 }
 
+impl Encoder {
+    /// Enables or disables the quality extension (QEXT), off by default.
+    ///
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
+    #[doc(alias = "OPUS_SET_QEXT")]
+    #[cfg(feature = "qext")]
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.celt.enable_qext = qext == Qext::Enabled;
+    }
+
+    /// Returns the encoder's configured quality extension (QEXT).
+    #[doc(alias = "OPUS_GET_QEXT")]
+    #[cfg(feature = "qext")]
+    #[must_use]
+    pub fn qext(&self) -> Qext {
+        if self.celt.enable_qext {
+            Qext::Enabled
+        } else {
+            Qext::Disabled
+        }
+    }
+
+    pub(crate) fn encode_i16(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
+        // The encoder rejects a longer frame with the same error.
+        let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
+        for (y, &x) in buf.iter_mut().zip(pcm) {
+            *y = (1.0f32 / 32768.0f32) * f32::from(x);
+        }
+        Self::encode_native(&mut self.celt, buf, out)
+    }
+
+    pub(crate) fn encode_f32(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+        // The encoder asserts that its spectrum holds no NaN.
+        if pcm.iter().any(|x| x.is_nan()) {
+            return Err(Error::BadArg);
+        }
+        Self::encode_native(&mut self.celt, pcm, out)
+    }
+
+    pub(crate) fn encode_i24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
+        // The encoder rejects a longer frame with the same error.
+        let buf = self.buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
+        for (y, &x) in buf.iter_mut().zip(pcm) {
+            *y = (1.0f32 / 32768.0f32 / 256.0f32) * x as f32;
+        }
+        Self::encode_native(&mut self.celt, buf, out)
+    }
+
+    fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+        if celt.signalling && celt.end != celt.mode.nb_ebands {
+            return Err(Error::BadArg);
+        }
+        let frame_size = frame_size(pcm.len(), celt.channels)? as usize;
+        let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
+        celt.encode(
+            pcm,
+            frame_size,
+            out,
+            max_bytes,
+            None,
+            #[cfg(feature = "qext")]
+            None,
+        )
+    }
+}
+
 /// Contains the state of an Opus Custom decoder.
 ///
 /// One decoder state is needed for each stream. It is initialized once at the
@@ -498,7 +527,9 @@ impl Encoder {
 // Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[doc(alias = "OpusCustomDecoder")]
 #[derive(Clone, derive_more::Debug)]
-pub struct Decoder {
+pub struct Decoder<A: Arithmetic = Float> {
+    #[debug(skip)]
+    arithmetic: PhantomData<A>,
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
     celt: celt::Decoder,
     /// Scratch for decoded float samples.
@@ -524,12 +555,23 @@ impl Decoder {
     #[doc(alias = "opus_custom_decoder_create")]
     #[doc(alias = "opus_custom_decoder_init")]
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
+        Self::with_arithmetic(Float, rate, channels)
+    }
+}
+
+impl<A: Arithmetic> Decoder<A> {
+    /// Creates a decoder state that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Decoder::new).
+    pub fn with_arithmetic(arithmetic: A, rate: SampleRate, channels: Channels) -> Result<Self> {
+        let _ = arithmetic;
         let mut celt = celt::Decoder::new(mode_rate(rate)? as u32, channels as usize)?;
         // A libopus with custom decoders has no SIMD kernel for stereo.
         if channels == Channels::Stereo {
             celt.deemphasis_arch = Arch::Scalar;
         }
         Ok(Self {
+            arithmetic: PhantomData,
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
         })
@@ -552,17 +594,7 @@ impl Decoder {
     // Upstream C: celt/celt_decoder.c:opus_custom_decode
     #[doc(alias = "opus_custom_decode")]
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize> {
-        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
-        // The decoder writes a single frame, whatever length `pcm` has.
-        let len = pcm.len().min(MAX_FRAME_SAMPLES);
-        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
-        let out = &self.buf;
-        // C converts each sample with `RES2INT16`, never the SIMD batch conversion.
-        let n = samples * self.celt.channels;
-        for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
-            *sample = float2int16(x);
-        }
-        Ok(samples)
+        A::custom_decode(self, input, pcm)
     }
 
     /// Decodes an Opus Custom frame with floating point output, and returns the number of decoded
@@ -572,8 +604,7 @@ impl Decoder {
     // Upstream C: celt/celt_decoder.c:opus_custom_decode_float
     #[doc(alias = "opus_custom_decode_float")]
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize> {
-        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
-        Self::decode_native(&mut self.celt, input, frame_size, pcm)
+        A::custom_decode_float(self, input, pcm)
     }
 
     /// Decodes an Opus Custom frame with 24-bit output, and returns the number of decoded samples
@@ -584,39 +615,7 @@ impl Decoder {
     // Upstream C: celt/celt_decoder.c:opus_custom_decode24
     #[doc(alias = "opus_custom_decode24")]
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize> {
-        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
-        // The decoder writes a single frame, whatever length `pcm` has.
-        let len = pcm.len().min(MAX_FRAME_SAMPLES);
-        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
-        let out = &self.buf;
-        let n = samples * self.celt.channels;
-        for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
-            *sample = float2int24(x);
-        }
-        Ok(samples)
-    }
-
-    fn decode_native(
-        celt: &mut celt::Decoder,
-        input: Input<'_>,
-        frame_size: i32,
-        pcm: &mut [f32],
-    ) -> Result<usize> {
-        let packet = match input.into_parts()? {
-            ([], _) | (_, PacketPart::Fec) => None,
-            (data, PacketPart::Audio) => Some(data),
-        };
-        celt.decode(
-            packet,
-            pcm,
-            frame_size as usize,
-            None,
-            OutputMode::Overwrite,
-            #[cfg(feature = "deep-plc")]
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        )
+        A::custom_decode24(self, input, pcm)
     }
 
     /// Sets whether packets start with an Opus TOC byte.
@@ -732,6 +731,63 @@ impl Decoder {
     #[doc(hidden)]
     pub fn take_error(&mut self) -> bool {
         mem::take(&mut self.celt.error)
+    }
+}
+
+impl Decoder {
+    pub(crate) fn decode_i16(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize> {
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        // The decoder writes a single frame, whatever length `pcm` has.
+        let len = pcm.len().min(MAX_FRAME_SAMPLES);
+        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
+        let out = &self.buf;
+        // C converts each sample with `RES2INT16`, never the SIMD batch conversion.
+        let n = samples * self.celt.channels;
+        for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
+            *sample = float2int16(x);
+        }
+        Ok(samples)
+    }
+
+    pub(crate) fn decode_f32(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize> {
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        Self::decode_native(&mut self.celt, input, frame_size, pcm)
+    }
+
+    pub(crate) fn decode_i24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize> {
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        // The decoder writes a single frame, whatever length `pcm` has.
+        let len = pcm.len().min(MAX_FRAME_SAMPLES);
+        let samples = Self::decode_native(&mut self.celt, input, frame_size, &mut self.buf[..len])?;
+        let out = &self.buf;
+        let n = samples * self.celt.channels;
+        for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
+            *sample = float2int24(x);
+        }
+        Ok(samples)
+    }
+
+    fn decode_native(
+        celt: &mut celt::Decoder,
+        input: Input<'_>,
+        frame_size: i32,
+        pcm: &mut [f32],
+    ) -> Result<usize> {
+        let packet = match input.into_parts()? {
+            ([], _) | (_, PacketPart::Fec) => None,
+            (data, PacketPart::Audio) => Some(data),
+        };
+        celt.decode(
+            packet,
+            pcm,
+            frame_size as usize,
+            None,
+            OutputMode::Overwrite,
+            #[cfg(feature = "deep-plc")]
+            None,
+            #[cfg(feature = "qext")]
+            None,
+        )
     }
 }
 

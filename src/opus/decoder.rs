@@ -2,7 +2,7 @@
 // Upstream C: `src/opus_decoder.c`
 
 use alloc::{boxed::Box, vec::Vec};
-use core::mem;
+use core::{marker::PhantomData, mem};
 
 use bytemuck::zeroed_box;
 
@@ -24,6 +24,7 @@ use crate::enums::OsceBwe;
 use crate::opus::extensions::ExtensionIterator;
 use crate::{
     arch::select_arch,
+    arithmetic::{Arithmetic, Float},
     celt,
     celt::{
         decoder::OutputMode,
@@ -248,7 +249,9 @@ pub(crate) enum Clip {
 /// before the target, and dropping the audio up to it.
 // Upstream C: include/opus.h:OpusDecoder
 #[doc(alias = "OpusDecoder")]
-pub struct Decoder {
+pub struct Decoder<A: Arithmetic = Float> {
+    #[debug(skip)]
+    arithmetic: PhantomData<A>,
     #[debug(skip)]
     pub(crate) celt_dec: celt::Decoder,
     #[debug(skip)]
@@ -282,12 +285,6 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// Returns the number of channels the decoder was initialized with.
-    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    #[must_use]
-    pub fn channels(&self) -> Channels {
-        self.channels
-    }
     /// Creates a decoder state.
     ///
     /// - `sample_rate`: Sample rate to decode at. This must be one of 8, 12, 16, 24 or
@@ -313,11 +310,26 @@ impl Decoder {
     #[doc(alias = "opus_decoder_create")]
     #[doc(alias = "opus_decoder_init")]
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
+        Self::with_arithmetic(Float, sample_rate, channels)
+    }
+}
+
+impl<A: Arithmetic> Decoder<A> {
+    /// Creates a decoder state that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Decoder::new).
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        channels: Channels,
+    ) -> Result<Self, Error> {
+        let _ = arithmetic;
         let fs = sample_rate as u32;
 
         let mut silk_dec: Box<silk::Decoder> = zeroed_box();
         silk_dec.reset();
         let mut st = Self {
+            arithmetic: PhantomData,
             celt_dec: celt::Decoder::new(fs, channels as usize)?,
             silk_dec,
             channels,
@@ -367,9 +379,32 @@ impl Decoder {
             feature = "builtin-weights",
             any(feature = "deep-plc", feature = "osce")
         ))]
-        st.load_dnn_weights()?;
+        st.load_builtin_models()?;
 
         Ok(st)
+    }
+
+    #[cfg(all(
+        feature = "builtin-weights",
+        any(feature = "deep-plc", feature = "osce")
+    ))]
+    fn load_builtin_models(&mut self) -> Result<(), Error> {
+        #[cfg(feature = "deep-plc")]
+        if !self.lpcnet.load_builtin() {
+            return Err(Error::InternalError);
+        }
+        #[cfg(feature = "osce")]
+        if !self.osce.model.load_builtin() {
+            return Err(Error::InternalError);
+        }
+        Ok(())
+    }
+
+    /// Returns the number of channels the decoder was initialized with.
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
+    pub fn channels(&self) -> Channels {
+        self.channels
     }
 
     /// Decodes an Opus packet, and returns the number of decoded samples per channel.
@@ -400,34 +435,7 @@ impl Decoder {
     // Upstream C: src/opus_decoder.c:opus_decode
     #[doc(alias = "opus_decode")]
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
-        let mut frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size == 0 {
-            return Err(Error::BadArg);
-        }
-        let (data, part) = input.into_parts()?;
-        if !data.is_empty() && part == PacketPart::Audio {
-            match count_samples(data, self.fs) {
-                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
-                _ => return Err(Error::InvalidPacket),
-            }
-        }
-        let channels = self.channels as usize;
-        let arch = self.celt_dec.arch;
-        self.decode_through_scratch(
-            frame_size * channels,
-            |st, out| {
-                st.decode_native(
-                    data,
-                    out,
-                    frame_size,
-                    part,
-                    Framing::Standard,
-                    Clip::Soft,
-                    None,
-                )
-            },
-            |out, samples| float2int16_slice(out, pcm, samples * channels, arch),
-        )
+        A::decode(self, input, pcm)
     }
 
     /// Decodes an Opus packet with floating point output, and returns the number of decoded samples
@@ -439,21 +447,7 @@ impl Decoder {
     // Upstream C: src/opus_decoder.c:opus_decode_float
     #[doc(alias = "opus_decode_float")]
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size == 0 {
-            return Err(Error::BadArg);
-        }
-        let (data, part) = input.into_parts()?;
-        let (samples, _) = self.decode_native(
-            data,
-            pcm,
-            frame_size,
-            part,
-            Framing::Standard,
-            Clip::None,
-            None,
-        )?;
-        Ok(samples)
+        A::decode_float(self, input, pcm)
     }
 
     /// Decodes an Opus packet with 24-bit output, and returns the number of decoded samples per
@@ -465,193 +459,7 @@ impl Decoder {
     // Upstream C: src/opus_decoder.c:opus_decode24
     #[doc(alias = "opus_decode24")]
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
-        let mut frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size == 0 {
-            return Err(Error::BadArg);
-        }
-        let (data, part) = input.into_parts()?;
-        if !data.is_empty() && part == PacketPart::Audio {
-            match count_samples(data, self.fs) {
-                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
-                _ => return Err(Error::InvalidPacket),
-            }
-        }
-        let channels = self.channels as usize;
-        self.decode_through_scratch(
-            frame_size * channels,
-            |st, out| {
-                st.decode_native(
-                    data,
-                    out,
-                    frame_size,
-                    part,
-                    Framing::Standard,
-                    Clip::None,
-                    None,
-                )
-            },
-            |out, samples| {
-                let n = samples * channels;
-                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int24(x);
-                }
-            },
-        )
-    }
-
-    /// Decodes audio from an Opus DRED packet with 16-bit output, and returns the number of decoded
-    /// samples per channel.
-    ///
-    /// - `dred`: DRED state.
-    /// - `offset`: Position of the redundancy to decode (in samples before the beginning
-    ///   of the real audio data in the packet).
-    /// - `pcm`: Output signal (interleaved if 2 channels). This must contain room for
-    ///   `frame_size * channels` samples, where `channels` is the number of channels
-    ///   of the decoder. `frame_size` is the number of samples per channel to decode,
-    ///   and **must** be a multiple of 2.5 ms.
-    ///
-    /// Several lost packets take a call each, from the oldest to the newest. DRED works
-    /// at every complexity. Audio outside its span is concealed as for
-    /// [`Input::Lost`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::BadArg`] if `pcm` has another length than described, `offset` is
-    /// above `i32::MAX`, or `dred` has no processed DRED data. That is a new one, one
-    /// parsed with [`Processing::Deferred`](crate::dred::Processing::Deferred) and not
-    /// processed, and one parsed from a packet without DRED.
-    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
-    #[doc(alias = "opus_decoder_dred_decode")]
-    #[cfg(feature = "dred")]
-    pub fn decode_dred(
-        &mut self,
-        dred: &Dred,
-        offset: usize,
-        pcm: &mut [i16],
-    ) -> Result<usize, Error> {
-        let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size == 0 {
-            return Err(Error::BadArg);
-        }
-        let channels = self.channels as usize;
-        self.decode_through_scratch(
-            frame_size * channels,
-            |st, out| {
-                st.decode_native(
-                    &[],
-                    out,
-                    frame_size,
-                    PacketPart::Audio,
-                    Framing::Standard,
-                    Clip::Soft,
-                    Some((dred, dred_offset)),
-                )
-            },
-            |out, samples| {
-                // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
-                let n = samples * channels;
-                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int16(x);
-                }
-            },
-        )
-    }
-
-    /// Decodes audio from an Opus DRED packet with 24-bit output, and returns the number of decoded
-    /// samples per channel.
-    ///
-    /// `dred`, `offset`, `pcm` and the errors are as for
-    /// [`decode_dred`](Self::decode_dred).
-    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
-    #[doc(alias = "opus_decoder_dred_decode24")]
-    #[cfg(feature = "dred")]
-    pub fn decode_dred24(
-        &mut self,
-        dred: &Dred,
-        offset: usize,
-        pcm: &mut [i32],
-    ) -> Result<usize, Error> {
-        let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size == 0 {
-            return Err(Error::BadArg);
-        }
-        let channels = self.channels as usize;
-        self.decode_through_scratch(
-            frame_size * channels,
-            |st, out| {
-                st.decode_native(
-                    &[],
-                    out,
-                    frame_size,
-                    PacketPart::Audio,
-                    Framing::Standard,
-                    Clip::Soft,
-                    Some((dred, dred_offset)),
-                )
-            },
-            |out, samples| {
-                let n = samples * channels;
-                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int24(x);
-                }
-            },
-        )
-    }
-
-    /// Decodes audio from an Opus DRED packet with floating point output, and returns the number of
-    /// decoded samples per channel.
-    ///
-    /// `dred`, `offset`, `pcm` and the errors are as for
-    /// [`decode_dred`](Self::decode_dred).
-    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
-    #[doc(alias = "opus_decoder_dred_decode_float")]
-    #[cfg(feature = "dred")]
-    pub fn decode_dred_float(
-        &mut self,
-        dred: &Dred,
-        offset: usize,
-        pcm: &mut [f32],
-    ) -> Result<usize, Error> {
-        let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        if frame_size == 0 {
-            return Err(Error::BadArg);
-        }
-        let (samples, _) = self.decode_native(
-            &[],
-            pcm,
-            frame_size,
-            PacketPart::Audio,
-            Framing::Standard,
-            Clip::None,
-            Some((dred, dred_offset)),
-        )?;
-        Ok(samples)
-    }
-
-    /// Decodes `samples` floats into the output scratch with `decode`, and passes them to
-    /// `convert` with the samples per channel decoded.
-    fn decode_through_scratch(
-        &mut self,
-        samples: usize,
-        decode: impl FnOnce(&mut Self, &mut [f32]) -> Result<(usize, usize), Error>,
-        convert: impl FnOnce(&[f32], usize),
-    ) -> Result<usize, Error> {
-        // The scratch leaves the decoder while the decoder writes it, and grows to the largest
-        // frame decoded.
-        let mut out = mem::take(&mut self.pcm_out);
-        if out.len() < samples {
-            out.reserve_exact(samples - out.len());
-            out.resize(samples, 0.0);
-        }
-        let result = decode(self, &mut out[..samples]);
-        if let Ok((decoded, _)) = result {
-            convert(&out[..samples], decoded);
-        }
-        self.pcm_out = out;
-        result.map(|(decoded, _)| decoded)
+        A::decode24(self, input, pcm)
     }
 
     /// Configures decoder gain adjustment.
@@ -817,6 +625,168 @@ impl Decoder {
         }
     }
 
+    /// Resets the codec state to be equivalent to a freshly initialized state.
+    ///
+    /// This should be called when switching streams in order to prevent the back to
+    /// back decoding from giving different results from one at a time decoding. The
+    /// settings stay.
+    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[doc(alias = "OPUS_RESET_STATE")]
+    pub fn reset(&mut self) {
+        self.celt_dec.reset();
+        self.silk_dec.reset();
+        #[cfg(feature = "deep-plc")]
+        self.lpcnet.reset();
+        self.stream_channels = self.channels;
+        self.bandwidth = None;
+        self.mode = None;
+        self.prev_mode = None;
+        self.frame_size = self.fs as usize / 400;
+        // The bandwidth extension starts anew, as after a CELT frame.
+        #[cfg(feature = "osce")]
+        {
+            self.dec_control.prev_osce_extended_mode = Some(OsceMode::CeltOnly);
+        }
+        self.prev_redundancy = false;
+        self.last_packet_duration = 0;
+        self.softclip_mem = [0.0; 2];
+        self.range_final = 0;
+    }
+}
+
+impl Decoder {
+    /// Decodes audio from an Opus DRED packet with 16-bit output, and returns the number of decoded
+    /// samples per channel.
+    ///
+    /// - `dred`: DRED state.
+    /// - `offset`: Position of the redundancy to decode (in samples before the beginning
+    ///   of the real audio data in the packet).
+    /// - `pcm`: Output signal (interleaved if 2 channels). This must contain room for
+    ///   `frame_size * channels` samples, where `channels` is the number of channels
+    ///   of the decoder. `frame_size` is the number of samples per channel to decode,
+    ///   and **must** be a multiple of 2.5 ms.
+    ///
+    /// Several lost packets take a call each, from the oldest to the newest. DRED works
+    /// at every complexity. Audio outside its span is concealed as for
+    /// [`Input::Lost`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` has another length than described, `offset` is
+    /// above `i32::MAX`, or `dred` has no processed DRED data. That is a new one, one
+    /// parsed with [`Processing::Deferred`](crate::dred::Processing::Deferred) and not
+    /// processed, and one parsed from a packet without DRED.
+    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
+    #[doc(alias = "opus_decoder_dred_decode")]
+    #[cfg(feature = "dred")]
+    pub fn decode_dred(
+        &mut self,
+        dred: &Dred,
+        offset: usize,
+        pcm: &mut [i16],
+    ) -> Result<usize, Error> {
+        let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
+        let frame_size = self.channels.frame_size(pcm.len())?;
+        if frame_size == 0 {
+            return Err(Error::BadArg);
+        }
+        let channels = self.channels as usize;
+        self.decode_through_scratch(
+            frame_size * channels,
+            |st, out| {
+                st.decode_native(
+                    &[],
+                    out,
+                    frame_size,
+                    PacketPart::Audio,
+                    Framing::Standard,
+                    Clip::Soft,
+                    Some((dred, dred_offset)),
+                )
+            },
+            |out, samples| {
+                // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
+                let n = samples * channels;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int16(x);
+                }
+            },
+        )
+    }
+
+    /// Decodes audio from an Opus DRED packet with 24-bit output, and returns the number of decoded
+    /// samples per channel.
+    ///
+    /// `dred`, `offset`, `pcm` and the errors are as for
+    /// [`decode_dred`](Self::decode_dred).
+    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
+    #[doc(alias = "opus_decoder_dred_decode24")]
+    #[cfg(feature = "dred")]
+    pub fn decode_dred24(
+        &mut self,
+        dred: &Dred,
+        offset: usize,
+        pcm: &mut [i32],
+    ) -> Result<usize, Error> {
+        let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
+        let frame_size = self.channels.frame_size(pcm.len())?;
+        if frame_size == 0 {
+            return Err(Error::BadArg);
+        }
+        let channels = self.channels as usize;
+        self.decode_through_scratch(
+            frame_size * channels,
+            |st, out| {
+                st.decode_native(
+                    &[],
+                    out,
+                    frame_size,
+                    PacketPart::Audio,
+                    Framing::Standard,
+                    Clip::Soft,
+                    Some((dred, dred_offset)),
+                )
+            },
+            |out, samples| {
+                let n = samples * channels;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int24(x);
+                }
+            },
+        )
+    }
+
+    /// Decodes audio from an Opus DRED packet with floating point output, and returns the number of
+    /// decoded samples per channel.
+    ///
+    /// `dred`, `offset`, `pcm` and the errors are as for
+    /// [`decode_dred`](Self::decode_dred).
+    // Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
+    #[doc(alias = "opus_decoder_dred_decode_float")]
+    #[cfg(feature = "dred")]
+    pub fn decode_dred_float(
+        &mut self,
+        dred: &Dred,
+        offset: usize,
+        pcm: &mut [f32],
+    ) -> Result<usize, Error> {
+        let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
+        let frame_size = self.channels.frame_size(pcm.len())?;
+        if frame_size == 0 {
+            return Err(Error::BadArg);
+        }
+        let (samples, _) = self.decode_native(
+            &[],
+            pcm,
+            frame_size,
+            PacketPart::Audio,
+            Framing::Standard,
+            Clip::None,
+            Some((dred, dred_offset)),
+        )?;
+        Ok(samples)
+    }
+
     /// Enables blind bandwidth extension for wideband signals if decoding sampling rate is 48 kHz.
     ///
     /// The default is [`OsceBwe::Disabled`]. The extension runs only at complexity 4
@@ -850,15 +820,7 @@ impl Decoder {
         any(feature = "deep-plc", feature = "osce")
     ))]
     pub fn load_dnn_weights(&mut self) -> Result<(), Error> {
-        #[cfg(feature = "deep-plc")]
-        if !self.lpcnet.load_builtin() {
-            return Err(Error::InternalError);
-        }
-        #[cfg(feature = "osce")]
-        if !self.osce.model.load_builtin() {
-            return Err(Error::InternalError);
-        }
-        Ok(())
+        self.load_builtin_models()
     }
 
     /// Provides external DNN weights from a binary object.
@@ -910,32 +872,111 @@ impl Decoder {
         }
     }
 
-    /// Resets the codec state to be equivalent to a freshly initialized state.
-    ///
-    /// This should be called when switching streams in order to prevent the back to
-    /// back decoding from giving different results from one at a time decoding. The
-    /// settings stay.
-    // Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    #[doc(alias = "OPUS_RESET_STATE")]
-    pub fn reset(&mut self) {
-        self.celt_dec.reset();
-        self.silk_dec.reset();
-        #[cfg(feature = "deep-plc")]
-        self.lpcnet.reset();
-        self.stream_channels = self.channels;
-        self.bandwidth = None;
-        self.mode = None;
-        self.prev_mode = None;
-        self.frame_size = self.fs as usize / 400;
-        // The bandwidth extension starts anew, as after a CELT frame.
-        #[cfg(feature = "osce")]
-        {
-            self.dec_control.prev_osce_extended_mode = Some(OsceMode::CeltOnly);
+    pub(crate) fn decode_i16(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
+        let mut frame_size = self.channels.frame_size(pcm.len())?;
+        if frame_size == 0 {
+            return Err(Error::BadArg);
         }
-        self.prev_redundancy = false;
-        self.last_packet_duration = 0;
-        self.softclip_mem = [0.0; 2];
-        self.range_final = 0;
+        let (data, part) = input.into_parts()?;
+        if !data.is_empty() && part == PacketPart::Audio {
+            match count_samples(data, self.fs) {
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
+                _ => return Err(Error::InvalidPacket),
+            }
+        }
+        let channels = self.channels as usize;
+        let arch = self.celt_dec.arch;
+        self.decode_through_scratch(
+            frame_size * channels,
+            |st, out| {
+                st.decode_native(
+                    data,
+                    out,
+                    frame_size,
+                    part,
+                    Framing::Standard,
+                    Clip::Soft,
+                    None,
+                )
+            },
+            |out, samples| float2int16_slice(out, pcm, samples * channels, arch),
+        )
+    }
+
+    pub(crate) fn decode_f32(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
+        let frame_size = self.channels.frame_size(pcm.len())?;
+        if frame_size == 0 {
+            return Err(Error::BadArg);
+        }
+        let (data, part) = input.into_parts()?;
+        let (samples, _) = self.decode_native(
+            data,
+            pcm,
+            frame_size,
+            part,
+            Framing::Standard,
+            Clip::None,
+            None,
+        )?;
+        Ok(samples)
+    }
+
+    pub(crate) fn decode_i24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
+        let mut frame_size = self.channels.frame_size(pcm.len())?;
+        if frame_size == 0 {
+            return Err(Error::BadArg);
+        }
+        let (data, part) = input.into_parts()?;
+        if !data.is_empty() && part == PacketPart::Audio {
+            match count_samples(data, self.fs) {
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
+                _ => return Err(Error::InvalidPacket),
+            }
+        }
+        let channels = self.channels as usize;
+        self.decode_through_scratch(
+            frame_size * channels,
+            |st, out| {
+                st.decode_native(
+                    data,
+                    out,
+                    frame_size,
+                    part,
+                    Framing::Standard,
+                    Clip::None,
+                    None,
+                )
+            },
+            |out, samples| {
+                let n = samples * channels;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int24(x);
+                }
+            },
+        )
+    }
+
+    /// Decodes `samples` floats into the output scratch with `decode`, and passes them to
+    /// `convert` with the samples per channel decoded.
+    fn decode_through_scratch(
+        &mut self,
+        samples: usize,
+        decode: impl FnOnce(&mut Self, &mut [f32]) -> Result<(usize, usize), Error>,
+        convert: impl FnOnce(&[f32], usize),
+    ) -> Result<usize, Error> {
+        // The scratch leaves the decoder while the decoder writes it, and grows to the largest
+        // frame decoded.
+        let mut out = mem::take(&mut self.pcm_out);
+        if out.len() < samples {
+            out.reserve_exact(samples - out.len());
+            out.resize(samples, 0.0);
+        }
+        let result = decode(self, &mut out[..samples]);
+        if let Ok((decoded, _)) = result {
+            convert(&out[..samples], decoded);
+        }
+        self.pcm_out = out;
+        result.map(|(decoded, _)| decoded)
     }
 
     /// Checks the invariants of the decoder in debug builds.

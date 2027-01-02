@@ -7,6 +7,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 #[cfg(feature = "dred")]
 use core::slice;
 use core::{
+    marker::PhantomData,
     mem,
     ops::{Deref, DerefMut},
 };
@@ -23,6 +24,7 @@ use crate::dnn::dred::encoder::DredEncoder;
 use crate::opus::extensions::ExtensionData;
 use crate::{
     arch::{Arch, select_arch},
+    arithmetic::{Arithmetic, Float},
     celt,
     celt::{
         encoder::{AnalysisInfo, SilkInfo},
@@ -334,7 +336,9 @@ impl DerefMut for StateBox {
 /// ```
 // Upstream C: include/opus.h:OpusEncoder
 #[doc(alias = "OpusEncoder")]
-pub struct Encoder {
+pub struct Encoder<A: Arithmetic = Float> {
+    #[debug(skip)]
+    arithmetic: PhantomData<A>,
     #[debug(skip)]
     pub(crate) state: StateBox,
     #[debug(skip)]
@@ -514,6 +518,21 @@ impl Encoder {
         channels: Channels,
         application: Application,
     ) -> Result<Self, Error> {
+        Self::with_arithmetic(Float, sample_rate, channels, application)
+    }
+}
+
+impl<A: Arithmetic> Encoder<A> {
+    /// Creates an encoder state that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Encoder::new).
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        channels: Channels,
+        application: Application,
+    ) -> Result<Self, Error> {
+        let _ = arithmetic;
         let fs = sample_rate as u32;
         let arch = select_arch();
         let encoder_buffer = if application != Application::RestrictedCelt
@@ -552,6 +571,7 @@ impl Encoder {
         state.analysis.init(fs);
 
         let st = Self {
+            arithmetic: PhantomData,
             state,
             celt_enc,
             silk_mode,
@@ -661,32 +681,7 @@ impl Encoder {
     // Upstream C: src/opus_encoder.c:opus_encode
     #[doc(alias = "opus_encode")]
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
-        let frame_size = frame_size_select(
-            self.application,
-            analysis_frame_size,
-            self.variable_duration,
-            self.fs,
-        )?;
-        let vla = frame_size * self.channels as usize;
-        // The scratch leaves the encoder while the encoder reads it.
-        let mut in_0 = mem::take(&mut self.pcm_in);
-        grow(&mut in_0, vla);
-        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
-            *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
-        }
-        let ret = self.encode_native(
-            &in_0[..vla],
-            output,
-            &AnalysisInput {
-                samples: DownmixInput::Int(pcm),
-                channels: self.channels as usize,
-                mixed: MixedChannels::All,
-            },
-            LoudInput::Silence,
-        );
-        self.pcm_in = in_0;
-        ret
+        A::encode(self, pcm, output)
     }
 
     /// Encodes an Opus frame from floating point input, and returns the packet length in bytes.
@@ -708,27 +703,7 @@ impl Encoder {
     // Upstream C: src/opus_encoder.c:opus_encode_float
     #[doc(alias = "opus_encode_float")]
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
-        let Ok(frame_size) = frame_size_select(
-            self.application,
-            analysis_frame_size,
-            self.variable_duration,
-            self.fs,
-        ) else {
-            // Upstream's native encode clears the final range before it rejects the frame size.
-            self.range_final = 0;
-            return Err(Error::BadArg);
-        };
-        self.encode_native(
-            &pcm[..frame_size * self.channels as usize],
-            output,
-            &AnalysisInput {
-                samples: DownmixInput::Float(pcm),
-                channels: self.channels as usize,
-                mixed: MixedChannels::All,
-            },
-            LoudInput::Silence,
-        )
+        A::encode_float(self, pcm, output)
     }
 
     /// Encodes an Opus frame from 24-bit input, and returns the packet length in bytes.
@@ -747,32 +722,7 @@ impl Encoder {
     // Upstream C: src/opus_encoder.c:opus_encode24
     #[doc(alias = "opus_encode24")]
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
-        let frame_size = frame_size_select(
-            self.application,
-            analysis_frame_size,
-            self.variable_duration,
-            self.fs,
-        )?;
-        let vla = frame_size * self.channels as usize;
-        // The scratch leaves the encoder while the encoder reads it.
-        let mut in_0 = mem::take(&mut self.pcm_in);
-        grow(&mut in_0, vla);
-        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
-            *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
-        }
-        let ret = self.encode_native(
-            &in_0[..vla],
-            output,
-            &AnalysisInput {
-                samples: DownmixInput::Int24(pcm),
-                channels: self.channels as usize,
-                mixed: MixedChannels::All,
-            },
-            LoudInput::Silence,
-        );
-        self.pcm_in = in_0;
-        ret
+        A::encode24(self, pcm, output)
     }
 
     /// Resets the codec state to be equivalent to a freshly initialized state.
@@ -826,6 +776,90 @@ impl Encoder {
         self.variable_hp_smth2_q15 = lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8;
         #[cfg(feature = "dred")]
         self.dred_encoder.reset();
+    }
+}
+
+impl Encoder {
+    pub(crate) fn encode_i16(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let frame_size = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        )?;
+        let vla = frame_size * self.channels as usize;
+        // The scratch leaves the encoder while the encoder reads it.
+        let mut in_0 = mem::take(&mut self.pcm_in);
+        grow(&mut in_0, vla);
+        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+            *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
+        }
+        let ret = self.encode_native(
+            &in_0[..vla],
+            output,
+            &AnalysisInput {
+                samples: DownmixInput::Int(pcm),
+                channels: self.channels as usize,
+                mixed: MixedChannels::All,
+            },
+            LoudInput::Silence,
+        );
+        self.pcm_in = in_0;
+        ret
+    }
+
+    pub(crate) fn encode_f32(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let Ok(frame_size) = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        ) else {
+            // Upstream's native encode clears the final range before it rejects the frame size.
+            self.range_final = 0;
+            return Err(Error::BadArg);
+        };
+        self.encode_native(
+            &pcm[..frame_size * self.channels as usize],
+            output,
+            &AnalysisInput {
+                samples: DownmixInput::Float(pcm),
+                channels: self.channels as usize,
+                mixed: MixedChannels::All,
+            },
+            LoudInput::Silence,
+        )
+    }
+
+    pub(crate) fn encode_i24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let frame_size = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        )?;
+        let vla = frame_size * self.channels as usize;
+        // The scratch leaves the encoder while the encoder reads it.
+        let mut in_0 = mem::take(&mut self.pcm_in);
+        grow(&mut in_0, vla);
+        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+            *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
+        }
+        let ret = self.encode_native(
+            &in_0[..vla],
+            output,
+            &AnalysisInput {
+                samples: DownmixInput::Int24(pcm),
+                channels: self.channels as usize,
+                mixed: MixedChannels::All,
+            },
+            LoudInput::Silence,
+        );
+        self.pcm_in = in_0;
+        ret
     }
 
     /// Emits 'PLC' frames, because the space is too low to do something useful.
