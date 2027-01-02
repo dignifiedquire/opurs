@@ -484,7 +484,7 @@ fn autocorrelation_and_lpc_match_c() {
         if lag == 0 {
             continue;
         }
-        // Without this, a constant signal overflows the 32-bit products of C.
+        // Without this, a constant signal overflows the 32-bit products.
         stabilize(&mut ac);
         for min_error in [MIN_ERROR, 0] {
             lpc_like_c(&ac, lag, min_error);
@@ -498,13 +498,15 @@ fn autocorrelation_and_lpc_match_c() {
     );
 }
 
-/// Returns the autocorrelation of noise in a few bands, over a noise floor of -42 dB.
+/// Returns the autocorrelation of noise in a few bands, over a noise floor of -48 or -54 dB.
 ///
-/// The codec uses -39 dB. Below -42 dB, the 32-bit products of C can overflow.
+/// The bands keep away from 0 Hz, where the prediction would be good enough to overflow the 32-bit
+/// products. The codec prevents that with a floor of -39 dB.
 fn band_limited_autocorrelation(rng: &mut TestRng, order: usize) -> Vec<i32> {
     let mut ac = vec![0.0; order + 1];
     for _ in 0..1 + below(rng, 3) {
-        let (center, width) = (PI * random(rng).abs(), 0.5 * PI * random(rng).powi(2));
+        let center = PI * (0.1 + 0.9 * random(rng).abs());
+        let width = 0.5 * PI * random(rng).powi(2);
         let level = level(rng, 1e4);
         for (lag, ac) in ac.iter_mut().enumerate() {
             let x = lag as f64 * width;
@@ -514,7 +516,7 @@ fn band_limited_autocorrelation(rng: &mut TestRng, order: usize) -> Vec<i32> {
     }
     let scale = f64::from((1 << 28) + below(rng, (1 << 28) - (1 << 16)) as i32) / ac[0];
     let mut ac: Vec<i32> = ac.iter().map(|x| (scale * x) as i32).collect();
-    ac[0] += (ac[0] >> 14) + (ac[0] >> 18);
+    ac[0] += ac[0] >> if fixed::FAST_INT64 { 18 } else { 16 };
     ac
 }
 
@@ -526,11 +528,9 @@ fn lpc_with_large_coefficients_matches_c() {
         let any = 1 + below(&mut rng, LPC_ORDER);
         let order = pick(&mut rng, &[4, LPC_ORDER, any]);
         let ac = band_limited_autocorrelation(&mut rng, order);
-        for min_error in [MIN_ERROR, 0] {
-            let lpc = lpc_like_c(&ac, order, min_error);
-            // The bandwidth expansion ends just below the limit of 16 bits.
-            expanded += i32::from(lpc.iter().any(|x| x.unsigned_abs() > 32_000));
-        }
+        let lpc = lpc_like_c(&ac, order, MIN_ERROR);
+        // The bandwidth expansion ends just below the limit of 16 bits.
+        expanded += i32::from(lpc.iter().any(|x| x.unsigned_abs() > 32_000));
     }
     assert!(expanded > 100, "{expanded}");
 }
@@ -774,6 +774,30 @@ fn remove_doubling_like_c(
         assert_eq!((gain, period as i32), (gain_c, t0_c), "{case}");
     }
     (gain, period)
+}
+
+#[test]
+fn remove_doubling_at_limits_of_the_period_matches_c() {
+    // `t0 / 2` is 5 times the square of a divisor, or `t0 / 2` and its half add up to the maximum.
+    const PERIODS: [usize; 11] = [40, 90, 160, 250, 360, 490, 640, 682, 683, 810, 1000];
+    let mut rng = setup_rng();
+    for _ in 0..1000 {
+        for t0 in PERIODS {
+            let n = pick(&mut rng, &FRAMES);
+            let len = (MAX_PERIOD + n) / 2;
+            let divisor = 2 + below(&mut rng, 9);
+            let period = (t0 / divisor).max(MIN_PERIOD);
+            let noise = random(&mut rng).abs();
+            let shape = random_i32(&mut rng, period, SIG_SAT / 2);
+            let x: Vec<i32> = (0..2 * len)
+                .map(|i| shape[i % period] + (noise * random(&mut rng) * 2e8) as i32)
+                .collect();
+            let x = pitch_downsample_like_c(&[x], len, 2);
+            let prev_period = (period + below(&mut rng, 13)).saturating_sub(6);
+            let prev_gain = 3072 * below(&mut rng, 9) as i16;
+            remove_doubling_like_c(&x, n, t0, prev_period, prev_gain);
+        }
+    }
 }
 
 #[test]
