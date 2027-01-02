@@ -9,6 +9,7 @@ use super::{
         qconst16, qconst32, rsqrt_norm, vshr32,
     },
 };
+use crate::celt::pitch::SECOND_CHECK;
 
 /// Converts a constant to Q15.
 const fn q15(x: f32) -> i16 {
@@ -151,10 +152,10 @@ pub fn pitch_downsample(
     for x in x {
         let sum = (x[offset] >> (shift + 2)) + (x[0] >> (shift + 1));
         x_lp[0] = (i32::from(x_lp[0]) + sum) as i16;
-        for (i, x_lp) in x_lp.iter_mut().enumerate().skip(1) {
-            let sum = (x[factor * i - offset] >> (shift + 2))
-                + (x[factor * i + offset] >> (shift + 2))
-                + (x[factor * i] >> (shift + 1));
+        let neighbors = x[offset..len * factor].windows(factor + 1).step_by(factor);
+        for (x_lp, x) in x_lp[1..].iter_mut().zip(neighbors) {
+            let sum =
+                (x[0] >> (shift + 2)) + (x[factor] >> (shift + 2)) + (x[offset] >> (shift + 1));
             *x_lp = (i32::from(*x_lp) + sum) as i16;
         }
     }
@@ -296,10 +297,6 @@ fn compute_pitch_gain(xy: i32, xx: i32, yy: i32) -> i16 {
     g.clamp(-32767, 32767) as i16
 }
 
-/// For each divisor `k` of the period `t0`, the second multiple of `t0 / k` to check.
-// Upstream C: celt/pitch.c:second_check
-const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
-
 /// Looks for any pitch at `t0 / k` that fits as well as `t0`, and returns its gain and period.
 ///
 /// `x` has half the rate of the lengths and periods, so the frame starts at `maxperiod / 2`. The
@@ -332,8 +329,9 @@ pub fn remove_doubling(
     let yy_lookup = &mut scratch[..=maxperiod];
     yy_lookup[0] = xx;
     let mut yy = xx;
-    for (i, energy) in yy_lookup.iter_mut().enumerate().skip(1) {
-        let (entering, leaving) = (x[x_off - i], x[x_off + n - i]);
+    let entering = x[..maxperiod].iter().rev();
+    let leaving = x[n..][..maxperiod].iter().rev();
+    for ((energy, &entering), &leaving) in yy_lookup[1..].iter_mut().zip(entering).zip(leaving) {
         // The energy of loud input can exceed 32 bits.
         yy = yy.wrapping_add(mult16_16(entering, entering));
         yy = yy.wrapping_sub(mult16_16(leaving, leaving));
