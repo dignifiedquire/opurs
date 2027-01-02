@@ -18,7 +18,7 @@ use crate::{
         comb_filter::{COMBFILTER_MINPERIOD, CombTaps},
         decoder::{DECODE_BUFFER_SIZE, Decoder, FrameContent, FrameType, synthesize},
         lpc::{LPC_ORDER, autocorrelation, compute_lpc},
-        math::{Q15ONE, lcg_rand, sqrt},
+        math::{Q15ONE, sqrt},
         mode::BandRange,
         pitch,
         pitch::max32,
@@ -300,10 +300,7 @@ impl<A: Celt> Decoder<A> {
                 for i in start..eff_end {
                     let band =
                         &mut channel[(ebands[i] as usize) << lm..(ebands[i + 1] as usize) << lm];
-                    for sample in &mut *band {
-                        seed = lcg_rand(seed);
-                        *sample = A::noise(seed);
-                    }
+                    seed = A::fill_noise(band, seed);
                     A::renormalise_vector(band, A::Q31ONE, self.arch);
                 }
             }

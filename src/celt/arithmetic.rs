@@ -8,12 +8,13 @@ use core::{
 
 use bytemuck::Pod;
 
+#[cfg(feature = "qext")]
+use crate::celt::{band_quantizer::BandCtx, range_coder::RangeCoder, vq::Resynthesis};
 use crate::{
     arch::Arch,
     arithmetic::Float,
     celt::{
-        allocation::Allocation,
-        band_quantizer::{self, StereoCoding},
+        band_quantizer::{self, SplitCtx},
         bands::{self, Spread},
         comb_filter::{self, CombTaps, TapSpacing},
         decoder::{self, OutputMode},
@@ -21,11 +22,9 @@ use crate::{
         energy_quantizer::{self, EnergyPrediction},
         lpc,
         mode::{BandRange, CustomMode},
-        pitch, plc,
-        range_coder::{Direction, RangeCoder},
-        vq,
+        pitch, plc, time_frequency,
+        vq::{self, Rotation, Split},
     },
-    enums::PhaseInversion,
 };
 #[cfg(feature = "deep-plc")]
 use crate::{celt::decoder::Decoder, dnn::plc::PlcState};
@@ -50,10 +49,6 @@ impl Number for f32 {}
 /// The numbers of an arithmetic, and the functions of CELT that differ between arithmetics.
 ///
 /// The codec calls them through this trait, and has the rest of its code once.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "mirrors C functions, and Clippy 1.101 ignores this on a function with a `cfg` in its arguments"
-)]
 pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// A gain, a coefficient, or a sample of less precision.
     // Upstream C: celt/arch.h:opus_val16
@@ -61,6 +56,9 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// A sample of a signal or of a spectrum, an energy, or a log energy.
     // Upstream C: celt/arch.h:opus_val32
     type Val32: Number;
+    /// A sum of log energies.
+    // Upstream C: celt/arch.h:opus_val64
+    type Val64: Number;
 
     /// A gain of 1.
     // Upstream C: celt/arch.h:Q15ONE
@@ -68,6 +66,12 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// A gain of 1 with more precision.
     // Upstream C: celt/arch.h:Q31ONE
     const Q31ONE: Self::Val32;
+    /// A normalized coefficient of 1.
+    // Upstream C: celt/arch.h:NORM_SCALING
+    const NORM_ONE: Self::Val32;
+    /// An amplitude below which a channel takes the coefficients of the other one.
+    // Upstream C: celt/bands.c:MIN_STEREO_ENERGY
+    const MIN_STEREO_ENERGY: Self::Val32;
 
     /// Converts a constant to a gain.
     // Upstream C: celt/arch.h:QCONST16
@@ -86,13 +90,14 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// Returns the product with a gain.
     // Upstream C: celt/arch.h:MULT16_32_Q15
     fn scale(gain: Self::Val16, x: Self::Val32) -> Self::Val32;
+    /// Returns the product of two gains, or of two normalized coefficients.
+    // Upstream C: celt/arch.h:MULT32_32_Q31
+    fn multiply(a: Self::Val32, b: Self::Val32) -> Self::Val32;
     /// Returns the product with an integer.
     fn multiple(n: i32, x: Self::Val32) -> Self::Val32;
     /// Returns half of `x`.
     // Upstream C: celt/arch.h:HALF32
     fn halve(x: Self::Val32) -> Self::Val32;
-    /// Returns a random coefficient of a spectrum for the state of the random number generator.
-    fn noise(seed: u32) -> Self::Val32;
     /// Returns the postfilter gain for a level from 1 to 8.
     fn postfilter_gain(level: u32) -> Self::Val16;
 
@@ -101,61 +106,157 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     /// Returns the coefficients of the pre-emphasis of `mode`.
     fn preemphasis(mode: &'static CustomMode) -> &'static [Self::Val16; 4];
 
+    /// Returns the factor for the energy of the last frame, and that for the step of the band below.
     // Upstream C: celt/quant_bands.c:unquant_coarse_energy
-    fn unquant_coarse_energy(
-        range: &BandRange<'_>,
-        old_ebands: &mut [Self::Val32],
-        prediction: EnergyPrediction,
-        dec: &mut RangeCoder<'_>,
+    fn prediction_coefs(lm: i32, prediction: EnergyPrediction) -> (Self::Val16, Self::Val16);
+    /// Adds the coarse step `qi` to the prediction of an energy.
+    ///
+    /// `old_e` goes from the energy of the last frame to the new one. `prev` is the prediction from
+    /// the bands below.
+    // Upstream C: celt/quant_bands.c:unquant_coarse_energy
+    fn add_energy_step(
+        old_e: &mut Self::Val32,
+        prev: &mut Self::Val64,
+        coefs: (Self::Val16, Self::Val16),
+        qi: i32,
     );
+    /// Returns the offset that the fine step `q2` with `bits` bits adds to an energy.
+    ///
+    /// `prev` is the number of bits of earlier fine steps.
     // Upstream C: celt/quant_bands.c:unquant_fine_energy
-    fn unquant_fine_energy(
-        range: &BandRange<'_>,
-        old_ebands: &mut [Self::Val32],
-        prev_quant: Option<&[i32]>,
-        extra_quant: &[i32],
-        dec: &mut RangeCoder<'_>,
-    );
+    fn fine_energy(q2: i32, bits: i32, prev: i32) -> Self::Val32;
+    /// Returns the offset that the last bit `q2` adds to an energy with `fine_quant` fine bits.
     // Upstream C: celt/quant_bands.c:unquant_energy_finalise
-    fn unquant_energy_finalise(
-        range: &BandRange<'_>,
-        old_ebands: &mut [Self::Val32],
-        allocation: &Allocation,
-        bits_left: i32,
-        dec: &mut RangeCoder<'_>,
-    );
+    fn last_energy(q2: i32, fine_quant: i32) -> Self::Val32;
 
-    // Upstream C: celt/bands.c:quant_all_bands
-    fn quant_all_bands<'a>(
-        direction: Direction,
-        m: &'a CustomMode,
-        start: usize,
-        end: usize,
+    // Upstream C: celt/vq.c:op_pvq_search_c
+    fn pvq_search(
         x: &mut [Self::Val32],
-        y: Option<&mut [Self::Val32]>,
-        collapse_masks: &mut [u8],
-        band_e: &'a [Self::Val32],
-        pulses: &mut [i32],
-        blocks: usize,
+        iy: &mut [i32],
+        k: i32,
+        arch: Arch,
+        scratch: &mut [Self::Val32],
+    ) -> Self::Val32;
+    /// Converts the energy of a vector of pulses.
+    // Upstream C: celt/cwrs.c:decode_pulses
+    fn pulse_energy(energy: i32) -> Self::Val32;
+    // Upstream C: celt/vq.c:normalise_residual
+    fn normalise_residual(iy: &[i32], x: &mut [Self::Val32], ryy: Self::Val32, gain: Self::Val32);
+    // Upstream C: celt/vq.c:exp_rotation
+    fn exp_rotation(
+        x: &mut [Self::Val32],
+        rotation: Rotation,
+        stride: usize,
+        k: i32,
         spread: Spread,
-        stereo_coding: StereoCoding,
-        intensity: usize,
-        tf_res: &mut [i32],
-        total_bits: i32,
-        balance: i32,
+    );
+    // Upstream C: celt/vq.c:stereo_itheta
+    fn stereo_itheta(x: &[Self::Val32], y: &[Self::Val32], split: Split, arch: Arch) -> i32;
+    // Upstream C: celt/bands.c:haar1
+    fn haar1(x: &mut [Self::Val32], stride: usize);
+    /// Returns the gains of both vectors of a split.
+    fn split_gains(split: &SplitCtx) -> (Self::Val32, Self::Val32);
+    /// Fills `x` with noise, and returns the new state of the noise generator.
+    // Upstream C: celt/bands.c:quant_partition
+    fn fill_noise(x: &mut [Self::Val32], seed: u32) -> u32;
+    /// Copies `lowband` with a bit of noise, and returns the new state of the noise generator.
+    // Upstream C: celt/bands.c:quant_partition
+    fn fold(x: &mut [Self::Val32], lowband: &[Self::Val32], seed: u32) -> u32;
+    /// Returns the value to fold from of a band with the single sample `x`.
+    // Upstream C: celt/bands.c:quant_band_n1
+    fn folding_sample(x: Self::Val32) -> Self::Val32;
+    /// Copies a band for folding, scaled from a norm of 1 to an RMS of 1.
+    // Upstream C: celt/bands.c:quant_band
+    fn scale_folding(out: &mut [Self::Val32], x: &[Self::Val32]);
+    /// Replaces the folding values of the first channel by the mean of both channels.
+    // Upstream C: celt/bands.c:quant_all_bands
+    fn average_norms(norm: &mut [Self::Val32], norm2: &[Self::Val32]);
+    // Upstream C: celt/bands.c:intensity_stereo
+    fn intensity_stereo(
+        m: &CustomMode,
+        x: &mut [Self::Val32],
+        y: &[Self::Val32],
+        band_e: &[Self::Val32],
+        i: usize,
+    );
+    // Upstream C: celt/bands.c:stereo_split
+    fn stereo_split(x: &mut [Self::Val32], y: &mut [Self::Val32]);
+    // Upstream C: celt/bands.c:stereo_merge
+    fn stereo_merge(x: &mut [Self::Val32], y: &mut [Self::Val32], mid: Self::Val32, arch: Arch);
+    /// Replaces mid and side by left and right, in a band with two samples.
+    // Upstream C: celt/bands.c:quant_band_stereo
+    fn merge_pair(
+        x: &mut [Self::Val32],
+        y: &mut [Self::Val32],
+        mid: Self::Val32,
+        side: Self::Val32,
+    );
+    // Upstream C: celt/bands.c:compute_channel_weights
+    fn compute_channel_weights(ex: Self::Val32, ey: Self::Val32, w: &mut [Self::Val16]);
+    /// Returns the inner product of `x` and `y`, multiplied by `w`.
+    // Upstream C: celt/bands.c:quant_all_bands
+    fn weighted_product(
+        w: Self::Val16,
+        x: &[Self::Val32],
+        y: &[Self::Val32],
+        arch: Arch,
+    ) -> Self::Val32;
+    /// Codes `k` pulses in the main stream and their refinement in the quality extension.
+    // Upstream C: celt/vq.c:alg_quant
+    #[cfg(feature = "qext")]
+    fn quant_refined(
+        x: &mut [Self::Val32],
+        iy: &mut [i32],
+        k: i32,
+        b: usize,
+        enc: &mut RangeCoder<'_>,
+        gain: Self::Val32,
+        resynth: Resynthesis,
+        ext_enc: &mut RangeCoder<'_>,
+        extra_bits: i32,
+    ) -> u32;
+    /// Decodes the refinement of the `k` pulses in `iy`, and normalizes the result to `x`.
+    // Upstream C: celt/vq.c:alg_unquant
+    #[cfg(feature = "qext")]
+    fn unquant_refined(
+        x: &mut [Self::Val32],
+        iy: &mut [i32],
+        k: i32,
+        gain: Self::Val32,
+        ext_dec: &mut RangeCoder<'_>,
+        extra_bits: i32,
+    );
+    // Upstream C: celt/vq.c:cubic_quant
+    #[cfg(feature = "qext")]
+    fn cubic_quant(
+        x: &mut [Self::Val32],
+        res: i32,
+        b: usize,
+        enc: &mut RangeCoder<'_>,
+        gain: Self::Val32,
+        resynth: Resynthesis,
+    ) -> u32;
+    // Upstream C: celt/vq.c:cubic_unquant
+    #[cfg(feature = "qext")]
+    fn cubic_unquant(
+        x: &mut [Self::Val32],
+        res: i32,
+        b: usize,
+        dec: &mut RangeCoder<'_>,
+        gain: Self::Val32,
+    ) -> u32;
+    // Upstream C: celt/bands.c:cubic_quant_partition
+    #[cfg(feature = "qext")]
+    fn cubic_quant_partition(
+        ctx: &mut BandCtx<'_, '_, Self>,
+        x: &mut [Self::Val32],
+        b: i32,
+        blocks: usize,
         ec: &mut RangeCoder<'_>,
         lm: i32,
-        coded_bands: usize,
-        seed: &mut u32,
-        complexity: u8,
-        arch: Arch,
-        phase_inversion: PhaseInversion,
-        scratch: &mut [Self::Val32],
-        #[cfg(feature = "qext")] ext_ec: &mut RangeCoder<'a>,
-        #[cfg(feature = "qext")] extra_pulses: &[i32],
-        #[cfg(feature = "qext")] ext_total_bits: i32,
-        #[cfg(feature = "qext")] cap: Option<&[i32]>,
-    );
+        gain: Self::Val32,
+    ) -> u32;
+
     // Upstream C: celt/bands.c:anti_collapse
     fn anti_collapse(
         range: &BandRange<'_>,
@@ -363,9 +464,12 @@ impl Sample<Float> for f32 {
 impl Celt for Float {
     type Val16 = f32;
     type Val32 = f32;
+    type Val64 = f32;
 
     const Q15ONE: f32 = 1.0;
     const Q31ONE: f32 = 1.0;
+    const NORM_ONE: f32 = 1.0;
+    const MIN_STEREO_ENERGY: f32 = 1e-10;
 
     #[inline(always)]
     fn q15(x: f32) -> f32 {
@@ -392,16 +496,16 @@ impl Celt for Float {
         gain * x
     }
     #[inline(always)]
+    fn multiply(a: f32, b: f32) -> f32 {
+        a * b
+    }
+    #[inline(always)]
     fn multiple(n: i32, x: f32) -> f32 {
         n as f32 * x
     }
     #[inline(always)]
     fn halve(x: f32) -> f32 {
         0.5 * x
-    }
-    #[inline(always)]
-    fn noise(seed: u32) -> f32 {
-        (seed as i32 >> 20) as f32
     }
     #[inline(always)]
     fn postfilter_gain(level: u32) -> f32 {
@@ -418,100 +522,156 @@ impl Celt for Float {
     }
 
     #[inline(always)]
-    fn unquant_coarse_energy(
-        range: &BandRange<'_>,
-        old_ebands: &mut [f32],
-        prediction: EnergyPrediction,
-        dec: &mut RangeCoder<'_>,
-    ) {
-        energy_quantizer::unquant_coarse_energy(range, old_ebands, prediction, dec);
+    fn prediction_coefs(lm: i32, prediction: EnergyPrediction) -> (f32, f32) {
+        energy_quantizer::prediction_coefs(lm, prediction)
     }
     #[inline(always)]
-    fn unquant_fine_energy(
-        range: &BandRange<'_>,
-        old_ebands: &mut [f32],
-        prev_quant: Option<&[i32]>,
-        extra_quant: &[i32],
-        dec: &mut RangeCoder<'_>,
-    ) {
-        energy_quantizer::unquant_fine_energy(range, old_ebands, prev_quant, extra_quant, dec);
+    fn add_energy_step(old_e: &mut f32, prev: &mut f32, coefs: (f32, f32), qi: i32) {
+        energy_quantizer::add_energy_step(old_e, prev, coefs, qi);
     }
     #[inline(always)]
-    fn unquant_energy_finalise(
-        range: &BandRange<'_>,
-        old_ebands: &mut [f32],
-        allocation: &Allocation,
-        bits_left: i32,
-        dec: &mut RangeCoder<'_>,
-    ) {
-        energy_quantizer::unquant_energy_finalise(range, old_ebands, allocation, bits_left, dec);
+    fn fine_energy(q2: i32, bits: i32, prev: i32) -> f32 {
+        energy_quantizer::fine_energy(q2, bits, prev)
+    }
+    #[inline(always)]
+    fn last_energy(q2: i32, fine_quant: i32) -> f32 {
+        energy_quantizer::last_energy(q2, fine_quant)
     }
 
     #[inline(always)]
-    fn quant_all_bands<'a>(
-        direction: Direction,
-        m: &'a CustomMode,
-        start: usize,
-        end: usize,
+    fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, arch: Arch, scratch: &mut [f32]) -> f32 {
+        vq::pvq_search(x, iy, k, arch, scratch)
+    }
+    #[inline(always)]
+    fn pulse_energy(energy: i32) -> f32 {
+        energy as f32
+    }
+    #[inline(always)]
+    fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
+        vq::normalise_residual(iy, x, ryy, gain);
+    }
+    #[inline(always)]
+    fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: Spread) {
+        vq::exp_rotation(x, rotation, stride, k, spread);
+    }
+    #[inline(always)]
+    fn stereo_itheta(x: &[f32], y: &[f32], split: Split, arch: Arch) -> i32 {
+        vq::stereo_itheta(x, y, split, arch)
+    }
+    #[inline(always)]
+    fn haar1(x: &mut [f32], stride: usize) {
+        time_frequency::haar1(x, stride);
+    }
+    #[inline(always)]
+    fn split_gains(split: &SplitCtx) -> (f32, f32) {
+        band_quantizer::split_gains(split)
+    }
+    #[inline(always)]
+    fn fill_noise(x: &mut [f32], seed: u32) -> u32 {
+        band_quantizer::fill_noise(x, seed)
+    }
+    #[inline(always)]
+    fn fold(x: &mut [f32], lowband: &[f32], seed: u32) -> u32 {
+        band_quantizer::fold(x, lowband, seed)
+    }
+    #[inline(always)]
+    fn folding_sample(x: f32) -> f32 {
+        x
+    }
+    #[inline(always)]
+    fn scale_folding(out: &mut [f32], x: &[f32]) {
+        band_quantizer::scale_folding(out, x);
+    }
+    #[inline(always)]
+    fn average_norms(norm: &mut [f32], norm2: &[f32]) {
+        band_quantizer::average_norms(norm, norm2);
+    }
+    #[inline(always)]
+    fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i: usize) {
+        band_quantizer::intensity_stereo(m, x, y, band_e, i);
+    }
+    #[inline(always)]
+    fn stereo_split(x: &mut [f32], y: &mut [f32]) {
+        band_quantizer::stereo_split(x, y);
+    }
+    #[inline(always)]
+    fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, arch: Arch) {
+        band_quantizer::stereo_merge(x, y, mid, arch);
+    }
+    #[inline(always)]
+    fn merge_pair(x: &mut [f32], y: &mut [f32], mid: f32, side: f32) {
+        band_quantizer::merge_pair(x, y, mid, side);
+    }
+    #[inline(always)]
+    fn compute_channel_weights(ex: f32, ey: f32, w: &mut [f32]) {
+        band_quantizer::compute_channel_weights(ex, ey, w);
+    }
+    #[inline(always)]
+    fn weighted_product(w: f32, x: &[f32], y: &[f32], arch: Arch) -> f32 {
+        band_quantizer::weighted_product(w, x, y, arch)
+    }
+    #[cfg(feature = "qext")]
+    #[inline(always)]
+    fn quant_refined(
         x: &mut [f32],
-        y: Option<&mut [f32]>,
-        collapse_masks: &mut [u8],
-        band_e: &'a [f32],
-        pulses: &mut [i32],
+        iy: &mut [i32],
+        k: i32,
+        b: usize,
+        enc: &mut RangeCoder<'_>,
+        gain: f32,
+        resynth: Resynthesis,
+        ext_enc: &mut RangeCoder<'_>,
+        extra_bits: i32,
+    ) -> u32 {
+        vq::quant_refined(x, iy, k, b, enc, gain, resynth, ext_enc, extra_bits)
+    }
+    #[cfg(feature = "qext")]
+    #[inline(always)]
+    fn unquant_refined(
+        x: &mut [f32],
+        iy: &mut [i32],
+        k: i32,
+        gain: f32,
+        ext_dec: &mut RangeCoder<'_>,
+        extra_bits: i32,
+    ) {
+        vq::unquant_refined(x, iy, k, gain, ext_dec, extra_bits);
+    }
+    #[cfg(feature = "qext")]
+    #[inline(always)]
+    fn cubic_quant(
+        x: &mut [f32],
+        res: i32,
+        b: usize,
+        enc: &mut RangeCoder<'_>,
+        gain: f32,
+        resynth: Resynthesis,
+    ) -> u32 {
+        vq::cubic_quant(x, res, b, enc, gain, resynth)
+    }
+    #[cfg(feature = "qext")]
+    #[inline(always)]
+    fn cubic_unquant(
+        x: &mut [f32],
+        res: i32,
+        b: usize,
+        dec: &mut RangeCoder<'_>,
+        gain: f32,
+    ) -> u32 {
+        vq::cubic_unquant(x, res, b, dec, gain)
+    }
+    #[cfg(feature = "qext")]
+    #[inline(always)]
+    fn cubic_quant_partition(
+        ctx: &mut BandCtx<'_, '_, Self>,
+        x: &mut [f32],
+        b: i32,
         blocks: usize,
-        spread: Spread,
-        stereo_coding: StereoCoding,
-        intensity: usize,
-        tf_res: &mut [i32],
-        total_bits: i32,
-        balance: i32,
         ec: &mut RangeCoder<'_>,
         lm: i32,
-        coded_bands: usize,
-        seed: &mut u32,
-        complexity: u8,
-        arch: Arch,
-        phase_inversion: PhaseInversion,
-        scratch: &mut [f32],
-        #[cfg(feature = "qext")] ext_ec: &mut RangeCoder<'a>,
-        #[cfg(feature = "qext")] extra_pulses: &[i32],
-        #[cfg(feature = "qext")] ext_total_bits: i32,
-        #[cfg(feature = "qext")] cap: Option<&[i32]>,
-    ) {
-        band_quantizer::quant_all_bands(
-            direction,
-            m,
-            start,
-            end,
-            x,
-            y,
-            collapse_masks,
-            band_e,
-            pulses,
-            blocks,
-            spread,
-            stereo_coding,
-            intensity,
-            tf_res,
-            total_bits,
-            balance,
-            ec,
-            lm,
-            coded_bands,
-            seed,
-            complexity,
-            arch,
-            phase_inversion,
-            scratch,
-            #[cfg(feature = "qext")]
-            ext_ec,
-            #[cfg(feature = "qext")]
-            extra_pulses,
-            #[cfg(feature = "qext")]
-            ext_total_bits,
-            #[cfg(feature = "qext")]
-            cap,
-        );
+        gain: f32,
+    ) -> u32 {
+        ctx.cubic_quant_partition(x, b, blocks, ec, lm, gain)
     }
     #[inline(always)]
     fn anti_collapse(

@@ -14,6 +14,7 @@ use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 use crate::{
     arch::Arch,
+    arithmetic::Float,
     celt::{
         allocation::{AllocationChoices, TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{StereoCoding, encode_scratch_len, quant_all_bands},
@@ -1471,7 +1472,7 @@ impl Encoder {
             BlockSize::Short => m_stride,
         };
         let (left, right) = x.split_at_mut(n);
-        quant_all_bands(
+        quant_all_bands::<Float>(
             Direction::Encode,
             mode,
             start,
@@ -1531,7 +1532,7 @@ impl Encoder {
                 let mut dummy_enc = RangeCoder::new_encoder(&mut []);
 
                 let (left, right) = x.split_at_mut(n);
-                quant_all_bands(
+                quant_all_bands::<Float>(
                     Direction::Encode,
                     qext_range.mode,
                     0,
