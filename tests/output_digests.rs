@@ -12,13 +12,13 @@
 mod streams;
 
 use opurs::{
-    self as codec, Dtx, Encoder, InbandFec, Mode,
+    self as codec, Arithmetic, Dtx, Encoder, Float, InbandFec, Mode,
     internals::{self, set_arch_cap},
     packet::Packet,
 };
 use streams::{Call, Coding, Group, Setting, Stream, digest};
 
-fn force_mode(encoder: &mut Encoder, mode: Mode) {
+fn force_mode<A: Arithmetic>(encoder: &mut Encoder<A>, mode: Mode) {
     internals::set_force_mode(encoder, Some(mode));
 }
 
@@ -54,13 +54,13 @@ fn check_packets(stream: &Stream, calls: &[Call]) {
     }
 }
 
-fn check(group: &Group) {
+fn check<A: Arithmetic>(arithmetic: A, group: &Group) {
     set_arch_cap(0);
     let digests: Vec<_> = group
         .streams
         .iter()
         .map(|stream| {
-            let calls = stream.run();
+            let calls = stream.run(arithmetic);
             if let Coding::Single(_) = stream.coding {
                 check_packets(stream, &calls);
             }
@@ -72,36 +72,36 @@ fn check(group: &Group) {
 
 #[test]
 fn silk() {
-    check(&streams::silk());
+    check(Float, &streams::silk());
 }
 
 #[test]
 fn hybrid() {
-    check(&streams::hybrid());
+    check(Float, &streams::hybrid());
 }
 
 #[test]
 fn celt() {
-    check(&streams::celt());
+    check(Float, &streams::celt());
 }
 
 #[test]
 fn mode_changes() {
-    check(&streams::mode_changes());
+    check(Float, &streams::mode_changes());
 }
 
 #[test]
 fn applications() {
-    check(&streams::applications());
+    check(Float, &streams::applications());
 }
 
 #[test]
 fn multichannel() {
-    check(&streams::multichannel());
+    check(Float, &streams::multichannel());
 }
 
 #[cfg(feature = "qext")]
 #[test]
 fn qext() {
-    check(&streams::qext());
+    check(Float, &streams::qext());
 }

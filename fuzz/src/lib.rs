@@ -15,6 +15,6 @@ pub use packets::{
     draw_sample_format,
 };
 pub use setup::{
-    APPLICATIONS, FRAME_UNITS, SAMPLE_RATES, draw_arch_cap, draw_buffer_size, draw_channels,
+    APPLICATIONS, FRAME_UNITS, draw_arch_cap, draw_buffer_size, draw_channels, sample_rates,
 };
 pub use signal::Signal;

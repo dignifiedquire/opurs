@@ -8,11 +8,11 @@ use libopus_sys::{
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
 #[cfg(feature = "dnn")]
-use opurs::dred::Processing;
+use opurs::{Float, dred::Processing};
 use opurs_tools::parity::{DecoderOp, EncoderControl};
 
 #[cfg(feature = "dnn")]
-use crate::{SAMPLE_RATES, draw_sample_format};
+use crate::{draw_sample_format, sample_rates};
 
 /// The largest `max_dred_samples` and `dred_offset` C takes as an `opus_int32`.
 #[cfg(feature = "dnn")]
@@ -114,7 +114,7 @@ pub fn draw_dred_op(
         0 | 1 => DecoderOp::DredParse {
             packet: packet.to_vec(),
             max_dred_samples: draw_dred_samples(u)?,
-            sampling_rate: *u.choose(SAMPLE_RATES)?,
+            sampling_rate: *u.choose(&sample_rates::<Float>())?,
             processing: if u.arbitrary()? {
                 Processing::Deferred
             } else {

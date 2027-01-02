@@ -9,6 +9,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 use crate::enums::Qext;
 use crate::{
     arch::{Arch, select_arch},
+    arithmetic::{Arithmetic, Float},
     celt::{
         mode::resampling_factor,
         rate_control::{bitrate_to_bits, bits_to_bitrate},
@@ -171,13 +172,13 @@ impl ChannelSource<'_> {
 // Upstream C: include/opus_multistream.h:OpusMSEncoder
 #[doc(alias = "OpusMSEncoder")]
 #[derive(Clone, derive_more::Debug)]
-pub struct Encoder {
+pub struct Encoder<A: Arithmetic = Float> {
     pub(super) layout: Layout,
     pub(super) sample_rate: SampleRate,
     /// Frame sizes and surround masking follow the application given at creation.
     application: Application,
     #[debug(skip)]
-    encoders: Vec<opus::Encoder>,
+    encoders: Vec<opus::Encoder<A>>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,
     /// The stream of the LFE channel.
@@ -232,13 +233,7 @@ impl Encoder {
         layout: &Layout,
         application: Application,
     ) -> Result<Self, Error> {
-        Self::with_mapping_type(
-            sample_rate,
-            layout.clone(),
-            application,
-            MappingType::None,
-            None,
-        )
+        Self::with_arithmetic(Float, sample_rate, layout, application)
     }
 
     /// Creates a multistream encoder with the streams and mapping of a mapping family.
@@ -276,6 +271,40 @@ impl Encoder {
         family: MappingFamily,
         application: Application,
     ) -> Result<Self, Error> {
+        Self::surround_with_arithmetic(Float, sample_rate, channels, family, application)
+    }
+}
+
+impl<A: Arithmetic> Encoder<A> {
+    /// Creates a multistream encoder that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`new`](Encoder::new).
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        layout: &Layout,
+        application: Application,
+    ) -> Result<Self, Error> {
+        Self::with_mapping_type(
+            arithmetic,
+            sample_rate,
+            layout.clone(),
+            application,
+            MappingType::None,
+            None,
+        )
+    }
+
+    /// Creates a surround encoder that computes with `arithmetic`.
+    ///
+    /// The other arguments and the errors are as for [`surround`](Encoder::surround).
+    pub fn surround_with_arithmetic(
+        arithmetic: A,
+        sample_rate: SampleRate,
+        channels: u8,
+        family: MappingFamily,
+        application: Application,
+    ) -> Result<Self, Error> {
         let layout = surround_layout(channels, family)?;
         let has_lfe = family == MappingFamily::Vorbis && channels >= 6;
         let lfe_stream = has_lfe.then(|| usize::from(layout.streams()) - 1);
@@ -286,12 +315,20 @@ impl Encoder {
         } else {
             MappingType::None
         };
-        Self::with_mapping_type(sample_rate, layout, application, mapping_type, lfe_stream)
+        Self::with_mapping_type(
+            arithmetic,
+            sample_rate,
+            layout,
+            application,
+            mapping_type,
+            lfe_stream,
+        )
     }
 
     /// Creates an encoder treating its channels as `mapping_type` says.
     // Upstream C: src/opus_multistream_encoder.c:opus_multistream_encoder_init_impl
     fn with_mapping_type(
+        arithmetic: A,
         sample_rate: SampleRate,
         layout: Layout,
         application: Application,
@@ -309,7 +346,12 @@ impl Encoder {
             } else {
                 Channels::Mono
             };
-            let mut encoder = opus::Encoder::new(sample_rate, stream_channels, application)?;
+            let mut encoder = opus::Encoder::with_arithmetic(
+                arithmetic,
+                sample_rate,
+                stream_channels,
+                application,
+            )?;
             if Some(stream) == lfe_stream {
                 encoder.set_lfe(Lfe::Enabled);
             }
@@ -399,7 +441,7 @@ impl Encoder {
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[doc(alias = "OPUS_MULTISTREAM_GET_ENCODER_STATE")]
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus::Encoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Encoder<A>> {
         self.encoders.get(index)
     }
 
@@ -413,7 +455,7 @@ impl Encoder {
     /// Other settings stay.
     // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[doc(alias = "OPUS_MULTISTREAM_GET_ENCODER_STATE")]
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder<A>> {
         self.encoders.get_mut(index)
     }
 
@@ -654,19 +696,6 @@ impl Encoder {
         }
     }
 
-    /// Enables or disables the quality extension (QEXT), off by default.
-    ///
-    /// **Warning: This will hurt audio quality unless operating at a very high
-    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
-    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    #[doc(alias = "OPUS_SET_QEXT")]
-    #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, qext: Qext) {
-        for encoder in &mut self.encoders {
-            encoder.set_qext(qext);
-        }
-    }
-
     /// Returns the final state of the codec's entropy coder, combined by XOR over the streams.
     ///
     /// This is used for testing purposes. The encoder and decoder state should be
@@ -836,17 +865,6 @@ impl Encoder {
             .map_or(PhaseInversion::Enabled, opus::Encoder::phase_inversion)
     }
 
-    /// Returns the configured quality extension (QEXT) of the first stream.
-    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    #[doc(alias = "OPUS_GET_QEXT")]
-    #[cfg(feature = "qext")]
-    #[must_use]
-    pub fn qext(&self) -> Qext {
-        self.encoders
-            .first()
-            .map_or(Qext::Disabled, opus::Encoder::qext)
-    }
-
     /// Returns the sum of the streams' bitrates, in bits per second.
     ///
     /// A new [`Encoder::set_bitrate`] shows only after the next encode.
@@ -878,12 +896,7 @@ impl Encoder {
     // Upstream C: include/opus_multistream.h:opus_multistream_encode
     #[doc(alias = "opus_multistream_encode")]
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        self.encode_native(
-            &ChannelSource::Int(pcm),
-            output,
-            DownmixInput::Int(pcm),
-            LoudInput::Keep,
-        )
+        A::multistream_encode(self, pcm, output)
     }
 
     /// Encodes a multistream Opus frame from floating point input, and returns the length of the
@@ -902,12 +915,7 @@ impl Encoder {
     // Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     #[doc(alias = "opus_multistream_encode_float")]
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        self.encode_native(
-            &ChannelSource::Float(pcm),
-            output,
-            DownmixInput::Float(pcm),
-            LoudInput::Silence,
-        )
+        A::multistream_encode_float(self, pcm, output)
     }
 
     /// Encodes a multistream Opus frame from 24-bit input, and returns the length of the encoded
@@ -920,6 +928,54 @@ impl Encoder {
     // Upstream C: include/opus_multistream.h:opus_multistream_encode24
     #[doc(alias = "opus_multistream_encode24")]
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
+        A::multistream_encode24(self, pcm, output)
+    }
+}
+
+impl Encoder {
+    /// Enables or disables the quality extension (QEXT), off by default.
+    ///
+    /// **Warning: This will hurt audio quality unless operating at a very high
+    /// bitrate.** [`Qext`] describes the bitrates and the compatibility.
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    #[doc(alias = "OPUS_SET_QEXT")]
+    #[cfg(feature = "qext")]
+    pub fn set_qext(&mut self, qext: Qext) {
+        for encoder in &mut self.encoders {
+            encoder.set_qext(qext);
+        }
+    }
+
+    /// Returns the configured quality extension (QEXT) of the first stream.
+    // Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
+    #[doc(alias = "OPUS_GET_QEXT")]
+    #[cfg(feature = "qext")]
+    #[must_use]
+    pub fn qext(&self) -> Qext {
+        self.encoders
+            .first()
+            .map_or(Qext::Disabled, opus::Encoder::qext)
+    }
+
+    pub(crate) fn encode_i16(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
+        self.encode_native(
+            &ChannelSource::Int(pcm),
+            output,
+            DownmixInput::Int(pcm),
+            LoudInput::Keep,
+        )
+    }
+
+    pub(crate) fn encode_f32(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
+        self.encode_native(
+            &ChannelSource::Float(pcm),
+            output,
+            DownmixInput::Float(pcm),
+            LoudInput::Silence,
+        )
+    }
+
+    pub(crate) fn encode_i24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         self.encode_native(
             &ChannelSource::Int24(pcm),
             output,

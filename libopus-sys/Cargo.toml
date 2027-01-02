@@ -29,6 +29,10 @@ builtin-weights = []
 fuzzing = []
 # Entry points for the hot_functions benchmark and some parity tests of opurs-tools (src/hot_functions.c, src/analysis_harness.c, src/silk_harness.c)
 hot-functions = []
+# libopus in fixed point with 24 and with 16 bits, next to the float library. All symbols have a prefix.
+fixed-point = []
+# The fixed-point libraries of a 32-bit CPU on a 64-bit CPU, for tests. Upstream multiplies with 32 bits there.
+__fixed-point-32-bit = ["fixed-point"]
 
 [lints]
 workspace = true

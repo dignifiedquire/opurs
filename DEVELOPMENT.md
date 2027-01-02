@@ -45,6 +45,13 @@ cargo run --release -p opurs-tools --features qext --bin run_vectors2 -- opus_ne
 cargo run --release -p opurs-tools --features qext --bin run_vectors2 -- opus_newvectors --strict-bitexact --suite qext --suite qext-fuzz
 ```
 
+With the feature `fixed-point`, `libopus-sys` also builds libopus in fixed point, with 24-bit and with 16-bit samples. Its output depends on the width of the CPU, and the second command checks that of 32-bit CPUs:
+
+```bash
+cargo nextest run -p opurs-tools --features fixed-point --test "fixed_*"
+cargo nextest run -p opurs-tools --features __fixed-point-32-bit --test "fixed_*"
+```
+
 On aarch64 Linux, set `CC=clang` for all comparisons with C. gcc evaluates an overflowing sum in the SILK quantizer differently.
 
 ## WebAssembly

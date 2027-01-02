@@ -32,5 +32,5 @@ lints=(
   -D missing_debug_implementations
   -D unnameable_types
 )
-cargo clippy -p opurs --lib --features dnn,qext "$@" -- "${lints[@]}"
+cargo clippy -p opurs --lib --features dnn,qext,__fixed-point "$@" -- "${lints[@]}"
 cargo clippy -p moggy --lib -- "${lints[@]}"

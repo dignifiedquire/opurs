@@ -31,6 +31,7 @@ libc = "0.2"
 [dev-dependencies]
 proptest = "1.12"
 criterion = { version = "0.5", features = ["html_reports"] }
+object = { version = "0.41", default-features = false, features = ["archive", "elf", "macho", "read_core"] }
 
 [lints]
 workspace = true
@@ -51,6 +52,10 @@ builtin-weights = ["opurs/builtin-weights", "opurs-shipped/builtin-weights", "li
 dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn", "dep:opurs-weights"]
 # The functions that the hot_functions benchmark times and some parity tests compare, on both sides.
 hot-functions = ["opurs/__hot-functions", "libopus-sys/hot-functions"]
+# Fixed point on both sides, next to the float code.
+fixed-point = ["opurs/__fixed-point", "libopus-sys/fixed-point"]
+# Fixed point as on a 32-bit CPU, on both sides.
+__fixed-point-32-bit = ["fixed-point", "opurs/__fixed-point-32-bit", "libopus-sys/__fixed-point-32-bit"]
 
 [[bin]]
 name = "dnn_codegen"
@@ -76,6 +81,26 @@ required-features = ["hot-functions"]
 [[test]]
 name = "encoder_state_c_parity"
 required-features = ["hot-functions"]
+
+[[test]]
+name = "fixed_fft"
+required-features = ["fixed-point"]
+
+[[test]]
+name = "fixed_math"
+required-features = ["fixed-point"]
+
+[[test]]
+name = "fixed_pitch"
+required-features = ["fixed-point"]
+
+[[test]]
+name = "fixed_point_symbols"
+required-features = ["fixed-point"]
+
+[[test]]
+name = "fixed_point_vectors"
+required-features = ["fixed-point"]
 
 [[test]]
 name = "silk_fixed_point_c_parity"

@@ -7,21 +7,25 @@
 
 #[path = "test_common/stream_parity.rs"]
 mod stream_parity;
+mod test_common;
 
-use opurs_tools::parity::set_arch_cap;
+#[cfg(feature = "qext")]
+use opurs::Float;
+use opurs_tools::parity::{Reference, set_arch_cap};
 use stream_parity::{
     compare,
     streams::{self, Group, digest},
 };
+use test_common::arithmetic_tests;
 
-fn check(group: &Group) {
+fn check<A: Reference>(arithmetic: A, group: &Group) {
     set_arch_cap(0);
     let digests: Vec<_> = group
         .streams
         .iter()
         .map(|stream| {
-            let calls = stream.run();
-            compare(stream, &calls);
+            let calls = stream.run(arithmetic);
+            compare(arithmetic, stream, &calls);
             digest(&calls)
         })
         .collect();
@@ -31,38 +35,41 @@ fn check(group: &Group) {
     }
 }
 
-#[test]
-fn silk_streams_match_c() {
-    check(&streams::silk());
+fn silk_streams_match_c<A: Reference>(arithmetic: A) {
+    check(arithmetic, &streams::silk());
 }
 
-#[test]
-fn hybrid_streams_match_c() {
-    check(&streams::hybrid());
+fn hybrid_streams_match_c<A: Reference>(arithmetic: A) {
+    check(arithmetic, &streams::hybrid());
 }
 
-#[test]
-fn celt_streams_match_c() {
-    check(&streams::celt());
+fn celt_streams_match_c<A: Reference>(arithmetic: A) {
+    check(arithmetic, &streams::celt());
 }
 
-#[test]
-fn mode_changes_match_c() {
-    check(&streams::mode_changes());
+fn mode_changes_match_c<A: Reference>(arithmetic: A) {
+    check(arithmetic, &streams::mode_changes());
 }
 
-#[test]
-fn applications_match_c() {
-    check(&streams::applications());
+fn applications_match_c<A: Reference>(arithmetic: A) {
+    check(arithmetic, &streams::applications());
 }
 
-#[test]
-fn multichannel_streams_match_c() {
-    check(&streams::multichannel());
+fn multichannel_streams_match_c<A: Reference>(arithmetic: A) {
+    check(arithmetic, &streams::multichannel());
 }
 
 #[cfg(feature = "qext")]
 #[test]
 fn qext_streams_match_c() {
-    check(&streams::qext());
+    check(Float, &streams::qext());
+}
+
+arithmetic_tests! {
+    silk_streams_match_c,
+    hybrid_streams_match_c,
+    celt_streams_match_c,
+    mode_changes_match_c,
+    applications_match_c,
+    multichannel_streams_match_c,
 }

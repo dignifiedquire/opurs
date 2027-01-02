@@ -323,7 +323,7 @@ jobs:
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
       # `unreachable_pub` applies to the library only with `hot-functions`, which exports the most.
-      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn,opurs-tools/hot-functions,opurs-tools/libm -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn,opurs-tools/hot-functions,opurs-tools/libm,opurs-tools/fixed-point -- -D warnings
       - name: Lint the fuzzers
         run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --features dnn -- -D warnings
 
@@ -391,6 +391,7 @@ jobs:
           done
 
   # `dnn` only turns on other features, and `nightly` changes nothing on this target.
+  # The fixed-point features would more than double the combinations, so they have their own step.
   feature-powerset:
     name: Check all feature combinations (${{ matrix.partition }}/4)
     runs-on: ubuntu-latest
@@ -417,9 +418,14 @@ jobs:
       - name: Check the library with every combination
         run: >-
           cargo hack check -p opurs --lib --feature-powerset
-          --exclude-features default,nightly,dnn
+          --exclude-features default,nightly,dnn,__fixed-point,__fixed-point-32-bit
           --at-least-one-of std,libm
           --partition ${{ matrix.partition }}/4
+      - name: Check the fixed-point code with every feature
+        if: matrix.partition == 1
+        run: >-
+          cargo hack check -p opurs --lib --each-feature --features std,__fixed-point
+          --exclude-features default,nightly
       - name: Check moggy with every combination
         if: matrix.partition == 1
         run: cargo hack check -p moggy --lib --feature-powerset
@@ -546,6 +552,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The size check compares with the last commit of main in the branch.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -567,6 +575,8 @@ jobs:
         run: cargo run --release --example surround
       - name: Run DRED example
         run: cargo run --release --example dred --features dred,builtin-weights
+      - name: Compare the size of programs with main
+        run: ./scripts/check_program_size.sh
 
   test-tools-smoke:
     name: Tools tests smoke (linux-x86_64)
@@ -935,12 +945,14 @@ jobs:
         uses: aminya/setup-cpp@3006fc52cbd7f8c3cfe211a20e77b9c096d0a010 # v1.11.0
         with:
           compiler: llvm
-      - name: Fetch DNN weight data
+      - name: Fetch DNN weight data and test vectors
         shell: bash
-        run: ./scripts/fetch_test_files.sh dnn
+        run: |
+          ./scripts/fetch_test_files.sh dnn
+          ./scripts/fetch_test_files.sh vectors
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions,fixed-point --test "*c_parity*" --test osce_bwe_features --test osce_nndsp --test "fixed_*"
       # On aarch64, stereo has a NEON de-emphasis only without QEXT.
       - name: Run the C parity harnesses of the decoders without QEXT
         if: matrix.name == 'macos-arm64'
@@ -960,12 +972,13 @@ jobs:
             cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features "$features,builtin-weights,hot-functions" --test "*c_parity*"
           done
       # The release profile wraps on overflow, so a wrong index can go unnoticed without the checks.
+      # C in fixed point has other output on 32-bit CPUs, and this step uses that form.
       - name: Run the C parity harnesses with overflow checks
         if: matrix.name == 'linux-x86_64'
         env:
           CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: true
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions --test "*c_parity*"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext,hot-functions,__fixed-point-32-bit --test "*c_parity*" --test "fixed_*"
 
   parity-harness-arm32:
     # Some of these runners have a CPU that also runs 32-bit programs. The others need QEMU.
@@ -1014,8 +1027,10 @@ jobs:
           fi
           echo "Runner: $runner" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
-      - name: Fetch DNN weight data
-        run: ./scripts/fetch_test_files.sh dnn
+      - name: Fetch DNN weight data and test vectors
+        run: |
+          ./scripts/fetch_test_files.sh dnn
+          ./scripts/fetch_test_files.sh vectors
       - name: Compare moggy with libogg
         run: cargo nextest run -p moggy -p moggy-tools --cargo-profile=release
       - name: Check that opurs and C detect NEON
@@ -1033,13 +1048,11 @@ jobs:
             echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER=$runner" >> "$GITHUB_ENV"
           fi
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext,hot-functions --test "*c_parity*" --test osce_bwe_features --test osce_nndsp
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --features dnn,qext,hot-functions,fixed-point --test "*c_parity*" --test osce_bwe_features --test osce_nndsp --test "fixed_*"
       # QEMU is too slow for the vectors.
       - name: Run the quick vectors
         if: env.NATIVE == 'true'
-        run: |
-          ./scripts/fetch_test_files.sh vectors
-          cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors
+        run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors
 
   parity-harness-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
