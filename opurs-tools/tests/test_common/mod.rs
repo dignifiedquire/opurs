@@ -3,6 +3,7 @@
 #![allow(
     dead_code,
     unused_imports,
+    unused_macros,
     reason = "each test is a crate of its own and uses a part of these helpers"
 )]
 

@@ -2849,8 +2849,13 @@ fn as_float<T: Any>(codec: &impl Any) -> Option<&T> {
 }
 
 /// Returns `codec` as the type with [`Float`], or `None` for another arithmetic.
-#[cfg(any(feature = "dred", feature = "osce", feature = "qext"))]
-fn as_float_mut<T: Any>(codec: &mut impl Any) -> Option<&mut T> {
+#[cfg(any(
+    feature = "deep-plc",
+    feature = "dred",
+    feature = "osce",
+    feature = "qext"
+))]
+pub(crate) fn as_float_mut<T: Any>(codec: &mut impl Any) -> Option<&mut T> {
     let codec: &mut dyn Any = codec;
     codec.downcast_mut()
 }

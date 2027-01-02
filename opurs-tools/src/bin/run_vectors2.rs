@@ -35,7 +35,8 @@ use libopus_sys::{
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
 };
 use opurs::{
-    Application as OpusApplication, Bitrate as OpusBitrate, Input, SampleRate as OpusSampleRate,
+    Application as OpusApplication, Bitrate as OpusBitrate, Float, Input,
+    SampleRate as OpusSampleRate,
     multistream::{Layout, MappingFamily},
     projection::{self, DemixingMatrix},
 };
@@ -44,10 +45,11 @@ use opurs_tools::{
     demo::{
         self, Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
         EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs, MultistreamEncodeArgs,
-        MultistreamLayout, OpusBackend, SampleRate, opus_demo_decode, opus_demo_decode_multistream,
-        opus_demo_encode, opus_demo_encode_multistream,
+        MultistreamLayout, OpusBackend, SampleRate, opus_demo_decode_multistream_with,
+        opus_demo_decode_with, opus_demo_encode_multistream_with, opus_demo_encode_with,
     },
-    opus_compare, parity,
+    opus_compare,
+    parity::{self, Reference},
 };
 use rand_core::Rng;
 use rayon::{
@@ -375,46 +377,6 @@ enum Error {
     ThreadPool(#[from] rayon::ThreadPoolBuildError),
     #[error(transparent)]
     Demo(#[from] demo::Error),
-}
-
-#[allow(unsafe_code, reason = "calls the C reference library")]
-unsafe extern "C" {
-    fn opus_projection_ambisonics_encoder_create(
-        Fs: i32,
-        channels: i32,
-        mapping_family: i32,
-        streams: *mut i32,
-        coupled_streams: *mut i32,
-        application: i32,
-        error: *mut i32,
-    ) -> *mut c_void;
-    fn opus_projection_encoder_destroy(st: *mut c_void);
-    fn opus_projection_encoder_ctl(st: *mut c_void, request: i32, ...) -> i32;
-    fn opus_projection_encode(
-        st: *mut c_void,
-        pcm: *const i16,
-        frame_size: i32,
-        data: *mut u8,
-        max_data_bytes: i32,
-    ) -> i32;
-    fn opus_projection_decoder_create(
-        Fs: i32,
-        channels: i32,
-        streams: i32,
-        coupled_streams: i32,
-        demixing_matrix: *mut u8,
-        demixing_matrix_size: i32,
-        error: *mut i32,
-    ) -> *mut c_void;
-    fn opus_projection_decoder_destroy(st: *mut c_void);
-    fn opus_projection_decode(
-        st: *mut c_void,
-        data: *const u8,
-        len: i32,
-        pcm: *mut i16,
-        frame_size: i32,
-        decode_fec: i32,
-    ) -> i32;
 }
 
 fn app_label(application: Application) -> &'static str {
@@ -1421,7 +1383,7 @@ fn load_projection_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> 
 /// # Errors
 ///
 /// If a file of the classic suite is missing, or a suite asked for has no vectors.
-fn load_vectors_by_suite(
+fn load_vectors_by_suite<A: Reference>(
     vector_dir: &Path,
     requested: &[SuiteArg],
 ) -> Result<BTreeMap<VectorSuite, Vec<TestVector>>, Error> {
@@ -1433,7 +1395,7 @@ fn load_vectors_by_suite(
         if !all && !is_requested {
             continue;
         }
-        let vectors = if suite_supported(definition.suite) {
+        let vectors = if suite_supported::<A>(definition.suite) {
             (definition.discover)(vector_dir)?
         } else {
             Vec::new()
@@ -1658,12 +1620,14 @@ fn build_standard_kinds_dred_opus(
     }
 }
 
-fn suite_supported(suite: VectorSuite) -> bool {
+fn suite_supported<A: Reference>(suite: VectorSuite) -> bool {
     match suite {
         VectorSuite::Classic | VectorSuite::Multistream | VectorSuite::Projection => true,
-        VectorSuite::Qext | VectorSuite::QextFuzz => cfg!(feature = "qext"),
+        VectorSuite::Qext | VectorSuite::QextFuzz => A::SAMPLE_RATES.contains(&96_000),
         // DRED suites require deep PLC + built-in weights for decoder-side DNN paths.
-        VectorSuite::DredOpus => cfg!(all(feature = "deep-plc", feature = "builtin-weights")),
+        VectorSuite::DredOpus => {
+            A::HAS_NEURAL && cfg!(all(feature = "deep-plc", feature = "builtin-weights"))
+        }
     }
 }
 
@@ -1839,7 +1803,7 @@ fn first_mux_packet_diff(upstream: &[u8], rust: &[u8]) -> Option<String> {
     None
 }
 
-fn run_test(
+fn run_test<A: Reference>(
     test_vector: &TestVector,
     test_kind: TestKind,
     dump_directory: Option<&Path>,
@@ -1862,13 +1826,13 @@ fn run_test(
             };
             let no_dnn = DnnOptions::default();
 
-            let upstream_decoded = opus_demo_decode(
+            let upstream_decoded = opus_demo_decode_with::<A>(
                 OpusBackend::Upstream,
                 &test_vector.encoded,
                 decode_args,
                 &no_dnn,
             )?;
-            let rust_decoded = opus_demo_decode(
+            let rust_decoded = opus_demo_decode_with::<A>(
                 OpusBackend::Rust,
                 &test_vector.encoded,
                 decode_args,
@@ -1934,7 +1898,7 @@ fn run_test(
             };
             let no_dnn = DnnOptions::default();
 
-            let rust_decoded = opus_demo_decode(
+            let rust_decoded = opus_demo_decode_with::<A>(
                 OpusBackend::Rust,
                 &test_vector.encoded,
                 decode_args,
@@ -2005,10 +1969,14 @@ fn run_test(
             };
             let no_dnn = DnnOptions::default();
 
-            let (upstream_encoded, pre_skip) =
-                opus_demo_encode(OpusBackend::Upstream, true_decoded, encode_args, &no_dnn)?;
+            let (upstream_encoded, pre_skip) = opus_demo_encode_with::<A>(
+                OpusBackend::Upstream,
+                true_decoded,
+                encode_args,
+                &no_dnn,
+            )?;
             let (rust_encoded, rust_pre_skip) =
-                opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &no_dnn)?;
+                opus_demo_encode_with::<A>(OpusBackend::Rust, true_decoded, encode_args, &no_dnn)?;
 
             if rust_pre_skip != pre_skip {
                 return Ok(TestResult::fail(format!(
@@ -2036,14 +2004,18 @@ fn run_test(
                     &rust_encoded,
                 )?;
 
-                let upstream_decoded = opus_demo_decode(
+                let upstream_decoded = opus_demo_decode_with::<A>(
                     OpusBackend::Upstream,
                     &upstream_encoded,
                     decode_args,
                     &no_dnn,
                 )?;
-                let rust_decoded =
-                    opus_demo_decode(OpusBackend::Upstream, &rust_encoded, decode_args, &no_dnn)?;
+                let rust_decoded = opus_demo_decode_with::<A>(
+                    OpusBackend::Upstream,
+                    &rust_encoded,
+                    decode_args,
+                    &no_dnn,
+                )?;
 
                 write_file(
                     dump_directory.join(format!("{}_upstream.dec", name_base)),
@@ -2090,9 +2062,9 @@ fn run_test(
             let dnn = DnnOptions::default();
 
             let (upstream_encoded, pre_skip) =
-                opus_demo_encode(OpusBackend::Upstream, true_decoded, encode_args, &dnn)?;
+                opus_demo_encode_with::<A>(OpusBackend::Upstream, true_decoded, encode_args, &dnn)?;
             let (rust_encoded, rust_pre_skip) =
-                opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &dnn)?;
+                opus_demo_encode_with::<A>(OpusBackend::Rust, true_decoded, encode_args, &dnn)?;
 
             if rust_pre_skip != pre_skip {
                 return Ok(TestResult::fail(format!(
@@ -2156,14 +2128,18 @@ fn run_test(
             };
             let dnn = DnnOptions::default();
 
-            let upstream_decoded = opus_demo_decode(
+            let upstream_decoded = opus_demo_decode_with::<A>(
                 OpusBackend::Upstream,
                 &test_vector.encoded,
                 decode_args,
                 &dnn,
             )?;
-            let rust_decoded =
-                opus_demo_decode(OpusBackend::Rust, &test_vector.encoded, decode_args, &dnn)?;
+            let rust_decoded = opus_demo_decode_with::<A>(
+                OpusBackend::Rust,
+                &test_vector.encoded,
+                decode_args,
+                &dnn,
+            )?;
 
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!(
@@ -2194,8 +2170,12 @@ fn run_test(
             if osce_bwe {
                 let mut without_bwe = decode_args;
                 without_bwe.options.osce_bwe = false;
-                let decoded =
-                    opus_demo_decode(OpusBackend::Rust, &test_vector.encoded, without_bwe, &dnn)?;
+                let decoded = opus_demo_decode_with::<A>(
+                    OpusBackend::Rust,
+                    &test_vector.encoded,
+                    without_bwe,
+                    &dnn,
+                )?;
                 if decoded == rust_decoded {
                     return Ok(TestResult::fail(
                         "the bandwidth extension changes no sample, so it is not compared",
@@ -2228,12 +2208,12 @@ fn run_test(
                 complexity: None,
             };
 
-            let (upstream_encoded, upstream_pre_skip) = opus_demo_encode_multistream(
+            let (upstream_encoded, upstream_pre_skip) = opus_demo_encode_multistream_with::<A>(
                 OpusBackend::Upstream,
                 &multistream_case.pcm,
                 encode_args.clone(),
             )?;
-            let (rust_encoded, rust_pre_skip) = opus_demo_encode_multistream(
+            let (rust_encoded, rust_pre_skip) = opus_demo_encode_multistream_with::<A>(
                 OpusBackend::Rust,
                 &multistream_case.pcm,
                 encode_args.clone(),
@@ -2264,12 +2244,12 @@ fn run_test(
                 .count();
             bit_mismatch_bytes += upstream_encoded.len().abs_diff(rust_encoded.len());
 
-            let upstream_decoded = opus_demo_decode_multistream(
+            let upstream_decoded = opus_demo_decode_multistream_with::<A>(
                 OpusBackend::Upstream,
                 &upstream_encoded,
                 decode_args.clone(),
             )?;
-            let rust_decoded = opus_demo_decode_multistream(
+            let rust_decoded = opus_demo_decode_multistream_with::<A>(
                 OpusBackend::Rust,
                 &upstream_encoded,
                 decode_args.clone(),
@@ -2288,13 +2268,16 @@ fn run_test(
                 )));
             }
 
-            let upstream_decoded_from_rust = opus_demo_decode_multistream(
+            let upstream_decoded_from_rust = opus_demo_decode_multistream_with::<A>(
                 OpusBackend::Upstream,
                 &rust_encoded,
                 decode_args.clone(),
             )?;
-            let rust_decoded_from_rust =
-                opus_demo_decode_multistream(OpusBackend::Rust, &rust_encoded, decode_args)?;
+            let rust_decoded_from_rust = opus_demo_decode_multistream_with::<A>(
+                OpusBackend::Rust,
+                &rust_encoded,
+                decode_args,
+            )?;
             if upstream_decoded_from_rust != rust_decoded_from_rust {
                 let Some((max_diff, mean_diff)) =
                     pcm_i16_diff_stats(&upstream_decoded_from_rust, &rust_decoded_from_rust)
@@ -2410,7 +2393,7 @@ fn run_test(
                 // SAFETY: C validates the channel count and the mapping family, and the pointers
                 // are to live locals it writes.
                 c_enc = unsafe {
-                    opus_projection_ambisonics_encoder_create(
+                    (A::C.opus_projection_ambisonics_encoder_create)(
                         usize::from(projection_case.sample_rate) as i32,
                         projection_case.channels,
                         3,
@@ -2429,7 +2412,8 @@ fn run_test(
                 let Ok(channels_u8) = u8::try_from(projection_case.channels) else {
                     return Ok(TestResult::fail("projection channel count out of range"));
                 };
-                let mut rust_enc = match projection::Encoder::new(
+                let mut rust_enc = match projection::Encoder::with_arithmetic(
+                    A::VALUE,
                     opus_sample_rate,
                     channels_u8,
                     MappingFamily::AmbisonicsProjection,
@@ -2455,10 +2439,10 @@ fn run_test(
                     return Ok(TestResult::fail("projection bitrate out of range"));
                 };
                 rust_enc.set_bitrate(bitrate);
-                // SAFETY: `c_enc` is a live C projection encoder, and this request reads exactly
-                // one `opus_int32`.
+                // SAFETY: `c_enc` is a live projection encoder of `A::C`, and this request reads
+                // exactly one `opus_int32`.
                 let c_ret = unsafe {
-                    opus_projection_encoder_ctl(
+                    (A::C.opus_projection_encoder_ctl)(
                         c_enc,
                         OPUS_SET_BITRATE_REQUEST,
                         projection_case.bitrate as i32,
@@ -2471,10 +2455,10 @@ fn run_test(
                 }
 
                 let mut demix_size = 0i32;
-                // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly
-                // one `opus_int32` into the live local `demix_size`.
+                // SAFETY: `c_enc` is a live projection encoder of `A::C`, and this request writes
+                // exactly one `opus_int32` into the live local `demix_size`.
                 let c_ret = unsafe {
-                    opus_projection_encoder_ctl(
+                    (A::C.opus_projection_encoder_ctl)(
                         c_enc,
                         OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
                         &mut demix_size,
@@ -2486,10 +2470,10 @@ fn run_test(
                     )));
                 }
                 let mut demix = vec![0u8; demix_size as usize];
-                // SAFETY: `c_enc` is a live C projection encoder, and this request writes the
-                // matrix only if `demix_size`, the length of `demix`, is its exact size.
+                // SAFETY: `c_enc` is a live projection encoder of `A::C`, and this request writes
+                // the matrix only if `demix_size`, the length of `demix`, is its exact size.
                 let c_ret = unsafe {
-                    opus_projection_encoder_ctl(
+                    (A::C.opus_projection_encoder_ctl)(
                         c_enc,
                         OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
                         demix.as_mut_ptr(),
@@ -2516,30 +2500,38 @@ fn run_test(
                     }
                 };
                 let matrix = DemixingMatrix::new(&demix, 0);
-                let mut rust_dec_upstream =
-                    match projection::Decoder::new(opus_sample_rate, &layout, &matrix) {
-                        Ok(dec) => dec,
-                        Err(err) => {
-                            return Ok(TestResult::fail(format!(
-                                "Rust projection decoder create failed: {err}"
-                            )));
-                        }
-                    };
-                let mut rust_dec_rust =
-                    match projection::Decoder::new(opus_sample_rate, &layout, &matrix) {
-                        Ok(dec) => dec,
-                        Err(err) => {
-                            return Ok(TestResult::fail(format!(
-                                "Rust projection decoder create failed: {err}"
-                            )));
-                        }
-                    };
+                let mut rust_dec_upstream = match projection::Decoder::with_arithmetic(
+                    A::VALUE,
+                    opus_sample_rate,
+                    &layout,
+                    &matrix,
+                ) {
+                    Ok(dec) => dec,
+                    Err(err) => {
+                        return Ok(TestResult::fail(format!(
+                            "Rust projection decoder create failed: {err}"
+                        )));
+                    }
+                };
+                let mut rust_dec_rust = match projection::Decoder::with_arithmetic(
+                    A::VALUE,
+                    opus_sample_rate,
+                    &layout,
+                    &matrix,
+                ) {
+                    Ok(dec) => dec,
+                    Err(err) => {
+                        return Ok(TestResult::fail(format!(
+                            "Rust projection decoder create failed: {err}"
+                        )));
+                    }
+                };
 
                 let mut c_error = 0i32;
                 // SAFETY: C only reads `demix`, for the `demix_size` bytes given here, and writes
                 // its status into the live local `c_error`.
                 c_dec_upstream = unsafe {
-                    opus_projection_decoder_create(
+                    (A::C.opus_projection_decoder_create)(
                         usize::from(projection_case.sample_rate) as i32,
                         projection_case.channels,
                         c_streams,
@@ -2557,7 +2549,7 @@ fn run_test(
                 // SAFETY: C only reads `demix`, for the `demix_size` bytes given here, and writes
                 // its status into the live local `c_error`.
                 c_dec_rust = unsafe {
-                    opus_projection_decoder_create(
+                    (A::C.opus_projection_decoder_create)(
                         usize::from(projection_case.sample_rate) as i32,
                         projection_case.channels,
                         c_streams,
@@ -2590,11 +2582,11 @@ fn run_test(
                     let frame = &pcm_i16[offset..offset + samples_per_packet];
 
                     let mut upstream_packet = vec![0u8; 4000];
-                    // SAFETY: `c_enc` is a live C projection encoder, `frame` holds the
+                    // SAFETY: `c_enc` is a live projection encoder of `A::C`, `frame` holds the
                     // `frame_size` samples per channel C reads, and `upstream_packet` is writable
                     // for its whole length.
                     let upstream_len = unsafe {
-                        opus_projection_encode(
+                        (A::C.opus_projection_encode)(
                             c_enc,
                             frame.as_ptr(),
                             frame_size as i32,
@@ -2643,11 +2635,11 @@ fn run_test(
                     }
 
                     let mut c_out_upstream = vec![0i16; samples_per_packet];
-                    // SAFETY: `c_dec_upstream` is a live C projection decoder, `upstream_packet`
-                    // holds `upstream_len` bytes, and `c_out_upstream` has room for `frame_size`
-                    // samples per channel.
+                    // SAFETY: `c_dec_upstream` is a live projection decoder of `A::C`,
+                    // `upstream_packet` holds `upstream_len` bytes, and `c_out_upstream` has room
+                    // for `frame_size` samples per channel.
                     let c_ret = unsafe {
-                        opus_projection_decode(
+                        (A::C.opus_projection_decode)(
                             c_dec_upstream,
                             upstream_packet.as_ptr(),
                             upstream_len,
@@ -2682,11 +2674,11 @@ fn run_test(
                     }
 
                     let mut c_out_rust = vec![0i16; samples_per_packet];
-                    // SAFETY: `c_dec_rust` is a live C projection decoder, `rust_packet` holds
-                    // `rust_len` bytes, and `c_out_rust` has room for `frame_size` samples per
-                    // channel.
+                    // SAFETY: `c_dec_rust` is a live projection decoder of `A::C`, `rust_packet`
+                    // holds `rust_len` bytes, and `c_out_rust` has room for `frame_size` samples
+                    // per channel.
                     let c_ret = unsafe {
-                        opus_projection_decode(
+                        (A::C.opus_projection_decode)(
                             c_dec_rust,
                             rust_packet.as_ptr(),
                             rust_len,
@@ -2785,16 +2777,18 @@ fn run_test(
             })();
 
             if !c_dec_upstream.is_null() {
-                // SAFETY: `c_dec_upstream` is a live C projection decoder and is not used again.
-                unsafe { opus_projection_decoder_destroy(c_dec_upstream) };
+                // SAFETY: `c_dec_upstream` is a live projection decoder of `A::C` and is not used
+                // again.
+                unsafe { (A::C.opus_projection_decoder_destroy)(c_dec_upstream) };
             }
             if !c_dec_rust.is_null() {
-                // SAFETY: `c_dec_rust` is a live C projection decoder and is not used again.
-                unsafe { opus_projection_decoder_destroy(c_dec_rust) };
+                // SAFETY: `c_dec_rust` is a live projection decoder of `A::C` and is not used
+                // again.
+                unsafe { (A::C.opus_projection_decoder_destroy)(c_dec_rust) };
             }
             if !c_enc.is_null() {
-                // SAFETY: `c_enc` is a live C projection encoder and is not used again.
-                unsafe { opus_projection_encoder_destroy(c_enc) };
+                // SAFETY: `c_enc` is a live projection encoder of `A::C` and is not used again.
+                unsafe { (A::C.opus_projection_encoder_destroy)(c_enc) };
             }
 
             result
@@ -2899,7 +2893,7 @@ fn should_include_kind_name(kind: TestKind, filters: &[String]) -> bool {
 
 fn main() -> ExitCode {
     let args = Cli::parse();
-    match run(&args) {
+    match run::<Float>(&args) {
         Ok(code) => code,
         Err(err) => {
             eprintln!("error: {err}");
@@ -2908,7 +2902,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &Cli) -> Result<ExitCode, Error> {
+fn run<A: Reference>(args: &Cli) -> Result<ExitCode, Error> {
     if args.jobs == Some(0) {
         eprintln!("--jobs must be >= 1");
         return Ok(ExitCode::from(2));
@@ -2920,7 +2914,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
     let (rust_level, c_level) = parity::selected_arch_levels();
     println!("Arch levels: opurs {rust_level}, C {c_level}");
 
-    let mut vectors_by_suite = load_vectors_by_suite(&args.vector_path, &args.suites)?;
+    let mut vectors_by_suite = load_vectors_by_suite::<A>(&args.vector_path, &args.suites)?;
 
     if let Some(limit) = args.vector_limit {
         for vectors in vectors_by_suite.values_mut() {
@@ -3011,7 +3005,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
 
     let run_one = |(test_vector, test_kind): (&TestVector, TestKind)| {
         let test_result = panic::catch_unwind(AssertUnwindSafe(|| {
-            run_test(
+            run_test::<A>(
                 test_vector,
                 test_kind,
                 args.dump_dir.as_deref(),

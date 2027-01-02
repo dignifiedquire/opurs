@@ -5,14 +5,16 @@ pub(crate) mod streams;
 
 #[cfg(feature = "dred")]
 use opurs::dred::Processing;
-use opurs::{self as codec, Encoder, Mode, RateControl, internals, multistream::MappingFamily};
+use opurs::{
+    self as codec, Arithmetic, Encoder, Mode, RateControl, internals, multistream::MappingFamily,
+};
 use opurs_tools::parity::{
     self, CMultistreamEncoder, DecoderOp, DecoderPair, EncoderControl, EncoderLayout, EncoderOp,
-    EncoderPair, MultistreamDecoderPair, PacketPart, SampleFormat,
+    EncoderPair, MultistreamDecoderPair, PacketPart, Reference, SampleFormat,
 };
 use streams::{Call, Coding, Format, MAX_PACKET, Part, Pcm, Setting, Stream};
 
-fn force_mode(encoder: &mut Encoder, mode: Mode) {
+fn force_mode<A: Arithmetic>(encoder: &mut Encoder<A>, mode: Mode) {
     internals::set_force_mode(encoder, Some(mode));
 }
 
@@ -92,12 +94,22 @@ fn decoder_ops(call: &Call) -> Vec<DecoderOp> {
 }
 
 /// Repeats the calls of a stream with C.
-pub(crate) fn compare(stream: &Stream, calls: &[Call]) {
+pub(crate) fn compare<A: Reference>(arithmetic: A, stream: &Stream, calls: &[Call]) {
     match stream.coding {
         Coding::Single(channels) => {
-            let mut encoder =
-                EncoderPair::new(stream.input_rate, channels, stream.application).unwrap();
-            let mut decoder = DecoderPair::new(stream.output_rate, stream.output_channels).unwrap();
+            let mut encoder = EncoderPair::with_arithmetic(
+                arithmetic,
+                stream.input_rate,
+                channels,
+                stream.application,
+            )
+            .unwrap();
+            let mut decoder = DecoderPair::with_arithmetic(
+                arithmetic,
+                stream.output_rate,
+                stream.output_channels,
+            )
+            .unwrap();
             for call in calls {
                 match call {
                     Call::Set(setting) => {
@@ -140,7 +152,8 @@ pub(crate) fn compare(stream: &Stream, calls: &[Call]) {
             };
             let rate = stream.input_rate.into();
             let mut encoder =
-                CMultistreamEncoder::new(rate, &layout, stream.application.into()).unwrap();
+                CMultistreamEncoder::with_library(A::C, rate, &layout, stream.application.into())
+                    .unwrap();
             for call in calls {
                 match call {
                     Call::Set(setting) => {
@@ -155,9 +168,13 @@ pub(crate) fn compare(stream: &Stream, calls: &[Call]) {
                     Call::Decode { .. } => {}
                 }
             }
-            let mut decoder = MultistreamDecoderPair::new(stream.output_rate, encoder.layout())
-                .unwrap()
-                .unwrap();
+            let mut decoder = MultistreamDecoderPair::with_arithmetic(
+                arithmetic,
+                stream.output_rate,
+                encoder.layout(),
+            )
+            .unwrap()
+            .unwrap();
             for op in calls.iter().flat_map(decoder_ops) {
                 decoder.apply(&op).unwrap();
             }

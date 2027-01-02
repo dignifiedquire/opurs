@@ -31,10 +31,11 @@ pub use input::{
     MultistreamEncodeArgs, MultistreamLayout, SampleRate, parse_multistream_mapping,
 };
 use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
-use opurs::{internals::parse_extensions, packet::Packet};
+use opurs::{Float, internals::parse_extensions, packet::Packet};
 
 use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};
 pub use self::{backend::OpusBackend, error::Error};
+use crate::parity::Reference;
 
 pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
@@ -72,9 +73,25 @@ pub fn opus_demo_encode(
     args: EncodeArgs,
     dnn: &DnnOptions,
 ) -> Result<(Vec<u8>, usize), Error> {
+    opus_demo_encode_with::<Float>(backend, data, args, dnn)
+}
+
+/// Does the same as [`opus_demo_encode`] with an arithmetic.
+///
+/// # Errors
+///
+/// If the options ask for in-band FEC or packet loss.
+pub fn opus_demo_encode_with<A: Reference>(
+    backend: OpusBackend,
+    data: &[u8],
+    args: EncodeArgs,
+    dnn: &DnnOptions,
+) -> Result<(Vec<u8>, usize), Error> {
     match backend {
-        OpusBackend::Rust => opus_demo_encode_impl::<RustLibopusBackend>(data, args, dnn),
-        OpusBackend::Upstream => opus_demo_encode_impl::<UpstreamLibopusBackend>(data, args, dnn),
+        OpusBackend::Rust => opus_demo_encode_impl::<RustLibopusBackend<A>>(data, args, dnn),
+        OpusBackend::Upstream => {
+            opus_demo_encode_impl::<UpstreamLibopusBackend<A>>(data, args, dnn)
+        }
     }
 }
 
@@ -257,9 +274,25 @@ pub fn opus_demo_decode(
     args: DecodeArgs,
     dnn: &DnnOptions,
 ) -> Result<Vec<u8>, Error> {
+    opus_demo_decode_with::<Float>(backend, data, args, dnn)
+}
+
+/// Does the same as [`opus_demo_decode`] with an arithmetic.
+///
+/// # Errors
+///
+/// If the stream ends inside a packet, or a packet's final range differs from its encoder's.
+pub fn opus_demo_decode_with<A: Reference>(
+    backend: OpusBackend,
+    data: &[u8],
+    args: DecodeArgs,
+    dnn: &DnnOptions,
+) -> Result<Vec<u8>, Error> {
     match backend {
-        OpusBackend::Rust => opus_demo_decode_impl::<RustLibopusBackend>(data, args, dnn),
-        OpusBackend::Upstream => opus_demo_decode_impl::<UpstreamLibopusBackend>(data, args, dnn),
+        OpusBackend::Rust => opus_demo_decode_impl::<RustLibopusBackend<A>>(data, args, dnn),
+        OpusBackend::Upstream => {
+            opus_demo_decode_impl::<UpstreamLibopusBackend<A>>(data, args, dnn)
+        }
     }
 }
 
@@ -474,10 +507,23 @@ pub fn opus_demo_encode_multistream(
     data: &[u8],
     args: MultistreamEncodeArgs,
 ) -> Result<(Vec<u8>, usize), Error> {
+    opus_demo_encode_multistream_with::<Float>(backend, data, args)
+}
+
+/// Does the same as [`opus_demo_encode_multistream`] with an arithmetic.
+///
+/// # Errors
+///
+/// If the layout is invalid, or the options ask for in-band FEC or loss.
+pub fn opus_demo_encode_multistream_with<A: Reference>(
+    backend: OpusBackend,
+    data: &[u8],
+    args: MultistreamEncodeArgs,
+) -> Result<(Vec<u8>, usize), Error> {
     match backend {
-        OpusBackend::Rust => opus_demo_encode_multistream_impl::<RustLibopusBackend>(data, args),
+        OpusBackend::Rust => opus_demo_encode_multistream_impl::<RustLibopusBackend<A>>(data, args),
         OpusBackend::Upstream => {
-            opus_demo_encode_multistream_impl::<UpstreamLibopusBackend>(data, args)
+            opus_demo_encode_multistream_impl::<UpstreamLibopusBackend<A>>(data, args)
         }
     }
 }
@@ -492,10 +538,23 @@ pub fn opus_demo_decode_multistream(
     data: &[u8],
     args: MultistreamDecodeArgs,
 ) -> Result<Vec<u8>, Error> {
+    opus_demo_decode_multistream_with::<Float>(backend, data, args)
+}
+
+/// Does the same as [`opus_demo_decode_multistream`] with an arithmetic.
+///
+/// # Errors
+///
+/// If the layout is invalid, or the stream ends inside a packet.
+pub fn opus_demo_decode_multistream_with<A: Reference>(
+    backend: OpusBackend,
+    data: &[u8],
+    args: MultistreamDecodeArgs,
+) -> Result<Vec<u8>, Error> {
     match backend {
-        OpusBackend::Rust => opus_demo_decode_multistream_impl::<RustLibopusBackend>(data, args),
+        OpusBackend::Rust => opus_demo_decode_multistream_impl::<RustLibopusBackend<A>>(data, args),
         OpusBackend::Upstream => {
-            opus_demo_decode_multistream_impl::<UpstreamLibopusBackend>(data, args)
+            opus_demo_decode_multistream_impl::<UpstreamLibopusBackend<A>>(data, args)
         }
     }
 }

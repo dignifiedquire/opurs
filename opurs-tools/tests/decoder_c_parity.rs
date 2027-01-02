@@ -373,14 +373,9 @@ fn reception<A: Reference>(network: Network) -> BoxedStrategy<Reception> {
     }
 }
 
-#[cfg(all(feature = "dred", feature = "builtin-weights"))]
 fn dred_weight<A: Reference>() -> u32 {
-    if A::HAS_DRED { 2 } else { 0 }
-}
-
-#[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
-fn dred_weight<A: Reference>() -> u32 {
-    0
+    let has_dred = A::HAS_NEURAL && cfg!(all(feature = "dred", feature = "builtin-weights"));
+    if has_dred { 2 } else { 0 }
 }
 
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]

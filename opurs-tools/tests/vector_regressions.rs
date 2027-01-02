@@ -1,11 +1,17 @@
 //! Focused regressions from vector parity failures.
 
+mod test_common;
+
 use std::{fs, path::PathBuf};
 
-use opurs_tools::demo::{
-    Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, OpusBackend,
-    SampleRate, opus_demo_encode,
+use opurs_tools::{
+    demo::{
+        Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, OpusBackend,
+        SampleRate, opus_demo_encode_with,
+    },
+    parity::Reference,
 };
+use test_common::arithmetic_tests;
 
 const TESTVECTOR11_PREFIX_SECONDS: usize = 3;
 
@@ -108,7 +114,7 @@ fn first_mux_packet_diff(upstream: &[u8], rust: &[u8]) -> Option<String> {
     None
 }
 
-fn assert_rld_10k_frame_parity(frame_size: FrameSize) {
+fn assert_rld_10k_frame_parity<A: Reference>(_: A, frame_size: FrameSize) {
     let pcm = testvector11_pcm_prefix();
     let encode_args = EncodeArgs {
         application: Application::RestrictedLowDelay,
@@ -123,9 +129,9 @@ fn assert_rld_10k_frame_parity(frame_size: FrameSize) {
     let dnn = DnnOptions::default();
 
     let (upstream_encoded, upstream_pre_skip) =
-        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn).unwrap();
+        opus_demo_encode_with::<A>(OpusBackend::Upstream, &pcm, encode_args, &dnn).unwrap();
     let (rust_encoded, rust_pre_skip) =
-        opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn).unwrap();
+        opus_demo_encode_with::<A>(OpusBackend::Rust, &pcm, encode_args, &dnn).unwrap();
 
     assert_eq!(
         rust_pre_skip, upstream_pre_skip,
@@ -142,17 +148,20 @@ fn assert_rld_10k_frame_parity(frame_size: FrameSize) {
     }
 }
 
-#[test]
-fn testvector11_rld_10kbps_20ms_parity() {
-    assert_rld_10k_frame_parity(FrameSize::Ms20);
+fn testvector11_rld_10kbps_20ms_parity<A: Reference>(arithmetic: A) {
+    assert_rld_10k_frame_parity(arithmetic, FrameSize::Ms20);
 }
 
-#[test]
-fn testvector11_rld_10kbps_40ms_parity() {
-    assert_rld_10k_frame_parity(FrameSize::Ms40);
+fn testvector11_rld_10kbps_40ms_parity<A: Reference>(arithmetic: A) {
+    assert_rld_10k_frame_parity(arithmetic, FrameSize::Ms40);
 }
 
-#[test]
-fn testvector11_rld_10kbps_60ms_parity() {
-    assert_rld_10k_frame_parity(FrameSize::Ms60);
+fn testvector11_rld_10kbps_60ms_parity<A: Reference>(arithmetic: A) {
+    assert_rld_10k_frame_parity(arithmetic, FrameSize::Ms60);
+}
+
+arithmetic_tests! {
+    testvector11_rld_10kbps_20ms_parity,
+    testvector11_rld_10kbps_40ms_parity,
+    testvector11_rld_10kbps_60ms_parity,
 }
