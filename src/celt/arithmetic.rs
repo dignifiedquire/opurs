@@ -381,6 +381,9 @@ pub(crate) trait Celt: Copy + Debug + Send + Sync + 'static {
     ) -> (Self::Val32, i32);
     /// Attenuates the output of the synthesis filter if it has more energy than `expected`, a result
     /// of [`repeat_excitation`](Self::repeat_excitation).
+    ///
+    /// Before that, it limits the samples to the range of a signal if the arithmetic needs it. Fixed
+    /// point does, because the filter does not limit its output.
     // Upstream C: celt/celt_decoder.c:celt_decode_lost
     fn limit_energy(out: &mut [Self::Val32], expected: (Self::Val32, i32), window: &[Self::Val16]);
     /// Folds the extrapolation in `etmp`, and overlaps it with the folded audio in `old_overlap`.

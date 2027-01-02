@@ -642,7 +642,7 @@ pub(crate) fn plc_lpc(
     for i in 1..=LPC_ORDER {
         ac[i] -= ac[i] * (0.008f32 * 0.008f32) * i as f32 * i as f32;
     }
-    // Most signals at 96 kHz are almost empty above 24 kHz, which alone gives a prediction gain of
+    // Most signals at 96 kHz are almost empty above 24 kHz. This alone gives a prediction gain of
     // 20 to 25 dB.
     let min_error = if qext_scale == 2 { 3e-5f32 } else { 0.001f32 };
     compute_lpc(lpc, &ac, min_error);
