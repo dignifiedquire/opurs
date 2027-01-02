@@ -4,11 +4,15 @@
 use super::{
     EPSILON, NORM_SHIFT, Q15ONE,
     math::{
-        cos_norm, ilog2, mult16_16, mult16_16_q15, mult16_32_q15, mult32_32_q31, pshr32, rcp,
-        rsqrt_norm, rsqrt_norm32, vshr32,
+        atan2p_norm, cos_norm, ilog2, mult16_16, mult16_16_q15, mult16_32_q15, mult16_32_q16,
+        mult32_32_q31, pshr32, rcp, rsqrt_norm, rsqrt_norm32, sqrt32, vshr32,
     },
 };
-use crate::celt::{bands::Spread, math::udiv, vq::Rotation};
+use crate::celt::{
+    bands::Spread,
+    math::{cold_path, udiv},
+    vq::{PVQ_SCRATCH_LEN, Rotation, Split},
+};
 
 /// Shifts left. Undoes [`norm_scaledown`], except for the bits that it dropped.
 // Upstream C: celt/vq.c:norm_scaleup
@@ -199,4 +203,114 @@ pub fn renormalise_vector(x: &mut [i32], gain: i32) {
         *x = i32::from(pshr32(mult16_16(g, *x as i16), k + 15 - 14) as i16);
     }
     norm_scaleup(x, NORM_SHIFT - 14);
+}
+
+/// Searches the pulse vector closest to `x`, and returns its energy.
+///
+/// `iy` receives `k` pulses with the signs of `x`. The contents of `x` are
+/// lost. `scratch` has `PVQ_SEARCH_SCRATCH_LEN` values.
+// Upstream C: celt/vq.c:op_pvq_search_c
+pub fn pvq_search(x: &mut [i32], iy: &mut [i32], k: i32, scratch: &mut [i32]) -> i32 {
+    const ONE: i32 = 1 << 14;
+    let n = x.len();
+    // Pre-slice to hoist bounds checks out of the hot loops.
+    let iy = &mut iy[..n];
+    let (y, signx) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
+    let y = &mut y[..n];
+    let signx = &mut signx[..n];
+
+    let shift = (ilog2(1 + inner_prod_norm_shift(x, x)) + 1) / 2;
+    norm_scaledown(x, (shift + (NORM_SHIFT - 14) - 14).max(0));
+    for (x, sign) in x.iter_mut().zip(&mut *signx) {
+        *sign = i32::from(*x < 0);
+        *x = x.abs();
+    }
+    iy.fill(0);
+    y.fill(0);
+
+    let mut xy = 0;
+    let mut yy = 0_i16;
+    let mut pulses_left = k;
+    if k > (n >> 1) as i32 {
+        let mut sum = x.iter().sum();
+        // If `x` is too small, this replaces it with a pulse at 0.
+        if sum <= k {
+            x[0] = ONE;
+            x[1..].fill(0);
+            sum = ONE;
+        }
+        let rcp = mult16_32_q16(k as i16, rcp(sum)) as i16;
+        for j in 0..n {
+            // This rounds towards zero, so that it never gives more than `k` pulses.
+            iy[j] = mult16_16_q15(x[j] as i16, rcp);
+            y[j] = iy[j];
+            yy = yy.wrapping_add(mult16_16(y[j] as i16, y[j] as i16) as i16);
+            xy += mult16_16(x[j] as i16, y[j] as i16);
+            // Another pulse at `j` adds `2 * iy[j] + 1` to the energy, so `y` holds twice the
+            // pulses from here on.
+            y[j] *= 2;
+            pulses_left -= iy[j];
+        }
+    }
+    // This is only a safeguard, for example for silence.
+    if pulses_left > n as i32 + 3 {
+        let tmp = pulses_left as i16;
+        yy = yy.wrapping_add(mult16_16(tmp, tmp) as i16);
+        yy = yy.wrapping_add(mult16_16(tmp, y[0] as i16) as i16);
+        iy[0] += pulses_left;
+        pulses_left = 0;
+    }
+    for i in 0..pulses_left {
+        let rshift = 1 + ilog2(k - pulses_left + i + 1);
+        yy = yy.wrapping_add(1);
+        // The best position maximizes `rxy / sqrt(ryy)`. Both are positive, so their squares have
+        // the same order.
+        let score = |x: i32, y: i32| {
+            let rxy = ((xy + x) >> rshift) as i16;
+            (mult16_16_q15(rxy, rxy) as i16, yy.wrapping_add(y as i16))
+        };
+        let mut best_id = 0;
+        let (mut best_num, mut best_den) = score(x[0], y[0]);
+        for j in 1..n {
+            let (rxy2, ryy) = score(x[j], y[j]);
+            // Upstream marks the update `opus_unlikely`, so it stays a rarely taken branch. As a
+            // conditional select it would chain every iteration to the previous one's best values.
+            if mult16_16(best_den, rxy2) > mult16_16(ryy, best_num) {
+                cold_path();
+                best_den = ryy;
+                best_num = rxy2;
+                best_id = j;
+            }
+        }
+        xy += x[best_id];
+        yy = yy.wrapping_add(y[best_id] as i16);
+        y[best_id] += 2;
+        iy[best_id] += 1;
+    }
+    for (iy, &sign) in iy.iter_mut().zip(&*signx) {
+        *iy = (*iy ^ -sign) + sign;
+    }
+    yy.into()
+}
+
+/// Returns the angle between two vectors in Q30.
+///
+/// It goes from 0 for a silent second vector to 2^30 for a silent first one.
+// Upstream C: celt/vq.c:stereo_itheta
+#[must_use]
+pub fn stereo_itheta(x: &[i32], y: &[i32], split: Split) -> i32 {
+    let y = &y[..x.len()];
+    let (mut emid, mut eside) = (0, 0);
+    if split == Split::Stereo {
+        for (&x, &y) in x.iter().zip(y) {
+            let m = pshr32(x + y, NORM_SHIFT - 13) as i16;
+            let s = pshr32(x - y, NORM_SHIFT - 13) as i16;
+            emid += mult16_16(m, m);
+            eside += mult16_16(s, s);
+        }
+    } else {
+        emid = inner_prod_norm_shift(x, x);
+        eside = inner_prod_norm_shift(y, y);
+    }
+    atan2p_norm(sqrt32(eside), sqrt32(emid))
 }

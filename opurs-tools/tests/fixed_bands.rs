@@ -5,7 +5,7 @@ use std::{f64::consts::FRAC_PI_2, ffi::c_void, iter, ptr, slice};
 
 use libopus_sys as _;
 use opurs::internals::{
-    BandRange, CustomMode, Rotation, Spread,
+    BandRange, CustomMode, PVQ_SEARCH_SCRATCH_LEN, Rotation, Split, Spread,
     fixed::{self, E_MEANS, NORM_SHIFT, Q31ONE},
 };
 use proptest::{
@@ -22,6 +22,11 @@ const MAX_PULSES: i32 = 128;
 const MAX_NORM: f64 = 2.828;
 /// A limit for the absolute log gain of a decoded band, including its mean.
 const MAX_LOG_GAIN: i32 = 36 << 24;
+
+/// A limit for the norm of a band in the encoder.
+const MAX_ENCODER_NORM: f64 = 1.5;
+/// A limit for the amplitude of a band in the encoder.
+const MAX_AMPLITUDE: i32 = i32::MAX / 2;
 
 /// Declares functions of C for the libraries with both prefixes.
 macro_rules! c_libraries {
@@ -59,6 +64,12 @@ c_libraries! {
     fn merge_pair = "harness_merge_pair"(data: *mut u8, size: i32, merged: *mut i32, separate: *mut i32, gains: *mut i32);
     fn fill_band = "harness_fill_band"(x: *mut i32, n: i32, lowband: *mut i32, gain: i32, seed: u32) -> u32;
     fn scale_folding = "harness_scale_folding"(x: *mut i32, n: i32, lowband_out: *mut i32, gain: i32);
+    fn pvq_search = "op_pvq_search_c"(x: *mut i32, iy: *mut i32, k: i32, n: i32, arch: i32) -> i16;
+    fn stereo_itheta = "stereo_itheta"(x: *const i32, y: *const i32, stereo: i32, n: i32, arch: i32) -> i32;
+    fn compute_channel_weights = "harness_compute_channel_weights"(ex: i32, ey: i32, w: *mut i16);
+    fn weighted_product = "harness_weighted_product"(w: i16, x: *const i32, y: *const i32, n: i32) -> i32;
+    fn intensity_stereo = "harness_intensity_stereo"(x: *mut i32, y: *const i32, band_e: *const i32, band: i32, n: i32);
+    fn stereo_split = "harness_stereo_split"(x: *mut i32, y: *mut i32, n: i32);
     fn denormalise_bands = "denormalise_bands"(
         m: *const c_void, x: *const i32, freq: *mut i32, band_log_e: *const i32, start: i32, end: i32,
         blocks: i32, downsample: i32, silence: i32
@@ -82,6 +93,11 @@ fn random(rng: &mut TestRng) -> f64 {
 /// Returns a random number in the range `-limit..=limit`.
 fn random_up_to(rng: &mut TestRng, limit: i32) -> i32 {
     ((rng.next_u64() % (2 * limit as u64 + 1)) as i64 - i64::from(limit)) as i32
+}
+
+/// Returns an amplitude with a random count of bits.
+fn random_amplitude(rng: &mut TestRng, limit: i32) -> i32 {
+    ((rng.next_u32() >> 1).cast_signed() >> (rng.next_u32() % 31)).min(limit)
 }
 
 /// Returns a gain in Q31, often one of the limits.
@@ -403,6 +419,146 @@ fn folding_data_matches_c() {
                 let mut rust = vec![0; len];
                 fixed::scale_folding(&mut rust, &x);
                 assert_eq!(rust, c, "{x:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn pulse_search_matches_c() {
+    let mut rng = setup_rng();
+    let mut scratch = [7; PVQ_SEARCH_SCRATCH_LEN];
+    for len in lengths().filter(|&len| len > 1) {
+        for k in 1..=MAX_PULSES {
+            for i in 0..12 {
+                let norm = match i {
+                    0 => 0.0,
+                    1..=3 => 2f64.powf(-24.0 * random(&mut rng)),
+                    4..=6 => MAX_ENCODER_NORM * random(&mut rng),
+                    _ => 1.0,
+                };
+                let input = random_vector(&mut rng, len, norm);
+                let mut iy = vec![9; len + 3];
+                let yy = fixed::pvq_search(&mut input.clone(), &mut iy, k, &mut scratch);
+                assert_eq!(iy[..len].iter().map(|iy| iy.abs()).sum::<i32>(), k);
+                for library in &LIBRARIES {
+                    let (mut x, mut c) = (input.clone(), vec![0; len]);
+                    // SAFETY: both arrays have `len` values, which are at least 2.
+                    let c_yy = unsafe {
+                        (library.pvq_search)(x.as_mut_ptr(), c.as_mut_ptr(), k, len as i32, 0)
+                    };
+                    assert_eq!((yy, &iy[..len]), (c_yy.into(), &c[..]), "{input:?} {k}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn angles_match_c() {
+    let mut rng = setup_rng();
+    for len in lengths() {
+        for i in 0..2000 {
+            let x_norm = MAX_ENCODER_NORM * random(&mut rng);
+            let y_norm = if i % 8 == 0 {
+                0.0
+            } else {
+                MAX_ENCODER_NORM * random(&mut rng)
+            };
+            let x = random_vector(&mut rng, len, x_norm);
+            let y = random_vector(&mut rng, len, y_norm);
+            for (x, y) in [(&x, &y), (&y, &x), (&x, &x)] {
+                for (split, stereo) in [(Split::Halves, 0), (Split::Stereo, 1)] {
+                    let rust = fixed::stereo_itheta(x, y, split);
+                    for library in &LIBRARIES {
+                        // SAFETY: both arrays have `len` values, which C only reads.
+                        let c = unsafe {
+                            (library.stereo_itheta)(x.as_ptr(), y.as_ptr(), stereo, len as i32, 0)
+                        };
+                        assert_eq!(rust, c, "{x:?} {y:?} {split:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn mid_and_side_match_c() {
+    let mut rng = setup_rng();
+    for len in lengths() {
+        for _ in 0..500 {
+            let norm = MAX_ENCODER_NORM * random(&mut rng);
+            let x = random_vector(&mut rng, len, norm);
+            let y = random_vector(&mut rng, len, norm);
+            let (mut rust_x, mut rust_y) = (x.clone(), y.clone());
+            fixed::stereo_split(&mut rust_x, &mut rust_y);
+            for library in &LIBRARIES {
+                let (mut c_x, mut c_y) = (x.clone(), y.clone());
+                // SAFETY: both arrays have `len` values.
+                unsafe { (library.stereo_split)(c_x.as_mut_ptr(), c_y.as_mut_ptr(), len as i32) };
+                assert_eq!((&rust_x, &rust_y), (&c_x, &c_y), "{x:?} {y:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn intensity_stereo_matches_c() {
+    let mode = CustomMode::find(48000, 960).unwrap();
+    let mut rng = setup_rng();
+    for len in lengths() {
+        for _ in 0..2000 {
+            let band = rng.next_u32() as usize % BANDS;
+            let band_e: Vec<i32> = iter::repeat_with(|| random_amplitude(&mut rng, MAX_AMPLITUDE))
+                .take(2 * BANDS)
+                .collect();
+            let input = random_vector(&mut rng, len, MAX_ENCODER_NORM);
+            let y = random_vector(&mut rng, len, MAX_ENCODER_NORM);
+            let mut rust = input.clone();
+            fixed::intensity_stereo(mode, &mut rust, &y, &band_e, band);
+            for library in &LIBRARIES {
+                let mut c = input.clone();
+                // SAFETY: both arrays have `len` values, and the amplitudes two channels.
+                unsafe {
+                    (library.intensity_stereo)(
+                        c.as_mut_ptr(),
+                        y.as_ptr(),
+                        band_e.as_ptr(),
+                        band as i32,
+                        len as i32,
+                    );
+                }
+                assert_eq!(rust, c, "{input:?} {y:?} {band_e:?} {band}");
+            }
+        }
+    }
+}
+
+#[test]
+fn distortion_matches_c() {
+    let mut rng = setup_rng();
+    for len in lengths() {
+        for i in 0..2000 {
+            let ex = random_amplitude(&mut rng, MAX_AMPLITUDE);
+            let ey = match i % 8 {
+                0 => ex,
+                1 => 0,
+                _ => random_amplitude(&mut rng, MAX_AMPLITUDE),
+            };
+            let x = random_vector(&mut rng, len, MAX_ENCODER_NORM);
+            let y = random_vector(&mut rng, len, MAX_ENCODER_NORM);
+            let mut w = [0; 2];
+            fixed::compute_channel_weights(ex, ey, &mut w);
+            let product = fixed::weighted_product(w[0], &x, &y);
+            for library in &LIBRARIES {
+                let mut c_w = [0; 2];
+                // SAFETY: C writes two weights, and both arrays have `len` values.
+                let c_product = unsafe {
+                    (library.compute_channel_weights)(ex, ey, c_w.as_mut_ptr());
+                    (library.weighted_product)(w[0], x.as_ptr(), y.as_ptr(), len as i32)
+                };
+                assert_eq!((w, product), (c_w, c_product), "{ex} {ey} {x:?} {y:?}");
             }
         }
     }

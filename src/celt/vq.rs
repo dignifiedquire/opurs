@@ -19,7 +19,7 @@ use crate::{
 pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
 
 /// Scratch values a PVQ search needs. It writes them before it reads them.
-pub(crate) const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
+pub const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
 
 /// Rotation of a band by [`exp_rotation`].
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -39,7 +39,7 @@ pub(crate) enum Resynthesis {
 
 /// The two vectors a coded angle lies between.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Split {
+pub enum Split {
     /// The lower and the upper half of a band.
     Halves,
     /// The mid and the side of a band, computed from its left and right channel.

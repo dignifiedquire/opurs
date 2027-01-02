@@ -81,10 +81,7 @@ pub use crate::silk::simd::lpc_inverse_pred_gain;
 pub use crate::silk::simd::vad_energy;
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::vq_wmat_ec;
-use crate::{
-    Encoder, Mode, Result,
-    celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
-};
+use crate::{Encoder, Mode, Result, celt::vq};
 pub use crate::{
     arch::{Arch, detect_arch, select_arch, set_arch_cap},
     celt::{
@@ -106,7 +103,7 @@ pub use crate::{
         },
         pulses::{cwrsi, icwrs, pvq_v},
         range_coder::{RangeCoder, RangeCoderSnapshot},
-        vq::{Rotation, exp_rotation},
+        vq::{PVQ_SEARCH_SCRATCH_LEN, Rotation, Split, exp_rotation},
     },
     enums::Lfe,
     opus::{
@@ -418,8 +415,9 @@ pub mod fixed {
     pub use crate::celt::fixed::{
         DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SHIFT,
         bands::{
-            anti_collapse, average_norms, denormalise_bands, fill_noise, fold, haar1, merge_pair,
-            scale_folding, stereo_merge,
+            anti_collapse, average_norms, compute_channel_weights, denormalise_bands, fill_noise,
+            fold, haar1, intensity_stereo, merge_pair, scale_folding, stereo_merge, stereo_split,
+            weighted_product,
         },
         fft::FftState,
         math::{
@@ -433,8 +431,8 @@ pub mod fixed {
         mdct::Mdct,
         tables::{E_MEANS, MDCT48000_960, PREEMPH48000, WINDOW120},
         vq::{
-            exp_rotation, inner_prod_norm, inner_prod_norm_shift, normalise_residual,
-            renormalise_vector,
+            exp_rotation, inner_prod_norm, inner_prod_norm_shift, normalise_residual, pvq_search,
+            renormalise_vector, stereo_itheta,
         },
     };
 }
