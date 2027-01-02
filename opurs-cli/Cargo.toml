@@ -1,13 +1,22 @@
 [package]
 name = "opurs-cli"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
+
 repository = "https://github.com/dignifiedquire/opurs"
-publish = false
+description = "Inspects, decodes and encodes .opus files, without a C library"
+
+license = "BSD-3-Clause AND BSD-2-Clause AND TU-Berlin-1.0"
+keywords = ["opus", "audio", "ogg", "encoder", "decoder"]
+categories = ["command-line-utilities", "multimedia::audio", "multimedia::encoding"]
+
+exclude = ["/cliff.toml"]
 
 [package.metadata.release]
-release = false
+# cargo-release runs the hook in a dry run as well, and sets DRY_RUN there.
+pre-release-hook = ["sh", "-c", "[ \"$DRY_RUN\" = true ] || git cliff --config cliff.toml --prepend CHANGELOG.md --tag opurs-cli-v{{version}} --unreleased"]
+pre-release-replacements = []
 
 [features]
 default = ["simd"]
@@ -16,7 +25,7 @@ simd = ["opurs/simd"]
 [dependencies]
 # The default features would also be on for the other crates of a workspace build without them.
 opurs = { path = "..", version = "0.1.0", default-features = false, features = ["std"] }
-moggy = { path = "../moggy", version = "0.0.0" }
+moggy = { path = "../moggy", version = "0.1.0" }
 clap = { version = "4", features = ["derive"] }
 claxon = "0.4.3"
 crc = "3.2.1"

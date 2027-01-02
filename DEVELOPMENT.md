@@ -125,6 +125,13 @@ If the DNN models have changed, release them first, always as a new minor versio
 cargo release minor -p opurs-weights --execute
 ```
 
+`moggy` and `opurs-cli` have releases of their own. `opurs-cli` needs the other two, so it comes last:
+
+```bash
+cargo release minor -p moggy --execute
+cargo release minor -p opurs-cli --execute
+```
+
 Do not start `cargo release` again after an error, because it would take the next version:
 
 - **The upload failed:** if crates.io does not have the version, remove the release commit with `git reset --hard HEAD~1` and try again.
