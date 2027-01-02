@@ -19,7 +19,7 @@ use libopus_sys::{
     OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
     OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-use opurs::{Channels, SampleRate, packet::Packet};
+use opurs::{Channels, Float, SampleRate, packet::Packet};
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use opurs::{
     dred::{Dred, DredDecoder, Processing},
@@ -32,20 +32,16 @@ use opurs::{
 use opurs_tools::packet_parts::encode_lacing_length;
 use opurs_tools::{
     packet_parts::{Delimiter, FrameCode, PacketParts},
-    parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat},
+    parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, Reference, SampleFormat},
 };
 use proptest::{prelude::*, test_runner::TestCaseError};
 #[cfg(feature = "qext")]
 use test_common::qext_packet;
 use test_common::{
-    CONTROL_PROBES,
+    CONTROL_PROBES, arithmetic_tests,
     signal::{Signal, render, signal},
 };
 
-#[cfg(not(feature = "qext"))]
-const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
-#[cfg(feature = "qext")]
-const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
 /// Encoder frame durations, in units of 2.5 ms.
 const FRAME_UNITS: &[i32] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 
@@ -236,7 +232,7 @@ fn stream() -> impl Strategy<Value = Stream> {
             frames,
         });
     (
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(Float::SAMPLE_RATES),
         1..=2i32,
         prop::sample::select(
             &[
@@ -359,7 +355,7 @@ fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
     Just(OsceBweSetup::default())
 }
 
-fn reception(network: Network) -> BoxedStrategy<Reception> {
+fn reception<A: Reference>(network: Network) -> BoxedStrategy<Reception> {
     let received = prop_oneof![
         6 => Just(Reception::Received),
         1 => (any::<usize>(), 1..=255u8).prop_map(|(at, xor)| Reception::Corrupted { at, xor }),
@@ -371,19 +367,19 @@ fn reception(network: Network) -> BoxedStrategy<Reception> {
             4 => received,
             1 => Just(Reception::Lost),
             1 => Just(Reception::LostWithFec),
-            dred_weight() => dred_recovery(),
+            dred_weight::<A>() => dred_recovery(),
         ]
         .boxed(),
     }
 }
 
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
-fn dred_weight() -> u32 {
-    2
+fn dred_weight<A: Reference>() -> u32 {
+    if A::HAS_DRED { 2 } else { 0 }
 }
 
 #[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
-fn dred_weight() -> u32 {
+fn dred_weight<A: Reference>() -> u32 {
     0
 }
 
@@ -405,7 +401,7 @@ fn dred_recovery() -> BoxedStrategy<Reception> {
         ],
         prop_oneof![
             3 => Just(SampleRate::Hz48000),
-            1 => prop::sample::select(SAMPLE_RATES)
+            1 => prop::sample::select(Float::SAMPLE_RATES)
                 .prop_map(|rate| SampleRate::try_from(rate).expect("valid rate")),
         ],
         prop_oneof![
@@ -441,10 +437,10 @@ fn dred_recovery() -> BoxedStrategy<Reception> {
     Just(Reception::Lost).boxed()
 }
 
-fn step(network: Network) -> impl Strategy<Value = Step> {
+fn step<A: Reference>(network: Network) -> impl Strategy<Value = Step> {
     (
         prop::option::weighted(0.1, decoder_control()),
-        reception(network),
+        reception::<A>(network),
         prop_oneof![
             Just(SampleFormat::I16),
             Just(SampleFormat::I24),
@@ -464,13 +460,13 @@ fn step(network: Network) -> impl Strategy<Value = Step> {
         })
 }
 
-fn scenario(network: Network) -> impl Strategy<Value = Scenario> {
+fn scenario<A: Reference>(network: Network) -> impl Strategy<Value = Scenario> {
     (
         stream(),
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(A::SAMPLE_RATES),
         1..=2i32,
         osce_bwe_setup(),
-        prop::collection::vec(step(network), 1..48),
+        prop::collection::vec(step::<A>(network), 1..48),
     )
         .prop_map(
             |(mut stream, mut decoder_rate, decoder_channels, setup, steps)| {
@@ -703,11 +699,15 @@ fn format_op(op: &DecoderOp) -> String {
 }
 
 /// Runs `scenario` through opurs and C and fails on the first divergence.
-fn run(scenario: &Scenario, network: Network) -> Result<(), TestCaseError> {
+fn run<A: Reference>(
+    arithmetic: A,
+    scenario: &Scenario,
+    network: Network,
+) -> Result<(), TestCaseError> {
     let packets = encode(&scenario.stream);
     let sample_rate = SampleRate::try_from(scenario.decoder_rate).expect("valid rate");
     let channels = Channels::try_from(scenario.decoder_channels).expect("valid channels");
-    let mut pair = DecoderPair::new(sample_rate, channels)
+    let mut pair = DecoderPair::with_arithmetic(arithmetic, sample_rate, channels)
         .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
     let ops = build_decoder_ops(scenario, &packets, network);
     for (index, op) in scenario.decoder_setup.iter().chain(&ops).enumerate() {
@@ -721,28 +721,27 @@ fn arch_level() -> impl Strategy<Value = i32> {
     prop::sample::select(parity::arch_levels())
 }
 
-proptest! {
-    #[test]
-    fn decoder_matches_c_on_received_packets(
-        scenario in scenario(Network::Reliable),
+fn decoder_matches_c_on_received_packets<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        scenario in scenario::<A>(Network::Reliable),
         level in arch_level(),
-    ) {
+    )| {
         parity::set_arch_cap(level);
-        run(&scenario, Network::Reliable)?;
-    }
-
-    #[test]
-    fn decoder_matches_c_through_packet_loss(
-        scenario in scenario(Network::Lossy),
-        level in arch_level(),
-    ) {
-        parity::set_arch_cap(level);
-        run(&scenario, Network::Lossy)?;
-    }
+        run(arithmetic, &scenario, Network::Reliable)?;
+    });
 }
 
-#[test]
-fn hybrid_packets_too_short_for_their_redundancy_decode_as_in_c() {
+fn decoder_matches_c_through_packet_loss<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        scenario in scenario::<A>(Network::Lossy),
+        level in arch_level(),
+    )| {
+        parity::set_arch_cap(level);
+        run(arithmetic, &scenario, Network::Lossy)?;
+    });
+}
+
+fn hybrid_packets_too_short_for_their_redundancy_decode_as_in_c<A: Reference>(arithmetic: A) {
     let redundancy_exceeds_the_packet = [
         0x78, 0x14, 0x01, 0xa7, 0x9c, 0xb8, 0xec, 0xbf, 0x88, 0x0d, 0x3a, 0xfb, 0x82, 0x41, 0xa0,
         0x8b, 0xc3, 0xfd, 0xb0, 0xf6, 0xfe, 0xbb, 0x66, 0xe6,
@@ -757,7 +756,8 @@ fn hybrid_packets_too_short_for_their_redundancy_decode_as_in_c() {
         &redundancy_overlaps_the_silk_data[..],
     ] {
         let mut pair =
-            DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
+            DecoderPair::with_arithmetic(arithmetic, SampleRate::Hz48000, Channels::Mono)
+                .expect("valid decoder");
         for packet in [packet, &[]] {
             let op = DecoderOp::Decode {
                 packet: packet.to_vec(),
@@ -814,10 +814,16 @@ fn ops_with_losses(
 }
 
 /// Applies `ops` to a stereo decoder at each SIMD tier and fails on the first difference from C.
-fn compare_at_every_tier(context: &str, sample_rate: SampleRate, ops: &[DecoderOp]) {
+fn compare_at_every_tier<A: Reference>(
+    arithmetic: A,
+    context: &str,
+    sample_rate: SampleRate,
+    ops: &[DecoderOp],
+) {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        let mut pair = DecoderPair::new(sample_rate, Channels::Stereo).expect("valid decoder");
+        let mut pair = DecoderPair::with_arithmetic(arithmetic, sample_rate, Channels::Stereo)
+            .expect("valid decoder");
         for (index, op) in ops.iter().enumerate() {
             if let Err(divergence) = pair.apply(op) {
                 panic!(
@@ -853,8 +859,7 @@ fn signals_near_the_pitch_limits(sample_rate: i32) -> Vec<Signal> {
     signals
 }
 
-#[test]
-fn losses_near_the_pitch_limits_match_c() {
+fn losses_near_the_pitch_limits_match_c<A: Reference>(arithmetic: A) {
     for signal in signals_near_the_pitch_limits(48_000) {
         for frame_units in [1, 2, 4, 8] {
             // The noise takes over after 100 ms.
@@ -869,6 +874,7 @@ fn losses_near_the_pitch_limits_match_c() {
                 let end = frames + first;
                 let lost = [frames..end, end + gap..end + gap + second];
                 compare_at_every_tier(
+                    arithmetic,
                     &format!("{signal:?}, {frame_units} * 2.5 ms, {lost:?}"),
                     SampleRate::Hz48000,
                     &ops_with_losses(&packets, SampleRate::Hz48000, &lost),
@@ -878,8 +884,7 @@ fn losses_near_the_pitch_limits_match_c() {
     }
 }
 
-#[test]
-fn losses_after_level_changes_match_c() {
+fn losses_after_level_changes_match_c<A: Reference>(arithmetic: A) {
     for hz in [70, 150, 300, 480] {
         for (before, after) in [(12_000, 1_500), (1_500, 12_000), (12_000, 7_000)] {
             for frames in 1..10 {
@@ -892,6 +897,7 @@ fn losses_after_level_changes_match_c() {
                 );
                 let lost = 30 + frames..30 + frames + 8;
                 compare_at_every_tier(
+                    arithmetic,
                     &format!("{before:?} to {after:?}, {lost:?}"),
                     SampleRate::Hz48000,
                     &ops_with_losses(&packets, SampleRate::Hz48000, &[lost]),
@@ -901,8 +907,7 @@ fn losses_after_level_changes_match_c() {
     }
 }
 
-#[test]
-fn losses_after_a_reset_match_c() {
+fn losses_after_a_reset_match_c<A: Reference>(arithmetic: A) {
     let signal = Signal::Square {
         hz: 200,
         amplitude: 9_000,
@@ -912,7 +917,12 @@ fn losses_after_a_reset_match_c() {
     let mut ops = ops_with_losses(&packets, SampleRate::Hz48000, &lost);
     for reset in [13, 12, 11, 10] {
         ops.insert(reset, DecoderOp::Reset);
-        compare_at_every_tier(&format!("reset at {reset}"), SampleRate::Hz48000, &ops);
+        compare_at_every_tier(
+            arithmetic,
+            &format!("reset at {reset}"),
+            SampleRate::Hz48000,
+            &ops,
+        );
         ops.remove(reset);
     }
 }
@@ -925,6 +935,7 @@ fn losses_at_96_khz_match_c() {
             let packets = celt_packets(96_000, frame_units, &[(signal.clone(), 60)]);
             for lost in [[30..31, 33..34], [30..33, 36..40], [30..55, 57..59]] {
                 compare_at_every_tier(
+                    Float,
                     &format!("{signal:?}, {frame_units} * 2.5 ms, {lost:?}"),
                     SampleRate::Hz96000,
                     &ops_with_losses(&packets, SampleRate::Hz96000, &lost),
@@ -971,6 +982,7 @@ fn mode_changes_at_96_khz_match_c() {
         .collect();
     for lost in [&[][..], &changes] {
         compare_at_every_tier(
+            Float,
             &format!("{lost:?}"),
             SampleRate::Hz96000,
             &ops_with_losses(&packets, SampleRate::Hz96000, lost),
@@ -1055,7 +1067,7 @@ fn changes_of_the_concealment_within_a_loss_match_c() {
             .flatten()
             .cloned()
             .collect();
-        compare_at_every_tier(context, SampleRate::Hz48000, &ops);
+        compare_at_every_tier(Float, context, SampleRate::Hz48000, &ops);
     }
 }
 
@@ -1539,8 +1551,7 @@ fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
     result.expect("matches C");
 }
 
-#[test]
-fn output_above_twice_full_scale_matches_c_in_24_bits() {
+fn output_above_twice_full_scale_matches_c_in_24_bits<A: Reference>(arithmetic: A) {
     let packets = encode(&Stream {
         sample_rate: 48_000,
         channels: 2,
@@ -1555,7 +1566,8 @@ fn output_above_twice_full_scale_matches_c_in_24_bits() {
             frames: 5,
         }],
     });
-    let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+    let mut pair = DecoderPair::with_arithmetic(arithmetic, SampleRate::Hz48000, Channels::Stereo)
+        .expect("valid decoder");
     pair.apply(&DecoderOp::SetGain(20 << 8))
         .expect("valid gain");
     for packet in packets {
@@ -1831,9 +1843,9 @@ fn qext_payloads_around_the_largest_size_decode_as_in_c() {
     }
 }
 
-#[test]
-fn typed_complexity_rejects_the_values_c_rejects() {
-    let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+fn typed_complexity_rejects_the_values_c_rejects<A: Reference>(arithmetic: A) {
+    let mut pair = DecoderPair::with_arithmetic(arithmetic, SampleRate::Hz48000, Channels::Stereo)
+        .expect("valid decoder");
     for &value in CONTROL_PROBES {
         let op = DecoderOp::SetComplexity(value);
         if let Err(divergence) = pair.apply(&op) {
@@ -1843,8 +1855,7 @@ fn typed_complexity_rejects_the_values_c_rejects() {
 }
 
 /// The counters of the concealment stop at 10000 units of 2.5 ms.
-#[test]
-fn losses_longer_than_the_counters_of_the_concealment_match_c() {
+fn losses_longer_than_the_counters_of_the_concealment_match_c<A: Reference>(arithmetic: A) {
     for mode in [MODE_CELT_ONLY, MODE_HYBRID] {
         let packets = encode(&Stream {
             sample_rate: 48000,
@@ -1878,7 +1889,7 @@ fn losses_longer_than_the_counters_of_the_concealment_match_c() {
             ops.resize(ops.len() + losses, decode(&Vec::new(), 120 * units));
             ops.extend(after.iter().map(|packet| decode(packet, 960)));
             let context = format!("mode {mode}, losses of {units} units");
-            compare_at_every_tier(&context, SampleRate::Hz48000, &ops);
+            compare_at_every_tier(arithmetic, &context, SampleRate::Hz48000, &ops);
         }
     }
 }
@@ -1954,23 +1965,22 @@ fn arbitrary_ops(sample_rate: i32, config: u8) -> impl Strategy<Value = Vec<Deco
     prop::collection::vec(op, 1..24)
 }
 
-proptest! {
-    // No encoder writes most of these packets, for example the energies far above full scale.
-    #[test]
-    fn decoder_matches_c_for_arbitrary_packets(
-        (sample_rate, ops) in (prop::sample::select(SAMPLE_RATES), 0..64u8)
+/// No encoder writes most of these packets, for example the energies far above full scale.
+fn decoder_matches_c_for_arbitrary_packets<A: Reference>(arithmetic: A) {
+    proptest!(|(
+        (sample_rate, ops) in (prop::sample::select(A::SAMPLE_RATES), 0..64u8)
             .prop_flat_map(|(rate, config)| (Just(rate), arbitrary_ops(rate, config))),
         channels in prop_oneof![Just(Channels::Mono), Just(Channels::Stereo)],
         level in arch_level(),
-    ) {
+    )| {
         parity::set_arch_cap(level);
         let sample_rate = SampleRate::try_from(sample_rate).expect("valid rate");
-        let mut pair = DecoderPair::new(sample_rate, channels).expect("valid decoder");
+        let mut pair = DecoderPair::with_arithmetic(arithmetic, sample_rate, channels).expect("valid decoder");
         for (index, op) in ops.iter().enumerate() {
             let result = pair.apply(op);
             prop_assert!(result.is_ok(), "op {index} {}: {result:?}", format_op(op));
         }
-    }
+    });
 }
 
 /// Returns a packet of CELT frames with the extensions that give `payloads` to its frames.
@@ -2078,4 +2088,17 @@ fn qext_payload_of_a_later_frame_changes_its_audio() {
     assert_eq!(frame(&with_payloads, 0), frame(&without, 0));
     assert_ne!(frame(&with_payloads, 1), frame(&without, 1));
     assert_ne!(frame(&with_payloads, 2), frame(&without, 2));
+}
+
+arithmetic_tests! {
+    decoder_matches_c_on_received_packets,
+    decoder_matches_c_through_packet_loss,
+    hybrid_packets_too_short_for_their_redundancy_decode_as_in_c,
+    losses_near_the_pitch_limits_match_c,
+    losses_after_level_changes_match_c,
+    losses_after_a_reset_match_c,
+    output_above_twice_full_scale_matches_c_in_24_bits,
+    typed_complexity_rejects_the_values_c_rejects,
+    losses_longer_than_the_counters_of_the_concealment_match_c,
+    decoder_matches_c_for_arbitrary_packets,
 }

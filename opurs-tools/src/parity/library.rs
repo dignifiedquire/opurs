@@ -14,11 +14,20 @@ pub trait Reference: Arithmetic {
     const C: &'static Library;
     /// The functions of the custom codecs.
     const CUSTOM_C: &'static CustomLibrary;
+    /// The sample rates in Hz that both support.
+    const SAMPLE_RATES: &'static [i32];
+    /// Whether both have DRED.
+    const HAS_DRED: bool;
 }
 
 impl Reference for Float {
     const C: &'static Library = &Library::FLOAT;
     const CUSTOM_C: &'static CustomLibrary = &CustomLibrary::FLOAT;
+    #[cfg(not(feature = "qext"))]
+    const SAMPLE_RATES: &'static [i32] = &[8000, 12000, 16000, 24000, 48000];
+    #[cfg(feature = "qext")]
+    const SAMPLE_RATES: &'static [i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
+    const HAS_DRED: bool = cfg!(feature = "dred");
 }
 
 /// Declares a table of C functions and its value for each build of C.
