@@ -616,6 +616,62 @@ pub(crate) fn cubic_unquant(
     (1u32 << b) - 1
 }
 
+/// Codes `k` pulses in the main stream and their refinement in the quality extension.
+///
+/// The result and the other parameters are those of [`alg_quant`], but `x` stays rotated.
+// Upstream C: celt/vq.c:alg_quant
+#[cfg(feature = "qext")]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+fn quant_refined(
+    x: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    b: usize,
+    enc: &mut RangeCoder<'_>,
+    gain: f32,
+    resynth: Resynthesis,
+    ext_enc: &mut RangeCoder<'_>,
+    extra_bits: i32,
+) -> u32 {
+    let n = x.len();
+    let up = (1 << extra_bits) - 1;
+    if n == 2 {
+        let mut up_iy = [0i32; 2];
+        let (yy, refine) = pvq_search_n2(x, iy, &mut up_iy, k, up);
+        let collapse_mask = extract_collapse_mask(&up_iy, b);
+        encode_pulses(&iy[..n], k, enc);
+        ext_enc.encode_uint((refine + (up - 1) / 2) as u32, up as u32);
+        if resynth == Resynthesis::Run {
+            normalise_residual(&up_iy, x, yy, gain);
+        }
+        collapse_mask
+    } else {
+        let mut up_iy = [0i32; PVQ_SCRATCH_LEN];
+        let up_iy = &mut up_iy[..n];
+        let mut refine = [0i32; PVQ_SCRATCH_LEN];
+        let refine = &mut refine[..n];
+        let yy = pvq_search_extra(x, iy, up_iy, k, up, refine);
+        let collapse_mask = extract_collapse_mask(up_iy, b);
+        encode_pulses(&iy[..n], k, enc);
+        let bits_left = ext_enc.buffer_bits() - ext_enc.tell();
+        let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
+            3
+        } else {
+            1
+        };
+        for &refine_i in refine.iter().take(n - 1) {
+            ext_enc.encode_refinement(refine_i, up, extra_bits, large_logp);
+        }
+        if iy[n - 1] == 0 {
+            ext_enc.encode_bits(u32::from(up_iy[n - 1] < 0), 1);
+        }
+        if resynth == Resynthesis::Run {
+            normalise_residual(up_iy, x, yy, gain);
+        }
+        collapse_mask
+    }
+}
+
 /// Encodes a band with the algebraic pulse-vector quantizer, using `k` pulses.
 ///
 /// This returns a mask indicating which of the `b` blocks in the band received
@@ -648,71 +704,86 @@ pub(crate) fn alg_quant(
     exp_rotation(x, Rotation::Forward, b, k, spread);
 
     #[cfg(feature = "qext")]
-    let collapse_mask;
-    #[cfg(not(feature = "qext"))]
-    let collapse_mask;
-
-    #[cfg(feature = "qext")]
-    {
-        if n == 2 && extra_bits >= 2 {
-            let mut up_iy = [0i32; 2];
-            let up = (1 << extra_bits) - 1;
-            let (yy, refine) = pvq_search_n2(x, iy, &mut up_iy, k, up);
-            collapse_mask = extract_collapse_mask(&up_iy, b);
-            encode_pulses(&iy[..n], k, enc);
-            ext_enc.encode_uint((refine + (up - 1) / 2) as u32, up as u32);
-            if resynth == Resynthesis::Run {
-                normalise_residual(&up_iy, x, yy, gain);
-                exp_rotation(x, Rotation::Inverse, b, k, spread);
-            }
-        } else if extra_bits >= 2 {
-            let mut up_iy = [0i32; PVQ_SCRATCH_LEN];
-            let up_iy = &mut up_iy[..n];
-            let mut refine = [0i32; PVQ_SCRATCH_LEN];
-            let refine = &mut refine[..n];
-            let up = (1 << extra_bits) - 1;
-            let yy = pvq_search_extra(x, iy, up_iy, k, up, refine);
-            collapse_mask = extract_collapse_mask(up_iy, b);
-            encode_pulses(&iy[..n], k, enc);
-            let bits_left = ext_enc.buffer_bits() - ext_enc.tell();
-            let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
-                3
-            } else {
-                1
-            };
-            for &refine_i in refine.iter().take(n - 1) {
-                ext_enc.encode_refinement(refine_i, up, extra_bits, large_logp);
-            }
-            if iy[n - 1] == 0 {
-                ext_enc.encode_bits(u32::from(up_iy[n - 1] < 0), 1);
-            }
-            if resynth == Resynthesis::Run {
-                normalise_residual(up_iy, x, yy, gain);
-                exp_rotation(x, Rotation::Inverse, b, k, spread);
-            }
-        } else {
-            let yy = pvq_search(x, iy, k, arch, search);
-            collapse_mask = extract_collapse_mask(&iy[..n], b);
-            encode_pulses(&iy[..n], k, enc);
-            if resynth == Resynthesis::Run {
-                normalise_residual(iy, x, yy, gain);
-                exp_rotation(x, Rotation::Inverse, b, k, spread);
-            }
-        }
-    }
-
-    #[cfg(not(feature = "qext"))]
-    {
-        let yy = pvq_search(x, iy, k, arch, search);
-        collapse_mask = extract_collapse_mask(&iy[..n], b);
-        encode_pulses(&iy[..n], k, enc);
+    if extra_bits >= 2 {
+        let collapse_mask = quant_refined(x, iy, k, b, enc, gain, resynth, ext_enc, extra_bits);
         if resynth == Resynthesis::Run {
-            normalise_residual(iy, x, yy, gain);
             exp_rotation(x, Rotation::Inverse, b, k, spread);
         }
+        return collapse_mask;
     }
 
+    let yy = pvq_search(x, iy, k, arch, search);
+    let collapse_mask = extract_collapse_mask(&iy[..n], b);
+    encode_pulses(&iy[..n], k, enc);
+    if resynth == Resynthesis::Run {
+        normalise_residual(iy, x, yy, gain);
+        exp_rotation(x, Rotation::Inverse, b, k, spread);
+    }
     collapse_mask
+}
+
+/// Decodes the refinement of the pulses `iy`, and returns the energy of the result.
+// Upstream C: celt/vq.c:alg_unquant
+#[cfg(feature = "qext")]
+fn unquant_refinement(
+    iy: &mut [i32],
+    k: i32,
+    ext_dec: &mut RangeCoder<'_>,
+    extra_bits: i32,
+) -> f32 {
+    let n = iy.len();
+    let up = (1 << extra_bits) - 1;
+    if n == 2 {
+        let refine = ext_dec.decode_uint(up as u32) as i32 - (up - 1) / 2;
+        iy[0] *= up;
+        iy[1] *= up;
+        if iy[1] == 0 {
+            iy[1] = if iy[0] > 0 { -refine } else { refine };
+            iy[0] += if i64::from(refine) * i64::from(iy[0]) > 0 {
+                -refine
+            } else {
+                refine
+            };
+        } else if iy[1] > 0 {
+            iy[0] += refine;
+            iy[1] -= refine * if iy[0] > 0 { 1 } else { -1 };
+        } else {
+            iy[0] -= refine;
+            iy[1] -= refine * if iy[0] > 0 { 1 } else { -1 };
+        }
+        iy[0] as f32 * iy[0] as f32 + iy[1] as f32 * iy[1] as f32
+    } else {
+        let bits_left = ext_dec.buffer_bits() - ext_dec.tell();
+        let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
+            3
+        } else {
+            1
+        };
+        let mut refine = [0i32; PVQ_SCRATCH_LEN];
+        let refine = &mut refine[..n];
+        for refine_i in refine.iter_mut().take(n - 1) {
+            *refine_i = ext_dec.decode_refinement(up, extra_bits, large_logp);
+        }
+        let sign = if iy[n - 1] == 0 {
+            ext_dec.decode_bits(1) != 0
+        } else {
+            iy[n - 1] < 0
+        };
+        for (iy_i, &refine_i) in iy.iter_mut().zip(refine.iter()).take(n - 1) {
+            *iy_i = *iy_i * up + refine_i;
+        }
+        iy[n - 1] = up * k;
+        let tail_abs_sum: i32 = iy.iter().take(n - 1).map(|v| v.abs()).sum();
+        iy[n - 1] -= tail_abs_sum;
+        if sign {
+            iy[n - 1] = -iy[n - 1];
+        }
+        let mut yy64: f32 = 0.0;
+        for iy_i in iy.iter().take(n) {
+            yy64 += *iy_i as f32 * *iy_i as f32;
+        }
+        yy64
+    }
 }
 
 /// Decodes the pulse vector of [`alg_quant`] to produce the final normalized signal in the band.
@@ -736,67 +807,15 @@ pub(crate) fn alg_unquant(
     let n = x.len();
     debug_assert!(k > 0);
     debug_assert!(n > 1);
-    #[cfg(feature = "qext")]
-    let mut ryy = decode_pulses(&mut iy[..n], k, dec);
-    #[cfg(not(feature = "qext"))]
     let ryy = decode_pulses(&mut iy[..n], k, dec);
-
     #[cfg(feature = "qext")]
-    {
-        if n == 2 && extra_bits >= 2 {
-            let up = (1 << extra_bits) - 1;
-            let refine = ext_dec.decode_uint(up as u32) as i32 - (up - 1) / 2;
-            iy[0] *= up;
-            iy[1] *= up;
-            if iy[1] == 0 {
-                iy[1] = if iy[0] > 0 { -refine } else { refine };
-                iy[0] += if i64::from(refine) * i64::from(iy[0]) > 0 {
-                    -refine
-                } else {
-                    refine
-                };
-            } else if iy[1] > 0 {
-                iy[0] += refine;
-                iy[1] -= refine * if iy[0] > 0 { 1 } else { -1 };
-            } else {
-                iy[0] -= refine;
-                iy[1] -= refine * if iy[0] > 0 { 1 } else { -1 };
-            }
-            ryy = iy[0] as f32 * iy[0] as f32 + iy[1] as f32 * iy[1] as f32;
-        } else if extra_bits >= 2 {
-            let up = (1 << extra_bits) - 1;
-            let bits_left = ext_dec.buffer_bits() - ext_dec.tell();
-            let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
-                3
-            } else {
-                1
-            };
-            let mut refine = [0i32; PVQ_SCRATCH_LEN];
-            let refine = &mut refine[..n];
-            for refine_i in refine.iter_mut().take(n - 1) {
-                *refine_i = ext_dec.decode_refinement(up, extra_bits, large_logp);
-            }
-            let sign = if iy[n - 1] == 0 {
-                ext_dec.decode_bits(1) != 0
-            } else {
-                iy[n - 1] < 0
-            };
-            for (iy_i, &refine_i) in iy.iter_mut().zip(refine.iter()).take(n - 1) {
-                *iy_i = *iy_i * up + refine_i;
-            }
-            iy[n - 1] = up * k;
-            let tail_abs_sum: i32 = iy.iter().take(n - 1).map(|v| v.abs()).sum();
-            iy[n - 1] -= tail_abs_sum;
-            if sign {
-                iy[n - 1] = -iy[n - 1];
-            }
-            let mut yy64: f32 = 0.0;
-            for iy_i in iy.iter().take(n) {
-                yy64 += *iy_i as f32 * *iy_i as f32;
-            }
-            ryy = yy64;
-        }
-    }
+    let ryy = if extra_bits >= 2 {
+        unquant_refinement(&mut iy[..n], k, ext_dec, extra_bits)
+    } else {
+        ryy as f32
+    };
+    #[cfg(not(feature = "qext"))]
+    let ryy = ryy as f32;
 
     normalise_residual(iy, x, ryy, gain);
     exp_rotation(x, Rotation::Inverse, b, k, spread);

@@ -698,7 +698,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
                 let mut dec = RangeCoder::new_decoder(&packet);
                 *energy = 0.0;
                 for (pulses, &k) in split(pulses, case.sizes).zip(case.pulses) {
-                    *energy += decode_pulses(pulses, k, &mut dec);
+                    *energy += decode_pulses(pulses, k, &mut dec) as f32;
                 }
             },
             |packet, (pulses, energy)| {

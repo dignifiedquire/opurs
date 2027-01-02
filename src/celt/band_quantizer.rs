@@ -566,30 +566,10 @@ impl BandCtx<'_, '_> {
                 ec,
             );
             let n_bits = n as i32;
-            let imid = sctx.imid;
-            let iside = sctx.iside;
             let mut delta = sctx.delta;
             let itheta = sctx.itheta;
             let qalloc = sctx.qalloc;
-            #[cfg(feature = "qext")]
-            let mid: f32;
-            #[cfg(feature = "qext")]
-            let side: f32;
-            #[cfg(not(feature = "qext"))]
-            let mid: f32;
-            #[cfg(not(feature = "qext"))]
-            let side: f32;
-            #[cfg(feature = "qext")]
-            {
-                let _ = (imid, iside);
-                mid = cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-                side = cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            }
-            #[cfg(not(feature = "qext"))]
-            {
-                mid = 1.0f32 / 32768.0f32 * imid as f32;
-                side = 1.0f32 / 32768.0f32 * iside as f32;
-            }
+            let (mid, side) = split_gains(&sctx);
             // The quieter half of a time split gets more bits than its energy calls for. The first
             // branch approximates pre-echo masking, and the second one forward masking.
             if b0 > 1 && itheta & 0x3fff != 0 {
@@ -782,19 +762,10 @@ impl BandCtx<'_, '_> {
                             x.fill(0.0);
                         } else {
                             if let Some(lb) = lowband {
-                                for (x, &l) in x.iter_mut().zip(lb) {
-                                    // About 48 dB below the RMS of `lowband`.
-                                    let mut tmp = 1.0f32 / 256.0f32;
-                                    self.seed = lcg_rand(self.seed);
-                                    tmp = if self.seed & 0x8000 != 0 { tmp } else { -tmp };
-                                    *x = l + tmp;
-                                }
+                                self.seed = fold(x, lb, self.seed);
                                 cm = fill;
                             } else {
-                                for x in x.iter_mut() {
-                                    self.seed = lcg_rand(self.seed);
-                                    *x = (self.seed as i32 >> 20) as f32;
-                                }
+                                self.seed = fill_noise(x, self.seed);
                                 cm = cm_mask;
                             }
                             renormalise_vector(x, gain, self.arch);
@@ -811,19 +782,10 @@ impl BandCtx<'_, '_> {
                             x.fill(0.0);
                         } else {
                             if let Some(lb) = lowband {
-                                for (x, &l) in x.iter_mut().zip(lb) {
-                                    // About 48 dB below the RMS of `lowband`.
-                                    let mut tmp = 1.0f32 / 256.0f32;
-                                    self.seed = lcg_rand(self.seed);
-                                    tmp = if self.seed & 0x8000 != 0 { tmp } else { -tmp };
-                                    *x = l + tmp;
-                                }
+                                self.seed = fold(x, lb, self.seed);
                                 cm = fill;
                             } else {
-                                for x in x.iter_mut() {
-                                    self.seed = lcg_rand(self.seed);
-                                    *x = (self.seed as i32 >> 20) as f32;
-                                }
+                                self.seed = fill_noise(x, self.seed);
                                 cm = cm_mask;
                             }
                             renormalise_vector(x, gain, self.arch);
@@ -1049,10 +1011,7 @@ impl BandCtx<'_, '_> {
             }
             blocks <<= recombine;
             if let Some(lbo) = lowband_out {
-                let gain = sqrt(n as i32 as f32);
-                for (lbo, &x) in lbo[..n].iter_mut().zip(&*x) {
-                    *lbo = gain * x;
-                }
+                scale_folding(&mut lbo[..n], x);
             }
             cm &= (1 << blocks) - 1;
         }
@@ -1115,30 +1074,10 @@ impl BandCtx<'_, '_> {
             ec,
         );
         let inv = sctx.inv;
-        let imid: i32 = sctx.imid;
-        let iside: i32 = sctx.iside;
         let delta: i32 = sctx.delta;
         let itheta: i32 = sctx.itheta;
         let qalloc: i32 = sctx.qalloc;
-        #[cfg(feature = "qext")]
-        let mid: f32;
-        #[cfg(feature = "qext")]
-        let side: f32;
-        #[cfg(not(feature = "qext"))]
-        let mid: f32;
-        #[cfg(not(feature = "qext"))]
-        let side: f32;
-        #[cfg(feature = "qext")]
-        {
-            let _ = (imid, iside);
-            mid = cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            side = cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-        }
-        #[cfg(not(feature = "qext"))]
-        {
-            mid = 1.0f32 / 32768.0f32 * imid as f32;
-            side = 1.0f32 / 32768.0f32 * iside as f32;
-        }
+        let (mid, side) = split_gains(&sctx);
         // Mid and side are orthogonal. With two samples, a sign is enough to derive one of them
         // from the other.
         if n == 2 {
@@ -1198,16 +1137,7 @@ impl BandCtx<'_, '_> {
                 y[1] = sign as f32 * x[0];
             }
             if self.resynth == Resynthesis::Run {
-                x[0] *= mid;
-                x[1] *= mid;
-                y[0] *= side;
-                y[1] *= side;
-                let tmp0 = x[0];
-                x[0] = tmp0 - y[0];
-                y[0] += tmp0;
-                let tmp1 = x[1];
-                x[1] = tmp1 - y[1];
-                y[1] += tmp1;
+                merge_pair(x, y, mid, side);
             }
         } else {
             mbits = if 0
@@ -1513,6 +1443,82 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
         let r = *yv;
         *xv = lgain * (l - r);
         *yv = rgain * (l + r);
+    }
+}
+
+/// Returns the gains of both vectors of a split.
+#[inline]
+fn split_gains(split: &SplitCtx) -> (f32, f32) {
+    #[cfg(feature = "qext")]
+    {
+        let _ = (split.imid, split.iside);
+        let theta = split.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32);
+        (cos_norm2(theta), cos_norm2(1.0f32 - theta))
+    }
+    #[cfg(not(feature = "qext"))]
+    {
+        let gain = |gain: i32| 1.0f32 / 32768.0f32 * gain as f32;
+        (gain(split.imid), gain(split.iside))
+    }
+}
+
+/// Fills `x` with noise, and returns the new state of the noise generator.
+// Upstream C: celt/bands.c:quant_partition
+#[inline]
+fn fill_noise(x: &mut [f32], mut seed: u32) -> u32 {
+    for x in x {
+        seed = lcg_rand(seed);
+        *x = (seed as i32 >> 20) as f32;
+    }
+    seed
+}
+
+/// Copies `lowband` with a bit of noise, and returns the new state of the noise generator.
+// Upstream C: celt/bands.c:quant_partition
+#[inline]
+fn fold(x: &mut [f32], lowband: &[f32], mut seed: u32) -> u32 {
+    for (x, &l) in x.iter_mut().zip(lowband) {
+        // About 48 dB below the RMS of `lowband`.
+        let mut tmp = 1.0f32 / 256.0f32;
+        seed = lcg_rand(seed);
+        tmp = if seed & 0x8000 != 0 { tmp } else { -tmp };
+        *x = l + tmp;
+    }
+    seed
+}
+
+/// Copies a band for folding, scaled from a norm of 1 to an RMS of 1.
+// Upstream C: celt/bands.c:quant_band
+#[inline]
+fn scale_folding(out: &mut [f32], x: &[f32]) {
+    let gain = sqrt(x.len() as i32 as f32);
+    for (out, &x) in out.iter_mut().zip(x) {
+        *out = gain * x;
+    }
+}
+
+/// Replaces mid and side by left and right, in a band with two samples.
+// Upstream C: celt/bands.c:quant_band_stereo
+#[inline]
+fn merge_pair(x: &mut [f32], y: &mut [f32], mid: f32, side: f32) {
+    x[0] *= mid;
+    x[1] *= mid;
+    y[0] *= side;
+    y[1] *= side;
+    let tmp0 = x[0];
+    x[0] = tmp0 - y[0];
+    y[0] += tmp0;
+    let tmp1 = x[1];
+    x[1] = tmp1 - y[1];
+    y[1] += tmp1;
+}
+
+/// Replaces the folding values of the first channel by the mean of both channels.
+// Upstream C: celt/bands.c:quant_all_bands
+#[inline]
+fn average_norms(norm: &mut [f32], norm2: &[f32]) {
+    for (norm, &norm2) in norm.iter_mut().zip(norm2) {
+        *norm = 0.5f32 * (*norm + norm2);
     }
 }
 
@@ -1868,9 +1874,7 @@ pub fn quant_all_bands<'a>(
         if dual_stereo && i == intensity {
             dual_stereo = false;
             if resynth {
-                for (norm, &norm2) in norm[..out].iter_mut().zip(&norm2[..out]) {
-                    *norm = 0.5f32 * (*norm + norm2);
-                }
+                average_norms(&mut norm[..out], &norm2[..out]);
             }
         }
 

@@ -386,7 +386,7 @@ fn decode_dimension(
     k: &mut usize,
     i: &mut u32,
     y: &mut i32,
-    yy: &mut f32,
+    yy: &mut i32,
 ) {
     let k0 = *k;
     let q = u(k0 + 1);
@@ -415,14 +415,14 @@ fn decode_dimension(
     *i = i.wrapping_sub(u(*k));
     let val = (k0 as i32 - *k as i32 + s) ^ s;
     *y = val;
-    *yy += val as f32 * val as f32;
+    *yy += val * val;
 }
 
 /// Decodes the dimensions above 2 for sizes past the table, and returns `k`, `i` and the energy.
 #[cold]
 #[inline(never)]
-fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usize, u32, f32) {
-    let mut yy = 0.0;
+fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usize, u32, i32) {
+    let mut yy = 0;
     for (n, y) in (3..=n).rev().zip(y) {
         decode_dimension(|k| pvq_u(n, k), n, &mut k, &mut i, y, &mut yy);
     }
@@ -434,12 +434,12 @@ fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usiz
 /// The elements are chosen from a set of size `y.len()`. This is the inverse of
 /// [`icwrs`], and returns the energy of the pulses.
 // Upstream C: celt/cwrs.c:cwrsi
-pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
+pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> i32 {
     let n = y.len();
     debug_assert!(k > 0);
     debug_assert!(n > 1);
     let mut k = k as usize;
-    let mut yy: f32 = 0.0;
+    let mut yy = 0;
     let Some((y, last)) = y.split_last_chunk_mut::<2>() else {
         return yy;
     };
@@ -471,19 +471,19 @@ pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     }
     let val = ((k0 - k + s) ^ s) as i16;
     last[0] = i32::from(val);
-    yy += f32::from(val) * f32::from(val);
+    yy += i32::from(val) * i32::from(val);
     // The last element takes all pulses left, and `i` is its sign.
     let s = -(i as i32);
     let val = ((k + s) ^ s) as i16;
     last[1] = i32::from(val);
-    yy += f32::from(val) * f32::from(val);
+    yy += i32::from(val) * i32::from(val);
     yy
 }
 
 /// Decodes a vector with `k` pulses into `y`, and returns its energy.
 // Upstream C: celt/cwrs.c:decode_pulses
 #[inline]
-pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> f32 {
+pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> i32 {
     cwrsi(k, dec.decode_uint(pvq_v(y.len(), k as usize)), y)
 }
 
@@ -534,7 +534,7 @@ mod test {
                 let mut y = vec![0; n];
                 let energy = cwrsi(k as i32, i, &mut y);
                 assert_eq!(y.iter().map(|y| y.unsigned_abs()).sum::<u32>(), k as u32);
-                assert_eq!(energy, y.iter().map(|y| (y * y) as f32).sum::<f32>());
+                assert_eq!(energy, y.iter().map(|y| y * y).sum::<i32>());
                 assert_eq!(icwrs(&y), i, "n {n}, k {k}");
             }
         }
