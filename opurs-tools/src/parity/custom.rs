@@ -5,7 +5,6 @@ use std::{
     ptr::{self, NonNull},
 };
 
-use libopus_sys as c;
 use libopus_sys::{
     OPUS_BAD_ARG, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
     OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
@@ -13,19 +12,25 @@ use libopus_sys::{
     OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
     OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
     OPUS_SET_QEXT_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
+    OpusCustomDecoder, OpusCustomEncoder, OpusCustomMode,
 };
+#[cfg(feature = "qext")]
+use libopus_sys::{OPUS_GET_QEXT_REQUEST, OPUS_UNIMPLEMENTED};
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Bitrate, Channels, Complexity, Error, Input, LsbDepth, PacketLoss, PhaseInversion, SampleRate,
+    Bitrate, Channels, Complexity, Error, Float, Input, LsbDepth, PacketLoss, PhaseInversion,
+    SampleRate,
     custom::{self, EndBand, Header, InterframePrediction},
     internals::CustomMode,
 };
 
 use super::{
-    Divergence, Pcm, SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow,
-    saturate, set_or_reject, to_status,
+    CustomLibrary, Divergence, Pcm, Reference, SampleFormat, VbrFlags, compare_bytes,
+    compare_codes, compare_output, narrow, saturate, set_or_reject, to_status,
 };
+#[cfg(feature = "qext")]
+use super::{as_float, as_float_mut};
 
 // Upstream C: celt/celt.h:CELT_SET_PREDICTION_REQUEST
 const CELT_SET_PREDICTION_REQUEST: i32 = 10002;
@@ -190,13 +195,14 @@ pub struct CustomDecoderState {
 }
 
 /// Compares the status codes of creating a custom mode, encoder and decoder.
-pub fn compare_custom_creation(
+pub fn compare_custom_creation<A: Reference>(
+    arithmetic: A,
     sample_rate: i32,
     frame_size: i32,
     channels: i32,
 ) -> Result<(), Divergence> {
     let rust = CustomMode::find(sample_rate, frame_size).map_err(i32::from);
-    let c = CMode::new(sample_rate, frame_size);
+    let c = CMode::new(A::CUSTOM_C, sample_rate, frame_size);
     let (rust_mode, c_mode) = match (rust, c) {
         (Ok(rust), Ok(c)) => (rust, c),
         (rust, c) => return creation_codes(rust.err(), c.err()),
@@ -207,13 +213,17 @@ pub fn compare_custom_creation(
         return creation_codes(None, CCustomDecoder::with_mode(c_mode, channels).err());
     }
     let rust = Channels::try_from(channels)
-        .and_then(|channels| custom::Encoder::new(mode_rate(rust_mode)?, channels))
+        .and_then(|channels| {
+            custom::Encoder::with_arithmetic(arithmetic, mode_rate(rust_mode)?, channels)
+        })
         .err()
         .map(i32::from);
     let c = CCustomEncoder::with_mode(c_mode, channels).err();
     creation_codes(rust, c)?;
     let rust = Channels::try_from(channels)
-        .and_then(|channels| custom::Decoder::new(mode_rate(rust_mode)?, channels))
+        .and_then(|channels| {
+            custom::Decoder::with_arithmetic(arithmetic, mode_rate(rust_mode)?, channels)
+        })
         .err()
         .map(i32::from);
     let c = CCustomDecoder::with_mode(c_mode, channels).err();
@@ -247,8 +257,8 @@ fn creation_codes(rust: Option<i32>, c: Option<i32>) -> Result<(), Divergence> {
 
 /// An opurs custom encoder and a C custom encoder fed the same operations.
 #[derive(Debug)]
-pub struct CustomEncoderPair {
-    rust: Box<custom::Encoder>,
+pub struct CustomEncoderPair<A: Reference = Float> {
+    rust: Box<custom::Encoder<A>>,
     c: CCustomEncoder,
     vbr: VbrFlags,
     header: Header,
@@ -256,13 +266,29 @@ pub struct CustomEncoderPair {
 }
 
 impl CustomEncoderPair {
+    /// Creates both encoders with floating-point arithmetic for the mode
+    /// `CustomMode::find(sample_rate, frame_size)` returns.
+    pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
+        Self::with_arithmetic(Float, sample_rate, frame_size, channels)
+    }
+}
+
+impl<A: Reference> CustomEncoderPair<A> {
     /// Creates both encoders for the mode `CustomMode::find(sample_rate, frame_size)`
     /// returns.
-    pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: i32,
+        frame_size: i32,
+        channels: Channels,
+    ) -> Result<Self, Divergence> {
         let rust = CustomMode::find(sample_rate, frame_size)
-            .and_then(|mode| custom::Encoder::new(mode_rate(mode)?, channels))
+            .and_then(|mode| {
+                custom::Encoder::with_arithmetic(arithmetic, mode_rate(mode)?, channels)
+            })
             .map_err(i32::from);
-        let c = CCustomEncoder::new(sample_rate, frame_size, i32::from(channels));
+        let c = CMode::new(A::CUSTOM_C, sample_rate, frame_size)
+            .and_then(|mode| CCustomEncoder::with_mode(mode, i32::from(channels)));
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
                 rust: Box::new(rust),
@@ -313,7 +339,8 @@ impl CustomEncoderPair {
             phase_inversion_disabled: i32::from(self.rust.phase_inversion()),
             final_range: self.rust.final_range(),
             #[cfg(feature = "qext")]
-            qext: i32::from(self.rust.qext()),
+            qext: as_float(&*self.rust)
+                .map_or(i32::MIN, |rust: &custom::Encoder| rust.qext().into()),
         };
         let c = self.c.state();
         if rust == c {
@@ -352,7 +379,7 @@ impl CustomEncoderPair {
     }
 }
 
-impl CustomEncoderPair {
+impl<A: Reference> CustomEncoderPair<A> {
     /// Applies `control` to the opurs encoder and returns its C status.
     fn set_rust(&mut self, control: CustomEncoderControl) -> i32 {
         let rust = &mut self.rust;
@@ -395,9 +422,12 @@ impl CustomEncoderPair {
                 })
             }
             #[cfg(feature = "qext")]
-            CustomEncoderControl::Qext(v) => {
-                set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
-            }
+            CustomEncoderControl::Qext(v) => as_float_mut(&mut **rust).map_or(
+                OPUS_UNIMPLEMENTED,
+                |rust: &mut custom::Encoder| {
+                    set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
+                },
+            ),
             CustomEncoderControl::EndBand(v) => {
                 set_or_reject(narrow::<EndBand>(v), |end_band| rust.set_end_band(end_band))
             }
@@ -417,21 +447,36 @@ impl CustomEncoderPair {
 
 /// An opurs custom decoder and a C custom decoder fed the same operations.
 #[derive(Debug)]
-pub struct CustomDecoderPair {
-    rust: Box<custom::Decoder>,
+pub struct CustomDecoderPair<A: Reference = Float> {
+    rust: Box<custom::Decoder<A>>,
     c: CCustomDecoder,
     channels: usize,
 }
 
 impl CustomDecoderPair {
+    /// Creates both decoders with floating-point arithmetic for the mode
+    /// `CustomMode::find(sample_rate, frame_size)` returns.
+    pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
+        Self::with_arithmetic(Float, sample_rate, frame_size, channels)
+    }
+}
+
+impl<A: Reference> CustomDecoderPair<A> {
     /// Creates both decoders for the mode `CustomMode::find(sample_rate, frame_size)`
     /// returns.
-    pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
+    pub fn with_arithmetic(
+        arithmetic: A,
+        sample_rate: i32,
+        frame_size: i32,
+        channels: Channels,
+    ) -> Result<Self, Divergence> {
         let count = if channels == Channels::Mono { 1 } else { 2 };
         let rust = CustomMode::find(sample_rate, frame_size)
-            .and_then(|mode| custom::Decoder::new(mode_rate(mode)?, channels))
+            .and_then(|mode| {
+                custom::Decoder::with_arithmetic(arithmetic, mode_rate(mode)?, channels)
+            })
             .map_err(i32::from);
-        let c = CMode::new(sample_rate, frame_size)
+        let c = CMode::new(A::CUSTOM_C, sample_rate, frame_size)
             .and_then(|mode| CCustomDecoder::with_mode(mode, i32::from(channels)));
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
@@ -550,40 +595,58 @@ impl CustomDecoderPair {
 
 /// A static C custom mode. C never frees static modes.
 #[derive(Clone, Copy, Debug)]
-struct CMode(NonNull<c::OpusCustomMode>);
+struct CMode {
+    library: &'static CustomLibrary,
+    mode: NonNull<OpusCustomMode>,
+}
 
 impl CMode {
-    fn new(sample_rate: i32, frame_size: i32) -> Result<Self, i32> {
+    fn new(
+        library: &'static CustomLibrary,
+        sample_rate: i32,
+        frame_size: i32,
+    ) -> Result<Self, i32> {
         let mut error = OPUS_OK;
         // SAFETY: `error` is a live `int` the call writes its status into.
-        let mode = unsafe { c::opus_custom_mode_create(sample_rate, frame_size, &raw mut error) };
-        NonNull::new(mode).map(Self).ok_or(error)
+        let mode =
+            unsafe { (library.opus_custom_mode_create)(sample_rate, frame_size, &raw mut error) };
+        let mode = NonNull::new(mode).ok_or(error)?;
+        Ok(Self { library, mode })
     }
 }
 
 /// A C custom encoder producing reference packets, destroyed on drop.
 #[derive(Debug)]
 pub struct CCustomEncoder {
-    encoder: NonNull<c::OpusCustomEncoder>,
+    library: &'static CustomLibrary,
+    encoder: NonNull<OpusCustomEncoder>,
     channels: usize,
 }
 
 impl CCustomEncoder {
-    /// Creates an encoder for the mode `CustomMode::find(sample_rate, frame_size)`
-    /// returns, or returns the C error code.
+    /// Creates an encoder with floating-point arithmetic for the mode
+    /// `CustomMode::find(sample_rate, frame_size)` returns, or returns the C error code.
     pub fn new(sample_rate: i32, frame_size: i32, channels: i32) -> Result<Self, i32> {
-        Self::with_mode(CMode::new(sample_rate, frame_size)?, channels)
+        Self::with_mode(
+            CMode::new(Float::CUSTOM_C, sample_rate, frame_size)?,
+            channels,
+        )
     }
 
-    fn with_mode(mode: CMode, channels: i32) -> Result<Self, i32> {
+    fn with_mode(CMode { library, mode }: CMode, channels: i32) -> Result<Self, i32> {
         let mut error = OPUS_OK;
-        // SAFETY: `mode` points to a static C mode, and `error` is a live `int` the call writes
-        // its status into. C checks `channels` before it initializes the state.
-        let encoder =
-            unsafe { c::opus_custom_encoder_create(mode.0.as_ptr(), channels, &raw mut error) };
+        // SAFETY: `mode` points to a static mode of the same library, and `error` is a live `int`
+        // the call writes its status into. C checks `channels` before it initializes the state.
+        let encoder = unsafe {
+            (library.opus_custom_encoder_create)(mode.as_ptr(), channels, &raw mut error)
+        };
         let encoder = NonNull::new(encoder).ok_or(error)?;
         let channels = usize::try_from(channels).unwrap_or(0);
-        Ok(Self { encoder, channels })
+        Ok(Self {
+            library,
+            encoder,
+            channels,
+        })
     }
 
     /// Applies an encoder control taking one integer and returns the C status code.
@@ -599,16 +662,17 @@ impl CCustomEncoder {
         if is_rejected {
             return OPUS_BAD_ARG;
         }
-        // SAFETY: the encoder lives until drop, and every request in `ENCODER_INT_REQUESTS`
-        // has a handler reading at most one `opus_int32`, given as `value`.
-        // The stream keeps at least 13 bands and at most the channels of the encoder, as the
-        // encode functions of C need.
-        unsafe { c::opus_custom_encoder_ctl(self.encoder.as_ptr(), request, value) }
+        // SAFETY: the encoder belongs to the library and lives until drop, and every request in
+        // `ENCODER_INT_REQUESTS` has a handler reading at most one `opus_int32`, given as `value`.
+        // The stream keeps at least 13 bands and at most the channels of the encoder, as the encode
+        // functions of C need.
+        unsafe { (self.library.opus_custom_encoder_ctl)(self.encoder.as_ptr(), request, value) }
     }
 
     fn reset(&mut self) -> i32 {
-        // SAFETY: the encoder lives until drop, and this request's handler reads no argument.
-        unsafe { c::opus_custom_encoder_ctl(self.encoder.as_ptr(), OPUS_RESET_STATE) }
+        // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+        // handler reads no argument.
+        unsafe { (self.library.opus_custom_encoder_ctl)(self.encoder.as_ptr(), OPUS_RESET_STATE) }
     }
 
     /// Returns an encoder control value, or `i32::MIN` if the control fails.
@@ -616,18 +680,21 @@ impl CCustomEncoder {
     /// The C handler of `request` must write one `opus_int32` through its pointer argument.
     fn get(&mut self, request: i32) -> i32 {
         let mut value = i32::MIN;
-        // SAFETY: the encoder lives until drop, and every caller passes a request with a
-        // handler writing exactly one `opus_int32` through the pointer to the local `value`.
-        unsafe { c::opus_custom_encoder_ctl(self.encoder.as_ptr(), request, &raw mut value) };
+        // SAFETY: the encoder belongs to the library and lives until drop, and every caller passes
+        // a request with a handler writing exactly one `opus_int32` through the pointer to the
+        // local `value`.
+        unsafe {
+            (self.library.opus_custom_encoder_ctl)(self.encoder.as_ptr(), request, &raw mut value)
+        };
         value
     }
 
     fn state(&mut self) -> CustomEncoderState {
         let mut final_range = 0u32;
-        // SAFETY: the encoder lives until drop, and this request's handler writes exactly one
-        // `opus_uint32` through the pointer to the local `final_range`.
+        // SAFETY: the encoder belongs to the library and lives until drop, and this request's
+        // handler writes exactly one `opus_uint32` through the pointer to the local `final_range`.
         unsafe {
-            c::opus_custom_encoder_ctl(
+            (self.library.opus_custom_encoder_ctl)(
                 self.encoder.as_ptr(),
                 OPUS_GET_FINAL_RANGE_REQUEST,
                 &raw mut final_range,
@@ -638,7 +705,7 @@ impl CCustomEncoder {
             phase_inversion_disabled: self.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
             final_range,
             #[cfg(feature = "qext")]
-            qext: self.get(c::OPUS_GET_QEXT_REQUEST),
+            qext: self.get(OPUS_GET_QEXT_REQUEST),
         }
     }
 
@@ -663,23 +730,35 @@ impl CCustomEncoder {
         let output = buffer.as_mut_ptr().wrapping_add(1);
         let encoder = self.encoder.as_ptr();
         match pcm {
-            // SAFETY: the encoder lives until drop, `samples` holds the
-            // `frame_size * channels` samples C reads, and `output` points one byte into
-            // `buffer`, which holds the byte before it, `max_bytes` bytes and one byte past them.
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` points one byte into `buffer`,
+            // which holds the byte before it, `max_bytes` bytes and one byte past them.
             Pcm::I16(samples) => unsafe {
-                c::opus_custom_encode(encoder, samples.as_ptr(), frame_size, output, max_bytes)
+                (self.library.opus_custom_encode)(
+                    encoder,
+                    samples.as_ptr(),
+                    frame_size,
+                    output,
+                    max_bytes,
+                )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the
-            // `frame_size * channels` samples C reads, and `output` points one byte into
-            // `buffer`, which holds the byte before it, `max_bytes` bytes and one byte past them.
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` points one byte into `buffer`,
+            // which holds the byte before it, `max_bytes` bytes and one byte past them.
             Pcm::I24(samples) => unsafe {
-                c::opus_custom_encode24(encoder, samples.as_ptr(), frame_size, output, max_bytes)
+                (self.library.opus_custom_encode24)(
+                    encoder,
+                    samples.as_ptr(),
+                    frame_size,
+                    output,
+                    max_bytes,
+                )
             },
-            // SAFETY: the encoder lives until drop, `samples` holds the
-            // `frame_size * channels` samples C reads, and `output` points one byte into
-            // `buffer`, which holds the byte before it, `max_bytes` bytes and one byte past them.
+            // SAFETY: the encoder belongs to the library and lives until drop, `samples` holds the
+            // `frame_size * channels` samples C reads, and `output` points one byte into `buffer`,
+            // which holds the byte before it, `max_bytes` bytes and one byte past them.
             Pcm::F32(samples) => unsafe {
-                c::opus_custom_encode_float(
+                (self.library.opus_custom_encode_float)(
                     encoder,
                     samples.as_ptr(),
                     frame_size,
@@ -693,24 +772,29 @@ impl CCustomEncoder {
 
 impl Drop for CCustomEncoder {
     fn drop(&mut self) {
-        // SAFETY: the pointer comes from `opus_custom_encoder_create`, and `drop` runs once, so
-        // it is freed exactly once and never used afterwards.
-        unsafe { c::opus_custom_encoder_destroy(self.encoder.as_ptr()) };
+        // SAFETY: the pointer comes from `opus_custom_encoder_create` of the same library, and
+        // `drop` runs once, so it is freed exactly once and never used afterwards.
+        unsafe { (self.library.opus_custom_encoder_destroy)(self.encoder.as_ptr()) };
     }
 }
 
 /// A C custom decoder, destroyed on drop.
 #[derive(Debug)]
-struct CCustomDecoder(NonNull<c::OpusCustomDecoder>);
+struct CCustomDecoder {
+    library: &'static CustomLibrary,
+    decoder: NonNull<OpusCustomDecoder>,
+}
 
 impl CCustomDecoder {
-    fn with_mode(mode: CMode, channels: i32) -> Result<Self, i32> {
+    fn with_mode(CMode { library, mode }: CMode, channels: i32) -> Result<Self, i32> {
         let mut error = OPUS_OK;
-        // SAFETY: `mode` points to a static C mode, and `error` is a live `int` the call writes
-        // its status into. C checks `channels` before it initializes the state.
-        let decoder =
-            unsafe { c::opus_custom_decoder_create(mode.0.as_ptr(), channels, &raw mut error) };
-        NonNull::new(decoder).map(Self).ok_or(error)
+        // SAFETY: `mode` points to a static mode of the same library, and `error` is a live `int`
+        // the call writes its status into. C checks `channels` before it initializes the state.
+        let decoder = unsafe {
+            (library.opus_custom_decoder_create)(mode.as_ptr(), channels, &raw mut error)
+        };
+        let decoder = NonNull::new(decoder).ok_or(error)?;
+        Ok(Self { library, decoder })
     }
 
     /// Applies a decoder control taking one integer and returns the C status code.
@@ -722,14 +806,15 @@ impl CCustomDecoder {
         if is_low || !DECODER_INT_REQUESTS.contains(&request) {
             return OPUS_BAD_ARG;
         }
-        // SAFETY: the decoder lives until drop, and every request in `DECODER_INT_REQUESTS` has a
-        // handler reading exactly one `opus_int32`, given as `value`.
-        unsafe { c::opus_custom_decoder_ctl(self.0.as_ptr(), request, value) }
+        // SAFETY: the decoder belongs to the library and lives until drop, and every request in
+        // `DECODER_INT_REQUESTS` has a handler reading exactly one `opus_int32`, given as `value`.
+        unsafe { (self.library.opus_custom_decoder_ctl)(self.decoder.as_ptr(), request, value) }
     }
 
     fn reset(&mut self) -> i32 {
-        // SAFETY: the decoder lives until drop, and this request's handler reads no argument.
-        unsafe { c::opus_custom_decoder_ctl(self.0.as_ptr(), OPUS_RESET_STATE) }
+        // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+        // handler reads no argument.
+        unsafe { (self.library.opus_custom_decoder_ctl)(self.decoder.as_ptr(), OPUS_RESET_STATE) }
     }
 
     /// Returns a decoder control value, or `i32::MIN` if the control fails.
@@ -737,19 +822,22 @@ impl CCustomDecoder {
     /// The C handler of `request` must write one `opus_int32` through its pointer argument.
     fn get(&mut self, request: i32) -> i32 {
         let mut value = i32::MIN;
-        // SAFETY: the decoder lives until drop, and every caller passes a request with a
-        // handler writing exactly one `opus_int32` through the pointer to the local `value`.
-        unsafe { c::opus_custom_decoder_ctl(self.0.as_ptr(), request, &raw mut value) };
+        // SAFETY: the decoder belongs to the library and lives until drop, and every caller passes
+        // a request with a handler writing exactly one `opus_int32` through the pointer to the
+        // local `value`.
+        unsafe {
+            (self.library.opus_custom_decoder_ctl)(self.decoder.as_ptr(), request, &raw mut value)
+        };
         value
     }
 
     fn state(&mut self) -> CustomDecoderState {
         let mut final_range = 0u32;
-        // SAFETY: the decoder lives until drop, and this request's handler writes exactly one
-        // `opus_uint32` through the pointer to the local `final_range`.
+        // SAFETY: the decoder belongs to the library and lives until drop, and this request's
+        // handler writes exactly one `opus_uint32` through the pointer to the local `final_range`.
         unsafe {
-            c::opus_custom_decoder_ctl(
-                self.0.as_ptr(),
+            (self.library.opus_custom_decoder_ctl)(
+                self.decoder.as_ptr(),
                 OPUS_GET_FINAL_RANGE_REQUEST,
                 &raw mut final_range,
             )
@@ -778,32 +866,54 @@ impl CCustomDecoder {
 
     fn decode16(&mut self, packet: &[u8], pcm: &mut [i16], frame_size: i32) -> i32 {
         let (data, len) = Self::packet_args(packet);
-        // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes, and `pcm`
-        // holds the `frame_size * channels` samples C may write.
-        unsafe { c::opus_custom_decode(self.0.as_ptr(), data, len, pcm.as_mut_ptr(), frame_size) }
+        // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or covers
+        // `len` bytes, and `pcm` holds the `frame_size * channels` samples C may write.
+        unsafe {
+            (self.library.opus_custom_decode)(
+                self.decoder.as_ptr(),
+                data,
+                len,
+                pcm.as_mut_ptr(),
+                frame_size,
+            )
+        }
     }
 
     fn decode24(&mut self, packet: &[u8], pcm: &mut [i32], frame_size: i32) -> i32 {
         let (data, len) = Self::packet_args(packet);
-        // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes, and `pcm`
-        // holds the `frame_size * channels` samples C may write.
-        unsafe { c::opus_custom_decode24(self.0.as_ptr(), data, len, pcm.as_mut_ptr(), frame_size) }
+        // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or covers
+        // `len` bytes, and `pcm` holds the `frame_size * channels` samples C may write.
+        unsafe {
+            (self.library.opus_custom_decode24)(
+                self.decoder.as_ptr(),
+                data,
+                len,
+                pcm.as_mut_ptr(),
+                frame_size,
+            )
+        }
     }
 
     fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32], frame_size: i32) -> i32 {
         let (data, len) = Self::packet_args(packet);
-        // SAFETY: the decoder lives until drop, `data` is null or covers `len` bytes, and `pcm`
-        // holds the `frame_size * channels` samples C may write.
+        // SAFETY: the decoder belongs to the library and lives until drop, `data` is null or covers
+        // `len` bytes, and `pcm` holds the `frame_size * channels` samples C may write.
         unsafe {
-            c::opus_custom_decode_float(self.0.as_ptr(), data, len, pcm.as_mut_ptr(), frame_size)
+            (self.library.opus_custom_decode_float)(
+                self.decoder.as_ptr(),
+                data,
+                len,
+                pcm.as_mut_ptr(),
+                frame_size,
+            )
         }
     }
 }
 
 impl Drop for CCustomDecoder {
     fn drop(&mut self) {
-        // SAFETY: the pointer comes from `opus_custom_decoder_create`, and `drop` runs once, so
-        // it is freed exactly once and never used afterwards.
-        unsafe { c::opus_custom_decoder_destroy(self.0.as_ptr()) };
+        // SAFETY: the pointer comes from `opus_custom_decoder_create` of the same library, and
+        // `drop` runs once, so it is freed exactly once and never used afterwards.
+        unsafe { (self.library.opus_custom_decoder_destroy)(self.decoder.as_ptr()) };
     }
 }

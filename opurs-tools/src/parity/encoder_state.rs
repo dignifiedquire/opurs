@@ -262,7 +262,8 @@ unsafe fn slice<'a>(data: *const f32, len: i32) -> &'a [f32] {
 ///
 /// # Safety
 ///
-/// `encoder` has to be initialized, and nothing may change it during the call.
+/// `encoder` has to be an initialized encoder of the library with `Float`, and nothing may change it
+/// during the call.
 pub(super) unsafe fn compare(
     rust: &Encoder,
     encoder: NonNull<c::OpusEncoder>,
@@ -287,7 +288,8 @@ pub(super) unsafe fn compare(
 ///
 /// # Safety
 ///
-/// `encoder` has to be initialized, and nothing may change it during the call.
+/// `encoder` has to be an initialized encoder of the library with `Float`, and nothing may change it
+/// during the call.
 pub(super) unsafe fn compare_surround(
     rust: &multistream::Encoder,
     encoder: NonNull<c::OpusMSEncoder>,
