@@ -12,6 +12,12 @@
    type FIXED_HARNESS(function) parameters { return value; }
 
 FUNCTION(int, fast_int64, (void), OPUS_FAST_INT64)
+FUNCTION(int, sig_shift, (void), SIG_SHIFT)
+FUNCTION(int, norm_shift, (void), NORM_SHIFT)
+FUNCTION(int, db_shift, (void), DB_SHIFT)
+FUNCTION(opus_val32, epsilon, (void), EPSILON)
+FUNCTION(opus_val16, q15one, (void), Q15ONE)
+FUNCTION(opus_val32, q31one, (void), Q31ONE)
 
 FUNCTION(opus_val16, qconst16_float, (float x, int bits), QCONST16(x, bits))
 FUNCTION(opus_val16, qconst16_double, (double x, int bits), QCONST16(x, bits))

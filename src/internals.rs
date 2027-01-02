@@ -422,6 +422,10 @@ pub mod fixed {
 
     pub use crate::celt::fixed::{
         DB_SHIFT, EPSILON, FAST_INT64, NORM_SHIFT, Q15ONE, Q31ONE, SIG_SAT, SIG_SHIFT,
+        bands::{
+            anti_collapse, average_norms, denormalise_bands, fill_noise, fold, haar1, merge_pair,
+            scale_folding, stereo_merge,
+        },
         comb_filter::{CombTaps, comb_filter, comb_filter_inplace},
         fft::FftState,
         lpc::{autocorrelation, compute_lpc, fir, iir},
@@ -438,6 +442,10 @@ pub mod fixed {
             dual_inner_prod, inner_prod, pitch_downsample, pitch_search, pitch_xcorr,
             remove_doubling, xcorr_kernel,
         },
-        tables::{MDCT48000_960, PREEMPH48000, WINDOW120},
+        tables::{E_MEANS, MDCT48000_960, PREEMPH48000, WINDOW120},
+        vq::{
+            exp_rotation, inner_prod_norm, inner_prod_norm_shift, normalise_residual,
+            renormalise_vector,
+        },
     };
 }

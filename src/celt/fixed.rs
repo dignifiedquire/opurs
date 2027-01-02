@@ -1,6 +1,7 @@
 //! The kernels of CELT in fixed point, for 24-bit and 16-bit samples.
 // Upstream C: `celt/arch.h`
 
+pub(crate) mod bands;
 pub(crate) mod comb_filter;
 pub(crate) mod fft;
 pub(crate) mod lpc;
@@ -8,6 +9,7 @@ pub(crate) mod math;
 pub(crate) mod mdct;
 pub(crate) mod pitch;
 pub(crate) mod tables;
+pub(crate) mod vq;
 
 /// Selects 64-bit products of 32-bit numbers, as C does for this CPU.
 // Upstream C: celt/arch.h:OPUS_FAST_INT64
