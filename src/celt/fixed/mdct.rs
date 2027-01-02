@@ -5,7 +5,7 @@ use num_complex::Complex;
 
 use super::{
     fft::{FftState, mul},
-    math::{ilog2, mult16_32_q15, mult16_32_q16, pshr32, pshr32_wrapping, zlog2},
+    math::{ilog2, mult16_32_q15, mult16_32_q16, pshr32_wrapping, zlog2},
 };
 
 /// FFT size of the longest transform.
@@ -97,10 +97,11 @@ impl Mdct<'_> {
 
         /* Post-rotate */
         for (i, (x, &[t0, t1])) in f2.iter().zip(trig).enumerate() {
-            let yr = mult16_32_q15(t0, x.im) - mult16_32_q15(t1, x.re);
-            let yi = mult16_32_q15(t0, x.re) + mult16_32_q15(t1, x.im);
-            out[2 * i * output_stride] = pshr32(yr, headroom);
-            out[(n2 - 1 - 2 * i) * output_stride] = pshr32(yi, headroom);
+            // For some tones these sums exceed 32 bits, and compiled C wraps.
+            let yr = mult16_32_q15(t0, x.im).wrapping_sub(mult16_32_q15(t1, x.re));
+            let yi = mult16_32_q15(t0, x.re).wrapping_add(mult16_32_q15(t1, x.im));
+            out[2 * i * output_stride] = pshr32_wrapping(yr, headroom);
+            out[(n2 - 1 - 2 * i) * output_stride] = pshr32_wrapping(yi, headroom);
         }
     }
 

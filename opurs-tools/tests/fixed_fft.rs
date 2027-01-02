@@ -110,6 +110,21 @@ fn for_each_signal(len: usize, [min, max]: [i32; 2], mut check: impl FnMut(&[i32
     }
 }
 
+/// Returns a windowed tone that the forward MDCT with `n2` coefficients turns into coefficient `k`.
+fn tone(n2: usize, k: usize, level: i32) -> Vec<i32> {
+    let len = n2 + OVERLAP;
+    let window = |i| {
+        let value = WINDOW120.get(i);
+        value.map_or(1.0, |&x| f64::from(x) / 32768.0)
+    };
+    let sample = |i| {
+        let time = (i + n2) as f64 + (1.0 - OVERLAP as f64) / 2.0;
+        let phase = PI / n2 as f64 * time * (k as f64 + 0.5);
+        f64::from(level) * window(i) * window(len - 1 - i) * phase.cos()
+    };
+    (0..len).map(|i| sample(i).round() as i32).collect()
+}
+
 fn complex(x: &[i32]) -> Vec<Complex<i32>> {
     x.chunks_exact(2)
         .map(|x| Complex::new(x[0], x[1]))
@@ -158,6 +173,29 @@ fn fft_matches_c() {
     }
 }
 
+/// Compares the forward MDCT of `signal` with C, and returns it in a copy of `initial`.
+fn forward_as_in_c(signal: &[i32], initial: &[i32], shift: usize, stride: usize) -> Vec<i32> {
+    let mut out = initial.to_vec();
+    MDCT48000_960.forward(signal, &mut out, &WINDOW120, OVERLAP, shift, stride);
+    for library in &LIBRARIES {
+        let mut input = signal.to_vec();
+        let mut c_out = initial.to_vec();
+        // SAFETY: `input` holds the samples of one block and the overlap, and `c_out` holds one
+        // coefficient for each sample of the block, with a distance of `stride`.
+        unsafe {
+            (library.mdct_forward)(
+                input.as_mut_ptr(),
+                c_out.as_mut_ptr(),
+                shift as i32,
+                stride as i32,
+            );
+        }
+        let n2 = signal.len() - OVERLAP;
+        assert_eq!(out, c_out, "{n2} / {stride}, {} bits", library.bits);
+    }
+    out
+}
+
 fn compare_forward_with_c(limit: i32) {
     let mut rng = setup_rng();
     for shift in 0..MDCT48000_960.kfft.len() {
@@ -165,23 +203,7 @@ fn compare_forward_with_c(limit: i32) {
         for stride in STRIDES {
             let initial = noise(&mut rng, n2 * stride, i32::MAX);
             for_each_signal(n2 + OVERLAP, [-limit, limit], |signal| {
-                let mut out = initial.clone();
-                MDCT48000_960.forward(signal, &mut out, &WINDOW120, OVERLAP, shift, stride);
-                for library in &LIBRARIES {
-                    let mut input = signal.to_vec();
-                    let mut c_out = initial.clone();
-                    // SAFETY: `input` holds `n2` samples and the overlap, and `c_out` holds `n2`
-                    // coefficients with a distance of `stride`.
-                    unsafe {
-                        (library.mdct_forward)(
-                            input.as_mut_ptr(),
-                            c_out.as_mut_ptr(),
-                            shift as i32,
-                            stride as i32,
-                        );
-                    }
-                    assert_eq!(out, c_out, "{n2} / {stride}, {} bits", library.bits);
-                }
+                forward_as_in_c(signal, &initial, shift, stride);
             });
         }
     }
@@ -229,6 +251,25 @@ fn forward_mdct_matches_c() {
 fn forward_mdct_without_headroom_matches_c() {
     // A larger sample can overflow the sums before the FFT.
     compare_forward_with_c((1 << 30) - 1);
+}
+
+#[test]
+fn forward_mdct_of_tones_that_wrap_matches_c() {
+    for shift in 0..MDCT48000_960.kfft.len() {
+        let n2 = MDCT48000_960.n >> (shift + 1);
+        // C computes even and odd coefficients with different sums.
+        for k in [n2 / 2, n2 / 2 - 1] {
+            // The sum after the FFT passes 2^31 within these levels, and the coefficient then has
+            // the wrong sign.
+            let coefficients: Vec<i32> = (0..1200)
+                .map(|i| tone(n2, k, (1 << (24 + shift)) + i))
+                .map(|signal| forward_as_in_c(&signal, &vec![0; n2], shift, 1)[k])
+                .collect();
+            let is_positive = |x: &i32| *x > 0;
+            assert_eq!(coefficients.first().map(is_positive), Some(true));
+            assert_eq!(coefficients.last().map(is_positive), Some(false));
+        }
+    }
 }
 
 #[test]
